@@ -817,7 +817,7 @@ mod tests {
         // A Windows checkout may hold it with CRLF.
         let text = text.replace("\r\n", "\n");
         let ungranted =
-            ExtensionManifest::from_toml_str(&text.replace("\"run.send\" = true\n", ""), "x")
+            ExtensionManifest::from_toml_str(&text.replace("\"run.send\" = true", ""), "x")
                 .expect("parses");
         let why = action(&ungranted, "explain").expect_err("no grant");
         assert!(

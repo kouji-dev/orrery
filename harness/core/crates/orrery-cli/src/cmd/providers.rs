@@ -746,6 +746,13 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
                         format!("orrery providers add {} --api-key <KEY|$VAR>", def.id),
                     ),
             ),
+            // A program on this machine has nowhere to "listen": the server's steps would mislead.
+            Listed::Failed(why) if def.login_command.is_some() => fail_with(
+                Exit::Kernel,
+                &Report::failure(format!("{name} did not answer ({why}); nothing was saved"))
+                    .step("try again", format!("orrery providers add {}", def.id))
+                    .step("or save it unchecked", "orrery providers add … --no-verify"),
+            ),
             Listed::Failed(why) => fail_with(
                 Exit::Kernel,
                 &Report::failure(format!("{name} did not answer ({why}); nothing was saved"))

@@ -16,14 +16,353 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
 <style>
 body{margin:0}
-
+.tr-note{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:13px;color:var(--ink-3)}
+.tr-tag{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 11px;border:1px solid var(--attn-line);border-radius:var(--r-pill);color:var(--attn);white-space:nowrap;font-size:12px}
+.tr-tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.tr-sec{margin:36px 0 6px;font-size:10.5px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3)}
+.tr-sub{margin:0 0 16px;max-width:760px;font-size:13px;line-height:1.5;color:var(--ink-3)}
+.tr-hero{display:grid;grid-template-columns:400px minmax(0,1fr);gap:24px;align-items:stretch}
+.tr-scene{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:8px;box-sizing:border-box;padding:24px 12px 0;background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);overflow:hidden}
+.tr-scene .o-menu{margin-right:28px}
+.tr-bar{display:flex;align-items:center;justify-content:flex-end;gap:12px;align-self:stretch;height:40px;margin:0 -12px;padding:0 12px;background:var(--panel-2);border-top:1px solid var(--hair);font-size:12px;color:var(--ink-3)}
+.tr-ic{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--r-sm)}
+.tr-ic.on{background:var(--elev-hover)}
+.tr-ic b{position:absolute;right:3px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--sem-attn);box-shadow:0 0 0 1.5px var(--panel-2)}
+.tr-menu{width:310px;box-sizing:border-box;box-shadow:var(--shadow)}
+.tr-head{display:flex;align-items:center;gap:10px;padding:6px 8px 8px}
+.tr-head div{min-width:0;line-height:1.3}
+.tr-head strong{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+.tr-head span{display:block;font-size:12px;color:var(--ink-3)}
+.tr-slot{display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px}
+.tr-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tr-name i{font-style:normal;color:var(--ink-3)}
+.tr-scroll{display:flex;flex-direction:column;max-height:252px;overflow-y:auto}
+.tr-row{display:flex;align-items:center;gap:2px;flex:none;padding-right:3px;border-radius:var(--r-sm)}
+.tr-row:hover,.tr-row[data-active]{background:var(--elev-hover)}
+.tr-row>.o-menu__item{flex:1;min-width:0}
+.tr-row>.o-menu__item:hover{background:transparent}
+.tr-row>.o-btn{flex:none}
+.tr-run{width:26px;height:24px;padding:0}
+.tr-table{width:100%;border-collapse:collapse;font-size:13px;color:var(--ink-2)}
+.tr-table th{padding:0 12px 8px;text-align:left;font-size:12px;font-weight:500;color:var(--ink-3);border-bottom:1px solid var(--hair)}
+.tr-table td{padding:8px 12px;vertical-align:top;border-bottom:1px solid var(--hair);line-height:1.45}
+.tr-table td:first-child{width:190px;color:var(--ink);white-space:nowrap}
+.tr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.tr-card{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;padding:16px;background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);font-size:12px;line-height:1.5;color:var(--ink-3)}
+.tr-card>b{font-size:13px;font-weight:600;color:var(--ink)}
+.tr-card>p{margin:0}
+.tr-card .tr-menu{width:100%;box-shadow:none}
+.tr-strip{display:flex;align-items:center;gap:8px}
+.tr-tip{padding:3px 8px;background:var(--elev);border:1px solid var(--hair-2);border-radius:var(--r-sm);color:var(--ink-2);white-space:nowrap}
+.tr-win{box-sizing:border-box;padding:4px;background:#2c2c2c;border:1px solid #454545;border-radius:8px;color:#f3f3f3;font:12px "Segoe UI",Inter,sans-serif}
+.tr-win div{display:flex;align-items:center;gap:10px;height:28px;padding:0 10px;border-radius:4px;white-space:nowrap;overflow:hidden}
+.tr-win .hdr{color:#9d9d9d}
+.tr-win .hov{background:#3d3d3d}
+.tr-win hr{height:1px;margin:4px 0;background:#454545;border:0}
+.tr-osdot{flex:none;width:8px;height:8px;border-radius:50%}
+.tr-win orr-icon{flex:none;opacity:.85}
+@keyframes tr-rise-up{0%,30%{visibility:hidden;transform:translateY(16px) scale(0.97)}30.01%{visibility:visible;transform:translateY(16px) scale(0.97);animation-timing-function:cubic-bezier(0.3,0,0.1,1)}47.34%,96%{visibility:visible;transform:none}96.01%,100%{visibility:hidden;transform:none}}
+@keyframes tr-rise-down{0%,30%{visibility:hidden;transform:translateY(-16px) scale(0.97)}30.01%{visibility:visible;transform:translateY(-16px) scale(0.97);animation-timing-function:cubic-bezier(0.3,0,0.1,1)}47.34%,96%{visibility:visible;transform:none}96.01%,100%{visibility:hidden;transform:none}}
+@keyframes tr-fade{0%,30.01%{opacity:0;animation-timing-function:cubic-bezier(.42,0,.58,1)}41.34%,92%{opacity:1;animation-timing-function:ease-out}96%,100%{opacity:0}}
+@keyframes tr-cut{0%,30%{visibility:hidden}30.01%,92%{visibility:visible}92.01%,100%{visibility:hidden}}
+@keyframes tr-hit{0%,30%{background:transparent}30.01%,92%{background:var(--elev-hover)}92.01%,100%{background:transparent}}
+.tr-anim{display:flex;flex-direction:column;align-items:flex-end;gap:8px;box-sizing:border-box;height:460px;padding:0 10px;background:var(--bg);border:1px solid var(--hair);border-radius:var(--r-md);overflow:hidden;--cycle:3s}
+.tr-anim--up{justify-content:flex-end}
+.tr-anim--down{justify-content:flex-start}
+.tr-anim--slow{--cycle:12s}
+.tr-anim .tr-menu{width:100%}
+.tr-anim .tr-bar{flex:none;margin:0 -10px;align-self:stretch;width:auto;background:var(--panel-2)}
+.tr-anim .tr-bar--top{border-top:0;border-bottom:1px solid var(--hair);height:26px}
+.tr-anim .tr-panel{transform-origin:bottom right;animation:tr-rise-up var(--cycle) linear infinite,tr-fade var(--cycle) linear infinite}
+.tr-anim--down .tr-panel{transform-origin:top right;animation-name:tr-rise-down,tr-fade}
+.tr-anim--cut .tr-panel{animation-name:tr-cut;width:100%}
+.tr-hit{animation:tr-hit var(--cycle) linear infinite}
+.tr-ic--mono orr-logo{filter:grayscale(1) brightness(1.7)}
+.tr-ic--mono b{background:var(--ink)}
+.tr-frames{display:flex;gap:12px}
+.tr-frame{flex:1;display:flex;flex-direction:column;gap:6px;font:11px var(--font-mono);color:var(--ink-3);white-space:nowrap}
+.tr-frame-win{box-sizing:border-box;height:124px;padding:20px;border:1px dashed var(--hair-2);border-radius:var(--r-sm)}
+.tr-frame-panel{height:100%;background:var(--elev);border:1px solid var(--hair-2);border-radius:var(--r-sm);box-sizing:border-box}
+.tr-table--wide td:first-child{width:90px}
+.tr-table--wide td:nth-child(2){width:210px}
+.tr-table--wide td:nth-child(3){width:110px}
+.tr-table code{font:12px var(--font-mono);color:var(--ink-2)}
+@media (prefers-reduced-motion:reduce){.tr-anim .tr-panel,.tr-hit{animation:none}}
+[data-motion="off"] .tr-anim .tr-panel,[data-motion="off"] .tr-hit{animation:none}
+.o-menu__item.tr-update{margin-top:var(--sp-2);font-weight:500}
+.o-menu__item.tr-update:hover{filter:brightness(1.08)}
+.o-menu__item.tr-update>orr-icon,.o-menu__item.tr-update:hover>orr-icon,.tr-update .o-menu__key{color:#0b0b10}
+.tr-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.tr-list{margin:8px 0 0;padding-left:16px;font-size:13px;line-height:1.6;color:var(--ink-2)}
+.tr-list b{font-weight:600;color:var(--ink)}
 </style>
 </helmet>
 <div style="width: 1440px; min-height: 829px; box-sizing: border-box; padding: 0 0 72px; padding-left: 162px; padding-right: 162px; background-color: var(--bg); background-image: linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px); background-size: 34px 34px; color: var(--ink); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased">
 <section style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 58px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink); font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; font-size: 14px; font-weight: 400; font-style: normal; line-height: normal; letter-spacing: -0.14px; text-transform: none; text-align: start; white-space: normal; font-variant-numeric: normal; font-feature-settings: normal; word-spacing: 0px; text-wrap: wrap; text-wrap-mode: wrap; text-wrap-style: auto; visibility: visible; cursor: auto; list-style-type: disc; list-style-position: outside; font-variant-ligatures: normal; -webkit-text-fill-color: var(--ink); text-shadow: none; overflow-wrap: normal; word-break: normal; fill: rgb(0, 0, 0); stroke: none; stroke-width: 1px; stroke-linecap: butt; stroke-linejoin: miter; border-collapse: separate; border-spacing: 0px; caret-color: var(--ink); text-rendering: optimizelegibility; -webkit-font-smoothing: antialiased"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-4); font-size: 12px; letter-spacing: 2.64px; text-transform: uppercase; -webkit-text-fill-color: var(--ink-4); caret-color: var(--ink-4)">09</div><h2 style="box-sizing: border-box; margin-top: 9px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; font-size: 28px; font-weight: 600; letter-spacing: -0.56px">Shell &amp; navigation</h2><p style="box-sizing: border-box; margin-top: 11px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; max-width: 653.57px; color: var(--ink-2); line-height: 24.5px; text-wrap: pretty; text-wrap-style: pretty; -webkit-text-fill-color: var(--ink-2); caret-color: var(--ink-2)">A three-row grid inside desktop window chrome, with one bottom tool window and one right-anchored dev console.</p><div style="box-sizing: border-box; margin-top: 26px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; display: grid; row-gap: 14px; column-gap: 14px; grid-template-columns: 362.656px 362.672px 362.656px"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 18px; padding-right: 18px; padding-bottom: 18px; padding-left: 18px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel); border-top-color: var(--hair); border-top-style: solid; border-top-width: 1px; border-right-color: var(--hair); border-right-style: solid; border-right-width: 1px; border-bottom-color: var(--hair); border-bottom-style: solid; border-bottom-width: 1px; border-left-color: var(--hair); border-left-style: solid; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom-right-radius: 12px; border-bottom-left-radius: 12px; display: flex; flex-direction: column; row-gap: 14px; column-gap: 14px; min-width: 0px; grid-column-start: 1; grid-column-end: -1"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-3); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase; -webkit-text-fill-color: var(--ink-3); caret-color: var(--ink-3)">Shell grid</div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; display: grid; row-gap: 3px; column-gap: 3px; color: var(--ink-3); font-size: 12px; -webkit-text-fill-color: var(--ink-3); caret-color: var(--ink-3)"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 6px; padding-right: 8px; padding-bottom: 6px; padding-left: 8px; border-top-color: var(--hair-2); border-top-style: dashed; border-top-width: 1px; border-right-color: var(--hair-2); border-right-style: dashed; border-right-width: 1px; border-bottom-color: var(--hair-2); border-bottom-style: dashed; border-bottom-width: 1px; border-left-color: var(--hair-2); border-left-style: dashed; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2); display: flex; justify-content: space-between"><span style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px">title bar · brand, agent tabs, run pill, window controls</span><span style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px">44px</span></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 6px; padding-right: 8px; padding-bottom: 6px; padding-left: 8px; border-top-color: var(--hair-2); border-top-style: dashed; border-top-width: 1px; border-right-color: var(--hair-2); border-right-style: dashed; border-right-width: 1px; border-bottom-color: var(--hair-2); border-bottom-style: dashed; border-bottom-width: 1px; border-left-color: var(--hair-2); border-left-style: dashed; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2); display: grid; grid-template-columns: 252px 804.984px; row-gap: 3px; column-gap: 3px"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 6px; padding-right: 8px; padding-bottom: 6px; padding-left: 8px; border-top-color: var(--hair-2); border-top-style: dashed; border-top-width: 1px; border-right-color: var(--hair-2); border-right-style: dashed; border-right-width: 1px; border-bottom-color: var(--hair-2); border-bottom-style: dashed; border-bottom-width: 1px; border-left-color: var(--hair-2); border-left-style: dashed; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2)">sidebar 252px<br style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px"><span style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-4); -webkit-text-fill-color: var(--ink-4); caret-color: var(--ink-4)">rail 54px compact</span></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 6px; padding-right: 8px; padding-bottom: 6px; padding-left: 8px; border-top-color: var(--hair-2); border-top-style: dashed; border-top-width: 1px; border-right-color: var(--hair-2); border-right-style: dashed; border-right-width: 1px; border-bottom-color: var(--hair-2); border-bottom-style: dashed; border-bottom-width: 1px; border-left-color: var(--hair-2); border-left-style: dashed; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2); display: grid; row-gap: 3px; column-gap: 3px"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 6px; padding-right: 8px; padding-bottom: 6px; padding-left: 8px; border-top-color: var(--hair-2); border-top-style: dashed; border-top-width: 1px; border-right-color: var(--hair-2); border-right-style: dashed; border-right-width: 1px; border-bottom-color: var(--hair-2); border-bottom-style: dashed; border-bottom-width: 1px; border-left-color: var(--hair-2); border-left-style: dashed; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2); min-height: 62px">editor / terminal / diff panes — split any direction</div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 6px; padding-right: 8px; padding-bottom: 6px; padding-left: 8px; border-top-color: var(--hair-2); border-top-style: dashed; border-top-width: 1px; border-right-color: var(--hair-2); border-right-style: dashed; border-right-width: 1px; border-bottom-color: var(--hair-2); border-bottom-style: dashed; border-bottom-width: 1px; border-left-color: var(--hair-2); border-left-style: dashed; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2)">tool window · Find · Commit graph · Branches · Local history · Cost · Requests</div></div></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 6px; padding-right: 8px; padding-bottom: 6px; padding-left: 8px; border-top-color: var(--hair-2); border-top-style: dashed; border-top-width: 1px; border-right-color: var(--hair-2); border-right-style: dashed; border-right-width: 1px; border-bottom-color: var(--hair-2); border-bottom-style: dashed; border-bottom-width: 1px; border-left-color: var(--hair-2); border-left-style: dashed; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2); display: flex; justify-content: space-between"><span style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px">status bar · branch, tokens, memory split, budgets — sheds items right-to-left as the window narrows</span><span style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px">24px</span></div></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-3); font-size: 13px; line-height: 22.1px; -webkit-text-fill-color: var(--ink-3); caret-color: var(--ink-3)">Three rows, <code style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 1px; padding-right: 5px; padding-bottom: 1px; padding-left: 5px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2); border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; color: var(--ink-2); font-family: &quot;JetBrains Mono&quot;, ui-monospace, &quot;SF Mono&quot;, Menlo, monospace; font-size: 12px; line-height: 20.4px; -webkit-text-fill-color: var(--ink-2); caret-color: var(--ink-2)">minmax(0, 1fr)</code> columns so the shell can be narrower than its own header. The desktop chrome around it (drag, maximize, minimize to tray, close to a relaunch card) is part of the design, not a screenshot frame.</div></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 18px; padding-right: 18px; padding-bottom: 18px; padding-left: 18px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel); border-top-color: var(--hair); border-top-style: solid; border-top-width: 1px; border-right-color: var(--hair); border-right-style: solid; border-right-width: 1px; border-bottom-color: var(--hair); border-bottom-style: solid; border-bottom-width: 1px; border-left-color: var(--hair); border-left-style: solid; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom-right-radius: 12px; border-bottom-left-radius: 12px; display: flex; flex-direction: column; row-gap: 14px; column-gap: 14px; min-width: 0px"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-3); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase; -webkit-text-fill-color: var(--ink-3); caret-color: var(--ink-3)">Tool windows</div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; display: flex; align-items: center; row-gap: 8px; column-gap: 8px; flex-wrap: wrap"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; width: 15px; height: 15px; flex-grow: 0; flex-shrink: 0; flex-basis: auto; display: block; vertical-align: middle; color: var(--ink-3); -webkit-text-fill-color: var(--ink-3); fill: none; stroke: var(--ink-3); stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round; caret-color: var(--ink-3)"><path d="M7 5v10m0 4a2 2 0 100 .01M7 5a2 2 0 100 .01M17 9v6m0 4a2 2 0 100 .01M17 9a2 2 0 100-4h-3l2-2m0 4l-2-2" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px"></path></svg><span style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; font-size: 13px">Requests</span></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-3); font-size: 13px; line-height: 22.1px; -webkit-text-fill-color: var(--ink-3); caret-color: var(--ink-3)">Bottom-docked, one at a time, each with a scope selector (this agent · this project · everything). Registered in <code style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 1px; padding-right: 5px; padding-bottom: 1px; padding-left: 5px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel-2); border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; color: var(--ink-2); font-family: &quot;JetBrains Mono&quot;, ui-monospace, &quot;SF Mono&quot;, Menlo, monospace; font-size: 12px; line-height: 20.4px; -webkit-text-fill-color: var(--ink-2); caret-color: var(--ink-2)">window.TOOL_PANELS</code> — this list is read from the live registry.</div></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 18px; padding-right: 18px; padding-bottom: 18px; padding-left: 18px; background-image: none; background-position-x: 0%; background-position-y: 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; background-color: var(--panel); border-top-color: var(--hair); border-top-style: solid; border-top-width: 1px; border-right-color: var(--hair); border-right-style: solid; border-right-width: 1px; border-bottom-color: var(--hair); border-bottom-style: solid; border-bottom-width: 1px; border-left-color: var(--hair); border-left-style: solid; border-left-width: 1px; border-image-source: none; border-image-slice: 100%; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch; border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom-right-radius: 12px; border-bottom-left-radius: 12px; display: flex; flex-direction: column; row-gap: 14px; column-gap: 14px; min-width: 0px"><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-3); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase; -webkit-text-fill-color: var(--ink-3); caret-color: var(--ink-3)">Dev console</div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; display: flex; align-items: center; row-gap: 10px; column-gap: 10px; flex-wrap: wrap"><span class="o-chip" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; -webkit-text-fill-color: currentcolor">Perf</span><span class="o-chip" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; -webkit-text-fill-color: currentcolor">Agents</span><span class="o-chip" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; -webkit-text-fill-color: currentcolor">Projects</span><span class="o-chip" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; -webkit-text-fill-color: currentcolor">Resources</span><span class="o-chip" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; -webkit-text-fill-color: currentcolor">Tree</span><span class="o-chip" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; -webkit-text-fill-color: currentcolor">Emits</span><span class="o-chip" style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; -webkit-text-fill-color: currentcolor">Budgets</span></div><div style="box-sizing: border-box; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; color: var(--ink-3); font-size: 13px; line-height: 22.1px; -webkit-text-fill-color: var(--ink-3); caret-color: var(--ink-3)">Right-anchored popover for the numbers a developer wants and a user does not: invoke latency, process tree with per-child RSS, emit telemetry, token budgets.</div></div></div></section>
+
+<section data-testid="tray-menu" style="padding-top: 58px">
+<div style="font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase; color: var(--ink-3)">09 · Tray</div>
+<h2 style="margin: 9px 0 0; font-size: 28px; font-weight: 600; letter-spacing: -0.56px">Tray menu</h2>
+<div class="tr-note"><span class="tr-tag">built on Windows · Linux and macOS not built</span><span>The window is hidden and agents are working. Answers two things: does anything need me, and how do I get back to it. Linux and macOS still have only Show and Quit. ADE decisions 0004 to 0006, plan in its docs/plans/tray-menu.md.</span></div>
+
+<div class="tr-sec">Clicking the Orrery icon</div>
+<p class="tr-sub">Left or right click opens the same menu (right click only on Linux). What needs you comes first, then what runs, then the actions. Esc or a click outside closes it.</p>
+<div class="tr-hero">
+  <div class="tr-scene" data-testid="tray-main">
+    <div class="o-menu tr-menu">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>1 running · 2 need you</span></div></div>
+      <hr class="o-menu__sep">
+      <div class="tr-scroll"><div class="o-menu__label">Needs you</div>
+      <div class="tr-row" data-active><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">stripe-retry <i>wants permission</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">jwt-refresh <i>is waiting on a decision</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="o-menu__label">Agents</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">checkout-tests</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit and stop 3 sessions</button>
+    </div>
+    <div class="tr-bar"><orr-icon name="chevron-up"></orr-icon><span class="tr-ic on"><orr-logo plate size="16"></orr-logo><b></b></span><orr-icon name="globe"></orr-icon><span>14:32</span></div>
+  </div>
+  <table class="tr-table" data-testid="tray-actions">
+    <tr><th>Row</th><th>What a click does</th></tr>
+    <tr><td>A session that needs you</td><td>Opens the window on that conversation, at the question. Oldest first. Same wording as Needs you.</td></tr>
+    <tr><td>An agent</td><td>Opens the window on that conversation. Every running agent; with fewer than 5, the last run up to 5.</td></tr>
+    <tr><td>Pause, Resume or Start icon</td><td>The pane header's run button, in the primary colour. Pause stops its process; Resume starts it again on its session; Start if it never ran; none for a finished agent. The panel stays open and the row updates. A harness session has none: it belongs to its node. Clicking the row opens it.</td></tr>
+    <tr><td>Show Orrery</td><td>Brings the window back as it was left.</td></tr>
+    <tr><td>New agent</td><td>Opens the window on the new agent dialog.</td></tr>
+    <tr><td>New repository</td><td>Opens the window on the add project dialog.</td></tr>
+    <tr><td>Mute notifications</td><td>Flips the existing OS notifications setting: no sounds or toasts, with a check while on. The icon's dot still shows, so nothing is lost.</td></tr>
+    <tr><td>Update Orrery</td><td>Only when an update is available, with its version on the right. Opens the window and starts the existing banner flow. Hidden once declined.</td></tr>
+    <tr><td>Quit</td><td>Stops every session and leaves. The label names the cost when something runs, instead of a dialog.</td></tr>
+  </table>
+</div>
+
+<div class="tr-sec">States</div>
+<p class="tr-sub">A section with nothing in it is gone, not empty. Agents shows every running agent, and with fewer than 5, the last run up to 5. Needs you and Agents scroll together.</p>
+<div class="tr-grid" data-testid="tray-states">
+  <div class="tr-card"><b>Nothing running</b>
+    <div class="o-menu tr-menu">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>Nothing running</span></div></div>
+      <hr class="o-menu__sep">
+      <div class="tr-scroll"><div class="o-menu__label">Agents</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--idle"></span></span><span class="tr-name">checkout-tests</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Resume agent" aria-label="Resume agent"><orr-icon name="play" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--idle"></span></span><span class="tr-name">a11y-audit</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Resume agent" aria-label="Resume agent"><orr-icon name="play" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--idle"></span></span><span class="tr-name">tf-modules</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Resume agent" aria-label="Resume agent"><orr-icon name="play" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">login-flow</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">docs-sweep</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">billing-export</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit Orrery</button>
+    </div>
+    <p>The last 5 run stay here, each with Resume, so the tray is still a way back in. Quit has nothing to warn about, so it reads plainly.</p></div>
+  <div class="tr-card"><b>Many sessions, muted</b>
+    <div class="o-menu tr-menu">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>3 running · 6 need you</span></div></div>
+      <hr class="o-menu__sep">
+      <div class="tr-scroll"><div class="o-menu__label">Needs you</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">stripe-retry <i>wants permission</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">reconcile-refactor-with-a-long-name <i>is waiting on a decision</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">checkout-tests <i>is ready for review</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="o-menu__label">Agents</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">idempotency-keys</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">a11y-audit</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">tf-modules</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item" role="menuitemcheckbox" aria-checked="true"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit and stop 9 sessions</button>
+    </div>
+    <p>Every running agent is listed, and this part scrolls past 252 px while the header and actions stay. A long name truncates; the reason is cut with it, and the window shows it whole.</p></div>
+  <div class="tr-card"><b>Update available</b>
+    <div class="o-menu tr-menu">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>1 running</span></div></div>
+      <hr class="o-menu__sep">
+      <div class="tr-scroll"><div class="o-menu__label">Agents</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">checkout-tests</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <button type="button" class="o-menu__item o-fill-shader tr-update"><orr-icon name="download"></orr-icon>Update Orrery<span class="o-menu__key">v0.27.1</span></button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit and stop 1 session</button>
+    </div>
+    <p>The row and its version exist only while an update is available. It sits with the actions, not at the top, so the shader fill is what draws the eye without outranking a session that needs you. Same fill as Join the waitlist, without its drift: the Motion spec has no decorative loops.</p></div>
+  <div class="tr-card"><b>Starting up</b>
+    <div class="o-menu tr-menu">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>Starting…</span></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item" aria-disabled="true"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item" aria-disabled="true"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit Orrery</button>
+    </div>
+    <p>Sessions are not known yet, so it claims nothing. New agent and New repository wait for the app.</p></div>
+  <div class="tr-card"><b>Sessions can't be read</b>
+    <div class="o-menu tr-menu">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>Open Orrery to see your sessions</span></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit and stop all sessions</button>
+    </div>
+    <p>Never says "Nothing running" when it does not know. The exact count is gone, so Quit stays honest without one.</p></div>
+  <div class="tr-card"><b>The icon</b>
+    <div class="tr-strip"><span class="tr-ic"><orr-logo plate size="16"></orr-logo></span><span class="tr-tip">Orrery · 3 running</span></div>
+    <div class="tr-strip"><span class="tr-ic"><orr-logo plate size="16"></orr-logo><b></b></span><span class="tr-tip">Orrery · 1 running · 2 need you</span></div>
+    <p>One signal: a dot when something needs you, and it stays while muted. Running alone adds no dot, and the count lives in the tooltip. The dot reads without colour, and on a one-colour Mac menu bar.</p></div>
+</div>
+
+<div class="tr-sec">Opening animation</div>
+<p class="tr-sub">Over 520 ms the panel glides 16 px away from the bar and grows from 97% to full size, anchored at the corner nearest the icon, while it fades in on its own gentle ease over the first 340 ms. The curve is <code>cubic-bezier(0.3,0,0.1,1)</code>: it starts from rest, so nothing jumps, and takes its time to settle. Closing is a 120 ms fade.</p>
+<div class="tr-grid" data-testid="tray-animation">
+  <div class="tr-card"><b>Windows</b>
+    <div class="tr-anim tr-anim--up"><div class="o-menu tr-menu tr-panel">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>1 running · 2 need you</span></div></div>
+      <hr class="o-menu__sep">
+      <div class="tr-scroll"><div class="o-menu__label">Needs you</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">stripe-retry <i>wants permission</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">jwt-refresh <i>is waiting on a decision</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="o-menu__label">Agents</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">checkout-tests</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit and stop 3 sessions</button>
+    </div><div class="tr-bar"><orr-icon name="chevron-up"></orr-icon><span class="tr-ic tr-hit"><orr-logo plate size="16"></orr-logo><b></b></span><orr-icon name="globe"></orr-icon><span>14:32</span></div></div>
+    <p>Rises from the taskbar, next to the icon. We draw the animation.</p></div>
+  <div class="tr-card"><b>macOS</b>
+    <div class="tr-anim tr-anim--down"><div class="tr-bar tr-bar--top"><span class="tr-ic tr-hit tr-ic--mono"><orr-logo plate size="16"></orr-logo><b></b></span><span>Fri 14:32</span></div><div class="o-menu tr-menu tr-panel">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>1 running · 2 need you</span></div></div>
+      <hr class="o-menu__sep">
+      <div class="tr-scroll"><div class="o-menu__label">Needs you</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">stripe-retry <i>wants permission</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">jwt-refresh <i>is waiting on a decision</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="o-menu__label">Agents</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">checkout-tests</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit and stop 3 sessions</button>
+    </div></div>
+    <p>Drops from the menu bar, with the one-colour icon. Same panel and timing.</p></div>
+  <div class="tr-card"><b>Linux</b>
+    <div class="tr-anim tr-anim--up tr-anim--cut"><div class="tr-win tr-panel">
+      <div class="hdr">1 running · 2 need you</div><hr>
+      <div class="hdr">Needs you</div>
+      <div><span class="tr-osdot" style="background:#d9a441"></span>stripe-retry wants permission</div>
+      <div><span class="tr-osdot" style="background:#d9a441"></span>jwt-refresh is waiting on a decision</div>
+      <div class="hdr">Running</div>
+      <div><span class="tr-osdot" style="background:#57c98a"></span>checkout-tests</div><hr>
+      <div><orr-icon name="monitor"></orr-icon>Show Orrery</div>
+      <div><orr-icon name="plus"></orr-icon>New agent</div>
+      <div><orr-icon name="git"></orr-icon>New repository</div>
+      <div><orr-icon name="bell"></orr-icon>Mute notifications</div><hr>
+      <div><orr-icon name="x-circle"></orr-icon>Quit and stop 3 sessions</div>
+    </div><div class="tr-bar"><span class="tr-ic tr-hit"><orr-logo plate size="16"></orr-logo><b></b></span><span>14:32</span></div></div>
+    <p>A native menu, so the desktop decides how it opens. Drawn here with none. We can't animate it.</p></div>
+  <div class="tr-card"><b>Windows, 4× slower</b>
+    <div class="tr-anim tr-anim--up tr-anim--slow"><div class="o-menu tr-menu tr-panel">
+      <div class="tr-head"><orr-logo plate size="28"></orr-logo><div><strong>Orrery</strong><span>1 running · 2 need you</span></div></div>
+      <hr class="o-menu__sep">
+      <div class="tr-scroll"><div class="o-menu__label">Needs you</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">stripe-retry <i>wants permission</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--waiting"></span></span><span class="tr-name">jwt-refresh <i>is waiting on a decision</i></span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div>
+      <div class="o-menu__label">Agents</div>
+      <div class="tr-row"><button type="button" class="o-menu__item"><span class="tr-slot"><span class="o-dot o-dot--running"></span></span><span class="tr-name">checkout-tests</span></button><button type="button" class="o-btn o-btn--default tr-run" title="Pause agent" aria-label="Pause agent"><orr-icon name="pause" size="14"></orr-icon></button></div></div>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="monitor"></orr-icon>Show Orrery</button>
+      <button type="button" class="o-menu__item"><orr-icon name="plus"></orr-icon>New agent</button>
+      <button type="button" class="o-menu__item"><orr-icon name="git"></orr-icon>New repository</button>
+      <button type="button" class="o-menu__item"><orr-icon name="bell"></orr-icon>Mute notifications</button>
+      <hr class="o-menu__sep">
+      <button type="button" class="o-menu__item"><orr-icon name="x-circle"></orr-icon>Quit and stop 3 sessions</button>
+    </div><div class="tr-bar"><orr-icon name="chevron-up"></orr-icon><span class="tr-ic tr-hit"><orr-logo plate size="16"></orr-logo><b></b></span><orr-icon name="globe"></orr-icon><span>14:32</span></div></div>
+    <p>To see the movement. The real one is the card above.</p></div>
+  <div class="tr-card" style="grid-column:span 2"><b>Frame by frame</b>
+    <div class="tr-frames"><div class="tr-frame"><div class="tr-frame-win"><div class="tr-frame-panel" style="opacity:0.00;transform:translateY(16px) scale(0.97)"></div></div><span>0 ms · 16 px</span></div><div class="tr-frame"><div class="tr-frame-win"><div class="tr-frame-panel" style="opacity:0.18;transform:translateY(11.9px) scale(0.978)"></div></div><span>100 ms · 11.9 px</span></div><div class="tr-frame"><div class="tr-frame-win"><div class="tr-frame-panel" style="opacity:0.65;transform:translateY(4.6px) scale(0.991)"></div></div><span>200 ms · 4.6 px</span></div><div class="tr-frame"><div class="tr-frame-win"><div class="tr-frame-panel" style="opacity:1.00;transform:translateY(1px) scale(0.998)"></div></div><span>340 ms · 1 px</span></div><div class="tr-frame"><div class="tr-frame-win"><div class="tr-frame-panel" style="opacity:1.00;transform:translateY(0px) scale(1)"></div></div><span>520 ms · 0 px</span></div></div>
+    <p>The dashed box is the transparent window. It appears once, at its final place, and never moves; only the panel inside it does. That is why this needs a transparent window, and why the window is a little larger than the panel, to leave room for the movement and the shadow.</p>
+    <p>With reduced motion, or motion off in the app, the panel appears in its final place with no movement.</p>
+    <p><b style="color:var(--ink-2);font-weight:600">Differs from the Motion spec,</b> which forbids fading from 0 so a throttled tab can't leave a pane invisible. Here the animation starts only once the window is showing, and the panel's resting state is fully visible.</p></div>
+</div>
+
+<div class="tr-sec">How it is built</div>
+<p class="tr-sub">Our own animation rules out a native menu: Tauri hands that menu to the OS and has no animation control. So it is a small Angular window on Windows and macOS. Linux stays native, because Tauri gets no tray clicks there.</p>
+<table class="tr-table tr-table--wide" data-testid="tray-platforms">
+  <tr><th>Platform</th><th>What opens</th><th>Animation</th><th>What it needs</th></tr>
+  <tr><td>Windows</td><td>Small Angular window</td><td>Ours</td><td>A transparent, frameless, always-on-top window placed from the icon's position, with no taskbar entry. Hides when it loses focus.</td></tr>
+  <tr><td>macOS</td><td>Small Angular window</td><td>Ours</td><td>The same window, plus Tauri's <code>macos-private-api</code> for transparency, which rules out the Mac App Store. Not yet tried on a Mac.</td></tr>
+  <tr><td>Linux</td><td>Native menu, right click only</td><td>The desktop's</td><td>Nothing extra. Tauri gets no tray click and no icon position, so a window can't be opened or placed from the icon.</td></tr>
+</table>
+<div class="tr-cols" style="margin-top:20px">
+  <div class="tr-card"><b>The small window</b>
+    <ul class="tr-list">
+      <li>Its own small page, not the ADE's shell, using the kouji-ui menu.</li>
+      <li>Created on the first click, then kept hidden and reused. Nothing runs if the tray is never opened.</li>
+      <li>The main window sends it the sessions, so an open menu stays up to date.</li>
+      <li>It gets its own narrow set of permissions.</li>
+    </ul></div>
+  <div class="tr-card"><b>What it costs</b>
+    <ul class="tr-list">
+      <li>One more webview in memory after the first click. Not measured yet.</li>
+      <li>The first open is slower than the later ones. Not measured yet.</li>
+      <li>Ours to build: keyboard, screen reader, placement on every monitor and DPI, and clicking the icon to close without reopening.</li>
+      <li>Two renderings of one menu to keep in step, because Linux is native.</li>
+    </ul></div>
+</div>
+
+<div class="tr-cols" style="margin-top:32px">
+  <div>
+    <div class="tr-sec" style="margin-top:0">Left out on purpose</div>
+    <ul class="tr-list">
+      <li><b>Allow and Deny.</b> A permission is answered where the whole command can be read, never from a truncated row.</li>
+      <li><b>Stop all.</b> Easy to misclick and hard to undo. Pause per row, or Quit.</li>
+      <li><b>Settings, search, model, cost, modes.</b> Each is one click further, in the window.</li>
+      <li><b>Keyboard hints.</b> Ctrl+K and friends only work inside the window.</li>
+    </ul>
+  </div>
+  <div>
+    <div class="tr-sec" style="margin-top:0">Limits</div>
+    <ul class="tr-list">
+      <li><b>One more click to come back.</b> Left click shows the window today; it would open the menu, with Show Orrery in it.</li>
+      <li><b>On Windows it matters only after Hide to tray.</b> The close button quits there.</li>
+      <li><b>Same name in two projects.</b> Add the project to those rows only: <i style="font-style:normal">login-fix · web</i>.</li>
+      <li><b>Long names.</b> The Linux menu grows to its longest row, so names are capped there.</li>
+      <li><b>Update row on Linux.</b> Native menus have no background colours or right-hand column, so it is a plain row reading <i style="font-style:normal">Update Orrery v0.27.1</i>.</li>
+      <li><b>Pause has no dialog.</b> A misclick stops work in progress; Resume starts it again on its session.</li>
+      <li><b>Linux.</b> Left click does nothing, and the menu can't show muted text, buttons in a row, or update while open.</li>
+      <li><b>Mac, full screen.</b> Opening over a full-screen app is untested and may need extra window work.</li>
+      <li><b>Mac App Store.</b> Transparency rules it out. Direct downloads are unaffected.</li>
+      <li><b>No colour.</b> The section names and the wording carry the meaning; the dots only repeat it.</li>
+    </ul>
+  </div>
+</div>
+</section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":829}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4410}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

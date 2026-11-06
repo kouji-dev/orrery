@@ -19,6 +19,8 @@ import { out } from "./helpers";
 import * as input from "./input";
 import * as sessions from "./sessions";
 
+export { stateClass } from "./chrome";
+
 /** Every element id, in the design's order. */
 export const ELEMENTS: readonly string[] = [
   // List 1 · chrome

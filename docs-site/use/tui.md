@@ -109,7 +109,7 @@ Something shown with a placement (by an extension, by the agent, or by your conf
 
 ### Limits of the mark
 
-- A terminal without images cannot show a vector in one row: the status line's mark is 4 x 4 braille dots. `thinking` does not visibly move there, and the status text and timer carry it. Image terminals show the pulse.
+- A terminal without images cannot show the logo in one row: the status line's mark is one round dot in the state's colour, growing and shrinking like a signal (`· • ● ◉ ● •`). `idle`, `done` and `error` hold `◉`. Image terminals show the logo's own pulse.
 - Colours are blended for the theme's own background, so a terminal with another background shows slightly different translucent pixels, and a faint fringe round the status mark on Sixel. Orrery does not ask the terminal for its background.
 - The banner's squares scale by a whole number: a cell size that is not a multiple leaves a small margin round the mark.
 - The fine frames add about 90 KB to what a host sends once at attach. An older host sends none: the banner uses coarser squares.

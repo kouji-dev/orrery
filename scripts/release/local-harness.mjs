@@ -1,7 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cargoVersion } from './bump-harness.mjs';
 
@@ -14,11 +16,16 @@ import { cargoVersion } from './bump-harness.mjs';
 //   pnpm release:harness:local --resume harness-vX.Y.Z   finish one that failed after its push
 //
 //   --no-tests   skip the test gate
-//   --parallel   build Windows and Linux at once (twice the load, about half the time)
-//   --jobs N     cargo jobs per build (default 6)
+//   --jobs N     cargo jobs per build (default 6); Windows and Linux build at once
 //
-// Order is what makes a failure cheap: the cheapest checks first, the tag pushed only once
-// every local build has passed, irreversible publishing last. A rerun skips what is done.
+// What depends on what (plan 19). A failure stops what depends on it, and what is already running
+// beside it finishes, because a rerun reuses it. Nothing is ever killed.
+//
+//   checkout -> tests, alone -> stamp -> draft
+//     -> dry runs -> Windows  |  Linux  |  Mac            nothing public yet
+//     -> upload, push main and the tag                    only once all of those passed
+//     -> crates.io  |  npm publish
+//     -> install test, publish, lists  |  npm visible -> ADE bump
 
 const REPO = 'kouji-dev/orrery-releases';
 const RUST_VERSION = '1.95.0';
@@ -28,13 +35,12 @@ const CACHE_CAP_GB = 60;
 
 /** Command line → options. Throws on anything it does not know, with the usage. */
 export function parseArgs(argv) {
-  const o = { kind: null, dryRun: false, resume: null, tests: true, parallel: false, jobs: 6 };
+  const o = { kind: null, dryRun: false, resume: null, tests: true, jobs: 6 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === 'release' || a === 'patch') o.kind = a;
     else if (a === '--dry-run') o.dryRun = true;
     else if (a === '--no-tests') o.tests = false;
-    else if (a === '--parallel') o.parallel = true;
     else if (a === '--resume') o.resume = argv[++i];
     else if (a === '--jobs') o.jobs = Number(argv[++i]);
     else throw new Error(`unknown argument "${a}"`);
@@ -75,9 +81,34 @@ ${commits}
 `;
 }
 
-/** What starts the Mac build of `tag` on Codemagic. */
-export function codemagicBuild(appId, tag) {
-  return { appId, workflowId: 'harness-mac', tag };
+/** What starts the Mac build of `ref` on Codemagic: `{ branch }` before the push, `{ tag }` after it. */
+export function codemagicBuild(appId, ref) {
+  return { appId, workflowId: 'harness-mac', ...ref };
+}
+
+/** The private branch the Mac builds from before anything is public. codemagic.yaml reads the tag from its name. */
+export const candidateBranch = (tag) => `release/${tag}`;
+
+/**
+ * Runs `[name, fn]` tasks side by side. A failure is named at once and stops nothing beside it:
+ * they finish, a rerun reuses them, and the caller goes no further. Rejects naming every failure.
+ */
+export async function together(tasks, onFail) {
+  const results = await Promise.allSettled(
+    tasks.map(([name, fn]) =>
+      fn().catch((e) => {
+        onFail(name, e);
+        throw e;
+      }),
+    ),
+  );
+  const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason.message);
+  if (failed.length) throw new Error(failed.join('; '));
+}
+
+/** Each line of `stream` to `write`, labelled, so side-by-side output can be told apart in one log. */
+export function labelled(stream, label, write) {
+  createInterface({ input: stream, crlfDelay: Infinity }).on('line', (line) => write(`[${label}] ${line}`));
 }
 
 /** The profile a release builds with: the same as the Mac job's on GitHub. */
@@ -115,7 +146,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     o = parseArgs(process.argv.slice(2));
   } catch (e) {
-    console.error(`${e.message}\nusage: local-harness.mjs release|patch | --dry-run | --resume harness-vX.Y.Z [--no-tests] [--parallel] [--jobs N]`);
+    console.error(`${e.message}\nusage: local-harness.mjs release|patch | --dry-run | --resume harness-vX.Y.Z [--no-tests] [--jobs N]`);
     process.exit(2);
   }
 
@@ -129,6 +160,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   for (const d of [BUILD, DIST, STATE]) mkdirSync(d, { recursive: true });
 
   const timings = [];
+  const began = Date.now();
+  const clock = (ms = Date.now()) => new Date(ms).toTimeString().slice(0, 8);
+  const lane = new AsyncLocalStorage();
   const say = (text) => console.log(`\n=== ${text}`);
   const baseEnv = { ...process.env, CARGO_TARGET_DIR: TARGET_DIR, RUSTUP_TOOLCHAIN: RUST_VERSION, CARGO_BUILD_JOBS: String(o.jobs) };
   // The tests set their own home; a value from this shell would take it from them.
@@ -138,12 +172,18 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   /** Run a command to the end, its output on the console. Rejects with the command named. */
   const run = (cmd, args, { cwd = WORKTREE, env = {}, input } = {}) =>
     new Promise((ok, fail) => {
+      const label = lane.getStore();
+      const output = label ? 'pipe' : 'inherit';
       const child = spawn(cmd, args, {
         cwd,
         env: { ...baseEnv, ...env },
-        stdio: [input ? 'pipe' : 'ignore', 'inherit', 'inherit'],
+        stdio: [input ? 'pipe' : 'ignore', output, output],
         shell: cmd === 'pnpm', // a .cmd on Windows
       });
+      if (label) {
+        labelled(child.stdout, label, console.log);
+        labelled(child.stderr, label, console.error);
+      }
       if (input) input(child.stdin);
       child.on('error', fail);
       child.on('close', (code) => (code === 0 ? ok() : fail(new Error(`${cmd} ${args.join(' ')} exited with ${code}`))));
@@ -157,13 +197,19 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     }
   };
   const step = async (name, fn) => {
-    say(name);
     const start = Date.now();
+    say(`${name} (${clock(start)})`);
     await fn();
     const m = (Date.now() - start) / 60000;
-    timings.push([name, m]);
-    console.log(`--- ${name}: ${m.toFixed(1)} min`);
+    timings.push([name, m, start]);
+    console.log(`--- ${name}: ${m.toFixed(1)} min (${clock()})`);
   };
+  /** `together`, each task's commands labelled with its name. */
+  const side = (tasks) =>
+    together(
+      Object.entries(tasks).map(([name, fn]) => [name, () => lane.run(name, fn)]),
+      (name, e) => console.error(`\nFAILED in ${name}: ${e.message}\nWhat is running beside it finishes; nothing after it starts.`),
+    );
   const wsl = (args, opts = {}) =>
     run('wsl.exe', ['-d', 'Ubuntu', '--exec', 'bash', '-c', 'exec bash "$HOME/orrery-build/src/scripts/release/local-linux.sh" "$@"', '_', ...args], { cwd: REPO_DIR, ...opts });
   /** The tree at HEAD into WSL's one fixed source folder. LF, whatever this checkout uses. */
@@ -279,18 +325,18 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     if (o.kind) tag = `harness-v${version}`;
     if (o.resume && tag !== `harness-v${version}`) throw new Error(`${tag} holds orrery-cli ${version}`);
 
-    if (!o.resume) {
-      await step('npm and crates dry runs', async () => {
+    const dryRuns = () =>
+      step('npm and crates dry runs', async () => {
         const lock = readFileSync(join(WORKTREE, 'Cargo.lock'), 'utf8');
         const wanted = /name = "wasm-bindgen"\r?\nversion = "([^"]+)"/.exec(lock)?.[1];
         if (!tryOut('wasm-bindgen', ['--version'])?.includes(wanted)) await run('cargo', ['install', '--locked', 'wasm-bindgen-cli', '--version', wanted]);
         await run(process.execPath, ['scripts/release/publish-crates.mjs', '--dry-run']);
         await run(process.execPath, ['scripts/release/publish-npm.mjs', '--dry-run']);
       });
-    }
 
     const outWindows = join(DIST, 'windows');
     const outLinux = join(DIST, 'linux');
+    const outMac = join(DIST, 'mac');
     const done = (dir) => existsSync(join(dir, '.done')) && readFileSync(join(dir, '.done'), 'utf8') === tree;
     const buildWindows = async () => {
       if (done(outWindows)) return console.log('Windows: already built from this commit');
@@ -309,46 +355,40 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       await wsl(['build', version, epoch, String(o.jobs), toWslPath(outLinux)]);
       writeFileSync(join(outLinux, '.done'), tree);
     };
-    if (o.parallel) {
-      await step('build Windows and Linux, at once', () => Promise.all([buildWindows(), buildLinux()]));
-    } else {
-      await step('build Windows', buildWindows);
-      await step('build Linux, both targets', buildLinux);
+    // The Mac builds from a commit no public ref holds, and uploads into a draft: neither shows.
+    let draft = null;
+    if (!o.dryRun) {
+      await step('open the draft', async () => {
+        draft = tryOut('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'isDraft', '--jq', '.isDraft'], REPO_DIR);
+        if (draft === 'false') console.log(`${tag} is already published: skipping to what is left`);
+        else if (draft === null || !o.resume) {
+          // A rerun's draft gets the notes again: a fix since the last run is one more commit.
+          const prev = tryOut('git', ['describe', '--tags', '--abbrev=0', '--match', 'harness-v*', `${tag}^`]);
+          const commits = out('git', ['log', '-n', '200', '--no-merges', '--format=- %s', prev ? `${prev}..${tag}` : tag, '--', 'harness']);
+          const notes = join(STATE, `${tag}-notes.md`);
+          writeFileSync(notes, releaseNotes(tag, commits));
+          if (draft === null) await run('gh', ['release', 'create', tag, '--repo', REPO, '--draft', '--target', 'main', '--latest=false', '--title', `Orrery harness v${version}`, '--notes-file', notes]);
+          else await run('gh', ['release', 'edit', tag, '--repo', REPO, '--notes-file', notes]);
+        }
+        if (!pushed) await run('git', ['push', '-q', '--force', 'origin', `${sha}:refs/heads/${candidateBranch(tag)}`]);
+      });
     }
 
-    if (o.dryRun) {
-      summary('Dry run passed: nothing was stamped, pushed or published.');
-      process.exit(0);
-    }
-
-    // ---- public from here: every step can be run again ----
-    await step('open the draft, push, upload', async () => {
-      const state = tryOut('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'isDraft', '--jq', '.isDraft'], REPO_DIR);
-      if (state === null) {
-        const prev = tryOut('git', ['describe', '--tags', '--abbrev=0', '--match', 'harness-v*', `${tag}^`]);
-        const commits = out('git', ['log', '-n', '200', '--no-merges', '--format=- %s', prev ? `${prev}..${tag}` : tag, '--', 'harness']);
-        const notes = join(STATE, `${tag}-notes.md`);
-        writeFileSync(notes, releaseNotes(tag, commits));
-        await run('gh', ['release', 'create', tag, '--repo', REPO, '--draft', '--target', 'main', '--latest=false', '--title', `Orrery harness v${version}`, '--notes-file', notes]);
-      } else if (state !== 'true') {
-        console.log(`${tag} is already published: skipping to what is left`);
-      }
-      if (!pushed) {
-        await run('git', ['push', '--atomic', 'origin', `${sha}:refs/heads/main`, `refs/tags/${tag}`]);
-        pushed = true;
-      }
-      const files = [outWindows, outLinux].flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.zip') || f.endsWith('.tar.gz')).map((f) => join(d, f)));
-      if (state !== 'false') await run('gh', ['release', 'upload', tag, ...files, '--repo', REPO, '--clobber']);
-    });
-
-    await step('the Mac build', async () => {
+    const buildMac = async () => {
       const assets = out('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'assets', '--jq', '.assets[].name'], REPO_DIR);
-      if (assets.includes(`-${MAC}.tar.gz`)) return console.log('Mac is already in the draft');
+      // Keyed by tree: after a fix, a Mac build from before it must not ship.
+      if (assets.includes(`-${MAC}.tar.gz`) && (o.resume || done(outMac))) return console.log('Mac is already in the draft');
+      const again = o.resume ? `--resume ${tag}` : 'run the same command again';
+      const ref = o.resume ? { tag } : { branch: candidateBranch(tag) };
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const finished = () => {
+        mkdirSync(outMac, { recursive: true });
+        writeFileSync(join(outMac, '.done'), tree);
+      };
       if (secrets.CODEMAGIC_API_TOKEN && secrets.CODEMAGIC_HARNESS_APP_ID) {
         const api = (path, init) => fetch(`https://api.codemagic.io${path}`, { ...init, headers: { 'x-auth-token': secrets.CODEMAGIC_API_TOKEN, 'Content-Type': 'application/json' } });
-        const started = await api('/builds', { method: 'POST', body: JSON.stringify(codemagicBuild(secrets.CODEMAGIC_HARNESS_APP_ID, tag)) });
-        if (!started.ok) throw new Error(`Codemagic answered ${started.status} when asked to build ${tag}: check CODEMAGIC_API_TOKEN and CODEMAGIC_HARNESS_APP_ID, then --resume ${tag}`);
+        const started = await api('/builds', { method: 'POST', body: JSON.stringify(codemagicBuild(secrets.CODEMAGIC_HARNESS_APP_ID, ref)) });
+        if (!started.ok) throw new Error(`Codemagic answered ${started.status} when asked to build ${tag}: check CODEMAGIC_API_TOKEN and CODEMAGIC_HARNESS_APP_ID, then ${again}`);
         const { buildId } = await started.json();
         const url = `https://codemagic.io/app/${secrets.CODEMAGIC_HARNESS_APP_ID}/build/${buildId}`;
         console.log(`Mac is building: ${url}`);
@@ -357,37 +397,68 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           // A failed poll is not a failed build: ask again.
           const r = await api(`/builds/${buildId}`).catch(() => null);
           const status = r?.ok ? (await r.json()).build?.status : null;
-          if (status === 'finished') return;
-          if (['failed', 'canceled', 'timeout', 'skipped'].includes(status)) throw new Error(`the Mac build ${status}: ${url}. Fix it, then --resume ${tag}`);
+          if (status === 'finished') return finished();
+          if (['failed', 'canceled', 'timeout', 'skipped'].includes(status)) throw new Error(`the Mac build ${status}: ${url}. Fix it, then ${again}`);
         }
-        throw new Error(`the Mac build has not finished after an hour: ${url}. When it has, --resume ${tag}`);
+        throw new Error(`the Mac build has not finished after an hour: ${url}. When it has, ${again}`);
       }
-      await run('gh', ['workflow', 'run', 'harness-release-mac.yml', '--repo', 'kouji-dev/orrery', '--ref', tag, '-f', `tag=${tag}`], { cwd: REPO_DIR });
+      const gitRef = ref.tag ?? ref.branch;
+      await run('gh', ['workflow', 'run', 'harness-release-mac.yml', '--repo', 'kouji-dev/orrery', '--ref', gitRef, '-f', `tag=${tag}`], { cwd: REPO_DIR });
       let id = '';
       for (let i = 0; i < 30 && !id; i++) {
-        id = out('gh', ['run', 'list', '--repo', 'kouji-dev/orrery', '--workflow', 'harness-release-mac.yml', '--branch', tag, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // ""'], REPO_DIR);
+        id = out('gh', ['run', 'list', '--repo', 'kouji-dev/orrery', '--workflow', 'harness-release-mac.yml', '--branch', gitRef, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // ""'], REPO_DIR);
         if (!id) await new Promise((r) => setTimeout(r, 5000));
       }
-      if (!id) throw new Error(`no Mac run started for ${tag}: gh workflow run harness-release-mac.yml -f tag=${tag}, then --resume ${tag}`);
+      if (!id) throw new Error(`no Mac run started for ${tag}: gh workflow run harness-release-mac.yml --ref ${gitRef} -f tag=${tag}, then ${again}`);
       await run('gh', ['run', 'watch', id, '--repo', 'kouji-dev/orrery', '--exit-status', '--interval', '30'], { cwd: REPO_DIR }).catch(() => {
-        throw new Error(`the Mac build failed: gh run view ${id} --repo kouji-dev/orrery --log-failed. Fix it or rerun it, then --resume ${tag}`);
+        throw new Error(`the Mac build failed: gh run view ${id} --repo kouji-dev/orrery --log-failed. Fix it or rerun it, then ${again}`);
       });
+      finished();
+    };
+
+    // Dry runs and Windows share a build folder, so they go one after the other.
+    await side({
+      windows: async () => {
+        if (!o.resume) await dryRuns();
+        await step('build Windows', buildWindows);
+      },
+      linux: () => step('build Linux, both targets', buildLinux),
+      ...(o.dryRun ? {} : { mac: () => step('the Mac build', buildMac) }),
     });
 
-    await step('crates.io', () => run(process.execPath, ['scripts/release/publish-crates.mjs'], { env: { CARGO_REGISTRY_TOKEN: secrets.CARGO_REGISTRY_TOKEN } }));
+    if (o.dryRun) {
+      summary('Dry run passed: nothing was stamped, pushed or published.');
+      process.exit(0);
+    }
 
-    await step('npm', async () => {
-      // As setup-node does it: a config file naming the variable, never the token.
+    // ---- public from here: every step can be run again ----
+    await step('upload, push', async () => {
+      const files = [outWindows, outLinux].flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.zip') || f.endsWith('.tar.gz')).map((f) => join(d, f)));
+      if (draft !== 'false') await run('gh', ['release', 'upload', tag, ...files, '--repo', REPO, '--clobber']);
+      if (!pushed) {
+        await run('git', ['push', '--atomic', 'origin', `${sha}:refs/heads/main`, `refs/tags/${tag}`]);
+        pushed = true;
+        tryOut('git', ['push', '-q', 'origin', '--delete', candidateBranch(tag)], REPO_DIR);
+      }
+    });
+
+    // As setup-node does it: a config file naming the variable, never the token.
+    const npm = async (...args) => {
       const rc = join(mkdtempSync(join(tmpdir(), 'orrery-npm-')), 'npmrc');
       writeFileSync(rc, '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n');
-      const env = { NODE_AUTH_TOKEN: secrets.NODE_AUTH_TOKEN, NPM_CONFIG_USERCONFIG: rc };
-      await run(process.execPath, ['scripts/release/publish-npm.mjs'], { env });
-      await run(process.execPath, ['scripts/release/publish-npm.mjs', '--verify', '--wait', '600'], { env });
-      rmSync(dirname(rc), { recursive: true, force: true });
+      try {
+        await run(process.execPath, ['scripts/release/publish-npm.mjs', ...args], { env: { NODE_AUTH_TOKEN: secrets.NODE_AUTH_TOKEN, NPM_CONFIG_USERCONFIG: rc } });
+      } finally {
+        rmSync(dirname(rc), { recursive: true, force: true });
+      }
+    };
+    await side({
+      crates: () => step('crates.io', () => run(process.execPath, ['scripts/release/publish-crates.mjs'], { env: { CARGO_REGISTRY_TOKEN: secrets.CARGO_REGISTRY_TOKEN } })),
+      npm: () => step('npm', () => npm()),
     });
 
     const all = join(DIST, 'all');
-    await step('checksums, install test, publish the release', async () => {
+    const publishRelease = async () => {
       rmSync(all, { recursive: true, force: true });
       mkdirSync(all, { recursive: true });
       for (const d of [outWindows, outLinux]) for (const f of readdirSync(d)) if (f.endsWith('.zip') || f.endsWith('.tar.gz')) copyFileSync(join(d, f), join(all, f));
@@ -397,9 +468,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       await wsl(['install-test', toWslPath(all), tag]);
       await run('gh', ['release', 'upload', tag, join(all, 'SHA256SUMS'), join(all, 'harness-latest.json'), '--repo', REPO, '--clobber'], { cwd: REPO_DIR });
       await run('gh', ['release', 'edit', tag, '--repo', REPO, '--draft=false', '--latest=false'], { cwd: REPO_DIR });
-    });
+    };
 
-    await step('harness-latest.json and the extensions list', async () => {
+    const publishLists = async () => {
       const clone = mkdtempSync(join(tmpdir(), 'orrery-releases-'));
       const inClone = (...args) => run('git', ['-c', 'user.name=orrery-release', '-c', 'user.email=orrery-release@users.noreply.github.com', ...args], { cwd: clone });
       const changed = () => tryOut('git', ['diff', '--cached', '--quiet'], clone) === null;
@@ -418,9 +489,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         await inClone('push', '-q');
       }
       rmSync(clone, { recursive: true, force: true });
-    });
+    };
 
-    await step('open the ADE bump', async () => {
+    const openAdeBump = async () => {
       const branch = `chore/getorrery-${version}`;
       if (tryOut('git', ['ls-remote', '--exit-code', '--heads', 'https://github.com/kouji-dev/orrery-ade.git', branch], REPO_DIR)) return console.log(`${branch} already exists`);
       const clone = mkdtempSync(join(tmpdir(), 'orrery-ade-'));
@@ -434,6 +505,18 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       await git('push', '-q', '-u', 'origin', branch);
       await run('gh', ['pr', 'create', '--repo', 'kouji-dev/orrery-ade', '--head', branch, '--title', `chore: @getorrery/* ${version}`, '--body', `Opened by the local harness release ${tag}: every @getorrery/* range moves to ^${version}, with the lockfile.`], { cwd: clone });
       rmSync(clone, { recursive: true, force: true });
+    };
+
+    // The binaries need nothing from npm, whose wait can be long; only the ADE's lockfile does.
+    await side({
+      release: async () => {
+        await step('checksums, install test, publish the release', publishRelease);
+        await step('harness-latest.json and the extensions list', publishLists);
+      },
+      'npm visible': async () => {
+        await step('npm visible', () => npm('--verify', '--wait', '1800'));
+        await step('open the ADE bump', openAdeBump);
+      },
     });
 
     // The checkout this ran from follows, so the next release starts from the release commit.
@@ -447,16 +530,16 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       console.error(`The tag is public. Run again to finish it: pnpm release:harness:local --resume ${tag}`);
     } else {
       if (tag && tryOut('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`], REPO_DIR)) tryOut('git', ['tag', '-d', tag], REPO_DIR);
-      console.error('Nothing is public. Fix it and run the same command again: finished builds are reused.');
+      if (tag && !o.dryRun) tryOut('git', ['push', '-q', 'origin', '--delete', candidateBranch(tag)], REPO_DIR);
+      console.error('Nothing is public. Fix it and run the same command again: finished builds are reused, and its draft stays until then.');
     }
     summary('Stopped.');
     process.exit(1);
   }
 
   function summary(line) {
-    const total = timings.reduce((n, [, m]) => n + m, 0);
     console.log(`\n=== ${line}`);
-    for (const [name, m] of timings) console.log(`${m.toFixed(1).padStart(7)} min  ${name}`);
-    console.log(`${total.toFixed(1).padStart(7)} min  total`);
+    for (const [name, m, start] of timings) console.log(`${clock(start)}  ${m.toFixed(1).padStart(7)} min  ${name}`);
+    console.log(`${clock()}  ${((Date.now() - began) / 60000).toFixed(1).padStart(7)} min  total, start to end`);
   }
 }

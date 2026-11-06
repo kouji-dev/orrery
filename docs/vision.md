@@ -103,6 +103,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0031](decisions/0031-billed-by-agent-time.md) | Cloud is billed by agent time, by the minute, on top of a small plan (Free, Pro with included hours); budgets on by default; own computers free; dedicated machines monthly (amends 0005 §2) | accepted; prices proposed |
 | [0032](decisions/0032-sdks-on-npm-and-crates-io.md) | The SDKs are published with every harness release: eight TypeScript packages as `@getorrery/*` on npm, 14 `orrery-*` crates on crates.io, one version; the ADE depends on them instead of a copy (amends 0027 §3) | accepted |
 | [0033](decisions/0033-ci-tests-run-on-main.md) | The `test` workflow runs on a push to `main` and by hand, not on pull requests; a pull request is checked locally (amends 0027 §2) | accepted |
+| [0034](decisions/0034-two-brand-fills.md) | Two brand fills, named apart: `.o-fill-gradient` for the mark's colours, `.o-fill-shader` for a rare call to action (amends the Color spec's gradient line) | accepted |
 
 ## 6 · Open questions
 

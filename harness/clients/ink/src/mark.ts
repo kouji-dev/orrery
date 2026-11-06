@@ -9,7 +9,8 @@
  *   `ImageLayer` writes the picture over it after every paint (fullscreen.tsx):
  *   fine pixel frames in the banner (`pixelFine`, else `pixel`), the vector's whole
  *   box in the status line's two cells;
- * - **pixel** — truecolor without images: the definition's sprite, `▀` cells;
+ * - **pixel** — truecolor without images: the definition's sprite, `▀` cells,
+ *   and the state's glyph in the status line's two cells (decision 0121);
  * - **glyphs** — mono or no truecolor: the definition's glyph.
  *
  * Without the definition (a host that did not send one) the box stays blank.
@@ -80,7 +81,9 @@ export function markCells(anims: Anims, kind: ThemeKind, anim: string, state: st
   if (!def) return blank();
   const m = modeFor(kind);
   if (m.mode === "image") return blank();
-  if (m.mode === "glyphs") {
+  // Two cells cannot hold the logo; a definition with no glyphs keeps its braille.
+  const dot = h === 1 && w === 2 && Object.keys(def.glyphs ?? {}).length > 0;
+  if (m.mode === "glyphs" || dot) {
     const out = blank();
     if (row === Math.floor((h - 1) / 2)) out[Math.floor((w - 1) / 2)] = { ch: glyphAt(def, state, now) || " " };
     return out;

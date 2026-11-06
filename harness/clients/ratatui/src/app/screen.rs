@@ -287,7 +287,8 @@ impl App {
             elapsed,
             detail,
             tokens,
-            spinner: self.kind() == ThemeKind::Ansi16,
+            // Sixteen colours draw the state's dot too (decision 0121).
+            spinner: false,
         })
     }
 

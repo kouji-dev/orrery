@@ -140,12 +140,12 @@ fn the_node_worked_example_installs_and_a_turn_calls_it() {
         .find(|l| l.starts_with("hello  "))
         .unwrap_or_else(|| panic!("the example is not listed: {listing}"));
     assert_eq!(
-        line.split_whitespace().nth(3),
+        line.split_whitespace().nth(4),
         Some("stopped"),
         "the listing may not claim a guest it never started: {line}"
     );
     assert_eq!(
-        line.split_whitespace().nth(4),
+        line.split_whitespace().nth(5),
         Some("—"),
         "a guest never started has no PID: {line}"
     );
@@ -298,12 +298,12 @@ fn two_extensions_claim_search_and_killing_one_leaves_the_session_alive() {
             .find(|l| l.starts_with(&format!("{id}  ")))
             .unwrap_or_else(|| panic!("`{id}` is not listed: {listing}"));
         assert_eq!(
-            line.split_whitespace().nth(3),
+            line.split_whitespace().nth(4),
             Some("stopped"),
             "the listing may not claim a guest it never started: {line}"
         );
         assert_eq!(
-            line.split_whitespace().nth(4),
+            line.split_whitespace().nth(5),
             Some("—"),
             "a guest never started has no PID: {line}"
         );

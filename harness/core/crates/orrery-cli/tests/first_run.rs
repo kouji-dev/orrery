@@ -319,6 +319,157 @@ fn run_and_json_install_no_client() {
     assert!(!home.path().join(".orrery/extensions/ratatui").exists());
 }
 
+/// A home as an older Orrery left it: `ratatui` from the releases at 0.0.1.
+fn upgraded_home(config_more: &str) -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join(".orrery");
+    let client = dir.join("extensions/ratatui");
+    std::fs::create_dir_all(&client).unwrap();
+    std::fs::write(
+        client.join("orrery.toml"),
+        ratatui().replace(&format!("version = \"{VERSION}\""), "version = \"0.0.1\""),
+    )
+    .unwrap();
+    std::fs::write(client.join("orrery-ratatui"), "not a program").unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        format!(
+            "[extensions.ratatui]\nsource = \"github:kouji-dev/orrery-releases#ratatui@0.0.1\"\nversion = \"0.0.1\"\n{config_more}"
+        ),
+    )
+    .unwrap();
+    home
+}
+
+fn client_version(home: &Path) -> String {
+    let text =
+        std::fs::read_to_string(home.join(".orrery/extensions/ratatui/orrery.toml")).unwrap();
+    let table: toml::Table = text.parse().unwrap();
+    table["extension"]["version"].as_str().unwrap().to_owned()
+}
+
+/// `run -p` with the fixture provider, against a release at `api`.
+fn start(home: &Path, api: &str) -> Output {
+    let ws = common::workspace();
+    let shipped = tempfile::tempdir().unwrap();
+    copy_dir(
+        &common::shipped().join("fixture"),
+        &shipped.path().join("fixture"),
+    );
+    copy_dir(
+        &common::shipped().join("builtin"),
+        &shipped.path().join("builtin"),
+    );
+    let base = common::base(ws.path(), &["text-turn.jsonl"]);
+    orrery(
+        home,
+        shipped.path(),
+        api,
+        &common::args(&base, &["run", "-p", "hi"]),
+    )
+}
+
+#[test]
+fn a_start_updates_its_own_extension_to_this_version() {
+    let home = upgraded_home("");
+    let rel = release();
+    let out = start(home.path(), &rel.path().display().to_string());
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert!(said(&out).contains("updated ratatui"), "{}", said(&out));
+    assert_eq!(client_version(home.path()), VERSION);
+    let (_, table) = config(home.path());
+    assert!(
+        table["extensions"]["ratatui"]["source"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("#ratatui@{VERSION}")),
+        "{table}"
+    );
+    // Nothing is left to do: the next start says nothing about it.
+    let again = start(home.path(), &rel.path().display().to_string());
+    assert!(!said(&again).contains("updat"), "{}", said(&again));
+}
+
+#[test]
+fn auto_update_off_leaves_it_as_it_is() {
+    let home = upgraded_home("[registry]\nautoUpdate = false\n");
+    let rel = release();
+    let out = start(home.path(), &rel.path().display().to_string());
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert!(!said(&out).contains("updat"), "{}", said(&out));
+    assert_eq!(client_version(home.path()), "0.0.1");
+}
+
+#[test]
+fn auto_update_that_is_not_a_boolean_names_the_fix() {
+    let home = upgraded_home("[registry]\nautoUpdate = \"no\"\n");
+    let rel = release();
+    let out = start(home.path(), &rel.path().display().to_string());
+    assert_eq!(out.status.code(), Some(2), "{}", said(&out));
+    assert!(
+        said(&out).contains("must be true or false"),
+        "{}",
+        said(&out)
+    );
+}
+
+#[test]
+fn a_turned_off_or_own_copy_is_not_updated() {
+    let rel = release();
+    let off = upgraded_home("");
+    let dir = off.path().join(".orrery");
+    let text = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        text.replace(
+            "version = \"0.0.1\"",
+            "version = \"0.0.1\"\nenabled = false",
+        ),
+    )
+    .unwrap();
+    start(off.path(), &rel.path().display().to_string());
+    assert_eq!(client_version(off.path()), "0.0.1", "turned off stays off");
+
+    let own = upgraded_home("");
+    let dir = own.path().join(".orrery");
+    let text = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        text.replace(
+            "github:kouji-dev/orrery-releases#ratatui@0.0.1",
+            "path:/my/copy",
+        ),
+    )
+    .unwrap();
+    start(own.path(), &rel.path().display().to_string());
+    assert_eq!(
+        client_version(own.path()),
+        "0.0.1",
+        "a person's own copy stays"
+    );
+}
+
+#[test]
+fn a_failed_update_opens_anyway_and_waits_before_trying_again() {
+    let home = upgraded_home("");
+    let closed = "http://127.0.0.1:1";
+    let out = start(home.path(), closed);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let text = said(&out);
+    assert!(text.contains("could not update ratatui"), "{text}");
+    assert!(text.contains("orrery install ratatui"), "{text}");
+    assert!(text.contains("registry.autoUpdate false"), "{text}");
+    assert_eq!(client_version(home.path()), "0.0.1");
+    let again = start(home.path(), closed);
+    assert!(!said(&again).contains("updat"), "{}", said(&again));
+
+    // An hour later it would try again; a release answering clears the wait.
+    std::fs::remove_file(home.path().join(".orrery/registry/update-failed")).unwrap();
+    let rel = release();
+    start(home.path(), &rel.path().display().to_string());
+    assert_eq!(client_version(home.path()), VERSION);
+}
+
 fn copy_dir(from: &Path, to: &PathBuf) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {

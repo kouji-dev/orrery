@@ -239,15 +239,16 @@ fn a_task_line_is_passed_as_written_and_listed_with_its_log() {
         "tasks.start",
         &serde_json::json!({ "command": "echo \"from a task\"" }),
     );
-    let list = calling(dir.path(), 2, "tasks.list", &serde_json::json!({}));
-    // A task ends with the run: this one lasts long enough for `cmd` to start.
+    // A real second before the turn ends, or the session exiting kills the task
+    // before cmd has written: the fixture turns are faster than a shell starts.
     let wait = calling(
         dir.path(),
         3,
-        "bash",
-        &serde_json::json!({ "command": "ping -n 3 127.0.0.1 >NUL || sleep 2" }),
+        "builtin.bash",
+        &serde_json::json!({ "command": if cfg!(windows) { "ping -n 2 127.0.0.1" } else { "sleep 1" } }),
     );
-    let base = base(dir.path(), &[&start, &list, &wait, "text-turn.jsonl"]);
+    let list = calling(dir.path(), 2, "tasks.list", &serde_json::json!({}));
+    let base = base(dir.path(), &[&start, &wait, &list, "text-turn.jsonl"]);
     let out = orrery(&args(&base, &["run", "-p", "start it", "--json"]));
     let all = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
@@ -257,7 +258,7 @@ fn a_task_line_is_passed_as_written_and_listed_with_its_log() {
     );
     let results = results(&out.stdout);
     assert_eq!(results.len(), 3, "{all}");
-    let listed = text(&results[1]);
+    let listed = text(&results[2]);
     let log = listed
         .split("log ")
         .nth(1)

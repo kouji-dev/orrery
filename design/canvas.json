@@ -75,7 +75,7 @@
       "y": 0
     },
     "ADE-09-shell.dc.html": {
-      "h": 829,
+      "h": 4410,
       "page": "ade-components",
       "title": "Spec 09 · Shell & navigation",
       "w": 1440,
@@ -91,7 +91,7 @@
       "y": 0
     },
     "ADE-11-git.dc.html": {
-      "h": 592,
+      "h": 3337,
       "page": "ade-components",
       "title": "Spec 11 · Dual-path git",
       "w": 1440,
@@ -1325,7 +1325,7 @@
       "y": 1300
     },
     "System-00-Components.dc.html": {
-      "h": 6080,
+      "h": 6598,
       "is_interactive": true,
       "page": "system",
       "title": "System 00 · Components (Graphite | Paper)",

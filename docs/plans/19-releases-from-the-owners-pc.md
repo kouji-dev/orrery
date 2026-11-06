@@ -67,25 +67,49 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 | Harness Linux x86_64 and arm64 | PC, one WSL instance, one cache |
 | npm, crates.io, the ADE's dependency bump | PC |
 | Checksums, install test, `harness-latest.json`, extensions list, publishing, changelog | PC |
-| Harness Mac | Codemagic, started by the script after the push: the install scripts expect all four targets |
+| Harness Mac | Codemagic, started by the script before the push, from a private branch: the install scripts expect all four targets |
 | ADE Mac | Codemagic, only when asked for |
 | Site deploy | GitHub, under a minute a deploy |
 
 ### The harness flow
 
-Like GitHub's, with one change of order: the tag is pushed only after the local builds pass, because a pushed tag
-that fails stays behind, as `harness-v0.3.0` did.
+Steps run by what they depend on, not one long line. The tag is pushed only after all three platforms pass, because a
+pushed tag that fails stays behind, as `harness-v0.3.0` did.
+
+```
+checkout -> tests, alone -> stamp -> draft, private branch
+  -> dry runs -> Windows  |  Linux  |  Mac            nothing public yet
+  -> upload, push main and the tag                    only once all of those passed
+  -> crates.io  |  npm publish
+  -> install test, un-draft, harness-latest.json, extensions list  |  npm visible -> ADE bump
+```
 
 1. **Check first:** clean tree on the right commit, pinned tools, tokens, the key, free disk. Each failure says the fix.
-2. **Stamp, commit, tag, locally** (`bump-harness.mjs --no-push`).
-3. **Test and build:** the tests, Windows, then both Linux targets, then the npm and crates dry runs.
-   A failure here removes the local tag and commit, and nothing was public.
-4. **Open the draft, push the commit and tag.**
-5. **Upload** the local archives into the draft, start the Mac build, which uploads into the draft, and wait for it.
-6. **Publish, last:** crates.io, npm, then checksums, install test, un-draft, `harness-latest.json`, extensions list.
-7. **Open the ADE bump**, as the `ade-bump` job does today.
+2. **Test, alone:** timing tests fail under load, so nothing runs beside them.
+3. **Stamp, commit, tag, locally** (`bump-harness.mjs --no-push`).
+4. **Open the draft and push the commit to `release/harness-vX.Y.Z`.** The repo is private and the draft does not show.
+5. **Build side by side:** dry runs then Windows (they share a build folder), both Linux targets, Mac on Codemagic, which
+   uploads into the draft.
+6. **Upload** the local archives, **push** the commit and tag atomically, delete the private branch.
+7. **Publish:** crates.io and npm side by side, then checksums, install test, un-draft, `harness-latest.json`, extensions list.
+8. **Wait for npm to serve the packages, then open the ADE bump.** The release does not wait for this: the binaries need
+   nothing from npm, and only the ADE's lockfile does.
 
-A rerun carries on: published versions are skipped, uploads replace, an unchanged file is left alone.
+**When something fails,** only what depends on it stops:
+
+| What fails | What happens | Public |
+|---|---|---|
+| Tests | Everything stops | Nothing |
+| A dry run or a build | The push never happens. Builds running beside it finish, and the rerun reuses them | Nothing |
+| crates.io or npm publish | The other one finishes, nothing after them starts, `--resume` | The tag, and what was published |
+| Install test or un-draft | The lists stay old. The npm wait and the ADE bump carry on, `--resume` | The tag and the packages |
+| npm never serves a package | Only the ADE bump is held back, `--resume` | The release |
+
+The failure is printed at once. Nothing is killed, so no build is left half-done in WSL. Each step prints its start and end
+time, and side-by-side output carries a `[windows]`, `[linux]`, `[mac]` label.
+
+A rerun carries on: published versions are skipped, uploads replace, an unchanged file is left alone. A build is reused
+only when the source tree is the same, so after a fix, all three build again and replace what is in the draft.
 
 ### The ADE flow
 
@@ -125,7 +149,7 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 | | Today | New |
 |---|---|---|
 | Windows-only ADE release | 34 min, $0.33 | PC, $0 |
-| Harness release | 26–41 min, about $1.35 | About 70 min measured, with a warm cache and the tests, and the Mac job on GitHub, about $0.60. The PC is slower than GitHub's parallel jobs because it runs one build at a time |
+| Harness release | 26–41 min, about $1.35 | 110 min measured one step at a time (0.3.4). About 75 min expected side by side, the release public after about 60: not measured until the next release |
 | ADE Mac release | Part of each tag | When asked for, about $1.20–2.20 |
 | $12 a month covers | 3–4 pairs | About 4–6 pairs with Mac, or 20 harness releases alone, with Windows free |
 
@@ -146,7 +170,9 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - [x] Run the rest of `test.yml`'s list locally and fix what that uncovers.
 
 ### 4 · The harness script
-- [x] `pnpm release:harness:local <kind> [--dry-run] [--resume <tag>] [--no-tests] [--parallel] [--jobs N]`.
+- [x] `pnpm release:harness:local <kind> [--dry-run] [--resume <tag>] [--no-tests] [--jobs N]`.
+- [x] Steps side by side by what they depend on, Mac before the push.
+- [ ] That order proven by a real release, with its times written above.
 - [x] Same pins, flags and smoke tests as CI: toolchain, `--remap-path-prefix`, `SOURCE_DATE_EPOCH`, arm64 under QEMU.
 - [x] The test gate passing, in the real release.
 
@@ -188,9 +214,18 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - **A crash partway.** npm and crates.io versions cannot be reused or deleted, so publishing comes last and reruns skip
   what is done. A half-published version still cannot be taken back.
 - **Busy PC.** A release takes the machine over for over an hour, even at `-j 6`, and it has to stay on until it
-  finishes. On 2026-11-04 a test run was stopped for low memory with 5.7 GB free, so close heavy apps first.
+  finishes. Windows and Linux now build at once, 12 jobs for about 20 minutes, so that stretch is heavier than before.
+  On 2026-11-04 a test run was stopped for low memory with 5.7 GB free, so close heavy apps first. `--jobs 4` lowers it.
 - **WSL at 4 GB.** Docker Desktop shares the cap, and a Linux build that overflows into swap gets slower. `--jobs 4`
   lowers the peak if it crawls.
+- **A failure can take a while to end.** It is printed at once, but the run exits only when what is beside it has
+  finished: up to about 20 minutes during the builds, up to 30 during the npm wait.
+- **Mac minutes on a run that stops.** The Mac starts before Windows and Linux have passed, so a local build failure
+  can still spend about 13 of Codemagic's minutes, and a fix spends them again.
+- **What stays behind a stopped run.** The draft stays until the rerun, and it does not show publicly. The private branch
+  is deleted; if that delete fails, the rerun replaces the branch.
+- **Binaries before packages.** The release can be public while npm still holds a package, 14 to 17 minutes
+  for `bind` on 0.3.3 and 0.3.4. The ADE bump waits for it; someone installing `@getorrery/*` by hand in that window gets the old version.
 - **Not the same bytes as CI.** Same pins and flags, but a different machine. The first local release needs its install
   tested, not only its build.
 - **Versions drift.** A Mac user can sit versions behind Windows. Harness Mac cannot lag without changing the install
@@ -203,7 +238,7 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - **A crash nobody explained.** The first attempt at 0.3.2 died in checkout with exit 139 while its output went through a
   pipe, with no Windows crash record. Writing to a file, the same run went through. Nothing was public yet.
 - **Codemagic.** 500 minutes are shared by both products, one build at a time, and no `target/` fits its 3 GB cache, so every
-  build is cold. Past the minutes a release stops after its tag is public, until they refill or GitHub's job runs it. It
+  build is cold. Past the minutes a release stops before anything is public, until they refill or GitHub's job runs it. It
   also holds the ADE's updater key.
 - **Mac still unproven.** Nothing has run on a real Mac, and the one at hand is a client's. Whether it can run a test
   `.dmg` is open, and so is the fallback.

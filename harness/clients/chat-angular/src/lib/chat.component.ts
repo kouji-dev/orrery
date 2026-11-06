@@ -152,7 +152,7 @@ export function looksLikeId(text: string): boolean {
     @if (state(); as s) {
       @if (showBanner()) {
       <header class="banner" aria-label="Session">
-        <orrery-mark [def]="markDef()" [state]="agentState()" [theme]="markTheme()" [size]="22" [mono]="mono()" label="Orrery" />
+        <orrery-mark [def]="markDef()" [state]="bannerMark()" [theme]="markTheme()" [size]="22" [mono]="mono()" label="Orrery" />
         <div class="facts">
           <b class="name">{{ title() }}</b>
           @if (bannerDoc(); as b) {
@@ -746,6 +746,8 @@ export class OrreryChatComponent {
   protected readonly bannerError = computed(() => this.bannerDoc()?.error ?? null);
   protected readonly markDef = computed(() => this._state()?.anims()["orrery"]);
   protected readonly agentState = computed(() => this.head()?.state ?? "idle");
+  /** At rest the banner is the logo, in brand colours; grey `idle` is the status line's (decision 0113). */
+  protected readonly bannerMark = computed(() => (this.agentState() === "idle" ? "static" : this.agentState()));
   protected readonly stateLabel = computed(() => this.head()?.stateLabel ?? "connecting");
   private readonly footer = computed(() => (this._state() ? footerNode(this._state()!.state()) : null));
   protected readonly model = computed(() => this.head()?.model ?? null);

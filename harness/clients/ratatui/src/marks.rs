@@ -12,7 +12,8 @@
 //!   rasterised at four times the box where the terminal scales a picture down
 //!   (Kitty, iTerm2) and at the box's own pixels on Sixel. Both cached.
 //! * **pixel**: truecolor without images, half-blocks from the definition's
-//!   pixel frames (braille in the 2-cell box).
+//!   pixel frames; the 2-cell box is the state's glyph, because the logo does
+//!   not survive that size (decision 0121).
 //! * **glyphs**: no truecolor, the definition's glyph for the state.
 //!
 //! The state is global because a terminal is: one process draws one screen.
@@ -315,12 +316,17 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
                 Plan::Nothing
             }
         }
-        m => match g.player(&mark.anim, spot.kind, 0, def).draw(
+        m => match g.player(&mark.anim, spot.kind, 0, def.clone()).draw(
             &mark.state,
             elapsed,
             spot.full,
             &caps,
-            m,
+            // A definition with no glyphs keeps its braille.
+            if spot.kind == Kind::Tiny && !def.glyphs.is_empty() {
+                Mode::Glyphs
+            } else {
+                m
+            },
             theme,
         ) {
             Draw::Pixel(s) => Plan::Sprite(s),
@@ -580,6 +586,33 @@ mod tests {
         assert!(out.is_empty(), "nothing to write beyond the cells");
     }
 
+    /// Without images the status line is the state's dot, growing and shrinking,
+    /// not the logo in braille (decision 0121).
+    #[test]
+    fn pixel_mode_draws_the_status_line_as_a_dot_that_pulses() {
+        let _t = lock_tests();
+        configure(caps(None), true, false);
+        let mark = AnimRef::orrery("thinking");
+        let symbol = |now: u64| {
+            let mut buf = Buffer::empty(Rect::new(0, 0, 10, 3));
+            begin_frame();
+            draw(
+                &Spot {
+                    now_ms: now,
+                    ..spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Graphite)
+                },
+                &mut buf,
+            );
+            buf[(2, 1)].symbol().to_owned()
+        };
+        let first = symbol(1_000);
+        let seen: Vec<String> = (0..6).map(|i| symbol(1_000 + i * 140)).collect();
+        assert_eq!(seen[0], first);
+        for frame in ["·", "•", "●", "◉"] {
+            assert!(seen.iter().any(|s| s == frame), "{frame} in {seen:?}");
+        }
+    }
+
     #[test]
     fn glyph_mode_draws_the_states_glyph_and_mono_draws_nothing() {
         let _t = lock_tests();
@@ -591,7 +624,7 @@ mod tests {
             &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Ansi16),
             &mut buf,
         );
-        assert_eq!(buf[(2, 1)].symbol(), "✗");
+        assert_eq!(buf[(2, 1)].symbol(), "◉");
         assert_eq!(buf[(3, 1)].symbol(), " ");
         let mut mono = Buffer::empty(Rect::new(0, 0, 10, 3));
         draw(&spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Mono), &mut mono);

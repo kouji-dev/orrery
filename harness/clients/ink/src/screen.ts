@@ -2036,7 +2036,7 @@ export class Screen {
     const detail = s.detail ?? (state === "idle" ? "type a prompt · / commands" : "");
     const tokens =
       running && s.tokens_in != null && s.tokens_out != null ? `↑ ${from.kilo(s.tokens_in)}  ↓ ${from.kilo(s.tokens_out)}` : null;
-    return { state, title, elapsed, detail, tokens, spinner: this.kind === "ansi-16" };
+    return { state, title, elapsed, detail, tokens };
   }
 
   private thingRows(doc: UiDoc, thing: Thing, cw: number, hidden: string | null): Line[] {

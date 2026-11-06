@@ -1,7 +1,8 @@
 # The harness for Mac, on Codemagic's free 500 Mac minutes a month (personal account, one build at
-# a time), shared with the ADE. `pnpm release:harness:local` starts it from the tag once the tag is
-# pushed, and it uploads into that tag's draft. Started from a branch it only builds, which tests
-# this file without a release. The same job by hand on GitHub is
+# a time), shared with the ADE. `pnpm release:harness:local` starts it from the private branch
+# `release/harness-vX.Y.Z` before anything is public, and it uploads into that version's draft. A tag
+# (`--resume`) does the same. From any other branch it only builds, which tests this file without a
+# release. The same job by hand on GitHub is
 # .github/workflows/harness-release-mac.yml, the way out if Codemagic is lost.
 #
 # The group `harness_release` holds GH_TOKEN (orrery-releases, contents only), set in the app's
@@ -30,20 +31,22 @@ workflows:
         - ~/.cargo/registry
         - ~/.cargo/git
     scripts:
-      - name: The tag matches the crates, and its draft is open
+      - name: The release matches the crates, and its draft is open
         script: |
           set -euo pipefail
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/core/crates/orrery-cli/Cargo.toml | head -n1)
           echo "VERSION=$v" >> "$CM_ENV"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" >> "$CM_ENV"
-          if [ -z "${CM_TAG:-}" ]; then echo "no tag: this only builds $v"; exit 0; fi
+          case "${CM_BRANCH:-}" in release/harness-v*) tag="${CM_BRANCH#release/}" ;; *) tag="${CM_TAG:-}" ;; esac
+          echo "RELEASE_TAG=$tag" >> "$CM_ENV"
+          if [ -z "$tag" ]; then echo "no release: this only builds $v"; exit 0; fi
           for c in orrery-cli orrery-relay; do
             got=$(sed -n 's/^version = "\(.*\)"/\1/p' "harness/core/crates/$c/Cargo.toml" | head -n1)
-            if [ "harness-v$got" != "$CM_TAG" ]; then echo "$CM_TAG but $c is $got: release with pnpm release:harness:local"; exit 1; fi
+            if [ "harness-v$got" != "$tag" ]; then echo "$tag but $c is $got: release with pnpm release:harness:local"; exit 1; fi
           done
           command -v gh >/dev/null || brew install gh
-          if [ "$(gh release view "$CM_TAG" --repo kouji-dev/orrery-releases --json isDraft --jq .isDraft 2>/dev/null)" != "true" ]; then
-            echo "no draft of $CM_TAG in orrery-releases: pnpm release:harness:local opens it before it pushes the tag"; exit 1
+          if [ "$(gh release view "$tag" --repo kouji-dev/orrery-releases --json isDraft --jq .isDraft 2>/dev/null)" != "true" ]; then
+            echo "no draft of $tag in orrery-releases: pnpm release:harness:local opens it first"; exit 1
           fi
       - name: Rust
         script: |
@@ -67,5 +70,5 @@ workflows:
       - name: Upload to the draft release
         script: |
           set -euo pipefail
-          if [ -z "${CM_TAG:-}" ]; then echo "no tag: nothing to upload"; exit 0; fi
-          gh release upload "$CM_TAG" dist/* --repo kouji-dev/orrery-releases --clobber
+          if [ -z "${RELEASE_TAG:-}" ]; then echo "no release: nothing to upload"; exit 0; fi
+          gh release upload "$RELEASE_TAG" dist/* --repo kouji-dev/orrery-releases --clobber

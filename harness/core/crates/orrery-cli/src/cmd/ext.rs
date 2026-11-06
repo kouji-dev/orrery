@@ -448,6 +448,7 @@ fn static_rows(cli: &Cli) -> Vec<ExtRow> {
             row
         };
         rows.push(ExtRow {
+            version: Some(found.manifest.version.to_string()),
             from: Some(found.layer.clone()),
             shadowed: found.shadowed,
             ..row
@@ -711,6 +712,9 @@ struct Live {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct ExtRow {
     id: String,
+    /// What its manifest says; the node does not, so a live row takes it from the listing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
     runtime: String,
     state: String,
     pid: Option<u32>,
@@ -754,14 +758,14 @@ const NONE: &str = "—";
 const ID_W: usize = 16;
 /// The `ext list` columns, the same table `/extensions` draws (decision 0066
 /// §9, decision 0069 §2). Which ones a width keeps is [`list_columns`].
-const LIST_HEAD: [&str; 10] = [
-    "ID", "FROM", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP", "RESTARTS", "RESIDENT",
+const LIST_HEAD: [&str; 11] = [
+    "ID", "VERSION", "FROM", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP", "RESTARTS", "RESIDENT",
 ];
-const LIST_ALL: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const LIST_ALL: [usize; 11] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 /// 60 to 89 columns: CPU, UP and RESIDENT go (`--json` always says resident).
-const LIST_MID: [usize; 7] = [0, 1, 2, 3, 4, 5, 8];
+const LIST_MID: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 9];
 /// Under 60 columns: ID, STATE and MEM.
-const LIST_NARROW: [usize; 3] = [0, 3, 5];
+const LIST_NARROW: [usize; 3] = [0, 4, 6];
 /// The `ext ps` columns, and the ones a terminal under 60 columns keeps.
 const PS_HEAD: [&str; 6] = ["PID", "RUNTIME", "MEM", "CPU", "UP", "EXTENSIONS"];
 const PS_ALL: [usize; 6] = [0, 1, 2, 3, 4, 5];
@@ -903,6 +907,10 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
             .extensions
             .iter()
             .map(|e| ExtRow {
+                version: in_use
+                    .iter()
+                    .find(|k| k.id == e.id)
+                    .and_then(|k| k.version.clone()),
                 from: from(&e.id),
                 resident: resident(&e.id),
                 ..e.clone()
@@ -1010,6 +1018,7 @@ fn ps_frame(live: Option<&Live>, width: usize) -> (String, serde_json::Value) {
 fn ext_cells(r: &ExtRow) -> Vec<String> {
     vec![
         r.id.clone(),
+        r.version.clone().unwrap_or_else(|| NONE.to_owned()),
         r.from.clone().unwrap_or_else(|| NONE.to_owned()),
         r.runtime.clone(),
         r.state.clone(),

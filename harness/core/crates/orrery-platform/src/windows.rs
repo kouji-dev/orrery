@@ -98,6 +98,7 @@ impl Env for Windows {
 impl Shell for Windows {
     const LINE: (&'static str, &'static str) = ("cmd", "/C");
     const LINE_DESCRIPTION: &'static str = "One cmd.exe command line, passed as written.";
+    const PRINT_CWD: &'static str = "cd";
 
     #[cfg(windows)]
     fn line_args(cmd: &mut std::process::Command, args: &[String]) {
@@ -119,6 +120,12 @@ impl Shell for Windows {
          syntax (dir, type, findstr, where, set), not du, ls, grep or cat. For PowerShell, \
          call it: powershell -NoProfile -Command \"<script>\"."
             .to_owned()
+    }
+
+    fn needs_shell(path: &Path) -> bool {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
     }
 
     /// What `CreateProcessW` can start first. An extensionless npm shim and a
@@ -244,8 +251,9 @@ mod here {
         CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::Console::{
-        ENABLE_VIRTUAL_TERMINAL_INPUT, FlushConsoleInputBuffer, GetConsoleMode, GetStdHandle,
-        INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, STD_INPUT_HANDLE, SetConsoleMode,
+        ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
+        GetConsoleMode, GetStdHandle, INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, STD_ERROR_HANDLE,
+        STD_INPUT_HANDLE, SetConsoleMode,
     };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -497,6 +505,16 @@ mod here {
     impl Terminal for Windows {
         const TRUECOLOR_DEFAULT: bool = true;
         const CLIENT_SHARES_GROUP: bool = false;
+
+        fn stderr_takes_escapes() -> bool {
+            // SAFETY: plain queries on this process's own stderr handle.
+            unsafe {
+                let h = GetStdHandle(STD_ERROR_HANDLE);
+                let mut mode = 0;
+                GetConsoleMode(h, &mut mode) != 0
+                    && SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0
+            }
+        }
     }
 
     fn stdin_handle() -> Option<HANDLE> {

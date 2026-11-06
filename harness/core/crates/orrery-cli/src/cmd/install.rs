@@ -318,6 +318,31 @@ pub fn install_default(
     sources: Option<&[PathBuf]>,
     on_step: &dyn Fn(orrery_registry::InstallStep),
 ) -> Result<orrery_registry::InstallRecord, RegistryError> {
+    install_own(cli, id, sources, on_step, true)
+}
+
+/// One of Orrery's own, already installed, to this Orrery's version (decision
+/// 0121). What it could do stays; what the new version newly asks for is not
+/// granted, because nobody was asked.
+///
+/// # Errors
+///
+/// As [`install_default`].
+pub fn update_own(
+    cli: &Cli,
+    id: &str,
+    on_step: &dyn Fn(orrery_registry::InstallStep),
+) -> Result<orrery_registry::InstallRecord, RegistryError> {
+    install_own(cli, id, None, on_step, false)
+}
+
+fn install_own(
+    cli: &Cli,
+    id: &str,
+    sources: Option<&[PathBuf]>,
+    on_step: &dyn Fn(orrery_registry::InstallStep),
+    allow_all: bool,
+) -> Result<orrery_registry::InstallRecord, RegistryError> {
     let source = builtin_source(id, sources)?;
     let managed = managed_registry();
     let keyring = keyring(managed.as_ref());
@@ -326,7 +351,7 @@ pub fn install_default(
         link: false,
         answers: Vec::new(),
         force: false,
-        allow_all: true,
+        allow_all,
     };
     let record = installing(cli, managed.as_ref(), None, String::new(), &keyring, |i| {
         i.install_reporting(&source, &options, on_step)
@@ -538,9 +563,10 @@ fn record_refusal(state: &Path, source: &Source, why: &RegistryError) {
     );
 }
 
-/// One of Orrery's own: shipped with it, or the relay (hidden, decision 0104 §4).
+/// One of Orrery's own: shipped with it, the relay (hidden, decision 0104 §4), or
+/// Claude Code, which is not in `OURS` so that it still needs a person's yes (0121).
 pub(crate) fn is_builtin(id: &str) -> bool {
-    id == "relay" || orrery_config::layer::is_ours(id)
+    matches!(id, "relay" | "claude-code") || orrery_config::layer::is_ours(id)
 }
 
 /// Extensions the binary cannot run a session without. Removing one is refused,
@@ -1126,7 +1152,14 @@ pub fn plus_days(days: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::rfc3339;
+    use super::{is_builtin, rfc3339};
+
+    #[test]
+    fn a_hidden_one_of_ours_installs_by_its_name() {
+        // The welcome line names `orrery install claude-code`; it is on no list.
+        assert!(is_builtin("claude-code") && is_builtin("relay"));
+        assert!(!is_builtin("someone-elses"));
+    }
 
     #[test]
     fn the_epoch_and_a_known_instant() {

@@ -149,11 +149,11 @@ st:[['default',{},'↑ edit last prompt|ctrl+o expand'],
 /* 4 Agent status pin */
 const PS={idle:['Ready','d'],loading:['Loading','lv'],thinking:['Thinking','ac'],executing:['Executing','lv'],waiting:['Waiting','at'],done:['Done','ok'],error:['Error','er']};
 def({id:'status',list:1,no:'4',name:'Agent status pin',grp:G,
-desc:'Pinned to the newest turn. Seven agent states, each with an animated mark in a 2-cell slot (vector on image-capable terminals, 13-px pixel art on truecolor, spinner glyph elsewhere), a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.',
+desc:'Pinned to the newest turn. Seven agent states, each with an animated mark in a 2-cell slot (vector on image-capable terminals, a round dot in the state\'s colour elsewhere), a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.',
 vs:'Claude Code shows one spinner line with a whimsical verb. Orrery keeps the verb slot (title) but adds a fixed detail line that says what is happening, and the mark encodes state by motion as well as colour so it survives monochrome.',
-node:['status',{state:'"idle" | "loading" | "thinking" | "executing" | "waiting" | "done" | "error"',title:'string',detail:'string?',startedAt:'epoch ms',tokens:'{ in, out }?',mark:'"image" | "pixel" | "spinner"'}],
+node:['status',{state:'"idle" | "loading" | "thinking" | "executing" | "waiting" | "done" | "error"',title:'string',detail:'string?',startedAt:'epoch ms',tokens:'{ in, out }?',mark:'"image" | "dot"'}],
 base:{st:'thinking',title:'Thinking',t:'3s',det:'planning the retry wrapper',tok:'↑ 1.2k  ↓ 340'},
-fn:(p,W,M)=>{const[,c]=PS[p.st];const m=M?['['+p.st+']','b']:p.spinner?spin(c):p.pixel?{px:p.st,pixel:1}:{px:p.st};
+fn:(p,W,M)=>{const[,c]=PS[p.st];const m=M?['['+p.st+']','b']:p.dot?[p.dot+' ',c]:{px:p.st};
  const l1=[m,[' '+p.title,M?'b':c],[' · '+p.t,'d']];return[lr(l1,p.tok?[[p.tok,'d']]:[],W),fit([sp(M?1:3),[p.det,'d']],W)]},
 st:[['default',{st:'idle',title:'Ready',t:'1m 52s ago',det:'type a prompt · / commands',tok:''},'enter send|/ commands'],
 ['focused',null,'','Not focusable. esc stops the turn from anywhere.'],
@@ -163,8 +163,8 @@ st:[['default',{st:'idle',title:'Ready',t:'1m 52s ago',det:'type a prompt · / c
 ['waiting',{st:'waiting',title:'Waiting for you',t:'8s',det:'answer the consent bar below',tok:''},'y allow|n deny|esc deny & stop'],
 ['done',{st:'done',title:'Done',t:'1m 52s',det:'9 tools · 41.2k tokens · $0.46',tok:''},'enter next prompt'],
 ['error',{st:'error',title:'Error',t:'4s',det:'anthropic 529 overloaded · r retry · /model switch',tok:''},'r retry|/model'],
-['spinner',{spinner:1},'esc stop','Spinner fallback for terminals without truecolor: · ✢ ✳ ∗ ✻ ✽ at 140 ms.'],
-['pixel',{pixel:1},'esc stop','Truecolor without inline images: the 13-px pixel mark in ▀ half-blocks, same 2 cells.'],
+['no images',{dot:'◉'},'esc stop','A terminal without images: one round dot in the state\'s colour, growing and shrinking like a signal. · • ● ◉ ● • at 140 ms, waiting at half that speed; idle, done and error hold ◉. Decision 0121.'],
+['no images, small',{dot:'·'},'esc stop','The same dot at its smallest.'],
 ['empty',null,'','Renders nothing before the first turn. Once a turn exists the two rows stay reserved.'],
 ['disabled',{st:'idle',title:'Stopped',t:'12s',det:'interrupted with esc · ↑ edits your prompt',tok:''},'↑ edit prompt']]});
 

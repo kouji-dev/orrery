@@ -7,7 +7,7 @@ expression: "replay(&s, width)"
 │ ▲ none · /model to pick one         │
 ╰─────────────────────────────────────╯
 
-⣏⣱ Ready · just now
+◉  Ready · just now
    type a prompt · / commands
 ── Which checks? ───────────────────────
 
@@ -26,7 +26,7 @@ default  ↑↓ move · space tick
 
 ✓ Which checks? lint, test
 
-⣏⣱ Ready · just now
+◉  Ready · just now
    type a prompt · / commands
 ── Force-push fix/retry? ───────────────
   It rewrites 3 commits on origin.
@@ -47,7 +47,7 @@ default  ↑↓ move · enter choose
 
 ✓ Force-push fix/retry? No
 
-⣏⣱ Ready · just now
+◉  Ready · just now
    type a prompt · / commands
 ── Commit message? ─────────────────────
 ╭──────────────────────────────────────╮
@@ -59,7 +59,7 @@ default  enter answer · esc cancel
 ━━ checkpoint 4 ━━
 ── live ──
 
-⣏⣱ Ready · just now
+◉  Ready · just now
    type a prompt · / commands
 ── Open a pull request ─────────────────
 ❯ Title
@@ -84,7 +84,7 @@ default  enter next · esc cancel
 ✓ Title: Retry webhooks · Draft: true ·
 Base: main
 
-⣏⣱ Ready · just now
+◉  Ready · just now
    type a prompt · / commands
 ╭──────────────────────────────────────╮
 │ ›  Ask anything · / commands         │

@@ -70,7 +70,7 @@ const BOARDS = [
   // plan 43 (decisions 0098, 0100): one list, batches, updates; designed, not built. Board 41: the first start as built (0103, 0105, plan 46 step 10)
   ['H2-Sessions-40-extensions-manage', 'ext-manage', 27229, P43],
   ['H2-Feedback-38-ext-updates', 'ext-updates', 5460, P43],
-  ['H2-Sessions-41-required-roles', 'required-roles', 4220, B46],
+  ['H2-Sessions-41-required-roles', 'required-roles', 4700, B46],
 ];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

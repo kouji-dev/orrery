@@ -13,11 +13,11 @@ repository.workspace = true
 # nothing else changes. See harness/extensions/README.md.
 [dependencies]
 orrery-ext-sdk = { workspace = true }
-orrery-grader = { version = "0.3.2", path = "../../../core/crates/orrery-grader" }
-orrery-ext-api = { version = "0.3.2", path = "../../../core/crates/orrery-ext-api" }
-orrery-proto = { version = "0.3.2", path = "../../../core/crates/orrery-proto" }
-orrery-provider = { version = "0.3.2", path = "../../../core/crates/orrery-provider" }
-orrery-session = { version = "0.3.2", path = "../../../core/crates/orrery-session" }
+orrery-grader = { version = "0.3.4", path = "../../../core/crates/orrery-grader" }
+orrery-ext-api = { version = "0.3.4", path = "../../../core/crates/orrery-ext-api" }
+orrery-proto = { version = "0.3.4", path = "../../../core/crates/orrery-proto" }
+orrery-provider = { version = "0.3.4", path = "../../../core/crates/orrery-provider" }
+orrery-session = { version = "0.3.4", path = "../../../core/crates/orrery-session" }
 async-trait = { workspace = true }
 futures-util = { workspace = true }
 serde = { workspace = true }

@@ -303,18 +303,19 @@ const pixel = pixelSet(names, 20, [2, 18]);
 const pixelFine = pixelSet(['static', 'loading', 'error'], 40, [4, 36]);
 
 // ---- glyphs ------------------------------------------------------------------
-// The design's spinner (`·✢✳∗✻✽` at 140 ms) for the states that work; a still
-// glyph for the states that rest (the thread's own ✻ and ✗).
-const SPIN = ['·', '✢', '✳', '∗', '✻', '✽'];
+// One round dot, growing and shrinking like a signal, for the states that work;
+// the same dot held still for the states that rest (decision 0121). The client
+// colours it by state.
+const SIGNAL = ['·', '•', '●', '◉', '●', '•'];
 const glyphs = {
-  static: { ms: 1000, frames: ['✻'] },
-  idle: { ms: 1000, frames: ['✻'] },
-  loading: { ms: 140, frames: SPIN },
-  thinking: { ms: 140, frames: SPIN },
-  executing: { ms: 140, frames: SPIN },
-  waiting: { ms: 800, frames: ['✢', '·'] },
-  done: { ms: 1000, frames: ['✻'] },
-  error: { ms: 1000, frames: ['✗'] },
+  static: { ms: 1000, frames: ['◉'] },
+  idle: { ms: 1000, frames: ['◉'] },
+  loading: { ms: 140, frames: SIGNAL },
+  thinking: { ms: 140, frames: SIGNAL },
+  executing: { ms: 140, frames: SIGNAL },
+  waiting: { ms: 280, frames: SIGNAL },
+  done: { ms: 1000, frames: ['◉'] },
+  error: { ms: 1000, frames: ['◉'] },
 };
 
 const def = { id: 'orrery', viewBox: VIEW, template, slots, themes, states, pixel, pixelFine, glyphs };

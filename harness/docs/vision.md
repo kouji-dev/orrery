@@ -269,6 +269,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0118](decisions/0118-finding-tools-on-demand.md) | `builtin` and core tools are declared; a group past 10% of the window is found by search, with one line in the top; a search answers schemas and what it finds stays until a checkpoint; the tool list goes out once | accepted · 2026-11-06 | decision 0082 §2, §3 |
 | [0119](decisions/0119-tool-output-capped-and-cleared.md) | A tool result is capped relative to the window and the rest kept in a file; at 70% the oldest results are cleared in a batch, each leaving a line that says how to get it back; the thread keeps the originals | accepted · 2026-11-06 | the kernel's tool budget |
 | [0120](decisions/0120-compaction-a-tool-with-a-prompt.md) | Compaction stays replaceable. A person triggers it with `/compact [N] [prompt]` or `orrery session compact`; Orrery at 95%. A person's prompt steers the summary and goes in the top until the next checkpoint; the model's reaches the summary only. A checkpoint rebuilds the top: the compactor's `top`, a builder's, else Orrery's. The compactor sees the whole view | accepted · 2026-11-06 | decision 0080 §5, §6 |
+| [0121](decisions/0121-own-extensions-follow-orrery-and-the-status-dot.md) | A start updates Orrery's own extensions to its version, granting nothing new, off with `registry.autoUpdate = false`. Without images the status line is one round dot by state. `claude-code` is on the list. |
 
 ## 6 · Open questions
 

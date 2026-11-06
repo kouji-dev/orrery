@@ -172,6 +172,32 @@ The installed rows draw at once; the rest land when the list arrives, and a cach
 
 Under a managed `[registry] unpinned = "refuse"`, every unpinned source is refused, and the ledger says why. See [Grants and the supply chain](../work-safely/supply-chain.md).
 
+## Orrery's own extensions follow it
+
+After an upgrade, the next `orrery` or `orrery run` brings Orrery's own extensions to its version, on one line:
+
+```text
+⣎⣹ Updating · ratatui 1 of 3 · downloading · 2s
+✓ Updated ratatui, openai-compat, builtin · 4s
+```
+
+Turn it off with `orrery config set registry.autoUpdate false`, or by hand:
+
+```toml
+[registry]
+autoUpdate = false
+```
+
+Then `orrery install <id>` updates one, and `orrery ext list` shows each version.
+
+### Limits
+
+- **Only what came from Orrery's releases.** A folder install, a link, an extension turned off and a run with `[registry] extensionSources` are left alone. So are other authors' extensions.
+- **It grants nothing new.** What the new version newly asks for stays off until `orrery install <id>` asks you.
+- **A failure does not stop the start.** It opens with what is there, warns with the commands, and tries again in an hour. Offline, one try can take up to 20 seconds.
+- **Another `orrery` running on Windows** holds its programs, so the update fails and tries again later.
+- **A script's first run after an upgrade downloads.** Set `registry.autoUpdate = false` where a run must not touch the network.
+
 ## What the first run installs
 
 The `orrery` download is the binary alone. A new install fetches three of Orrery's own extensions the first time you run `orrery`, without asking: `ratatui` (the terminal client), `openai-compat` (a provider) and `builtin` (the read, write, edit, bash, grep and glob tools), from the release at this Orrery's version. In a terminal, one line changes in place until it ends on `✓` or `✗`:
@@ -214,6 +240,7 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 - **First 100 releases only**, and a repository tree GitHub truncates may miss a manifest.
 - **GitHub only.** Another host needs `npm:`, a git URL or a path.
 - **A folder is not hash-checked.** It has no `SHA256SUMS`; install the release zip to have the hash checked.
+- **Linked folders are not copied.** `orrery install <folder>` fails with `Access is denied` on a folder holding a link to a directory, such as a `node_modules` made by pnpm on Windows. Install from the release zip or `npm:`, or use `npm install --install-links` in the folder first.
 - **A path source must stay put.** `[extensions.<id>] source = "path:…"` is where an update looks again; a moved folder is reported missing.
 - **`extensionSources` serves Orrery's own ids only.** A third party's id still resolves through its list entry.
 - **Linux means musl.** Zips for Linux are the static musl builds; another libc is not matched.

@@ -1,6 +1,6 @@
 [package]
 name = "orrery-client"
-version = "0.3.2"
+version = "0.3.4"
 description = "The Rust Orrery client SDK: an AG-UI session and a SurfaceStore. Pure data, no drawing."
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,8 @@ homepage.workspace = true
 
 [dependencies]
 orrery-proto = { workspace = true }
-orrery-agui = { version = "0.3.2", path = "../orrery-agui" }
-orrery-transport = { version = "0.3.2", path = "../orrery-transport" }
+orrery-agui = { version = "0.3.4", path = "../orrery-agui" }
+orrery-transport = { version = "0.3.4", path = "../orrery-transport" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
