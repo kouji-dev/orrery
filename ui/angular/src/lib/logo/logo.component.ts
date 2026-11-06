@@ -62,7 +62,7 @@ export function logoMarkup(o: LogoOptions): string {
     const w = OrrLogo.word(logo, state, light, color), u = 0.053; // one font pixel = 0.053em, so the O is one x-height
     html = `<style>${w.css}</style><span class="pw" role="img" aria-label="${esc(label)}" style="width:${(w.W * u).toFixed(3)}em;height:${(w.H * u).toFixed(3)}em"><svg viewBox="0 0 ${w.W} ${w.H}" width="100%" height="100%">${w.svg}</svg></span>`;
   } else {
-    const d = OrrLogo.draw(logo, state, type, light, color, !!o.shader);
+    const d = OrrLogo.draw(logo, state, type, light, color, !!o.shader, undefined);
     if (o.wordmark) {
       html = `<style>${d.css}</style><span class="w" role="img" aria-label="${esc(label)}"><span class="m"><svg viewBox="26 26 148 148" fill="none"><defs>${d.defs}</defs>${d.body}</svg></span><span aria-hidden="true">rrery</span></span>`;
     } else {
