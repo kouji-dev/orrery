@@ -112,12 +112,19 @@ pub trait Shell {
     const LINE: (&'static str, &'static str);
     /// What the `bash` tool's command is: shown to the model.
     const LINE_DESCRIPTION: &'static str;
+    /// The shell line that prints the working folder.
+    const PRINT_CWD: &'static str = "pwd";
     /// Hand a shell line (flags, then the line) to the command.
     fn line_args(cmd: &mut Command, args: &[String]) {
         cmd.args(args);
     }
     /// What a model must know to write a command here.
     fn tool_note() -> String;
+    /// Whether `path` is a script only the shell can start: an npm shim.
+    fn needs_shell(path: &Path) -> bool {
+        let _ = path;
+        false
+    }
     /// Extensions to try for a bare program name, best first.
     fn exe_extensions() -> Vec<String> {
         vec![String::new()]
@@ -355,6 +362,11 @@ pub trait Terminal {
     /// Unix: only the foreground group may touch a terminal, and the kernel
     /// stops any other with SIGTTOU or SIGTTIN.
     const CLIENT_SHARES_GROUP: bool;
+    /// Whether stderr, a terminal, reads escape sequences. Turns them on where
+    /// they are off by default.
+    fn stderr_takes_escapes() -> bool {
+        true
+    }
 }
 
 /// `<dir>/<unique>/<file>` is short enough to be a socket, from the first of
@@ -370,6 +382,20 @@ fn socket_dir(dirs: &[PathBuf], unique: &str, file: &str, max: usize) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_windows_scripts_need_the_shell() {
+        use crate::linux::Linux;
+        use crate::macos::MacOs;
+        use crate::windows::Windows;
+        assert!(Windows::needs_shell(Path::new("C:/npm/claude.cmd")));
+        assert!(Windows::needs_shell(Path::new("C:/npm/claude.BAT")));
+        assert!(!Windows::needs_shell(Path::new("C:/bin/claude.exe")));
+        assert!(!Linux::needs_shell(Path::new("/usr/bin/claude.cmd")));
+        assert!(!MacOs::needs_shell(Path::new("/usr/bin/claude.cmd")));
+        assert_eq!(Windows::PRINT_CWD, "cd");
+        assert_eq!(Linux::PRINT_CWD, "pwd");
+    }
 
     #[test]
     fn only_a_folder_that_is_yours_alone_holds_a_socket() {

@@ -181,9 +181,8 @@ pub async fn ready(
 ///
 /// The broker refused.
 pub async fn workspace(broker: &Arc<dyn BrokerFacade>) -> Result<PathBuf, ProviderError> {
-    let line = if cfg!(windows) { "cd" } else { "pwd" };
     let out = broker
-        .spawn(SpawnRequest::shell(line))
+        .spawn(SpawnRequest::shell(Os::PRINT_CWD))
         .await
         .map_err(from_broker)?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();

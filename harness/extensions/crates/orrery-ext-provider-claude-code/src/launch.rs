@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use orrery_ext_api::SpawnRequest;
+use orrery_platform::{Os, Shell};
 use serde_json::{Value, json};
 
 /// The MCP server's name, which is also the middle of every tool's wire name.
@@ -114,11 +115,7 @@ pub fn flags(
 /// Whether `path` must go through `cmd.exe`: an npm shim on Windows.
 #[must_use]
 pub fn is_shim(path: &Path) -> bool {
-    cfg!(windows)
-        && path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+    Os::needs_shell(path)
 }
 
 /// One argument for a `cmd.exe` line: quoted for the C runtime, then every
@@ -191,28 +188,41 @@ pub fn command(program: &Path, args: &[String], cwd: &Path) -> tokio::process::C
     cmd
 }
 
-#[cfg(windows)]
+/// Through the shell, as a line: `line_args` keeps the quoting `cmd_line` made.
 fn shim_command(program: &Path, args: &[String]) -> tokio::process::Command {
-    use std::os::windows::process::CommandExt as _;
-    let comspec = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
-    let mut cmd = orrery_ext_api::proc::tokio_command(comspec);
-    // `/s`: cmd strips the outer pair of quotes and nothing else.
-    cmd.as_std_mut().raw_arg("/d /s /c");
-    cmd.as_std_mut()
-        .raw_arg(format!("\"{}\"", cmd_line(program, args)));
-    cmd
-}
-
-#[cfg(not(windows))]
-fn shim_command(program: &Path, args: &[String]) -> tokio::process::Command {
-    let mut cmd = orrery_ext_api::proc::tokio_command(program);
-    cmd.args(args);
+    let (shell, flag) = Os::LINE;
+    let mut cmd = orrery_ext_api::proc::tokio_command(shell);
+    Os::line_args(
+        cmd.as_std_mut(),
+        &["/d".to_owned(), flag.to_owned(), cmd_line(program, args)],
+    );
     cmd
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real `.cmd`, started through the shell: its arguments arrive as written.
+    #[tokio::test]
+    async fn a_shim_gets_its_arguments_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("shim.cmd");
+        if !is_shim(&shim) {
+            return; // Only Windows has them.
+        }
+        std::fs::write(
+            &shim,
+            "@echo %*
+",
+        )
+        .unwrap();
+        let args = ["a b".to_owned(), "x&y".to_owned(), "--flag".to_owned()];
+        let out = shim_command(&shim, &args).output().await.unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{said}");
+        assert_eq!(said.trim(), "\"a b\" \"x&y\" \"--flag\"");
+    }
 
     #[test]
     fn an_empty_argument_survives_the_shim() {

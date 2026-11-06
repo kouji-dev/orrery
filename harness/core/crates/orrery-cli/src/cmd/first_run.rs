@@ -45,6 +45,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use orrery_ext_api::manifest::ClientRole;
+use orrery_platform::{Os, Terminal};
 use orrery_registry::{InstallStep, RegistryError};
 
 use crate::args::Cli;
@@ -133,15 +134,8 @@ pub fn ensure(cli: &Cli, client: bool) {
 
 /// Whether the line may be rewritten in place: a person's terminal, not `--json`.
 fn live_terminal(cli: &Cli) -> bool {
-    if !std::io::stderr().is_terminal() || layers::wants_json(cli) {
-        return false;
-    }
     // A console that cannot read escapes would print them.
-    #[cfg(windows)]
-    if !crossterm::ansi_support::supports_ansi() {
-        return false;
-    }
-    true
+    std::io::stderr().is_terminal() && !layers::wants_json(cli) && Os::stderr_takes_escapes()
 }
 
 /// One default that did not install.
