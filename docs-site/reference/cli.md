@@ -186,4 +186,4 @@ Writing the key by hand does the same from the next session on (decision 0003).
 
 ## Exit codes
 
-`0` ok · `1` task failed · `2` usage · `3` budget · `4` denied · `5` needs a key or sign-in · `6` kernel or transport failure.
+`0` ok · `1` task failed · `2` usage · `3` budget · `4` denied · `5` needs a key or sign-in · `6` kernel or transport failure, or a default the first run could not install · `130` Ctrl+C during the first run's install.

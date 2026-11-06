@@ -174,7 +174,18 @@ Under a managed `[registry] unpinned = "refuse"`, every unpinned source is refus
 
 ## What the first run installs
 
-The `orrery` download is the binary alone. A new install fetches three of Orrery's own extensions the first time you run `orrery`, without asking, and says so in one line: `ratatui` (the terminal client), `openai-compat` (a provider) and `builtin` (the read, write, edit, bash, grep and glob tools), from the release at this Orrery's version. The session store is linked into `orrery`. It creates `~/.orrery/` and `~/.orrery/config.toml` when missing, records each install there and sets `[ui] default`; an existing `config.toml` is never overwritten, only missing keys are added. The provider is set up by `/providers` (or `--provider` for one run, which then installs no provider). `orrery run -p` and `--json` install the provider and the tools, never the client. Every other built-in (`git`, `agents`, `subagents`, `workflows`, ...) is `orrery install <id>`.
+The `orrery` download is the binary alone. A new install fetches three of Orrery's own extensions the first time you run `orrery`, without asking: `ratatui` (the terminal client), `openai-compat` (a provider) and `builtin` (the read, write, edit, bash, grep and glob tools), from the release at this Orrery's version. In a terminal, one line changes in place until it ends on `✓` or `✗`:
+
+```text
+⣎⣹ Installing defaults · ratatui 1 of 3 · downloading · 2s
+✓ Installed ratatui, openai-compat, builtin · 7s
+```
+
+When stderr is not a terminal, or with `--json`, it prints one plain line per extension instead.
+
+If one fails, nothing opens and `orrery` exits 6. You see one `orrery install <id>` per extension that failed, and the reason. The others stay installed, and the next `orrery` fetches only what is missing. Ctrl+C keeps what finished and exits 130.
+
+ The session store is linked into `orrery`. It creates `~/.orrery/` and `~/.orrery/config.toml` when missing, records each install there and sets `[ui] default`; an existing `config.toml` is never overwritten, only missing keys are added. The provider is set up by `/providers` (or `--provider` for one run, which then installs no provider). `orrery run -p` and `--json` install the provider and the tools, never the client. Every other built-in (`git`, `agents`, `subagents`, `workflows`, ...) is `orrery install <id>`.
 
 `openai-compat` is the only provider installed by default: set its base URL and key, or pick another with `/model` or `--provider`. Others are one `orrery install` away.
 
@@ -210,6 +221,9 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 - **Several extensions in one repository.** The install lists them as `orrery install github:owner/repo#id` and stops; there is no picker yet, so name the `#id`.
 - **Hidden is unlisted, not secret.** A hidden extension (`relay`) is installed only by naming it; anyone reading a release's assets sees it.
 - **The first run needs the network.** Offline, a new install says what is missing and the commands to run. Three extensions are installed that you did not choose; each is listed in `/extensions` and removable.
+- **A slow link can fail a download.** Each request gives up after 20 seconds, whole zip included; the line says `slow connection` after 10. Install from a folder with `[registry] extensionSources` on a link that slow.
+- **The first-run line uses text marks.** A braille ring, `✓` and `✗`, or `[loading]`, `[done]` and `[error]` with no colour: the image mark needs a client, and none is installed yet. Below 60 columns it drops the step, and it is cut rather than wrapped on a terminal narrower than the line.
+- **Ctrl+C during the first run.** It takes effect at once before an extension is being placed, and after that extension otherwise. When stderr is not a terminal it is the ordinary Ctrl+C, and an install killed while placing can leave a partial folder: delete it from `~/.orrery/extensions` and run `orrery` again.
 - **Built-ins match the running Orrery.** One of Orrery's own never installs at another version; update Orrery to update it. Installs from harness-v0.2.x keep unpacked extensions beside the old `orrery` until you reinstall.
 - A first run that installs the defaults is specified (decision 0103) and lands in the same release as the zips.
 

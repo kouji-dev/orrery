@@ -177,10 +177,15 @@ fn a_fresh_home_gets_its_config_and_the_defaults() {
         &where_(ws.path()),
     );
     let text = said(&out);
-    assert!(
-        text.contains("installing the defaults: ratatui, openai-compat, builtin"),
-        "{text}"
-    );
+    // Not a terminal: one plain line per extension, nothing rewritten.
+    for line in [
+        "installing ratatui (1 of 3)",
+        "installing openai-compat (2 of 3)",
+        "installing builtin (3 of 3)",
+        "installed ratatui, openai-compat, builtin",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
     for id in ["ratatui", "openai-compat", "builtin"] {
         assert!(
             home.path()
@@ -203,11 +208,7 @@ fn a_fresh_home_gets_its_config_and_the_defaults() {
         &rel.path().display().to_string(),
         &where_(ws.path()),
     );
-    assert!(
-        !said(&again).contains("installing the defaults"),
-        "{}",
-        said(&again)
-    );
+    assert!(!said(&again).contains("installing "), "{}", said(&again));
 }
 
 #[test]
@@ -247,11 +248,21 @@ fn offline_names_what_is_missing_and_the_commands() {
         &where_(ws.path()),
     );
     let text = said(&out);
-    assert_ne!(out.status.code(), Some(0), "{text}");
-    assert!(text.contains("could not install the defaults"), "{text}");
+    assert_eq!(out.status.code(), Some(6), "{text}");
+    assert!(
+        text.contains("Could not install the defaults: no network"),
+        "{text}"
+    );
     assert!(text.contains("orrery install ratatui"), "{text}");
-    assert!(text.contains("needs the network"), "{text}");
+    assert!(text.contains("once connected"), "{text}");
     assert!(text.contains("orrery install openai-compat"), "{text}");
+    // The reason once, with no URL: all three failed the same way.
+    assert_eq!(
+        text.matches("Could not reach 127.0.0.1:9").count(),
+        1,
+        "{text}"
+    );
+    assert!(!text.contains("http://"), "{text}");
     assert!(!home.path().join(".orrery/extensions/ratatui").exists());
     // The config is still set up.
     assert!(home.path().join(".orrery/config.toml").is_file());
@@ -299,11 +310,7 @@ fn run_and_json_install_no_client() {
         &common::args(&where_(ws.path()), &["run", "-p", "hi", "--json"]),
     );
     let text = said(&out);
-    assert!(
-        text.contains("installing the defaults: openai-compat\n")
-            || text.contains("installing the defaults: openai-compat\r\n"),
-        "{text}"
-    );
+    assert!(text.contains("installing openai-compat (1 of 1)"), "{text}");
     assert!(
         home.path()
             .join(".orrery/extensions/openai-compat")
@@ -406,7 +413,7 @@ fn extension_sources_install_the_defaults_from_the_folder() {
         &where_(ws.path()),
     );
     let text = said(&out);
-    assert!(text.contains("installing the defaults"), "{text}");
+    assert!(text.contains("installed ratatui"), "{text}");
     let (_, table) = config(home.path());
     for id in ["ratatui", "openai-compat", "builtin"] {
         assert!(

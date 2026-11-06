@@ -8,7 +8,7 @@ keeps it apart from a real one: `export ORRERY_HOME=$(mktemp -d)`.
 
 - [ ] `curl -fsSL https://getorrery.dev/install.sh | sh` ends with `installed …/orrery`.
 - [ ] `orrery --version` prints the version. Not "Killed: 9": that means a bad signature.
-- [ ] Bare `orrery` prints `installing the defaults: ratatui, openai-compat, builtin`, **then opens the TUI**. This is
+- [ ] Bare `orrery` shows one line changing in place (`Installing defaults · ratatui 1 of 3 · downloading · 2s`), ending on `✓ Installed ratatui, openai-compat, builtin`, **then opens the TUI**. This is
   where it used to hang forever.
 - [ ] A second bare `orrery` opens with nothing installed again.
 - [ ] While it is open, in another terminal: `ps -o pid,pgid,tpgid,stat,comm -ax | grep orrery`. No `T` in `STAT`, and

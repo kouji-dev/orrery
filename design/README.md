@@ -56,10 +56,11 @@ empty list, no match, failed; extension: found, loading, not found, failed). Sam
 (the TUI's `/extensions` as one list: ● ○ ↑ marks and subtitles, filters All · Installed · Updates, `/` search, Space selection, one
 consent for a batch, per-extension progress and the summary, the required roles, remove keeping the configuration, loading,
 offline, a failed list and every refusal with its fix; def `ext-manage`), `H2-Feedback-38-ext-updates` (the update notice at open:
-update all, review, updating, a loaded extension restarting, failed, dismissed; def `ext-updates`), `H2-Sessions-41-required-roles`
-(the plain-text new-install question, the provider pick, yes, no with the commands, offline, and `orrery run -p` refusing with a
-role missing; def `required-roles`); all three at 80, 40 and mono, in `harness/tui-sheet-next.js`, baked by
-`tools/harness/bake.mjs`; board 2.31 stays as built. Also `App-05-Extensions` (now the ADE's
+update all, review, updating, a loaded extension restarting, failed, dismissed; def `ext-updates`); both at 80, 40 and mono, in
+`harness/tui-sheet-next.js`, baked by `tools/harness/bake.mjs`; board 2.31 stays as built.
+`H2-Sessions-41-required-roles` is built (plan 46 step 10, decisions 0103 and 0105): the first start's install as one line changing
+in place, with a braille ring, ✓ and ✗, slow, the TUI it opens on, offline, one failed, Ctrl+C and not a terminal; def
+`required-roles`, baked the same way. Also `App-05-Extensions` (now the ADE's
 **Add-ons** page: Extensions and IDE add-ons, light and dark; it no longer mounts the prototype, whose dialog is still the built
 Extensions one), `ADE-18-chat-extensions` (browse and install from the chat: `/extensions` and an agent's suggestion, agent view
 and Cloud web) and `Phone-05-chat-extensions` (the same on the phone). The last three are hand-written boards, not baked.

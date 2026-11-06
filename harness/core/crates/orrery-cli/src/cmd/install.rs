@@ -316,6 +316,7 @@ pub fn install_default(
     cli: &Cli,
     id: &str,
     sources: Option<&[PathBuf]>,
+    on_step: &dyn Fn(orrery_registry::InstallStep),
 ) -> Result<orrery_registry::InstallRecord, RegistryError> {
     let source = builtin_source(id, sources)?;
     let managed = managed_registry();
@@ -328,7 +329,7 @@ pub fn install_default(
         allow_all: true,
     };
     let record = installing(cli, managed.as_ref(), None, String::new(), &keyring, |i| {
-        i.install(&source, &options)
+        i.install_reporting(&source, &options, on_step)
     })?;
     record_in_config(&record, &layout(cli));
     Ok(record)

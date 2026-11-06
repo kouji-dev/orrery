@@ -99,7 +99,8 @@ pub use remote::{
 // Re-exported so a caller can spell a pinned version without taking `semver`
 // itself: an exact version is part of this crate's vocabulary.
 pub use install::{
-    InstallOptions, InstallRecord, Installer, Layout, Target, failed_claims, is_remote, remove,
+    InstallOptions, InstallRecord, InstallStep, Installer, Layout, Target, failed_claims,
+    is_remote, remove,
 };
 pub use pin::{
     ManagedRegistry, PinDecision, RECEIPTS_DIR, SupplyChainLedger, SupplyChainRecord, Unpinned,

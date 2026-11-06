@@ -265,6 +265,17 @@ impl InstallRecord {
     }
 }
 
+/// How far an install has got. Nothing is placed before `Installing`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallStep {
+    /// Fetching the files, and checking a zip's hash as they arrive.
+    Downloading,
+    /// Checking the manifest and what it declares.
+    Verifying,
+    /// Placing the files in a layer and running the client's fixtures.
+    Installing,
+}
+
 /// Everything an install needs that is not the source.
 ///
 /// Built by the caller — the CLI, or a test — so that every collaborator that
@@ -315,12 +326,34 @@ impl Installer<'_> {
         source: &Source,
         options: &InstallOptions,
     ) -> Result<InstallRecord, RegistryError> {
+        self.install_reporting(source, options, &|_| {})
+    }
+
+    /// [`Installer::install`], saying which step it has reached. `on_step` runs
+    /// on this thread, so it must return quickly.
+    ///
+    /// # Errors
+    ///
+    /// As [`Installer::install`].
+    pub fn install_reporting(
+        &self,
+        source: &Source,
+        options: &InstallOptions,
+        on_step: &dyn Fn(InstallStep),
+    ) -> Result<InstallRecord, RegistryError> {
         // 1. Pinning first. A refusal must not fetch anything: under managed
         //    `refuse`, nothing about the source should be contacted at all.
         let pin = decide(source, self.managed, self.user_unpinned, options.link)?;
 
-        // 2. Get the files somewhere that is not a layer.
+        // 2. Get the files somewhere that is not a layer. A folder on this
+        //    machine downloads nothing.
+        on_step(if matches!(source, Source::Path { .. }) {
+            InstallStep::Verifying
+        } else {
+            InstallStep::Downloading
+        });
         let staged = self.stage(source, options, &pin)?;
+        on_step(InstallStep::Verifying);
 
         // 3. Read what it says about itself, and — for a registry install —
         //    check that against what the index said it would say.
@@ -375,6 +408,7 @@ impl Installer<'_> {
         let approval = diff.apply(&answers);
 
         // 5. Place it.
+        on_step(InstallStep::Installing);
         let dest = self.layout.dir_for(options.target, ext.as_str());
         if dest.symlink_metadata().is_ok() {
             if !options.force && existing.is_none() {

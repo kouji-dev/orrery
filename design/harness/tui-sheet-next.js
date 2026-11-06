@@ -1079,43 +1079,50 @@ st:[['default',{},'/extensions update|/extensions|x dismiss','The screen first, 
  NA('disabled','checkUpdates = "off": no check and no notice. /extensions update still checks when asked; run -p and --json never do.')]});
 const band0=(w,M,o)=>band([{owner:'ci-watch',life:'config',body:o.load?()=>[spin('lv'),[' restarting · 1.3.0','d']]:()=>[[JG.run[0],'lv'],[' e2e running 4:05','i'],[' · CI 2/4','d']]}],w,M);
 
-/* ---- H2·41 required roles on a new install (decision 0099 §2): plain text, before any client exists ---- */
-const PV=[['anthropic','Claude · API key or sign in'],['openai','GPT · API key'],['gemini','Gemini · API key'],['ollama','local models · no account'],['openai-compat','any OpenAI-compatible server'],['vllm','your vLLM server']];
+/* ---- H2·41 the first start (decisions 0103, 0105): one line that changes in place, as cmd/first_run.rs draws it. The CLI links no renderer, so the marks are text ---- */
 const sh=(c,W)=>para([['$ ','dd']],c,W,'i');
-const rq=(W,M)=>{const n=W<60,o=[...sh('orrery',W),...para([],'Orrery needs three extensions before it can start; none is installed yet.',W,'i'),[]];
- [['session store','session-sqlite','keeps your sessions on this machine'],['client','ratatui','draws Orrery in this terminal'],['provider','you pick one','the models you talk to']].forEach(([k,id,d])=>{
-  if(n)o.push([sp(2),[ps(k,14),'d'],[id,'b']],[sp(16),[tr(d,W-16),'d']]);else o.push([sp(2),[ps(k,15),'d'],[ps(id,16),'b'],[d,'d']])});
- return[...o,[],...para([],'From github.com/kouji-dev/orrery-releases, about 9 MB.',W,'d')]};
-const ask=(a,W)=>[[['Install them now? [Y/n] ','i'],...(a?[[a,'b']]:[[' ','cur']])]];
-const cmds=(W,M)=>[[sp(2),['orrery install session-sqlite','b']],[sp(2),['orrery install ratatui','b']],...(W<60?[[sp(2),['orrery install anthropic','b']],[sp(4),['or openai, gemini, ollama, …','d']]]:[[sp(2),['orrery install anthropic','b'],['  or openai, gemini, ollama, openai-compat, vllm','d']]])];
-const pick=(W,a)=>[[],[['Which provider? From the list on orrery-releases:','i']],...PV.map(([id,d],i)=>W<60?[sp(2),[(i+1)+' ','b'],[ps(id,14),'i'],[tr(d,W-18),'d']]:[sp(2),[(i+1)+'  ','b'],[ps(id,15),'i'],[d,'d']]),[['Pick 1-6 [1]: ','i'],...(a?[[a,'b']]:[[' ','cur']])]];
-const rs=(s,id,v,d,W,M)=>{const gl=s==='run'?spin('lv'):s==='ok'?g(M,'✓','done','ok'):s==='err'?g(M,'✗','error','er'):['·','dd'];
- return W<60?[[sp(2),gl,sp(1),[id,'i']],[sp(4),[tr(d,W-4),s==='err'?'er':'d']]]:[[sp(2),gl,sp(1),[ps(id+' '+v,22),'i'],[d,s==='err'?'er':'d']]]};
-def({id:'required-roles',list:2,no:'41',name:'Required roles · the new-install question',grp:'Sessions & setup',
-desc:'Decision 0099 §2: Orrery needs a session store, a provider and, to be used interactively, a client; the archive carries none. On a new install (none present) bare orrery asks in plain text, before any client exists: install session-sqlite, ratatui and a provider you pick from the list? Yes installs them by the ordinary install flow from orrery-releases, then opens Orrery. No installs nothing and prints the command for each, and the extensions page. Offline it prints the same commands and says to connect and run again. orrery run -p needs no client; with no session store or provider it refuses with the same commands and exits 1.',
-vs:'Claude Code and Codex ship one binary that runs at once. Orrery\'s parts are extensions you can swap, so the first run fetches them: it asks once, in one question, and saying no tells you exactly what to run.',
-node:['cli.firstRun',{missing:'("session-store" | "provider" | "client")[]',defaults:'{ "session-store": "session-sqlite", client: "ratatui" } (fixed in the CLI)',providers:'the list\'s entries with kinds provider',answer:'"yes" | "no"',progress:'{ id, version, step, state }[]',exit:'0 · 1 when run -p refuses or the answer is no'}],
+const fsMark=(M,st)=>M?['['+st+']','b']:st==='loading'?['⣎⣹','ac']:st==='done'?['✓','ok']:['✗','er'];
+// The one line. Narrow drops the words and the step first; the extension, the count and the time stay.
+const fsLine=(M,st,id,i,n,step,s,W,c)=>W<60
+ ?[fsMark(M,st),sp(1),...(M?[]:[['Installing ','d']]),[id,'b'],[' '+i+'/'+n,'i'],[' · '+s+'s','d']]
+ :[fsMark(M,st),sp(1),['Installing defaults · ','d'],[id,'b'],[' '+i+' of '+n,'i'],[' · ','d'],[step,c||'d'],[' · '+s+'s','d']];
+const fsCmds=ids=>ids.map(i=>[sp(2),['orrery install '+i,'ac b']]);
+const fsFail=(M,head,ids,why,W)=>[...para([fsMark(M,'error'),sp(1)],head,W,'b'),...para([],'Run orrery again once connected, or install them yourself:',W,'i'),...fsCmds(ids),...para([],why,W,'d'),...sh('echo $?',W),[['6','i']]];
+const fsTui=(W,M)=>{const B=T.get('banner');
+ // The high-quality pixel mark, as board 2.1 draws it: the bake turns a large orrery-mark into the coarse 20-square one.
+ const banner=B.fn({...B.base,name:'default',ver:'0.3.2',path:'~/projects/shop',br:'main',model:null},W,M).map(l=>l.blk?{...l,blk:{...l.blk,html:'<div style="width:15ch;height:128px;display:flex;align-items:center;justify-content:center"><orr-logo type="pixel" grid="40" size="160" style="margin:-16px"></orr-logo></div>'}}:l);
+ return[...banner,[],[['Try','b']],...para([sp(2)],'This folder is empty. Ask for a new project, or /help.',W,'d'),[],
+  ...para([g(M,'▲','warn','at'),sp(1)],'No provider yet. /providers to sign in before your first prompt.',W,'at'),[],
+  [['── Providers ','ac'],['─'.repeat(Math.max(0,W-13)),'ac']],[],[['  ❯ ','ac'],['openai-compat','b'],[' · not set up','d']],[['    done','d']],[],[['  ↑↓ choose · enter · esc cancel','d']]]};
+def({id:'required-roles',list:2,no:'41',name:'First start · installing the defaults',grp:'Sessions & setup',
+desc:'Decisions 0103 and 0105: the orrery download is the binary alone, so the first run fetches ratatui (the terminal client), openai-compat (a provider) and builtin (the tools), without asking. Progress is one line that changes in place: a ring of braille dots for the agent\'s loading state, the extension, how many of how many, the step and the time. It ends on ✓ or ✗, on the same line. Never a stack of lines, and never a silent wait. The marks are text at this stage: the CLI links no renderer, and no client is installed yet.',
+vs:'npm, cargo and the Claude Code installer scroll a line per step or draw a bar. Orrery keeps it to one line that says what, how far and how long, so the first thing a person sees reads as Orrery: loading, then done or error.',
+node:['stderr text',{state:'"loading" | "done" | "error": ring of braille dots, ✓, ✗; in words with no colour',extension:'the id being installed',count:'{ index, total }: only what this run needs',step:'"downloading" | "verifying" | "installing" | "slow connection"',elapsed:'seconds, ticking',terminal:'a terminal: rewritten in place. Not a terminal: one plain line per extension',exit:'6 when one failed; nothing opens'}],
 base:{},
-fn:(p,W,M)=>{const n=W<60,v=p.v||'ask';
- if(v==='ask')return[...rq(W,M),...ask(null,W)];
- if(v==='pick')return[...rq(W,M),...ask('y',W),...pick(W)];
- if(v==='prog'||v==='done'){const o=[...ask('y',W),...pick(W,'4').slice(-1),[],[['Installing 3 extensions','i']]];
-  const D=v==='done';o.push(...rs('ok','session-sqlite','0.3.0','downloaded · verified · installed',W,M),...rs('ok','ratatui','0.3.0','downloaded · verified · installed',W,M),...rs(D?'ok':'run','ollama','0.3.0',D?'downloaded · verified · installed':'verify · checksums.txt',W,M));
-  if(D)o.push([],...para([g(M,'✓','done','ok'),sp(1)],n?'Ready. Opening Orrery…':'Ready: written to ~/.orrery/config.toml. Opening Orrery…',W,'i'));
-  return o}
- if(v==='no')return[...ask('n',W),[],...para([],'Nothing installed. Orrery needs these before it starts:',W,'i'),...cmds(W,M),[],...para([],'Every extension: https://getorrery.dev/extensions/',W,'d'),...sh('',W).map(l=>[l[0],[' ','cur']])];
- if(v==='off')return[...sh('orrery',W),...para([],'Orrery needs three extensions before it can start; none is installed yet.',W,'i'),[],...para([g(M,'!','warn','at'),sp(1)],'Cannot reach github.com: offline? Nothing was installed.',W,'at'),[],...para([],'Connect and run orrery again: it asks again. Or install them yourself, once connected:',W,'i'),...cmds(W,M)];
- if(v==='runp')return[...sh(n?'orrery run -p "summarise PR"':'orrery run -p "summarise the open PR"',W),...para([g(M,'✗','error','er'),sp(1)],'orrery run needs a session store and a provider; neither is installed.',W,'er'),[sp(2),['orrery install session-sqlite','b']],...(W<60?[[sp(2),['orrery install anthropic','b']],[sp(4),['or openai, gemini, ollama, …','d']]]:[[sp(2),['orrery install anthropic','b'],['  or openai, gemini, ollama, openai-compat, vllm','d']]]),...para([sp(2)],'run -p needs no client.',W,'d'),...sh('echo $?',W),[['1','i']]];
+fn:(p,W,M)=>{const v=p.v||'dl',cur=[[' ','cur']],O=sh('orrery',W);
+ if(v==='dl')return[...O,fsLine(M,'loading','ratatui',1,3,'downloading',2,W)];
+ if(v==='vf')return[...O,fsLine(M,'loading','openai-compat',2,3,'verifying',5,W)];
+ if(v==='in')return[...O,fsLine(M,'loading','builtin',3,3,'installing',6,W)];
+ if(v==='slow')return[...O,W<60?[fsMark(M,'loading'),sp(1),...(M?[]:[['Installing ','d']]),['ratatui','b'],[' 1/3','i'],[' · slow','at'],[' · 14s','d']]:fsLine(M,'loading','ratatui',1,3,'slow connection',14,W,'at')];
+ if(v==='ok')return[...O,W<60?[fsMark(M,'done'),sp(1),['Installed 3 defaults','i'],[' · 7s','d']]:[fsMark(M,'done'),sp(1),['Installed ratatui, openai-compat, builtin','i'],[' · 7s','d']],cur];
+ if(v==='tui')return fsTui(W,M);
+ if(v==='off')return[...O,...fsFail(M,'Could not install the defaults: no network','ratatui openai-compat builtin'.split(' '),'Could not reach api.github.com for harness-v0.3.2.',W)];
+ if(v==='one')return[...O,...fsFail(M,'Installed ratatui and builtin. Could not install openai-compat.',['openai-compat'],'Could not reach api.github.com for harness-v0.3.2.',W)];
+ if(v==='stop')return[...O,...para([fsMark(M,'error'),sp(1)],'Stopped. Kept ratatui; run orrery to install the rest.',W,'i'),...sh('',W).map(l=>[l[0],...cur])];
+ if(v==='pipe')return[...sh(W<60?'orrery run -p "…" 2> log':'orrery run -p "summarise the open PR" 2> install.log',W),...sh('cat install.log',W),[['installing openai-compat (1 of 2)','i']],[['installing builtin (2 of 2)','i']],[['installed openai-compat, builtin','i']]];
  return[]},
-st:[['default',{v:'ask'},'y yes, the default|n no','Bare orrery on a new install: what is missing, what each one is, where it comes from and how big, then one question. Plain text: no client exists yet, so no screen, no keys beyond the answer. Enter alone is yes.',{figs:F3}],
- ['provider pick',{v:'pick'},'1-6 then enter','Yes: the providers come from the list (kinds provider). A number picks one; Enter alone takes 1.',{tag:'variant',figs:F3}],
- ['loading',{v:'prog'},'ctrl+c stop','Ollama picked: the ordinary install flow for each, one line each, in order. Ctrl+C stops and keeps what finished.',{figs:F3}],
- ['done',{v:'done'},'—','All three in: the choices are written to config.toml, then Orrery opens as usual (board 2.28 is the next screen).',{tag:'variant',figs:[[80,0],[40,0]]}],
- ['no',{v:'no'},'—','No: nothing installed, nothing written. The command for each, the provider choices, and the page. Exit code 1; the next orrery asks again.',{tag:'variant',figs:F3}],
- ['offline',{v:'off'},'—','No network: nothing can be installed (the archive carries no extension). It says why, to connect and run again, and the commands for later.',{tag:'variant',figs:F3}],
- ['error · run -p, a role missing',{v:'runp'},'—','orrery run -p never asks: with no session store or provider it refuses, names them, prints the commands and exits 1. No client is needed for run -p, so none is asked for.',{figs:F3}],
- NA('focused','Plain text before any client: nothing to focus. Only the answer is read.'),
- NA('empty','Every role filled: nothing is asked; orrery opens.'),
- NA('disabled','No terminal on stdin (piped, CI): it never asks; it prints the no answer\'s commands and exits 1.')]});
+st:[['default',{v:'dl'},'ctrl+c stop','Bare orrery on a new install: nothing to answer. The ring is the agent\'s loading state: its gap goes round. This line changes in place, and the seconds keep ticking, so a wait never looks like a hang.',{figs:F3}],
+ ['loading',{v:'vf'},'ctrl+c stop','The same line a moment later: the next extension, its count and its step. At 40 columns the step goes first; the extension, the count and the time stay.',{figs:F3}],
+ ['last extension',{v:'in'},'ctrl+c stop','The same line again, on the last one: downloading, verifying, then installing.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['slow',{v:'slow'},'ctrl+c stop','After 10 seconds on one download the step turns amber. A request gives up at 20 seconds, which leads to the error state.',{tag:'variant',figs:F3}],
+ ['done',{v:'ok'},'—','The same line ends on ✓, naming what was installed. It stays half a second, then the TUI opens.',{figs:F3}],
+ ['opens',{v:'tui'},'↑↓ choose|enter|esc cancel','The next screen, with the real banner and its mark at rest: the provider list over the welcome, because openai-compat has no base URL yet (board 2.28).',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['error',{v:'off'},'—','Offline: the same line ends on ✗. One command per extension, and the reason once. Nothing opens; exit 6. A refused zip gives its own reason and does not mention the network.',{figs:F3}],
+ ['one failed',{v:'one'},'—','What finished stays. The next orrery names and fetches only what is still missing.',{tag:'variant',figs:F3}],
+ ['ctrl+c',{v:'stop'},'—','Stopped by the person, exit 130: what finished stays, nothing is half placed, and the line says how to carry on.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['not a terminal',{v:'pipe'},'—','Stderr piped or redirected, CI, --json: nothing is rewritten and nothing animates. One plain line per extension, and a --json run\'s stdout stays its events. run -p never installs a client, so its count is 2.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ NA('focused','Plain text before any client: nothing to focus. Ctrl+C is the only key.'),
+ NA('empty','The defaults are in, or were installed and then removed: no line, and orrery opens. A removed default is never put back.'),
+ NA('disabled','The first run cannot be turned off. With [registry] extensionSources it installs from a folder, with the same line and no network.')]});
 
 })();

@@ -99,6 +99,15 @@ W2.0–W2.4 and W3.1 (their rules moved into 0104).
 - [ ] `orrery install <path>` (folder, release zip, folder `#id`) checked like a release install.
 - [x] `pnpm orrery:build` stages only; `pnpm orrery:dev` writes `extensionSources` into the dev home.
 
+### 10 · The first start's progress
+
+- [x] Board 2.41: one line rewritten in place, with the extension, the count, the step and the time;
+  plain lines when stderr is not a terminal; one command per extension and the reason once on
+  failure; Ctrl+C keeps what finished and exits 130. Proof: `tests/first_run.rs`,
+  `tests/conpty/first_start.py`.
+- `orrery-cli` links no renderer and no client is installed yet, so the marks are text: a braille
+  ring, `✓` and `✗`. Drawing the image mark here would mean linking a rasteriser into the binary.
+
 ## Order
 
 1 → 2 → 3 and 4 → 5 → 6 → 7 → 8, in one harness release, so nothing listed or installed by default
