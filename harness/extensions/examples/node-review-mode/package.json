@@ -1,0 +1,8 @@
+{
+  "name": "orrery-example-node-review-mode",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@getorrery/ext": "workspace:*"
+  }
+}

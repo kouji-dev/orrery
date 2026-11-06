@@ -53,6 +53,51 @@ pub const RUN_BUDGET_KEYS: [&str; 6] = [
     "toolTimeoutMs",
 ];
 
+/// The keys that are a share of the window.
+pub const SHARE_KEYS: [&str; 6] = [
+    "compaction.at",
+    "instructions.share",
+    "skills.indexShare",
+    "tools.clearAt",
+    "tools.deferAt",
+    "tools.outputShare",
+];
+
+/// A share of the window outside 0 to 1 fails naming the file and the line,
+/// bare or under a profile.
+///
+/// # Errors
+///
+/// [`ConfigError::Invalid`] for the first one found.
+pub fn shares(values: &Provenanced) -> Result<(), ConfigError> {
+    let keys = values.keys_under("profile");
+    let candidates = SHARE_KEYS.iter().map(|k| (*k).to_owned()).chain(
+        keys.iter()
+            .filter(|k| SHARE_KEYS.iter().any(|s| k.ends_with(&format!(".{s}"))))
+            .map(|k| (*k).to_owned()),
+    );
+    for key in candidates {
+        let Some(slot) = values.winner(&key) else {
+            continue;
+        };
+        let value = slot
+            .value
+            .as_float()
+            .or_else(|| slot.value.as_integer().map(|n| n as f64));
+        if !value.is_some_and(|v| (0.0..=1.0).contains(&v)) {
+            return Err(ConfigError::Invalid {
+                file: slot.origin.file.clone(),
+                line: slot.origin.line,
+                message: format!(
+                    "`{key}` is a share of the window, from 0 to 1: `{}` is not. Write 0.1 for 10%",
+                    slot.value
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Two layers claiming the same singleton.
 ///
 /// Not an error: the closest layer wins, which is how names resolve. But the

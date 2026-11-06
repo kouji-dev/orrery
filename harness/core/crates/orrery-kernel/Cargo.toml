@@ -23,7 +23,7 @@ thiserror = { workspace = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }
 parking_lot = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["fs"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 
@@ -36,4 +36,5 @@ tracing = { workspace = true }
 # `orrery-harness/tests/{intercept,lifecycle,turn,budget,retry,cancel}.rs` —
 # against the real sqlite store and the committed model streams, rather than
 # against doubles written to keep the graph tidy.
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

@@ -64,7 +64,15 @@ fn main() {
             return;
         }
     }
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    // The project root is found once, here, and every command reads it from
+    // `--workspace`'s field (decision 0116 §1).
+    if let Ok(here) = std::env::current_dir() {
+        cli.workspace_named = cli.workspace.is_some();
+        let (root, cwd) = orrery_config::layer::locate(cli.workspace.as_deref(), &here);
+        cli.workspace = Some(root);
+        cli.cwd = Some(cwd);
+    }
     logging::install(cli.verbose);
     // Every child this process ever starts is held by one job and ends with
     // it: none is orphaned to show up on its own in the task manager.
@@ -159,6 +167,7 @@ fn main() {
         Some(Command::Handoff { .. }) => cmd::no_cloud("orrery handoff"),
         Some(Command::Replay { session }) => cmd::replay::dispatch(&cli, session),
         Some(Command::Session { command }) => cmd::session::dispatch(&cli, command),
+        Some(Command::Context { session }) => cmd::context::dispatch(&cli, session.as_deref()),
         Some(Command::Install {
             source,
             to,

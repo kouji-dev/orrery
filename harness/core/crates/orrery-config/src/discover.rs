@@ -142,7 +142,10 @@ impl DiscoveryManifest {
     }
 
     fn push(&mut self, item: Discovered) {
-        let closest_wins = item.kind == ItemKind::Agent;
+        // A persona, and a skill folder: a config table naming a skill says
+        // something about it and replaces nothing (decision 0117 §2).
+        let closest_wins = item.kind == ItemKind::Agent
+            || (item.kind == ItemKind::Skill && item.source.extension().is_none_or(|e| e == "md"));
         let list = match item.kind {
             ItemKind::Extension => &mut self.extensions,
             ItemKind::Skill => &mut self.skills,
@@ -278,6 +281,23 @@ pub struct LayerRoot {
     /// [`Layer::Shipped`] it is the `ORRERY_SHIPPED_DIR` folder itself, and holds
     /// extensions only.
     pub dir: PathBuf,
+}
+
+/// Skills from the shared folders: `<dir>/skills/*` under each of `roots`,
+/// `.agents` folders, which hold nothing else Orrery reads (decision 0117 §2).
+pub fn shared_skills(manifest: &mut DiscoveryManifest, roots: &[LayerRoot], walk: &dyn Walk) {
+    for root in roots {
+        for entry in walk.read_dir(&root.dir.join(ItemKind::Skill.dir())) {
+            if let Some(name) = item_name(&entry) {
+                manifest.push(Discovered {
+                    kind: ItemKind::Skill,
+                    name,
+                    layer: root.layer,
+                    source: entry,
+                });
+            }
+        }
+    }
 }
 
 /// One pass over the layers in force.

@@ -6,6 +6,113 @@ Updated as the build advances; a box is ticked only when the thing is verified, 
 
 Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missing · ⏭ deliberately out of the first release
 
+## 0 · Public release of the harness and the ADE (2026-11-06)
+
+Sections 1 to 7 measure the platform and date from 2026-10-13; [`go-live.md`](go-live.md) holds the
+owner's accounts for Cloud. This section is the open list for the product itself, read from the code on
+2026-11-06 at `9c27315c`. Shipped today: harness v0.3.2 (npm and crates.io included), ADE v0.26.0.
+
+**Plan.** The context rows below are [plan 49](../harness/docs/plans/49-the-context-the-model-is-sent.md), under decisions 0115 to 0120. Built on 2026-11-06 and uncommitted; step 6's real call on Claude passed.
+
+**Verdict.** Ready as a preview for people who build extensions. How a project's instructions and skills reach the model is built (plan 49), and proven on a stub, a local model and a real Claude session (`clear_at` accepted in one direct request; its effect at the next message not observed). A small local model can skip a skill it was only given in the index. The P0 rows left stand between this and a daily coding agent next to Pi or Claude Code. Rows that name plan 49 were checked at the working tree of 2026-11-06; the other **run** rows were checked on the v0.3.2 release against a local mock model that recorded each request.
+
+### P0 · Before calling it public
+
+| Item | State | Evidence and fix |
+|---|---|---|
+| Project skills load | ✅ | Plan 49: skills come from the resolved manifest; a project with only `.orrery/skills/` has them (`orrery-cli/tests/context.rs`) |
+| Skills load on demand | 🟡 | Plan 49: an index, then `skill.load` or `/skill:<name>`. **Measured 2026-11-06 on qwen3-coder:** the model loaded the skill in 0 of 3 review runs and 1 of 2 release-notes runs, even with the stronger wording, so a small local model can skip it. On Claude it loaded first thing in each real run (plan 49 step 6) |
+| A skill can reach its own files | 🟡 | Plan 49: a load sends the skill's folder, so the model can read `references/` and run `scripts/` with its own tools. `ScriptRunner` is still not wired; `skill.run` is out of plan 49 |
+| Skill folders other agents use | ✅ | Plan 49: `.agents/skills`, from the working folder up to the root, closest wins. `.claude/skills` stays out (decision 0117) |
+| Project instructions (`AGENTS.md`) | ✅ | Plan 49: global, root and each folder down to the working one, under trust and `instructions.share`, by run and in ConPTY at 80 and 40. `SYSTEM.md` stays out (decision 0116) |
+| Starting in a subfolder | ✅ | Plan 49: the root is found by walking up to `.git`; relative paths and `bash` stay in the working folder. **Before you rely on it:** state and trust follow the root, so a session kept in a subfolder's `.orrery` needs `--workspace`, and the release notes must say so |
+| A real default system prompt | ✅ | Plan 49: a few lines on how to work, then the working folder, OS, shell and repository; the date in the log; replaceable. About 150 tokens. Its effect on a local model is mixed: plan 49 step 2 |
+| Replace or add to the main prompt, documented | ✅ | Plan 49: `systemPrompt`, `systemPromptAppend`, `--system-prompt`, `--append-system-prompt`, documented in `use/instructions.md` and tested |
+| A long session survives | ✅ | Plan 49: the half-window cause found and fixed (the counter counted the surface too); output capped, kept in a file and cleared; compaction at 95%; a context that cannot fit stops with what fills it. Clearing, compaction and reasoning binding checked on a real Claude session (step 6) |
+| Instructions that follow the work | ✅ | Plan 49: a folder's `AGENTS.md` joins when the model works there, once per compaction. Rules by file path stay out (decision 0116) |
+| Docs: how the loop works | ❌ | No docs-site page explains run, turn and pass, or the order of the hooks. The words differ from Pi's (`harness/docs/research/pi-extension-api-comparison.md` §3). Write `extend/the-loop.md` with Limits |
+| Docs: `/cost` | 🟡 | Exists in ratatui and in `use/sessions.md`, missing from the command table in `use/tui.md` |
+| The first run on every platform | 🟡 | Plan 46: the real-release proof and ConPTY at 80 and 40 are unticked; the Mac is unverified. Run `.claude/skills/manual-testing/checklists/00-setup.md` and `macos.md` on v0.3.3 |
+| Release what is on `main` | 🟡 | 13 commits since `harness-v0.3.2`; ADE 10 since v0.26.0. The ADE imports `setMonacoWorker`, which needs `@getorrery/ui` 0.3.3 to build from a clean install. Order: harness 0.3.3, bump the ADE, ADE 0.27.0, Mac |
+| Claude Code route | 🟡 | Plan 48 steps 16 and 17: one real call on the owner's login, approved first, then the list entry. Stays labelled experimental |
+| OAuth bugs | 🟡 | Read, not reproduced: refresh lock per process (`orrery-oauth/src/lib.rs:471`); an env key beats a sign-in, against `use/providers.md`; a cancelled refresh can lose a rotated token. Reproduce, then fix |
+
+### P1 · Parity a Pi user will look for
+
+| Item | State | Evidence and fix |
+|---|---|---|
+| `/compact` for the person | ✅ | Plan 49: `/compact [N] [prompt]` and `orrery session compact`, in every client; a person's prompt reaches the top until the next compaction |
+| `/fork`, `/tree`, `/clone` | ❌ | The store can branch (`orrery-session/src/trait.rs:83`), and nothing exposes it to a person |
+| Change the whole prompt per run from an extension | ✅ | Plan 49: a builder's `top`, at the start, at a checkpoint, and each turn with `everyTurn` (decision 0115 amends 0080 §2). Example: `node-review-mode` |
+| Skill `scope` per agent | ✅ | Plan 49: one index per agent, and a load outside the scope is refused naming it |
+| A sub-agent's prompt can replace the base | ❌ | Always added after the base (`orrery-harness/tests/run_agent.rs:183` asserts it). In Claude Code the agent file's body is its system prompt. Also: one `spawn_agents` call under `run -p` on v0.3.2 answered `no-tree: sub-agents need a run: none is going`; not investigated |
+| An agent definition as the main agent | ❌ | Depends on the P0 rows. `agent_prompt` is never filled outside the kernel's default (`None`), so `agents.<name>.prompt` reaches spawned agents and the summariser only |
+| `.orrery/prompts/` | ❌ | Discovery finds them and nothing uses them. Pi has prompt templates. Wire them or stop discovering them |
+| `/skills add` in a project | 🟡 | Always writes to the user layer (`orrery-cli/src/flows/manage.rs:353`) |
+| A context section that changes every pass | ✅ | Plan 49: sections sit after the turn's input, so a change leaves the cached log alone |
+| Plan mode as an extension | ❌ | Pi leaves it out of its core too; we have the parts (`tool.before` rules, tool hide and show). Ship it as an example so the seams are proven |
+| Memory | ❌ | The three tools and the contract exist; no implementation ships (decision 0080 §8). Publish one extension |
+| Extension acts in the ADE | 🟡 | Plan 43 W3.5: install, update and remove from the ADE. Check the page against it |
+| Python extension with no release | ❌ | Refuses with the routes that work (plan 46 step 5) |
+| Open `shortcut:` comments | 🟡 | 60 in 39 files under the Rust crates. Plan 40's list comes first: a sub-agent resumed with the session's effort, and fixed 120 s compactor and MCP deadlines |
+
+### P2 · Housekeeping
+
+- [ ] Plan boxes that lag the code: plan 44 W1.1 and W1.3 (the `core/` and `extensions/` folders exist), plan 46 step 9, plan 20's T list. Tick or close each after checking it.
+- [ ] 29 mockups still say "not built": remove the mark where it has shipped.
+- [ ] Mirror `design/` to the Design canvas (plan 45 A5).
+- [ ] Cloud web's clean build (`@lexical` packages missing, from a note of 2026-11-05; recheck).
+- [ ] This file's older rows predate v0.3: the Cloud landing, and the links to `orrery.kouji.dev` now that the site is `getorrery.dev`.
+
+### Where we stand against Pi and Claude Code
+
+From their docs and Pi's source on 2026-11-06; parts were read as summaries. Pi's MCP status was not
+confirmed, so MCP is left out.
+
+| | Orrery | Pi | Claude Code |
+|---|---|---|---|
+| Project instructions | `AGENTS.md`, `CLAUDE.md`, one per folder, global then root down to the working folder | `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md`, one per folder, global then every parent folder | `CLAUDE.md` from the working folder and every parent; `AGENTS.md` when there's no `CLAUDE.md` |
+| A subfolder's instructions, when the model works there | none | none | loaded on read, write or edit |
+| Rules by file path | none | none | `.claude/rules` with `paths`; skills with `paths` |
+| Skills: where | `.orrery/skills`, `.agents/skills` up to the root, `~/.orrery/skills` | `.pi/skills`, `.agents/skills` up to the repository root | `.claude/skills` up to the repository root; `~/.orrery/skills` | `.pi/skills`, `.agents/skills` up to the repository root | `.claude/skills` up to the repository root; nested ones on first touch |
+| Skills: what the model gets at the start | name, description, path | name, description, path | description only |
+| Skills: how the body loads | `skill.load`; `/skill:<name>` | the model reads the file; `/skill:<name>` | the model invokes it; `/<name>` |
+| Hide a skill from the model | `disable-model-invocation` | `disable-model-invocation` | `disable-model-invocation` |
+| Replace the system prompt, static | `systemPrompt`, `--system-prompt` | `--system-prompt`, `SYSTEM.md` | `--system-prompt` |
+| Append to it, static | `systemPromptAppend`, `--append-system-prompt`, an extension's section | `--append-system-prompt`, `APPEND_SYSTEM.md` | `--append-system-prompt` |
+| Replace it per run, from code | refused | `before_agent_start` | refused: hooks can't |
+| Add context mid-session, from code | context sections, recorded | `context` hook | hooks' `additionalContext` |
+| Rewrite the whole request | refused: options only, edits through the builder | `before_provider_request` | no |
+| Sub-agent's prompt | added after the base | none built in | replaces it, plus environment and `CLAUDE.md` |
+| Hidden tools | a selector, or per MCP server | `deferred` setting, built-in `tool_search` | MCP tools by default |
+| A search answers the schema | no | yes | yes |
+| Clearing old results | only an extension | none described | not confirmed |
+| Sub-agents | in core, a tree with budgets | left out on purpose | in core |
+| Permissions | core policy, consent, audit, cannot be bypassed | an extension's example | core |
+| Extension isolation | a process, grants, no secrets | same process, the person's rights | not compared |
+| Clients | ratatui, Ink, web, ADE over one wire | TUI, RPC, JSON, print | not compared |
+| Compaction | automatic, `/compact [N] [prompt]`, and the model's tool | automatic and `/compact` | automatic and `/compact` |
+| Session tree | in the store only | `/tree`, `/fork`, `/clone` | not compared |
+
+### Decisions
+
+Accepted and built 2026-11-06: [0115](../harness/docs/decisions/0115-context-core-default-override.md) (core, Orrery's default, your override), [0116](../harness/docs/decisions/0116-project-instructions-and-root.md) (instructions and the root), [0117](../harness/docs/decisions/0117-skills-an-index-and-a-load.md) (skills), [0118](../harness/docs/decisions/0118-finding-tools-on-demand.md) (tools), [0119](../harness/docs/decisions/0119-tool-output-capped-and-cleared.md) (output), [0120](../harness/docs/decisions/0120-compaction-a-tool-with-a-prompt.md) (compaction).
+
+Still open: whether Orrery's defaults stay in the host behind the seams, as decision 0080 placed them, or move to an extension, as decision 0099 points (0115, open questions).
+
+### Risks
+
+- The **run** rows ran on the v0.3.2 Windows release in a sandbox. Sub-agents' prompts were read from code
+  and a test, not captured, because the one spawn tried was refused. The interactive TUI was not run.
+- Index-only skills change behaviour: a model that doesn't load a skill won't follow it. Measure this on a
+  local model before calling it done.
+- Reading `CLAUDE.md` and `AGENTS.md` from an untrusted repository is a prompt-injection route, so the
+  trust gate must cover them. Parent folders above the repository root are a second route.
+- Finding the root by walking up can move where sessions are kept.
+- Pi and Claude Code move fast, so their columns age quickly.
+- A larger default prompt costs tokens on every session, which goes against "defaults cost nothing"; it
+  must be justified by measurement.
+
 ## 1 · Harness node (plans 01, 07)
 
 | Check | State | Evidence |

@@ -1,0 +1,31 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+╭─ Skills ──────────────────────────────────── enter load · a add · esc close ─╮
+│ ❯ review-checklist   The checklist before calling it done             loaded │
+│   db-migrations      How this repo changes the schema           in the index │
+│   deploy-check       Release steps for production                   you only │
+│   pdf                                                              name only │
+│                                                                              │
+│ index 0.5k of 2k · 1 name only                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+── 40 ──
+╭─ Skills ───────────────── esc close ─╮
+│ ❯ review-checklist            loaded │
+│   db-migrations                index │
+│   deploy-check              you only │
+│   pdf                      name only │
+│                                      │
+│ index 0.5k of 2k · 1 name only       │
+╰──────────────────────────────────────╯
+── 40 mono ──
+┏━ Skills ━━━━━━━━━━━━━━━━━ esc close ━┓
+┃ ❯ review-checklist            loaded ┃
+┃   db-migrations                index ┃
+┃   deploy-check              you only ┃
+┃   pdf                      name only ┃
+┃                                      ┃
+┃ index 0.5k of 2k · 1 name only       ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛

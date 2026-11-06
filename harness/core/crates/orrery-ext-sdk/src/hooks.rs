@@ -39,6 +39,7 @@ pub(crate) async fn answer(
         wire::INTERCEPTOR_RUN => interceptor(registry, ext, p).await,
         wire::DRIVER_AFTER_TASK => driver(registry, ext, p).await,
         wire::CONTEXT_BUILD => build(registry, ext, p).await,
+        wire::CONTEXT_TOP => top(registry, ext, p).await,
         wire::CONTEXT_SECTION => section(registry, ext, p).await,
         wire::MEMORY_SAVE | wire::MEMORY_SEARCH | wire::MEMORY_FORGET | wire::MEMORY_RECALL => {
             memory(registry, ext, method, p).await
@@ -85,6 +86,17 @@ async fn build(registry: &ExtRegistry, ext: &str, p: Value) -> Result<Value, Rpc
         .map_err(|_| none(ext, "context builder", &p.name))?;
     reply(wire::ContextBuildReply {
         edits: builder.build(&p.at, p.view).await,
+    })
+}
+
+async fn top(registry: &ExtRegistry, ext: &str, p: Value) -> Result<Value, RpcError> {
+    let p: wire::ContextTopParams = params(p)?;
+    let builder = registry
+        .context_builder(&qualified(ext, &p.name))
+        .map_err(|_| none(ext, "context builder", &p.name))?;
+    let at = p.at.clone();
+    reply(wire::ContextTopReply {
+        sections: builder.top(&at, p).await,
     })
 }
 
@@ -238,7 +250,15 @@ pub(crate) fn wire_of(
             });
         }
         "driver" => ("driver", registry.driver(&q).is_ok()),
-        "context-builder" => ("context", registry.context_builder(&q).is_ok()),
+        "context-builder" => {
+            let builder = registry.context_builder(&q).ok()?;
+            return Some(HookWire {
+                top: builder.answers_top(),
+                every_turn: builder.every_turn(),
+                top_only: !builder.builds(),
+                ..HookWire::new("context", name)
+            });
+        }
         "memory" => ("memory", registry.memory(&q).is_ok()),
         "compactor" => ("compactor", registry.compactor(&q).is_ok()),
         "tool-selector" => ("selector", registry.tool_selector(&q).is_ok()),

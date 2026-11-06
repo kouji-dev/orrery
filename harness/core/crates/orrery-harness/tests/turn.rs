@@ -78,6 +78,7 @@ impl orrery_kernel::Compactor for Shrinking {
                 output_tokens: 2,
                 ..orrery_proto::Usage::default()
             },
+            top: None,
         })
     }
 }
@@ -101,6 +102,7 @@ impl orrery_kernel::Compactor for Useless {
         Ok(orrery_kernel::Compacted {
             summary: "still far too long to fit in this window. ".repeat(200),
             usage: orrery_proto::Usage::default(),
+            top: None,
         })
     }
 }
@@ -321,14 +323,16 @@ async fn stable_prefix_is_first() {
 
     let drafts = seen.lock();
     let draft = drafts.first().expect("one context was built");
-    let tools_at = draft
-        .section_index("tools")
-        .expect("the descriptors are a section of the system prompt");
-    assert!(
-        draft.cache_breakpoint > tools_at,
-        "the breakpoint ({}) must point past the descriptors ({tools_at})",
-        draft.cache_breakpoint
+    assert_eq!(
+        draft.cache_breakpoint,
+        draft.system.len(),
+        "the breakpoint points past the whole top"
     );
+    assert!(
+        draft.section_index("tools").is_none(),
+        "the descriptors go in the request's tools, not the prompt (decision 0118 §6)"
+    );
+    assert!(draft.tools.iter().any(|t| t.name.contains("read")));
     // **Amended with the `Recalled` row.** Memory is read once per turn and
     // written to the branch before the question it answers, so what it
     // contributed reaches the draft through `materialise` like every other row
@@ -386,13 +390,16 @@ async fn tool_order_is_stable() {
         run(&rig, &kernel).await;
 
         let drafts = seen.lock();
-        prefixes.push(drafts[0].system_text());
+        prefixes.push((
+            drafts[0].system_text(),
+            serde_json::to_string(&drafts[0].tools).expect("tools serialise"),
+        ));
     }
     assert_eq!(
         prefixes[0], prefixes[1],
         "the same registrations must produce the same bytes, or provider caching dies"
     );
-    assert!(prefixes[0].contains("- read:"));
+    assert!(prefixes[0].1.contains("read"));
 }
 
 /// A provider without tools is never sent any.
@@ -422,15 +429,13 @@ async fn no_tools_when_provider_lacks_them() {
     let drafts = seen.lock();
     assert!(
         drafts[0].tools.is_empty(),
-        "a provider that cannot take tools is not shown any"
+        "a provider that cannot take tools is sent none in the request"
     );
-    assert_eq!(
-        drafts[0]
-            .section_index("tools")
-            .map(|i| drafts[0].system[i].text.clone()),
-        Some(String::new()),
-        "and the section it would have filled is empty rather than absent"
-    );
+    let listed = drafts[0]
+        .section_index("tools")
+        .map(|i| drafts[0].system[i].text.clone())
+        .expect("the list goes out as text instead (decision 0118 §6)");
+    assert!(listed.contains("read"), "{listed}");
 }
 
 /// A context that does not fit is compacted once, and the rebuild fits.

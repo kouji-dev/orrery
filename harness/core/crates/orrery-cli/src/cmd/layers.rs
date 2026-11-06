@@ -80,7 +80,11 @@ pub(crate) fn resolve_answering(
     profile: Option<&str>,
     answer: Option<bool>,
 ) -> ResolvedConfig {
-    let mut ctx = StartupCtx::new(ConfigPaths::for_workspace(workspace(cli)));
+    let mut paths = ConfigPaths::for_workspace(workspace(cli));
+    if let Some(cwd) = &cli.cwd {
+        paths = paths.with_cwd(cwd);
+    }
+    let mut ctx = StartupCtx::new(paths);
     if let Some(profile) = profile {
         ctx = ctx.with_profile(profile.to_owned());
     }
@@ -119,17 +123,18 @@ pub(crate) fn resolve_answering(
 ///   JSON, and the caller is a program.
 fn ask_about_trust(cli: &Cli, resolved: &ResolvedConfig) -> Option<bool> {
     let root = workspace(cli);
+    let cwd = cli.cwd.clone().unwrap_or_else(|| root.clone());
     let machine = cli.json || cli.ui.as_deref() == Some("json");
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-    if !should_ask(resolved, &root, machine, interactive) {
+    if !should_ask(resolved, &root, &cwd, machine, interactive) {
         return None;
     }
 
     let answer = put(
         cli,
         resolved,
-        &trust_surface(resolved, &root),
-        Some(trust_element(resolved, &root)),
+        &trust_surface(resolved, &root, &cwd),
+        Some(trust_element(resolved, &root, &cwd)),
     )? == YES;
     if answer {
         Report::success(format!("{} is trusted", root.display()))
@@ -195,7 +200,7 @@ const NO: &str = "no";
 /// `default` is [`NO`], and both widgets start their cursor on the default. The
 /// answer somebody gets by pressing Enter, by letting a deadline pass, or by
 /// not understanding the question is the answer that loads no unvetted code.
-fn trust_surface(resolved: &ResolvedConfig, root: &Path) -> Surface {
+fn trust_surface(resolved: &ResolvedConfig, root: &Path, cwd: &Path) -> Surface {
     let mut children: Vec<Surface> = vec![text(&root.display().to_string(), TextStyle::Code)];
 
     let skipped = resolved.ledger.skipped_for_trust();
@@ -208,8 +213,11 @@ fn trust_surface(resolved: &ResolvedConfig, root: &Path) -> Surface {
             TextStyle::Muted,
         ));
     }
+    for found in project_text(resolved, root, cwd) {
+        children.push(text(&found, TextStyle::Code));
+    }
     children.push(text(
-        "its configuration, extensions and interceptors would run as you",
+        "its configuration, extensions and interceptors would run as you, and its instructions and skills would reach the model",
         TextStyle::Muted,
     ));
 
@@ -242,7 +250,11 @@ fn trust_surface(resolved: &ResolvedConfig, root: &Path) -> Surface {
 /// The same question as the design's `trust` element (decision 0007): the
 /// folder, the files trust would load, and the answers in the question's
 /// order, the cursor on the safe one.
-fn trust_element(resolved: &ResolvedConfig, root: &Path) -> (String, serde_json::Value) {
+fn trust_element(
+    resolved: &ResolvedConfig,
+    root: &Path,
+    cwd: &Path,
+) -> (String, serde_json::Value) {
     let skipped = resolved.ledger.skipped_for_trust();
     let mut files: Vec<String> = skipped
         .iter()
@@ -252,6 +264,7 @@ fn trust_element(resolved: &ResolvedConfig, root: &Path) -> (String, serde_json:
     if skipped.len() > 4 {
         files.push(format!("and {} more", skipped.len() - 4));
     }
+    files.extend(project_text(resolved, root, cwd));
     (
         "trust".to_owned(),
         serde_json::json!({
@@ -336,7 +349,13 @@ pub fn wants_json(cli: &Cli) -> bool {
 ///
 /// Split out from [`ask_about_trust`] because it is the part with the rules in
 /// it, and the part that must not need a terminal to be tested.
-fn should_ask(resolved: &ResolvedConfig, root: &Path, machine: bool, interactive: bool) -> bool {
+fn should_ask(
+    resolved: &ResolvedConfig,
+    root: &Path,
+    cwd: &Path,
+    machine: bool,
+    interactive: bool,
+) -> bool {
     if resolved.trust.is_trusted() || resolved.trust_why.source != TrustSource::Unanswered {
         return false;
     }
@@ -345,6 +364,54 @@ fn should_ask(resolved: &ResolvedConfig, root: &Path, machine: bool, interactive
     }
     !resolved.ledger.skipped_for_trust().is_empty()
         || root.join(orrery_config::layer::CONFIG_DIR).is_dir()
+        || !project_text(resolved, root, cwd).is_empty()
+}
+
+/// What a project would put in front of the model once it is trusted: in each
+/// folder from the root down to the working folder, its instruction file, the
+/// first of `instructions.files`, and its skills (decisions 0116, 0117,
+/// `H2-Sessions-27-trust`). Each is named from the root.
+fn project_text(resolved: &ResolvedConfig, root: &Path, cwd: &Path) -> Vec<String> {
+    let files = orrery_harness::config::top_settings(resolved, cwd).files;
+    let mut folders = orrery_harness::top::folders_down_to(root, cwd);
+    if folders.is_empty() {
+        folders.push(root.to_path_buf());
+    }
+    let mut out = Vec::new();
+    for dir in &folders {
+        let shown = dir
+            .strip_prefix(root)
+            .map_or_else(|_| String::new(), |p| p.display().to_string());
+        let from_root = if shown.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", shown.replace('\\', "/"))
+        };
+        if let Some(file) = orrery_harness::top::instruction_file(dir, &files)
+            && let Some(name) = file.file_name()
+        {
+            out.push(format!("{from_root}{}", name.to_string_lossy()));
+        }
+        for skills in [".orrery/skills", ".agents/skills"] {
+            let Ok(entries) = std::fs::read_dir(dir.join(skills)) else {
+                continue;
+            };
+            let count = entries
+                .flatten()
+                .filter(|e| {
+                    let path = e.path();
+                    path.join("SKILL.md").is_file() || path.extension().is_some_and(|x| x == "md")
+                })
+                .count();
+            if count > 0 {
+                out.push(format!(
+                    "{from_root}{skills}/ ({count} {})",
+                    if count == 1 { "skill" } else { "skills" }
+                ));
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -354,7 +421,7 @@ mod asking {
     use orrery_config::{ConfigPaths, ResolvedConfig, StartupCtx, TrustSource};
     use orrery_proto::{Surface, SurfaceKind};
 
-    use super::{NO, YES, should_ask, trust_surface};
+    use super::{NO, YES, project_text, should_ask, trust_surface};
 
     /// A workspace and a user directory beside it, never inside it.
     fn sandbox() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
@@ -385,7 +452,7 @@ mod asking {
 
         let resolved = resolve_in(&root, &home);
         assert_eq!(resolved.trust_why.source, TrustSource::Unanswered);
-        assert!(should_ask(&resolved, &root, false, true));
+        assert!(should_ask(&resolved, &root, &root, false, true));
     }
 
     /// `cd ~/Downloads && orrery`. There is no workspace layer, no extension
@@ -394,7 +461,7 @@ mod asking {
     fn a_directory_with_nothing_in_it_is_not_asked_about() {
         let (_dir, root, home) = sandbox();
         let resolved = resolve_in(&root, &home);
-        assert!(!should_ask(&resolved, &root, false, true));
+        assert!(!should_ask(&resolved, &root, &root, false, true));
     }
 
     /// An empty `.orrery/` still counts: extensions and interceptors live there
@@ -404,7 +471,54 @@ mod asking {
         let (_dir, root, home) = sandbox();
         std::fs::create_dir_all(root.join(".orrery/extensions")).unwrap();
         let resolved = resolve_in(&root, &home);
-        assert!(should_ask(&resolved, &root, false, true));
+        assert!(should_ask(&resolved, &root, &root, false, true));
+    }
+
+    /// What would load, by `instructions.files` and from the root down to the
+    /// working folder, and nothing above the root.
+    #[test]
+    fn the_question_names_what_would_load_down_to_the_working_folder() {
+        let (dir, root, home) = sandbox();
+        let write = |path: std::path::PathBuf, text: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            home.join("config.toml"),
+            "[instructions]\nfiles = [\"RULES.md\"]\n",
+        );
+        write(dir.path().join("RULES.md"), "above the root");
+        write(root.join("RULES.md"), "x");
+        write(root.join("AGENTS.md"), "not in the list");
+        write(root.join("sub/.agents/skills/shared/SKILL.md"), "x");
+        write(root.join("sub/deep/RULES.md"), "x");
+        write(root.join("elsewhere/RULES.md"), "not on the way down");
+        let deep = root.join("sub/deep");
+
+        let resolved = resolve_in(&root, &home);
+        assert_eq!(
+            project_text(&resolved, &root, &deep),
+            vec![
+                "RULES.md",
+                "sub/.agents/skills/ (1 skill)",
+                "sub/deep/RULES.md"
+            ]
+        );
+    }
+
+    /// A subfolder's file is a reason to ask only from that subfolder, and a
+    /// name outside `instructions.files` is no reason at all.
+    #[test]
+    fn a_subfolders_file_is_enough_to_ask_from_there() {
+        let (_dir, root, home) = sandbox();
+        let sub = root.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(root.join("NOTES.md"), "not an instruction file").unwrap();
+        std::fs::write(sub.join("CLAUDE.md"), "x").unwrap();
+
+        let resolved = resolve_in(&root, &home);
+        assert!(should_ask(&resolved, &root, &sub, false, true));
+        assert!(!should_ask(&resolved, &root, &root, false, true));
     }
 
     /// The two ways there is nobody to ask. A prompt written down a pipe is a
@@ -422,10 +536,10 @@ mod asking {
         let resolved = resolve_in(&root, &home);
 
         assert!(
-            !should_ask(&resolved, &root, false, false),
+            !should_ask(&resolved, &root, &root, false, false),
             "not a terminal"
         );
-        assert!(!should_ask(&resolved, &root, true, true), "--json");
+        assert!(!should_ask(&resolved, &root, &root, true, true), "--json");
     }
 
     /// Answered once is answered. Being asked again every run is what the
@@ -448,7 +562,7 @@ mod asking {
             .expect("a session starts");
             assert_eq!(stored.trust_why.source, TrustSource::Stored);
             assert!(
-                !should_ask(&stored, &root, false, true),
+                !should_ask(&stored, &root, &root, false, true),
                 "answered {answer}, so it is not asked again"
             );
         }
@@ -469,7 +583,7 @@ mod asking {
         .unwrap();
         let resolved = resolve_in(&root, &home);
 
-        let surface = trust_surface(&resolved, &root);
+        let surface = trust_surface(&resolved, &root, &root);
         surface.validate().expect("a client would accept it");
 
         let SurfaceKind::Stack { children, .. } = &surface.kind else {
@@ -509,7 +623,7 @@ mod asking {
         std::fs::create_dir_all(root.join(".orrery")).unwrap();
         let resolved = resolve_in(&root, &home);
 
-        let surface = trust_surface(&resolved, &root);
+        let surface = trust_surface(&resolved, &root, &root);
         let json = serde_json::to_value(&surface).expect("it serialises");
         let back: Surface = serde_json::from_value(json).expect("and comes back");
         assert_eq!(back, surface);

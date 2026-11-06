@@ -96,6 +96,11 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
             // search. The denial is already in the audit.
             continue;
         };
+        // A binary file has no lines to report, and its bytes cost far more
+        // tokens than they say (a session database, for one).
+        if chunk.bytes.contains(&0) {
+            continue;
+        }
         if !chunk.eof {
             truncated_files.push(display(&file, &root));
         }

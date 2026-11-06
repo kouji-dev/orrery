@@ -63,7 +63,7 @@ impl HeuristicCounter {
             ContentBlock::ToolUse { name, input, .. } => {
                 self.chars(name.len() as u64) + self.chars(json_len(input))
             }
-            ContentBlock::ToolResult { outcome, .. } => self.chars(serde_len(outcome)),
+            ContentBlock::ToolResult { outcome, .. } => self.chars(outcome.model_len()),
             // `ContentBlock` is `#[non_exhaustive]`: an unknown block still
             // costs *something*, so the estimate never shrinks below reality.
             _ => 0,
@@ -73,10 +73,6 @@ impl HeuristicCounter {
 }
 
 fn json_len(v: &serde_json::Value) -> u64 {
-    serde_json::to_string(v).map_or(0, |s| s.len() as u64)
-}
-
-fn serde_len<T: serde::Serialize>(v: &T) -> u64 {
     serde_json::to_string(v).map_or(0, |s| s.len() as u64)
 }
 
@@ -98,5 +94,33 @@ impl TokenCounter for HeuristicCounter {
 
     fn is_exact(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_proto::{CallId, Outcome};
+
+    use super::*;
+
+    /// A result counts what the model is sent, not the surface beside it. Counted
+    /// whole, a 30 KB read looked like 60 KB and stopped a 20k window.
+    #[test]
+    fn a_tool_result_counts_what_the_model_is_sent() {
+        let text = "x".repeat(30_000);
+        let block = ContentBlock::ToolResult {
+            call: CallId::new(),
+            outcome: Outcome::Ok {
+                surface: Some(orrery_proto::Surface::new(
+                    orrery_proto::SurfaceKind::Text {
+                        value: text.clone(),
+                        style: None,
+                    },
+                )),
+                value: Some(serde_json::json!({ "text": text })),
+            },
+        };
+        let tokens = HeuristicCounter::new().block(&block);
+        assert!((7_500..7_600).contains(&tokens), "{tokens}");
     }
 }

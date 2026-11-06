@@ -191,6 +191,14 @@ pub struct Registry {
 pub trait OfferFilter: Send + Sync {
     /// Whether this scope's model is offered this tool now.
     fn offered(&self, scope: &orrery_proto::AgentScope, r#ref: &ToolRef) -> bool;
+
+    /// The tools this scope's model can find by search, found or not: what a
+    /// provider that loads by reference declares as deferred (decision 0118
+    /// §5).
+    fn searchable(&self, scope: &orrery_proto::AgentScope) -> Vec<orrery_proto::ToolDescriptor> {
+        let _ = scope;
+        Vec::new()
+    }
 }
 
 impl std::fmt::Debug for Registry {

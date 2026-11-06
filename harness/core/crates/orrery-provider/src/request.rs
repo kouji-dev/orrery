@@ -4,6 +4,20 @@ use std::sync::Arc;
 
 use orrery_proto::{Message, ToolDescriptor};
 
+/// Old tool results for the provider to clear itself (decision 0119 §3), when
+/// it says it can ([`ContextOps::server_clearing`](crate::ContextOps)).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClearResults {
+    /// Clear once the prompt passes this many tokens.
+    pub trigger_tokens: u64,
+    /// How many of the latest results stay.
+    pub keep: u32,
+    /// Clear at least this many tokens, or not at all.
+    pub at_least_tokens: u64,
+    /// Tools whose results are never cleared, by the name the model knows.
+    pub exclude: Vec<String>,
+}
+
 /// One model call.
 ///
 /// Owns `Arc<[Message]>` rather than borrowing so that the stream it produces
@@ -36,6 +50,20 @@ pub struct ModelRequest {
     /// an agent definition's `effort`. A provider that maps it (a thinking
     /// budget, a reasoning effort) does; one that does not ignores it.
     pub effort: Option<String>,
+    /// Indices into `messages` of reminders that last this turn only, for a
+    /// provider with [`ContextOps::one_turn_reminders`](crate::ContextOps).
+    pub one_turn: Vec<usize>,
+    /// Tools the model can load by reference, for a provider with
+    /// [`ContextOps::tool_references`](crate::ContextOps). Declared beside
+    /// `tools`, costing nothing until one is found.
+    pub deferred_tools: Arc<[ToolDescriptor]>,
+    /// Old tool results for the provider to clear, for a provider with
+    /// [`ContextOps::server_clearing`](crate::ContextOps).
+    pub clear_results: Option<ClearResults>,
+    /// Something before the newest message was edited on this branch, so
+    /// reasoning bound to the old prefix may no longer hold: ask the provider
+    /// to drop what does not, rather than refuse the request.
+    pub prefix_edited: bool,
 }
 
 impl ModelRequest {
@@ -52,6 +80,10 @@ impl ModelRequest {
             stop: Vec::new(),
             cache_breakpoint: None,
             effort: None,
+            one_turn: Vec::new(),
+            deferred_tools: Arc::from([] as [ToolDescriptor; 0]),
+            clear_results: None,
+            prefix_edited: false,
         }
     }
 }

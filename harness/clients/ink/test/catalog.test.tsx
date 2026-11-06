@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { type Frame, SurfaceStore } from "@getorrery/client/node";
-import { len, plain } from "@getorrery/cells";
+import { type Item, type Line, from, len, plain, render } from "@getorrery/cells";
 import { bind, type Json } from "@getorrery/bind";
 
 import * as catalog from "../src/catalog.js";
@@ -56,12 +56,51 @@ function three(node: catalog.Node, view: catalog.View, active: boolean): string 
 }
 
 /** A ratatui snapshot's body: everything after the insta header's closing `---`; the pending `.snap.new` when none was accepted. */
-function snap(name: string): string {
-  const file = join(clients, "ratatui", "tests", "snapshots", `catalog__${name}.snap`);
+function snap(name: string, suite = "catalog"): string {
+  const file = join(clients, "ratatui", "tests", "snapshots", `${suite}__${name}.snap`);
   const text = readFileSync(existsSync(file) ? file : `${file}.new`, "utf8").replace(/\r\n/g, "\n");
   const end = text.indexOf("\n---\n", 4);
   return text.slice(end + 5).trimEnd();
 }
+
+/** One state of `conformance/design/plan49.json`: an element's props, or a tool call. */
+interface Plan49 {
+  name: string;
+  el?: string;
+  props?: unknown;
+  tool?: string;
+  args?: string;
+  output?: string;
+  dur?: string;
+  expanded?: boolean;
+  note?: { kind: string; text: string; short: string } | null;
+}
+
+/** Plan 49's states: the ratatui test's `three`, over `ratatui/tests/plan49.rs`. */
+function plan49Rows(c: Plan49, w: number, m: boolean): Line[] {
+  if (c.el !== undefined) return render(c.el, c.props, w, m).flatMap((i: Item) => (i.k === "line" ? [i.line] : []));
+  const children = [
+    { kind: { t: "text", value: c.args ?? "", style: "code" } },
+    { kind: { t: "text", value: c.output ?? "" } },
+  ] as Parameters<typeof from.toolCall>[2];
+  return from.toolCall(c.tool ?? "", "done", children, { expanded: c.expanded === true, dur: c.dur ?? null }, w, m, c.note ?? undefined);
+}
+
+describe("plan 49's states match ratatui", () => {
+  for (const c of JSON.parse(read("conformance", "design", "plan49.json")) as Plan49[]) {
+    it(c.name, () => {
+      let out = "";
+      for (const [w, m] of [[80, false], [40, false], [40, true]] as const) {
+        out += `── ${w}${m ? " mono" : ""} ──\n`;
+        for (const l of plan49Rows(c, w, m)) {
+          expect(len(l), `a row runs past ${w}: ${plain(l)}`).toBeLessThanOrEqual(w);
+          out += `${plain(l).replace(/\s+$/, "")}\n`;
+        }
+      }
+      expect(out.trimEnd()).toBe(snap(c.name, "plan49"));
+    });
+  }
+});
 
 describe("the catalog matches ratatui", () => {
   for (const id of IDS) {

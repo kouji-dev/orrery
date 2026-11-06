@@ -15,7 +15,9 @@ These work on every subcommand.
 | Flag | Meaning |
 |---|---|
 | `--profile <name>` | Which profile to resolve. |
-| `--workspace <path>` | The workspace root. Defaults to the current directory. |
+| `--workspace <path>` | The project root. Defaults to the first folder holding `.git`, walking up from the current one and stopping before your home folder, else the current folder. |
+| `--system-prompt <text>` | Replace the base system prompt, for this run. |
+| `--append-system-prompt <text>` | Add to the base system prompt, for this run. |
 | `--ui <id>` | Which client renders. |
 | `--json` | Shorthand for `--ui json`: AG-UI events as JSON lines on stdout. |
 | `--consent <once\|always\|never>` | What an `ask` rule does. |
@@ -39,7 +41,9 @@ These work on every subcommand.
 | `orrery replay <session>` | Re-emit a stored session as events. |
 | `orrery session list` | List stored sessions. |
 | `orrery session show <id> [--agent <name>]` | Show one session, or a sub-agent's thread. |
-| `orrery session rm <id> [--yes]` | Delete one session. |
+| `orrery session compact <id> [--keep <n>] [--prompt <text>]` | Summarise its history now, as `/compact` does. Its model call uses the provider in force. |
+| `orrery session rm <id> [--yes]` | Delete one session, and the tool output kept with it. |
+| `orrery context [<session>]` | What fills a session's context window, by part. Defaults to the latest. Calls no model. |
 
 **Limits** (`-i` and `--reasoning`)
 - `-i` is a flag, not a positional `orrery "<prompt>"`: a positional would turn `orrery install` into a subcommand and a typo like `orrery instal` into a prompt sent to the model. A typo stays a usage error.
@@ -164,6 +168,18 @@ Typed in a session; [The TUI](../use/tui.md#commands) lists them all.
 - If it crashes again while starting, the reply says why and the surfaces stay `stopped`; `orrery ext show <id>` has its output.
 - `restart` is the only subcommand.
 - Down a pipe (`orrery run -p`) slash commands are not run: restart from a session (the TUI, or `serve` + `attach`).
+
+The ones about the context:
+
+| Command | What it does |
+|---|---|
+| `/compact [N] [prompt]` | Summarise the conversation: `N` recent turns stay, and the prompt steers it and goes in the top until the next compaction. |
+| `/context` | What fills the window, by part. |
+| `/skill:<name> [args]` | Load a skill, with your arguments added, as your next message. Reaches a skill hidden from the model. |
+
+**Limits**
+- During a turn `/compact` waits for the turn to end, and Esc takes it back.
+- Down a pipe (`orrery run -p`) they are not run: use `orrery session compact` and `orrery context`, or `serve` + `attach`.
 
 The ones that write configuration:
 

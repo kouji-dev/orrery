@@ -82,6 +82,18 @@ pub struct Found {
     pub problems: Vec<SkillError>,
 }
 
+impl Found {
+    /// One line per skill that did not load, as a person is told it. Each error
+    /// already names its file.
+    #[must_use]
+    pub fn problem_notes(&self) -> Vec<String> {
+        self.problems
+            .iter()
+            .map(|problem| format!("a skill did not load: {problem}"))
+            .collect()
+    }
+}
+
 /// Turn the discovery manifest's skills into [`SkillRef`]s.
 ///
 /// `roots` are the layer directories in force; `settings` is what configuration
@@ -90,6 +102,39 @@ pub struct Found {
 #[must_use]
 pub fn discover(roots: &[LayerRoot], settings: &Settings) -> Found {
     discover_with(roots, settings, &FsWalk)
+}
+
+/// The skills a discovery pass already found: the one pass, so a layer with no
+/// config file still has its skills (decision 0117 §1). A config table naming a
+/// skill is not a skill, and is left out here.
+#[must_use]
+pub fn from_manifest(
+    manifest: &orrery_config::discover::DiscoveryManifest,
+    settings: &Settings,
+) -> Found {
+    let mut skills = Vec::new();
+    let mut problems = Vec::new();
+    for found in manifest.of(ItemKind::Skill) {
+        if !found.source.is_dir() && found.source.extension().is_none_or(|e| e != "md") {
+            continue;
+        }
+        match load_one(found, settings) {
+            Ok(skill) => skills.push(skill),
+            Err(e) => {
+                tracing::warn!(
+                    target: "orrery.load.skills",
+                    skill = %found.name,
+                    error = %e,
+                    "skill not loaded"
+                );
+                problems.push(e);
+            }
+        }
+    }
+    Found {
+        skills: SkillSet::new(skills),
+        problems,
+    }
 }
 
 /// [`discover`] over a caller-supplied walker, so a test can count reads.

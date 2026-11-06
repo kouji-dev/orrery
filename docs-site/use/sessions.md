@@ -29,12 +29,16 @@ A session already open in another live `orrery` is refused, naming that process.
 
 ```bash
 orrery session list              # id, turns, profile, workspace
-orrery session show <id>         # one session's thread
+orrery session show <id>         # one session's thread, and each top it was sent
 orrery session show <id> --agent dir-finder-1   # a sub-agent's own thread
+orrery session compact <id> --keep 2 --prompt "keep the retry"   # summarise it now
+orrery context <id>              # what fills its window
 orrery session rm <id> --yes     # delete one; --yes is required without a terminal
 ```
 
-Deleting cannot be undone, so `session rm` asks first at a terminal.
+Deleting cannot be undone, so `session rm` asks first at a terminal. It takes the tool output kept with the session too. Sessions live in the [project root](instructions.md#the-project-root)'s `.orrery`, wherever you start from.
+
+A compaction replaces the history in what the model is sent, not in the store. `session show` starts from the summary, and the original turns stay in the session.
 
 ## Replay
 

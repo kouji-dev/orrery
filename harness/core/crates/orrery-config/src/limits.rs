@@ -14,10 +14,11 @@ use crate::provenance::{Provenanced, Slot, join};
 
 /// The interceptor phases, each with its single-answer deadline in milliseconds
 /// (decision 0077). Every other phase name is refused.
-pub const INTERCEPTOR_PHASES: [(&str, u64); 5] = [
+pub const INTERCEPTOR_PHASES: [(&str, u64); 6] = [
     ("tool.before", 1000),
     ("tool.after", 2000),
     ("context.build", 2000),
+    ("context.top", 2000),
     ("memory.recall", 2000),
     ("provider.before", 1000),
 ];
@@ -391,7 +392,7 @@ mod tests {
         let said = read(&vals).expect_err("a misspelt phase fails").to_string();
         assert!(said.contains("tool.befor"), "{said}");
         assert!(
-            said.contains("tool.before, tool.after, context.build, memory.recall, provider.before"),
+            said.contains("tool.before, tool.after, context.build, context.top, memory.recall, provider.before"),
             "{said}"
         );
     }

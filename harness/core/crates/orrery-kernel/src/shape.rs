@@ -1,8 +1,8 @@
 //! The context builder, and the edits a shaper makes to its history (decision 0080).
 //!
-//! [`KernelContext`] is today's assembly, given a name: the system sections in
-//! their fixed order, the cache breakpoint after them, then recalled memory,
-//! history and the newest input. A [`ContextShaper`] — the extension chosen
+//! [`KernelContext`] is the assembly, given a name: the top as it was last
+//! answered, the cache breakpoint after it, then recalled memory, history and
+//! the newest input. A [`ContextShaper`] — the extension chosen
 //! with `context = "<name>"` — never builds a draft. It is shown the branch as
 //! entries and answers with [`ContextEdit`]s by entry id, which the kernel
 //! applies to the history only: after the breakpoint, never to a system
@@ -19,16 +19,13 @@ use crate::stage::StageAt;
 /// What the kernel hands a builder each pass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContextParts {
-    /// Section 1: the base system prompt.
-    pub base: String,
-    /// Section 2: the role binding's prompt.
-    pub agent: Option<String>,
-    /// A spawned agent's own prompt (decision 0021).
-    pub spawned: Option<String>,
-    /// The visible tool set.
+    /// The top, as it was last answered ([`crate::top`]).
+    pub top: Vec<Section>,
+    /// The tools in the request's `tools` field.
     pub tools: Vec<ToolDescriptor>,
-    /// The active skills, rendered.
-    pub skills: Vec<String>,
+    /// The tools listed as text, for a provider with no native tools
+    /// (decision 0118 §6). Empty for every other.
+    pub listed: Vec<ToolDescriptor>,
     /// Recalled memory, when an interceptor put some here.
     pub recalled: Vec<Message>,
     /// The conversation so far, without the newest input.
@@ -47,23 +44,16 @@ pub trait ContextBuilder: Send + Sync {
     fn build(&self, parts: ContextParts) -> ContextDraft;
 }
 
-/// The kernel's own assembly: base, agent, spawned, tools, skills, then the
-/// breakpoint, then recalled, history and the input.
+/// The kernel's own assembly: the top, then the breakpoint, then recalled,
+/// history and the input.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct KernelContext;
 
 impl ContextBuilder for KernelContext {
     fn build(&self, parts: ContextParts) -> ContextDraft {
-        let mut system = vec![Section::new("base", parts.base)];
-        if let Some(agent) = parts.agent {
-            system.push(Section::new("agent", agent));
-        }
-        if let Some(text) = parts.spawned {
-            system.push(Section::new("spawned", text));
-        }
-        system.push(Section::new("tools", tools_section(&parts.tools)));
-        if !parts.skills.is_empty() {
-            system.push(Section::new("skills", parts.skills.join("\n\n")));
+        let mut system = parts.top;
+        if !parts.listed.is_empty() {
+            system.push(Section::new("tools", tools_section(&parts.listed)));
         }
         // Everything above this is stable from pass to pass.
         let cache_breakpoint = system.len();
@@ -74,6 +64,8 @@ impl ContextBuilder for KernelContext {
             history: parts.history,
             input: parts.input,
             tools: parts.tools,
+            tail: Vec::new(),
+            tail_at: None,
         }
     }
 }
@@ -125,6 +117,15 @@ pub enum ContextEdit {
         /// Where.
         after: TurnId,
         /// What.
+        text: String,
+    },
+    /// Send this line in place of a tool result, and keep its call (decision
+    /// 0119 §2). The original stays in the session.
+    #[serde(rename = "clear")]
+    Clear {
+        /// The result's entry.
+        entry: TurnId,
+        /// What stands in for it.
         text: String,
     },
 }
@@ -260,9 +261,39 @@ pub fn apply_edits(
                 ids.insert(i + 1, None);
                 applied.push(ContextEdit::Insert { after, text });
             }
+            ContextEdit::Clear { entry, text } => {
+                if clear_result(draft, ids, &entry, &text) {
+                    applied.push(ContextEdit::Clear { entry, text });
+                }
+            }
         }
     }
     applied
+}
+
+/// Put `text` in place of the tool result at `entry`, keeping its call id, so
+/// the model is never sent a call without a result. `false` when the entry is
+/// not a tool result in this draft.
+pub(crate) fn clear_result(
+    draft: &mut ContextDraft,
+    ids: &[Option<TurnId>],
+    entry: &TurnId,
+    text: &str,
+) -> bool {
+    let Some(i) = ids.iter().position(|x| x.as_ref() == Some(entry)) else {
+        return false;
+    };
+    let mut found = false;
+    for block in &mut draft.history[i].content {
+        if let orrery_proto::ContentBlock::ToolResult { outcome, .. } = block {
+            *outcome = orrery_proto::Outcome::Ok {
+                surface: None,
+                value: Some(serde_json::Value::String(text.to_owned())),
+            };
+            found = true;
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -271,11 +302,13 @@ mod tests {
 
     fn parts() -> ContextParts {
         ContextParts {
-            base: "base".into(),
-            agent: Some("agent".into()),
-            spawned: None,
+            top: vec![
+                Section::new("base", "base"),
+                Section::new("agent", "agent"),
+                Section::new("skills", "s1\n\ns2"),
+            ],
             tools: Vec::new(),
-            skills: vec!["s1".into(), "s2".into()],
+            listed: Vec::new(),
             recalled: Vec::new(),
             history: vec![
                 Message::text(MessageRole::User, "one"),
@@ -286,25 +319,106 @@ mod tests {
         }
     }
 
-    /// The default builder is the assembly `turn.rs` did inline.
+    /// The default builder is the top as answered, with no tool list.
     #[test]
-    fn default_builder_output_is_unchanged() {
+    fn default_builder_output_is_the_top_and_the_log() {
         let p = parts();
         let draft = KernelContext.build(p.clone());
         let expected = ContextDraft {
             system: vec![
                 Section::new("base", "base"),
                 Section::new("agent", "agent"),
-                Section::new("tools", tools_section(&[])),
                 Section::new("skills", "s1\n\ns2"),
             ],
-            cache_breakpoint: 4,
+            cache_breakpoint: 3,
             recalled: Vec::new(),
             history: p.history,
             input: p.input,
             tools: Vec::new(),
+            tail: Vec::new(),
+            tail_at: None,
         };
         assert_eq!(draft, expected);
+    }
+
+    /// A provider with no native tools gets the list as text, and only that one.
+    #[test]
+    fn the_tool_list_is_text_only_when_the_provider_has_no_tools() {
+        let tool = ToolDescriptor {
+            name: "builtin.read".into(),
+            description: "Read a file".into(),
+            input_schema: serde_json::json!({}),
+            atomic: false,
+        };
+        let native = KernelContext.build(ContextParts {
+            tools: vec![tool.clone()],
+            ..parts()
+        });
+        assert!(native.section_index("tools").is_none());
+        let none = KernelContext.build(ContextParts {
+            listed: vec![tool],
+            ..parts()
+        });
+        assert!(none.system_text().contains("- builtin.read: Read a file"));
+        assert!(none.tools.is_empty());
+    }
+
+    /// The tail follows the turn's first input, and only the log is cached.
+    #[test]
+    fn the_tail_sits_after_the_input_and_outside_the_cached_log() {
+        let reminder = Message::text(MessageRole::User, "reminder");
+        let mut draft = KernelContext.build(parts());
+        draft.tail = vec![reminder.clone()];
+        let first = draft.messages();
+        assert_eq!(first.last(), Some(&reminder));
+        assert_eq!(draft.message_breakpoint(), 3, "the input, not the tail");
+        assert_eq!(draft.tail_indices(), 4..5);
+
+        // A later pass of the same turn: it stays where it was.
+        draft.tail_at = Some(1);
+        let later = draft.messages();
+        assert_eq!(later[1], reminder);
+        assert_eq!(later.len(), 5);
+        assert_eq!(draft.message_breakpoint(), 4, "the newest message");
+        assert_eq!(draft.tail_indices(), 1..2);
+    }
+
+    /// A clear keeps the call and its result together.
+    #[test]
+    fn a_clear_replaces_the_result_and_keeps_the_call() {
+        use orrery_proto::{CallId, ContentBlock, Outcome};
+        let call = CallId::new();
+        let result = Message {
+            role: MessageRole::User,
+            content: vec![ContentBlock::ToolResult {
+                call,
+                outcome: Outcome::ok(),
+            }],
+        };
+        let mut draft = KernelContext.build(ContextParts {
+            history: vec![result],
+            ..parts()
+        });
+        let entry = TurnId::new();
+        let mut ids = vec![Some(entry)];
+        let applied = apply_edits(
+            &mut draft,
+            &mut ids,
+            vec![ContextEdit::Clear {
+                entry,
+                text: "[cleared]".into(),
+            }],
+        );
+        assert_eq!(applied.len(), 1);
+        let ContentBlock::ToolResult {
+            outcome,
+            call: kept,
+        } = &draft.history[0].content[0]
+        else {
+            panic!("still a result");
+        };
+        assert_eq!(*kept, call);
+        assert_eq!(outcome.model_len(), "\"[cleared]\"".len() as u64);
     }
 
     /// Edits touch history only; an id that is not editable (the newest input's)

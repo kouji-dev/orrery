@@ -1,0 +1,26 @@
+# tool-notes - what a tool call's line says about the context (plan 49, board
+# H2-Agent-13): a skill loaded, tools found, output cut for the model, and a
+# result cleared later, in place, on a call whose turn has already settled.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-1"}}
+{"ev":{"seq":2,"type":"TOOL_CALL_START","toolCallId":"call-1","toolCallName":"skill.load"}}
+{"ev":{"seq":3,"type":"TOOL_CALL_ARGS","toolCallId":"call-1","delta":"{\"name\":\"review-checklist\"}"}}
+{"ev":{"seq":4,"type":"TOOL_CALL_END","toolCallId":"call-1"}}
+{"ev":{"seq":5,"type":"TOOL_CALL_RESULT","messageId":"call-1:result","toolCallId":"call-1","content":"{}","outcome":{"t":"ok","value":{"skill":"review-checklist","folder":".orrery/skills/review-checklist","text":"Check it, all."}}}}
+{"ev":{"seq":6,"type":"TOOL_CALL_START","toolCallId":"call-2","toolCallName":"tools.search"}}
+{"ev":{"seq":7,"type":"TOOL_CALL_ARGS","toolCallId":"call-2","delta":"{\"query\":\"create a jira issue\"}"}}
+{"ev":{"seq":8,"type":"TOOL_CALL_END","toolCallId":"call-2"}}
+{"ev":{"seq":9,"type":"TOOL_CALL_RESULT","messageId":"call-2:result","toolCallId":"call-2","content":"{}","outcome":{"t":"ok","value":{"tools":[{"name":"jira.create_issue"},{"name":"jira.comment"}]}}}}
+{"ev":{"seq":10,"type":"TOOL_CALL_START","toolCallId":"call-3","toolCallName":"builtin.bash"}}
+{"ev":{"seq":11,"type":"TOOL_CALL_ARGS","toolCallId":"call-3","delta":"{\"command\":\"pnpm test\"}"}}
+{"ev":{"seq":12,"type":"TOOL_CALL_END","toolCallId":"call-3"}}
+{"ev":{"seq":13,"type":"TOOL_CALL_RESULT","messageId":"call-3:result","toolCallId":"call-3","content":"{}","outcome":{"t":"ok","surface":{"kind":{"t":"text","value":"all of it"}},"value":{"text":"part of it","capped":{"tokens":9000,"cap":2000,"path":".orrery/output/a.txt"}}}}}
+{"ev":{"seq":14,"type":"TOOL_CALL_START","toolCallId":"call-4","toolCallName":"builtin.read"}}
+{"ev":{"seq":15,"type":"TOOL_CALL_ARGS","toolCallId":"call-4","delta":"{\"path\":\"src/stripe.ts\"}"}}
+{"ev":{"seq":16,"type":"TOOL_CALL_END","toolCallId":"call-4"}}
+{"ev":{"seq":17,"type":"TOOL_CALL_RESULT","messageId":"call-4:result","toolCallId":"call-4","content":"the file","outcome":{"t":"ok"}}}
+{"ev":{"seq":18,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-1","result":null}}
+# Clearing happens at a later pass: the settled call changes where it is drawn.
+{"ev":{"seq":19,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-2"}}
+{"ev":{"seq":20,"type":"STATE_DELTA","delta":[{"op":"replace","path":"/surfaces/call-4/note","value":{"kind":"cleared","text":"cleared from the model's view · read again if needed · ctrl+o","short":"cleared · read again if needed"}}]}}
+{"ev":{"seq":21,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-2","result":null}}
+{"expect":{"last_seq":21,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"call-1","status":"done","note":{"kind":"loaded","text":"loaded · 3 tok · ctrl+o","short":"loaded · 3 tok"},"kind":{"t":"stack","dir":"column","title":"skill.load","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"name\":\"review-checklist\"}","style":"code"}},{"kind":{"t":"text","value":"Check it, all."}}]}},{"id":"call-2","status":"done","note":{"kind":"found","text":"2 tools loaded · jira.create_issue · jira.comment","short":"2 tools loaded"},"kind":{"t":"stack","dir":"column","title":"tools.search","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"query\":\"create a jira issue\"}","style":"code"}},{"kind":{"t":"text","value":"{}"}}]}},{"id":"call-3","status":"done","note":{"kind":"cut","text":"cut for the model · .orrery/output/a.txt · ctrl+o","short":"cut · in a file"},"kind":{"t":"stack","dir":"column","title":"builtin.bash","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"command\":\"pnpm test\"}","style":"code"}},{"kind":{"t":"text","value":"all of it"}}]}},{"id":"call-4","status":"done","note":{"kind":"cleared","text":"cleared from the model's view · read again if needed · ctrl+o","short":"cleared · read again if needed"},"kind":{"t":"stack","dir":"column","title":"builtin.read","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"path\":\"src/stripe.ts\"}","style":"code"}},{"kind":{"t":"text","value":"the file"}}]}}],"prompts":[]},{"id":"turn-2","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]}]}}

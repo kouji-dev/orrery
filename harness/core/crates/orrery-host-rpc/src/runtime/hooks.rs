@@ -270,6 +270,9 @@ pub struct RpcContextBuilder {
     door: Door,
     ext: ExtId,
     name: String,
+    top: bool,
+    every_turn: bool,
+    top_only: bool,
 }
 
 impl RpcContextBuilder {
@@ -280,12 +283,56 @@ impl RpcContextBuilder {
             door,
             ext,
             name: name.to_owned(),
+            top: false,
+            every_turn: false,
+            top_only: false,
         }
+    }
+
+    /// What its offer said of the top.
+    #[must_use]
+    pub fn with_top(mut self, top: bool, every_turn: bool, top_only: bool) -> Self {
+        self.top = top;
+        self.every_turn = every_turn;
+        self.top_only = top_only;
+        self
     }
 }
 
 #[async_trait]
 impl ContextBuilderHandler for RpcContextBuilder {
+    fn builds(&self) -> bool {
+        !self.top_only
+    }
+
+    fn answers_top(&self) -> bool {
+        self.top
+    }
+
+    fn every_turn(&self) -> bool {
+        self.every_turn
+    }
+
+    async fn top(
+        &self,
+        at: &CallAt,
+        ask: protocol::ContextTopParams,
+    ) -> Option<Vec<protocol::TopSection>> {
+        let params = protocol::ContextTopParams {
+            name: self.name.clone(),
+            at: at.clone(),
+            ..ask
+        };
+        let within = self.door.limits().interceptor_deadline("context.top");
+        match ask_top(&self.door, params, within).await {
+            Ok(reply) => reply.sections,
+            Err(why) => {
+                fell_back(&self.ext, "context", &self.name, &why, "the last top stays");
+                None
+            }
+        }
+    }
+
     async fn build(&self, at: &CallAt, view: ContextView) -> Vec<ContextEdit> {
         let params = protocol::ContextBuildParams {
             name: self.name.clone(),
@@ -314,6 +361,14 @@ impl ContextBuilderHandler for RpcContextBuilder {
             }
         }
     }
+}
+
+async fn ask_top(
+    door: &Door,
+    params: protocol::ContextTopParams,
+    within: std::time::Duration,
+) -> Result<protocol::ContextTopReply, String> {
+    ask::<protocol::ContextTopReply>(door, protocol::CONTEXT_TOP, params, within).await
 }
 
 /// A guest's context section that is code, asked as `context/section`. No

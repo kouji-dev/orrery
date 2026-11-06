@@ -76,9 +76,9 @@ fn usage_includes_cache_hits() {
     // is what makes a budget comparable across providers.
     assert_eq!(total.input_tokens, 1_876 + 1_536);
     assert_eq!(total.cache_hits, 1_536);
-    // `message_delta` carries the final output count; `message_start` carries a
-    // provisional 2. Summing must not double-count the input side.
-    assert_eq!(total.output_tokens, 60);
+    // `message_start` carries a provisional 2, and `message_delta` the running
+    // total: the final count is the delta's, not the two added up.
+    assert_eq!(total.output_tokens, 58);
 }
 
 #[test]
@@ -144,4 +144,30 @@ fn stop_reason_maps() {
     let e = stop_reason("pause_turn").expect_err("unknown");
     assert_eq!(e.code(), "bad_request");
     assert!(e.to_string().contains("pause_turn"), "{e}");
+}
+
+/// Recorded from the real API: `message_delta` repeats the input counts of
+/// `message_start`, and the kernel adds what it is given.
+#[test]
+fn a_delta_repeating_the_input_counts_them_once() {
+    let raw = br#"event: message_start
+data: {"type":"message_start","message":{"id":"m","usage":{"input_tokens":2,"cache_creation_input_tokens":878,"cache_read_input_tokens":7137,"output_tokens":1}}}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":2,"cache_creation_input_tokens":878,"cache_read_input_tokens":7137,"output_tokens":48}}
+
+"#;
+    let mut parser = SseParser::new();
+    let mut mapper = EventMapper::new();
+    let mut total = orrery_proto::Usage::default();
+    for frame in parser.push(raw).expect("well-formed") {
+        for event in mapper.frame(&frame).expect("maps") {
+            if let ModelEvent::Usage { usage } = event {
+                total += usage;
+            }
+        }
+    }
+    assert_eq!(total.input_tokens, 2 + 878 + 7137);
+    assert_eq!(total.output_tokens, 48);
+    assert_eq!(total.cache_hits, 7137);
 }

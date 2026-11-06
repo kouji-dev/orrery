@@ -362,3 +362,28 @@ fn a_package_whose_manifest_over_asks_never_lands() {
         "a tampering signal must stop the install before anything is placed"
     );
 }
+
+/// pnpm links a package's dependencies: the copy holds them, and a link back up
+/// the tree does not loop.
+#[test]
+fn a_copy_goes_through_a_link_and_not_round_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    if !install::symlinks_available(tmp.path()) {
+        return;
+    }
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as link;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_dir as link;
+    let dep = tmp.path().join("dep");
+    let pkg = tmp.path().join("pkg");
+    std::fs::create_dir_all(&dep).unwrap();
+    std::fs::create_dir_all(pkg.join("node_modules")).unwrap();
+    std::fs::write(dep.join("index.js"), "x").unwrap();
+    link(&dep, pkg.join("node_modules/dep")).unwrap();
+    link(&pkg, dep.join("back")).unwrap();
+    let to = tmp.path().join("to");
+    orrery_registry::fetch::copy_tree(&pkg, &to).unwrap();
+    assert!(to.join("node_modules/dep/index.js").is_file());
+    assert!(!to.join("node_modules/dep/back/node_modules").exists());
+}

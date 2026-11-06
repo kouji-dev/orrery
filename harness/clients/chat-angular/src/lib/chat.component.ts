@@ -1138,6 +1138,10 @@ export class OrreryChatComponent {
   private onKey(e: KeyboardEvent): void {
     const s = this._state();
     if (!s) return;
+    if (e.ctrlKey && e.key === "o" && this.ownsFocus() && s.toggleMarker()) {
+      e.preventDefault();
+      return;
+    }
     if (e.key !== "Escape") {
       // A key an extension bound (decision 0083 §4) runs its command, in the chat the person is in.
       const command = this.ownsFocus() ? boundCommand(this.inputRaw()?.["keys"], e) : null;

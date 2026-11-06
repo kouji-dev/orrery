@@ -426,12 +426,18 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
     // 3 · one discovery pass over the layers now in force.
     steps.push(Step::Discover);
     let roots = layer_roots(ctx, decision.state);
-    let manifest = discover::discover(&roots, &merged.values, ctx.walk.as_ref());
+    let mut manifest = discover::discover(&roots, &merged.values, ctx.walk.as_ref());
+    discover::shared_skills(
+        &mut manifest,
+        &shared_skill_roots(ctx, decision.state),
+        ctx.walk.as_ref(),
+    );
     ledger.record(&manifest);
 
     // 4 · load and validate.
     steps.push(Step::Validate);
     let validation = validate::validate(&merged.values, &manifest)?;
+    validate::shares(&merged.values)?;
     let limits = limits::read(&merged.values)?;
     let placements = placements::read(&merged.values)?;
 
@@ -457,6 +463,34 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
         root: ctx.paths.workspace_root.clone(),
         steps,
     })
+}
+
+/// The `.agents` folders skills are shared in, closest last: the person's, then
+/// each folder from the root down to the working folder.
+fn shared_skill_roots(ctx: &StartupCtx, trust: TrustState) -> Vec<LayerRoot> {
+    const SHARED: &str = ".agents";
+    let mut roots: Vec<LayerRoot> = Vec::new();
+    if let Some(home) = ctx.paths.user_dir.as_deref().and_then(Path::parent) {
+        roots.push(LayerRoot {
+            layer: Layer::User,
+            dir: home.join(SHARED),
+        });
+    }
+    if trust.is_trusted() && ctx.paths.is_project() {
+        roots.push(LayerRoot {
+            layer: Layer::Workspace,
+            dir: ctx.paths.workspace_root.join(SHARED),
+        });
+        for file in ctx.paths.project_files() {
+            if let Some(dir) = file.parent().and_then(Path::parent) {
+                roots.push(LayerRoot {
+                    layer: Layer::Project,
+                    dir: dir.join(SHARED),
+                });
+            }
+        }
+    }
+    roots
 }
 
 /// The directories discovery walks, closest layer last.

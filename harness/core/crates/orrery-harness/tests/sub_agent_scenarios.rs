@@ -897,12 +897,16 @@ fn wait_for_from_the_model_hands_each_report_over_once() {
 fn a_steer_reaches_a_working_sub_agent_at_its_next_step() {
     let child = Arc::new(Semaphore::new(0));
     let (gate, release) = (Arc::clone(&child), Arc::clone(&child));
+    // The steer waits for the child's first pass, so it lands on a working agent.
+    let working = Arc::new(Semaphore::new(0));
+    let is_working = Arc::clone(&working);
     let mut s = scene(
         move |a| match &a.who {
             Who::Main if a.after_tool && a.last.contains("started") => call(
                 "send_message",
                 json!({ "to": "sub-1", "message": "Use vitest, not jest.", "mode": "steer" }),
-            ),
+            )
+            .at(&working),
             Who::Main if a.after_tool => {
                 release.add_permits(1);
                 text(STARTED)
@@ -914,7 +918,10 @@ fn a_steer_reaches_a_working_sub_agent_at_its_next_step() {
             ),
             Who::Brief(task) => text(&format!("Brief: {task}")),
             Who::Child(_) if a.seen.contains("vitest") && a.nth > 0 => text("Set up vitest."),
-            Who::Child(_) => text("Looking at package.json.").at(&gate),
+            Who::Child(_) => {
+                is_working.add_permits(1);
+                text("Looking at package.json.").at(&gate)
+            }
         },
         |_| {},
     );

@@ -163,6 +163,13 @@ impl OpenAiProvider {
         self
     }
 
+    /// Keep reasoning items in `replay`, shared with the next stream's provider.
+    #[must_use]
+    pub fn with_replay(mut self, replay: Arc<Replay>) -> Self {
+        self.replay = replay;
+        self
+    }
+
     /// Declare what the model can do.
     #[must_use]
     pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
@@ -530,15 +537,23 @@ impl NativeExtension for OpenAi {
 /// required key under its own grant, and one advanced setting: `reasoning`.
 #[must_use]
 pub fn def() -> ProviderDef {
+    // A process extension builds a provider per stream: reasoning items must
+    // outlive one stream.
+    let replay = Arc::new(Replay::new());
     ProviderDef::new(
         ID,
         "OpenAI",
-        Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
+        Arc::new(move |settings: &ProviderSettings, ctx: &ProviderCtx| {
             let effort = effort_of(settings)?;
             let base_url = settings.base_url().unwrap_or(BASE_URL);
-            Ok(Arc::new(connect(base_url, ctx)?.with_effort(effort)) as Arc<dyn Provider>)
+            Ok(Arc::new(
+                connect(base_url, ctx)?
+                    .with_effort(effort)
+                    .with_replay(Arc::clone(&replay)),
+            ) as Arc<dyn Provider>)
         }),
     )
+    .with_capabilities(default_capabilities())
     .with_vars(auth::OPENAI_VARS)
     .with_auth(build_auth())
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))

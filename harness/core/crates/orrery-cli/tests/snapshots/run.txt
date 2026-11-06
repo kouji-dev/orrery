@@ -13,7 +13,13 @@ Options:
           A file to send with the prompt: a text file goes inline, an image as an image where the model reads them. Repeatable; up to 5 MB a file, 10 MB in all
 
       --workspace <PATH>
-          The workspace root. Defaults to the current directory
+          The project root. Defaults to the first folder holding `.git`, walking up from the current directory, else the current directory
+
+      --system-prompt <TEXT>
+          Replace the base system prompt, for this run
+
+      --append-system-prompt <TEXT>
+          Add to the base system prompt, for this run
 
       --ui <UI>
           Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes

@@ -315,3 +315,111 @@ fn request_effort_overrides_the_settings_level() {
     );
     assert_eq!(opts(&[]).with_effort(None).thinking, Thinking::Off);
 }
+
+/// A process extension builds a provider for each stream. The signed reasoning
+/// of a tool loop must reach the next one, or it is never sent back.
+#[tokio::test]
+async fn reasoning_outlives_the_provider_a_stream_was_built_for() {
+    use futures_util::StreamExt;
+    use orrery_ext_api::def::ProviderCtx;
+    use orrery_ext_provider_anthropic::auth::{CredStore, MemoryCredStore};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_util::sync::CancellationToken;
+
+    async fn read_request(sock: &mut tokio::net::TcpStream) -> String {
+        let mut buf = Vec::new();
+        let mut byte = [0u8; 1];
+        while !buf.ends_with(b"\r\n\r\n") {
+            sock.read_exact(&mut byte).await.expect("a head");
+            buf.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&buf).to_lowercase();
+        let length: usize = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length: "))
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0);
+        let mut body = vec![0; length];
+        sock.read_exact(&mut body).await.expect("a body");
+        String::from_utf8_lossy(&body).into_owned()
+    }
+
+    let sse = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/thinking-redacted.sse"),
+    )
+    .expect("the fixture");
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{sse}",
+        sse.len()
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let server = tokio::spawn(async move {
+        let mut bodies = Vec::new();
+        for _ in 0..2 {
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            bodies.push(read_request(&mut sock).await);
+            sock.write_all(reply.as_bytes()).await.expect("reply");
+        }
+        bodies
+    });
+
+    let store: Arc<dyn CredStore> = Arc::new(MemoryCredStore::default());
+    store.put("anthropic", "sk-key").await.expect("stored");
+    let ctx = ProviderCtx::new(store);
+    let def = orrery_ext_provider_anthropic::bundle::def();
+    assert!(
+        def.capabilities.expect("declared").cache,
+        "the host must know it caches"
+    );
+    let settings = ProviderSettings::new()
+        .with("base_url", url.as_str())
+        .with("reasoning", "low");
+
+    let first = (def.build)(&settings, &ctx).expect("builds");
+    let request =
+        |messages: Vec<Message>| ModelRequest::new("claude-sonnet-4-5", Arc::from(messages), 256);
+    let user = Message::text(MessageRole::User, "which version?");
+    let mut stream = first.stream(request(vec![user.clone()]), CancellationToken::new());
+    let mut call = None;
+    while let Some(event) = stream.next().await {
+        if let Ok(ModelEvent::ToolUseStart { call: id, .. }) = event {
+            call = call.or(Some(id));
+        }
+    }
+    drop(stream);
+    let call = call.expect("a tool call");
+
+    let second = (def.build)(&settings, &ctx).expect("builds");
+    let assistant = Message {
+        role: MessageRole::Assistant,
+        content: vec![ContentBlock::ToolUse {
+            call,
+            name: "builtin.read".into(),
+            input: json!({ "path": "Cargo.lock" }),
+        }],
+    };
+    let result = Message {
+        role: MessageRole::User,
+        content: vec![ContentBlock::ToolResult {
+            call,
+            outcome: Outcome::Ok {
+                value: Some(json!("[[package]]")),
+                surface: None,
+            },
+        }],
+    };
+    let mut stream = second.stream(
+        request(vec![user, assistant, result]),
+        CancellationToken::new(),
+    );
+    while stream.next().await.is_some() {}
+    let bodies = server.await.expect("the server");
+    assert!(
+        bodies[1].contains("redacted_thinking"),
+        "the signed block came back: {}",
+        bodies[1]
+    );
+}

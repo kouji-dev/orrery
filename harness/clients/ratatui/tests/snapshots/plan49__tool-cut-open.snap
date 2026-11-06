@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+● bash pnpm test -- webhooks                                               12.4s
+    {"command":"pnpm test -- webhooks"}
+  ⎿ Tests 1 failed | 412 passed
+    cut for the model · .orrery/output/0192f3a0.txt · ctrl+o
+── 40 ──
+● bash pnpm test -- webhooks       12.4s
+    {"command":"pnpm test -- webhooks"}
+  ⎿ Tests 1 failed | 412 passed
+    cut · in a file
+── 40 mono ──
+● bash pnpm test -- webhooks  [ok] 12.4s
+    {"command":"pnpm test -- webhooks"}
+  ⎿ Tests 1 failed | 412 passed
+    cut · in a file

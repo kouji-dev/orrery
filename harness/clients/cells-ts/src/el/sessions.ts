@@ -250,7 +250,7 @@ export function mcp(p: McpView, w: number, m: boolean): Item[] {
 export interface SkillRow {
   name: string;
   version: string;
-  /** `on`, `off`, `update`, `installing`. */
+  /** `on`, `off`, `update`, `installing`; or what the model has of it: `loaded`, `in the index`, `name only`, `you only`. */
   state: string;
   latest?: string | null;
   progress?: number | null;
@@ -263,17 +263,26 @@ export interface SkillsView {
   items?: SkillRow[];
   selected?: number;
   error?: string | null;
+  /** A dim last row: `index 0.5k of 2k · 1 name only`. */
+  note?: string | null;
 }
 
-/** Tabs, then name, version and state per row; install progress inline. */
+/** The words for what the model has of a skill (decision 0117), when the state says that. */
+function hasWord(state: string, wide: boolean): string | null {
+  if (state === "in the index" && !wide) return "index";
+  return state === "loaded" || state === "in the index" || state === "gone" || state === "name only" || state === "you only" ? state : null;
+}
+
+/** Tabs, then name, version and state per row; install progress inline. Rows that say what the model has drop the tabs and read `/skill:<name>`'s keys. */
 export function skills(p: SkillsView, w: number, m: boolean): Item[] {
   const items = p.items ?? [];
   if (items.length === 0) {
     return out(ov([[t("Installed", "btn")], [], [t("no skills installed · tab to Available", "d")]], w, m, "Skills", null));
   }
   const tabs: Line = [m ? t("[Installed]", "b") : t(" Installed ", "btn"), t("  Available", "d")];
-  const rows: Line[] = [tabs, []];
   const wide = w >= 64;
+  const has = items.some((s) => hasWord(s.state, wide) !== null);
+  const rows: Line[] = has ? [] : [tabs, []];
   const selected = p.selected ?? 0;
   items.forEach((s, i) => {
     const on = i === selected;
@@ -286,10 +295,11 @@ export function skills(p: SkillsView, w: number, m: boolean): Item[] {
     } else if (s.state === "off") {
       st = [t("off", "dd")];
     } else {
-      st = [m ? t("[on]", "i") : t("●", "ok")];
+      const word = hasWord(s.state, wide);
+      st = word !== null ? [t(word, s.state === "loaded" ? "ok" : "d")] : [m ? t("[on]", "i") : t("●", "ok")];
     }
     const l = lr(
-      [arrow(on), t(ps(s.name, wide ? 22 : 16), s.state === "off" ? "dd" : on ? "b" : "i"), t(wide ? s.version : "", "d")],
+      [arrow(on), t(ps(s.name, wide ? (has ? 19 : 22) : 16), s.state === "off" ? "dd" : on ? "b" : "i"), t(wide ? s.version : "", "d")],
       st,
       w - 4,
       true,
@@ -300,7 +310,11 @@ export function skills(p: SkillsView, w: number, m: boolean): Item[] {
     rows.push([]);
     rows.push(...errLines(p.error, w - 4, m));
   }
-  return out(ov(rows, w, m, "Skills", wide ? "space toggle · u update" : null));
+  if (p.note != null) {
+    rows.push([]);
+    rows.push(fit([t(p.note, "d")], w - 4));
+  }
+  return out(ov(rows, w, m, "Skills", has ? (wide ? "enter load · a add · esc close" : "esc close") : wide ? "space toggle · u update" : null));
 }
 
 // ── L2·27 · Workspace trust prompt ──────────────────────────────────────────

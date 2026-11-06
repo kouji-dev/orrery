@@ -147,18 +147,19 @@ async fn compact_passes_its_request() {
 }
 
 #[tokio::test]
-async fn search_tool_answers_names_and_descriptions() {
+async fn a_search_with_nothing_to_find_says_so() {
     let (reg, core) = setup();
-    // Nothing searchable this turn: an empty answer, never an error.
+    // Nothing searchable: an empty answer that says so, never an error.
     core.begin_turn("test", &orrery_tools::Offer::default());
     let out = call(&reg, "tools.search", json!({ "query": "anything" })).await;
-    assert_eq!(
-        out,
-        Outcome::Ok {
-            surface: None,
-            value: Some(json!({ "tools": [] }))
-        }
-    );
+    let Outcome::Ok {
+        value: Some(value), ..
+    } = out
+    else {
+        panic!("{out:?}");
+    };
+    assert_eq!(value["tools"], json!([]));
+    assert!(value["note"].as_str().unwrap().contains("anything"));
 }
 
 /// Records what reached it; refuses the id `input` as the host does.

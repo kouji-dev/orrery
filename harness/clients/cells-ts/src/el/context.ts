@@ -3,7 +3,7 @@
  * model picker, the compaction marker — port of `el/context.rs`.
  */
 
-import { type Col, type Item, type Line, type TRow, fit, g, lr, para, pr, ps, rule, sel, sp, spin, t, table } from "../cells";
+import { type Col, type Item, type Line, type TRow, chars, fit, flow, g, lr, para, pr, ps, rule, sel, sp, spin, t, table } from "../cells";
 import { type FooterView, footerLines, roundHalfAway } from "./chrome";
 import type { CellV } from "./content";
 import { arrow, errLines, out, ov, warnLines } from "./helpers";
@@ -51,6 +51,13 @@ export function ctxmeter(p: CtxMeterView, w: number, m: boolean): Item[] {
 
 // ── L2·18 · Context breakdown ───────────────────────────────────────────────
 
+/** A labelled row under an element: `focus  keep the webhook retry`. */
+export interface Detail {
+  /** `focus`, `loaded`, `compaction`. */
+  label: string;
+  text: string;
+}
+
 /** A share of the context window. */
 export interface Part {
   label: string;
@@ -71,6 +78,8 @@ export interface ContextView {
   state?: string;
   error?: string | null;
   filled?: number | null;
+  /** What the grid cannot say: what is loaded, cleared, who answers the top. */
+  details?: Detail[];
 }
 
 /** A grid of 100 cells, coloured (or lettered) by share, and its legend. */
@@ -97,12 +106,17 @@ export function context(p: ContextView, w: number, m: boolean): Item[] {
   for (let i = 0; i < seq.length; i += cols) {
     grid.push(seq.slice(i, i + cols).map(([l, c]) => (m ? t(`${l}${padC}`, l === "·" ? "d" : "i") : t(`■${padC}`, c))));
   }
+  // Longer names than the board's first five take their own width.
+  const longest = Math.max(0, ...p.parts.map((x) => chars(x.label)));
+  const lw = longest <= 9 ? 9 : wide ? longest : longest + 2;
   const leg: Line[] = p.parts.map((x) => [
     m ? t(x.letter, "b") : t("■", x.class),
-    t(` ${ps(x.label, 9)}`, "i"),
+    t(` ${ps(x.label, lw)}`, "i"),
     t(pr(`${fixed1(x.k)}k`, 7), "d"),
   ]);
-  leg.push([t("  total  ", "d"), t(p.total, "i")]);
+  const details = p.details ?? [];
+  // With details the title carries the total (board H2-Context-18, by part).
+  if (details.length === 0) leg.push([t("  total  ", "d"), t(p.total, "i")]);
   const o: Line[] = [hd, []];
   if (wide) {
     grid.forEach((gr, i) => {
@@ -110,10 +124,17 @@ export function context(p: ContextView, w: number, m: boolean): Item[] {
       if (leg[i] !== undefined) l.push(...leg[i]);
       o.push(l);
     });
+    // Parts past the grid's rows stay in the legend's column.
+    for (const x of leg.slice(grid.length, Math.max(p.parts.length, grid.length))) o.push([sp(cols * cellW + 3), ...x]);
   } else {
     o.push(...grid);
     o.push([]);
     o.push(...leg.map((l) => fit(l, w)));
+  }
+  if (details.length > 0) {
+    o.push([]);
+    const dw = Math.max(14, ...details.map((d) => chars(d.label) + 2));
+    for (const d of details) o.push(...para([t(ps(d.label, dw), "d")], d.text, w, "i", null));
   }
   return out(o);
 }
@@ -246,6 +267,10 @@ export interface CompactView {
   open?: boolean;
   selected?: boolean;
   note?: string | null;
+  /** Who did it (`by you`, `by the agent`, a compactor's name), or who failed (`my-summariser failed`). */
+  who?: string | null;
+  /** Rows under the marker: `focus  …`. */
+  lines?: Detail[];
 }
 
 /** A full-width rule in the thread. */
@@ -257,12 +282,20 @@ export function compaction(p: CompactView, w: number, m: boolean): Item[] {
   if (state === "running") {
     o = [r([spin("ac"), t(` ${p.busy ?? ""}`, "d")], "dd")];
   } else if (state === "failed") {
-    o = [r([g(m, "✗", "error", "er"), t(" compaction failed", "er")], "er"), ...para([sp(2)], p.note ?? "", w, "d", null)];
-  } else if (p.open) {
-    o = [r([t("history summarized ", "i"), t(`· ${stats}`, "d")], "dd"), ...para([t("  │ ", "dd")], p.summary ?? "", w, "it d", null)];
+    o = [r([g(m, "✗", "error", "er"), t(` ${p.who ?? "compaction failed"}`, "er")], "er"), ...para([sp(2)], p.note ?? "", w, "d", null)];
   } else {
-    const l = r([t("history summarized ", "i"), t(`· ${stats}`, "d"), t(w >= 64 ? " · ctrl+o" : "", "d")], "dd");
-    o = [p.selected ? sel(l) : l];
+    // Named, the marker keeps who and the key below 64 columns, and the stats drop to a row of their own (board H2-Context-21).
+    const short = w < 64 && p.who != null;
+    const words: string[] = p.who != null ? [p.who] : [];
+    if (!short) words.push(stats);
+    if (!p.open && (w >= 64 || short)) words.push("ctrl+o");
+    const l = r([t(short ? "summarized " : "history summarized ", "i"), t(`· ${words.join(" · ")}`, "d")], "dd");
+    o = [p.selected && !p.open ? sel(l) : l];
+    if (short && stats !== "") o.push([sp(2), t(stats, "d")]);
+    if (p.open) o.push(...para([t("  │ ", "dd")], p.summary ?? "", w, "it d", null));
+    const rows = p.lines ?? [];
+    const lw = rows.length > 0 ? Math.max(...rows.map((d) => chars(d.label) + 2)) : 0;
+    for (const d of rows) o.push(...flow([sp(2), t(ps(d.label, lw), "d"), t(d.text.replace(/\n/g, " "), "i")], w));
   }
   return out(o);
 }

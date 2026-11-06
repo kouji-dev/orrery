@@ -1,0 +1,76 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+Context claude-sonnet-5-5 · 40% of 200k
+
+■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■    ■ base           0.4k
+■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■    ■ instructions   1.5k
+■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■    ■ tools          1.6k
+■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■    ■ skill index    0.5k
+■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■    ■ loaded         5.1k
+                                           ■ results       52.2k
+                                           ■ messages      18.7k
+                                           ■ free         120.0k
+
+loaded        skill review-checklist · tools jira.create_issue, jira.comment
+cleared       12 results · 34k freed
+top           Orrery's · unchanged since the start
+compaction    at 95% · by Orrery · 0 so far · /compact compacts now
+── 40 ──
+Context claude-sonnet-5-5 · 40% of 200k
+
+■■■■■■■■■■■■■■■■■■
+■■■■■■■■■■■■■■■■■■
+■■■■■■■■■■■■■■■■■■
+■■■■■■■■■■■■■■■■■■
+■■■■■■■■■■■■■■■■■■
+■■■■■■■■■■
+
+■ base             0.4k
+■ instructions     1.5k
+■ tools            1.6k
+■ skill index      0.5k
+■ loaded           5.1k
+■ results         52.2k
+■ messages        18.7k
+■ free           120.0k
+
+loaded        skill review-checklist ·
+              tools jira.create_issue,
+              jira.comment
+cleared       12 results · 34k freed
+top           Orrery's · unchanged since
+              the start
+compaction    at 95% · by Orrery · 0 so
+              far · /compact compacts
+              now
+── 40 mono ──
+Context claude-sonnet-5-5 · 40% of 200k
+
+itlllrrrrrrrrrrrrr
+rrrrrrrrrrrrrmmmmm
+mmmm··············
+··················
+··················
+··········
+
+b base             0.4k
+i instructions     1.5k
+t tools            1.6k
+s skill index      0.5k
+l loaded           5.1k
+r results         52.2k
+m messages        18.7k
+· free           120.0k
+
+loaded        skill review-checklist ·
+              tools jira.create_issue,
+              jira.comment
+cleared       12 results · 34k freed
+top           Orrery's · unchanged since
+              the start
+compaction    at 95% · by Orrery · 0 so
+              far · /compact compacts
+              now

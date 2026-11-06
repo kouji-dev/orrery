@@ -414,6 +414,8 @@ impl Hosting {
         workspace: &Path,
         profile: Option<&str>,
     ) -> Result<(), String> {
+        // Whatever else happens, relative paths start in this session's folder.
+        setup.top.cwd = Some(workspace.to_path_buf());
         let profile = profile.filter(|p| !p.trim().is_empty());
         let mut ctx =
             orrery_config::StartupCtx::new(orrery_config::ConfigPaths::for_workspace(workspace));
@@ -428,6 +430,9 @@ impl Hosting {
                 return Ok(());
             }
         };
+        // What this session's project gives the model: its instructions and skills.
+        setup.top = orrery_harness::config::top_settings(&resolved, workspace);
+        setup.skills = super::skills::discover_in(&resolved).skills.all().to_vec();
         if profile.is_some() {
             setup.profile.clone_from(&resolved.profile.name);
             setup.mcp_servers = super::mcp::declared_in(&resolved);
@@ -686,8 +691,13 @@ impl Hosting {
             .block_on(harness.store().turns(harness.branch()))
         {
             Ok(rows) => {
-                let frames =
-                    crate::cmd::replay::encode_rows(&record.agent, &rows).unwrap_or_default();
+                let entries = harness
+                    .handle()
+                    .block_on(harness.store().entries(harness.session(), None))
+                    .unwrap_or_default();
+                let cleared = orrery_kernel::cleared_calls(&entries, &rows);
+                let frames = crate::cmd::replay::encode_rows(&record.agent, &rows, &cleared)
+                    .unwrap_or_default();
                 hub.publish_agui(frames.into_iter().map(|f| f.event).collect());
             }
             Err(e) => {
@@ -1268,7 +1278,14 @@ impl ColdReplay for StoreHistory {
                     return Vec::new();
                 }
             };
-            crate::cmd::replay::encode_rows(&self.profile, &rows).unwrap_or_default()
+            let entries = self
+                .harness
+                .store()
+                .entries(self.harness.session(), None)
+                .await
+                .unwrap_or_default();
+            let cleared = orrery_kernel::cleared_calls(&entries, &rows);
+            crate::cmd::replay::encode_rows(&self.profile, &rows, &cleared).unwrap_or_default()
         })
     }
 }

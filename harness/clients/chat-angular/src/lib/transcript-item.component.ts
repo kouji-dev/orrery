@@ -125,6 +125,9 @@ export const EDIT_CHIPS = 4;
                 @if (openRows().has(r.id) && r.result) {
                   <div class="o-tool__body">{{ r.result }}</div>
                 }
+                @if (openRows().has(r.id) && r.note) {
+                  <div class="o-tool__body">{{ r.note }}</div>
+                }
               </div>
             }
           </div>
@@ -246,7 +249,7 @@ export const EDIT_CHIPS = 4;
       }
       @case ("node") {
         @if (doc(); as d) {
-          <orrery-ui-node [doc]="d" [id]="it.id" (act)="act.emit($event)" (intent)="intent.emit($event)" (fill)="fill.emit($event)" />
+          <orrery-ui-node [doc]="d" [id]="it.id" [open]="it.open === true" (act)="act.emit($event)" (intent)="intent.emit($event)" (fill)="fill.emit($event)" (fold)="toggle.emit(it.key)" />
         }
       }
     }

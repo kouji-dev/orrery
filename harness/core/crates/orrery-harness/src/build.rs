@@ -156,6 +156,89 @@ pub struct ExtensionSource {
     pub layer: Layer,
 }
 
+/// What the top says of each tool group: an extension's listing description
+/// (decision 0118 §2).
+fn tool_group_descriptions(
+    sources: &[ExtensionSource],
+) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    out.insert(
+        orrery_tools::core_tools::UI_EXT.to_owned(),
+        "Put something on the person's screen.".to_owned(),
+    );
+    for source in sources {
+        let Ok(manifest) =
+            orrery_ext_api::manifest::ExtensionManifest::from_path(&source.manifest_path)
+        else {
+            continue;
+        };
+        if let Some(description) = manifest.listing.description {
+            out.insert(manifest.name.to_string(), description);
+        }
+    }
+    out
+}
+
+/// The parts `config.toml` names (decision 0080): what the run path hands the
+/// build, read once from the layers.
+#[derive(Clone, Debug, Default)]
+pub struct NamedParts {
+    /// `context = "<name>"`.
+    pub context: Option<String>,
+    /// `memory = "<name>"`.
+    pub memory: Option<String>,
+    /// `compactor = "<name>"`.
+    pub compactor: Option<String>,
+    /// `[tools] selector = "<name>"`.
+    pub tool_selector: Option<String>,
+    /// `[mcp] connector = "<name>"`.
+    pub mcp_connector: Option<String>,
+    /// The `summariser` role.
+    pub summariser: Option<crate::context_parts::Summariser>,
+    /// `[roles]`, as the model each is bound to.
+    pub role_models: std::collections::BTreeMap<String, String>,
+    /// `[extensions.<id>] maxUsd`.
+    pub max_usd: std::collections::BTreeMap<String, u64>,
+    /// `[limits]`.
+    pub limits: orrery_config::Limits,
+}
+
+impl NamedParts {
+    /// Read from the layers in force.
+    #[must_use]
+    pub fn of(resolved: &orrery_config::ResolvedConfig) -> Self {
+        let config = ResolvedConfig::from_layers(
+            resolved,
+            ProviderChoice::Fixture { passes: Vec::new() },
+            StoreChoice::default(),
+        );
+        Self {
+            context: config.context,
+            memory: config.memory,
+            compactor: config.compactor,
+            tool_selector: config.tool_selector,
+            mcp_connector: config.mcp_connector,
+            summariser: config.summariser,
+            role_models: config.role_models,
+            max_usd: config.max_usd,
+            limits: config.limits,
+        }
+    }
+
+    /// Put them on a config.
+    pub fn apply(&self, config: &mut ResolvedConfig) {
+        config.context.clone_from(&self.context);
+        config.memory.clone_from(&self.memory);
+        config.compactor.clone_from(&self.compactor);
+        config.tool_selector.clone_from(&self.tool_selector);
+        config.mcp_connector.clone_from(&self.mcp_connector);
+        config.summariser.clone_from(&self.summariser);
+        config.role_models.clone_from(&self.role_models);
+        config.max_usd.clone_from(&self.max_usd);
+        config.limits = self.limits.clone();
+    }
+}
+
 /// Each extension's `[requires] model` list (decision 0075): the models it
 /// may name. A manifest that does not read, or asks for every model, names
 /// none here.
@@ -319,6 +402,16 @@ pub struct ResolvedConfig {
     /// Rendered into the system prompt at assemble time: `KernelConfig::skills`
     /// has existed since plan 05 and nothing filled it. See [`crate::skills`].
     pub skills: Vec<orrery_skills::SkillRef>,
+    /// `skills.indexShare`: the index's part of the window.
+    pub skills_index_share: f64,
+    /// What the layers say about the top (decisions 0116, 0118).
+    pub top: crate::top::TopSettings,
+    /// `tools.deferAt`.
+    pub tools_defer_at: f64,
+    /// `[extensions.<id>] deferred = true`.
+    pub deferred_groups: Vec<String>,
+    /// `[extensions.<id>] deferred = false`, and an MCP server's.
+    pub declared_groups: Vec<String>,
     /// The permission rules, already resolved and compiled.
     ///
     /// `None` takes the workspace default ([`DEFAULT_RULES`]): read, write and
@@ -433,6 +526,14 @@ impl ResolvedConfig {
             },
             provider,
             store,
+            skills_index_share: crate::config::skills_index_share(
+                &resolved.values,
+                &resolved.profile.name,
+            ),
+            top: crate::config::top_settings(resolved, &resolved.root),
+            tools_defer_at: crate::config::tools_defer_at(&resolved.values, &resolved.profile.name),
+            deferred_groups: crate::config::deferred_extensions(&resolved.values).0,
+            declared_groups: crate::config::deferred_extensions(&resolved.values).1,
             extensions: extension_sources(resolved),
             mcp_servers: Vec::new(),
             skills: Vec::new(),
@@ -489,6 +590,15 @@ impl ResolvedConfig {
         }
     }
 
+    /// Where relative paths and `bash` start: where the session started.
+    #[must_use]
+    pub fn working_folder(&self) -> PathBuf {
+        self.top
+            .cwd
+            .clone()
+            .unwrap_or_else(|| self.workspace.clone())
+    }
+
     /// A config rooted at a workspace, with a fixture provider and the default
     /// store.
     #[must_use]
@@ -503,6 +613,11 @@ impl ResolvedConfig {
             extensions: Vec::new(),
             mcp_servers: Vec::new(),
             skills: Vec::new(),
+            skills_index_share: 0.01,
+            top: crate::top::TopSettings::default(),
+            tools_defer_at: 0.10,
+            deferred_groups: Vec::new(),
+            declared_groups: Vec::new(),
             policy: None,
             routing_toml: None,
             surfaces: None,
@@ -620,6 +735,8 @@ pub(crate) struct Assembled {
     pub recorder: crate::resume::Recorder,
     pub plan: Option<crate::resume::ResumePlan>,
     pub workflows: Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>>,
+    /// The skills in force, and which each agent has loaded (decision 0117).
+    pub skills: Arc<crate::skills::SkillBook>,
     /// The graders installed extensions serve in their own processes (plan 39 P8).
     pub graders: Vec<orrery_ext_api::def::GraderDef>,
     /// What the facades reach late: the client's run, screen and timers.
@@ -764,7 +881,7 @@ pub(crate) async fn load_providers(
     let facade = PolicyBroker::new(
         engine.clone(),
         Arc::new(local),
-        config.workspace.clone(),
+        config.working_folder(),
         Subject::Agent,
         scope.clone(),
         config.kernel.tool_budget,
@@ -892,7 +1009,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let facade = PolicyBroker::new(
         engine.clone(),
         broker,
-        config.workspace.clone(),
+        config.working_folder(),
         Subject::Agent,
         scope.clone(),
         config.kernel.tool_budget,
@@ -1069,6 +1186,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         .iter()
         .filter(|s| s.deferred)
         .filter_map(|s| orrery_mcp::ext_id(&s.name).ok().map(|e| e.to_string()))
+        .chain(config.deferred_groups.iter().cloned())
         .chain([orrery_tools::core_tools::UI_EXT.to_owned()])
         .collect();
     tools.offer_gate = Some(Arc::new(crate::core_tools::OfferGate::new(
@@ -1130,9 +1248,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             crate::features::prices_of,
         )
         .overlaid(&config.kernel.prices);
-    kernel_config
-        .skills
-        .extend(crate::skills::render(&config.skills));
+    // What a tool's whole output is kept in, removed with its session.
+    kernel_config.output_dir = Some(config.state_dir.join("output"));
     // `{{agent_tools}}` in a system prompt is the internal tools' reference
     // (decision 0008 §4): the harness author decides where it goes.
     kernel_config.system_prompt = kernel_config.system_prompt.replace(
@@ -1187,9 +1304,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         bus: bus.clone(),
         inner: compactor,
     }));
-    tools
-        .core
-        .bind_compact(Some(Arc::new(crate::core_tools::KernelCompact)));
+    let compact_tool = Arc::new(crate::core_tools::KernelCompact::default());
+    tools.core.bind_compact(Some(compact_tool.clone()));
     tools.core.bind_ui(Some(Arc::new(crate::core_tools::AgentUi(
         tools.screen.clone(),
     ))));
@@ -1223,38 +1339,86 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         kernel = kernel.with_interceptors(Arc::new(set));
     }
     // At each turn boundary: the next offer, and the handled sections.
+    let windows_for_offer: crate::core_tools::WindowCell = Arc::default();
     let boundary = (tools.offer_gate.is_some() || sections.is_some()).then(|| {
+        let every_turn = selector.is_some();
         let offer = tools.offer_gate.clone().map(|gate| {
-            let selector: Arc<dyn orrery_tools::ToolSelector> = selector
-                .clone()
-                .unwrap_or_else(|| Arc::new(orrery_tools::DeclareAll));
+            let selector: Arc<dyn orrery_tools::ToolSelector> =
+                selector.clone().unwrap_or_else(|| {
+                    let window = windows_for_offer.clone();
+                    let declared = config
+                        .mcp_servers
+                        .iter()
+                        .filter(|s| s.declared)
+                        .filter_map(|s| orrery_mcp::ext_id(&s.name).ok().map(|e| e.to_string()))
+                        .chain(config.declared_groups.iter().cloned())
+                        .collect();
+                    Arc::new(crate::core_tools::DefaultOffer {
+                        defer_at: config.tools_defer_at,
+                        declared,
+                        window: Arc::new(move || window.get()),
+                    })
+                });
             (gate, selector)
         });
-        Arc::new(crate::core_tools::TurnBoundary::new(
-            offer,
-            sections.clone(),
-            limits.single("context.build"),
-        ))
+        Arc::new(
+            crate::core_tools::TurnBoundary::new(
+                offer,
+                every_turn,
+                sections.clone(),
+                limits.single("context.build"),
+            )
+            .with_window(windows_for_offer.clone()),
+        )
     });
     if let Some(boundary) = &boundary {
         let mut set = orrery_kernel::LifecycleSet::new().with_audit(config.audit.clone());
         set.register(boundary.clone());
         kernel = kernel.with_lifecycle(Arc::new(set));
     }
+    // Orrery's default top, behind the seam an override uses (decision 0115 §1).
+    let skill_book = Arc::new(crate::skills::SkillBook::new(
+        config.skills.clone(),
+        config.skills_index_share,
+    ));
+    tools.core.bind_skills(Some(skill_book.clone()));
+    let default_top = Arc::new(crate::top::DefaultTop::new(
+        config.workspace.clone(),
+        config.top.clone(),
+        skill_book.clone(),
+        boundary.clone(),
+        tool_group_descriptions(&config.extensions),
+    ));
+    kernel = kernel.with_top_builder(default_top.clone());
     let kernel = Arc::new(kernel);
+    default_top.attach(&kernel);
+    compact_tool.attach(&kernel);
     if let Some(boundary) = &boundary {
         boundary.attach(&kernel);
         boundary.prepare(&scope).await;
     }
     // `context = "<name>"`: the builder's edits, under the point's deadline.
     if let Some(name) = &config.context {
-        kernel.set_context_shaper(Some((
-            Arc::new(crate::context_parts::RpcShaper::new(
-                chosen(offers.context_builder(name), "context", name)?,
-                Arc::clone(&conversation),
-            )),
-            limits.single("context.build"),
-        )));
+        let handler = chosen(offers.context_builder(name), "context", name)?;
+        if handler.builds() {
+            kernel.set_context_shaper(Some((
+                Arc::new(crate::context_parts::RpcShaper::new(
+                    handler.clone(),
+                    Arc::clone(&conversation),
+                )),
+                limits.single("context.build"),
+            )));
+        }
+        // A builder with no `top` costs nothing (decision 0115 §5).
+        if handler.answers_top() {
+            kernel.set_top_override(Some((
+                Arc::new(crate::context_parts::ExtTop::new(
+                    handler,
+                    Arc::clone(&conversation),
+                )),
+                limits.single("context.top"),
+            )));
+        }
     }
     // Interceptors from processes (decision 0081): a stage only when some
     // extension registered one or a rule.
@@ -1467,6 +1631,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         offers,
         agents,
         tasks,
+        skills: skill_book,
         kernel,
         tools,
         router,

@@ -1,0 +1,148 @@
+[
+  {
+    "name": "compact-by-you",
+    "el": "compact",
+    "props": {
+      "state": "done",
+      "who": "by you",
+      "stats": "14 turns · 118k → 2.1k tok",
+      "summary": "User is fixing PAY-412 on fix/stripe-retry.",
+      "lines": [{ "label": "focus", "text": "keep the webhook retry; from now on touch only src/webhooks" }]
+    }
+  },
+  {
+    "name": "compact-open-top-rebuilt",
+    "el": "compact",
+    "props": {
+      "state": "done",
+      "who": "by you",
+      "open": true,
+      "stats": "14 turns · 118k → 2.1k tok",
+      "summary": "User is fixing PAY-412 on fix/stripe-retry. withRetry() added in src/webhooks/retry.ts; tests pass; not pushed.",
+      "lines": [
+        { "label": "top rebuilt", "text": "focus added · AGENTS.md read again · index and tools rebuilt" },
+        { "label": "kept", "text": "2 skills · 3 tools · 6 files read · 2 files changed" }
+      ]
+    }
+  },
+  {
+    "name": "compact-compactor",
+    "el": "compact",
+    "props": { "state": "done", "who": "my-summariser", "stats": "14 turns · 118k → 2.1k tok", "summary": "s" }
+  },
+  {
+    "name": "compact-by-the-agent",
+    "el": "compact",
+    "props": { "state": "done", "who": "by the agent", "stats": "14 turns · 118k → 2.1k tok", "summary": "s" }
+  },
+  {
+    "name": "compact-waiting",
+    "el": "compact",
+    "props": { "state": "running", "busy": "/compact waits for this turn to end" }
+  },
+  {
+    "name": "compact-failed",
+    "el": "compact",
+    "props": {
+      "state": "failed",
+      "who": "my-summariser failed",
+      "note": "History is unchanged. It did not answer in 120 s. Unset compactor in config.toml to use Orrery's, or /new to start fresh."
+    }
+  },
+  {
+    "name": "context-by-part",
+    "el": "context",
+    "props": {
+      "title": "claude-sonnet-5-5 · 40% of 200k",
+      "limit_k": 200,
+      "total": "80.0k / 200k",
+      "parts": [
+        { "label": "base", "letter": "b", "class": "ac", "k": 0.4 },
+        { "label": "instructions", "letter": "i", "class": "ok", "k": 1.5 },
+        { "label": "tools", "letter": "t", "class": "at", "k": 1.6 },
+        { "label": "skill index", "letter": "s", "class": "lv", "k": 0.5 },
+        { "label": "loaded", "letter": "l", "class": "ch", "k": 5.1 },
+        { "label": "results", "letter": "r", "class": "d", "k": 52.2 },
+        { "label": "messages", "letter": "m", "class": "i", "k": 18.7 },
+        { "label": "free", "letter": "·", "class": "dd", "k": 120.0 }
+      ],
+      "details": [
+        { "label": "loaded", "text": "skill review-checklist · tools jira.create_issue, jira.comment" },
+        { "label": "cleared", "text": "12 results · 34k freed" },
+        { "label": "top", "text": "Orrery's · unchanged since the start" },
+        { "label": "compaction", "text": "at 95% · by Orrery · 0 so far · /compact compacts now" }
+      ]
+    }
+  },
+  {
+    "name": "skills-what-the-model-has",
+    "el": "skills",
+    "props": {
+      "selected": 0,
+      "note": "index 0.5k of 2k · 1 name only",
+      "items": [
+        { "name": "review-checklist", "version": "The checklist before calling it done", "state": "loaded" },
+        { "name": "db-migrations", "version": "How this repo changes the schema", "state": "in the index" },
+        { "name": "deploy-check", "version": "Release steps for production", "state": "you only" },
+        { "name": "pdf", "version": "", "state": "name only" }
+      ]
+    }
+  },
+  {
+    "name": "tool-skill-loaded",
+    "tool": "skill.load",
+    "args": "{\"name\":\"review-checklist\"}",
+    "output": "The checklist",
+    "dur": "0.1s",
+    "note": { "kind": "loaded", "text": "loaded · 2.2k tok · ctrl+o", "short": "loaded · 2.2k tok" }
+  },
+  {
+    "name": "tool-search-found",
+    "tool": "tools.search",
+    "args": "{\"query\":\"create a jira issue\"}",
+    "output": "{}",
+    "dur": "0.1s",
+    "note": { "kind": "found", "text": "3 tools loaded · jira.create_issue · jira.comment · jira.get_issue", "short": "3 tools loaded" }
+  },
+  {
+    "name": "tool-search-nothing",
+    "tool": "tools.search",
+    "args": "{\"query\":\"fly to the moon\"}",
+    "output": "{}",
+    "dur": "0.1s",
+    "note": { "kind": "found", "text": "nothing found", "short": "nothing found" }
+  },
+  {
+    "name": "tool-cut",
+    "tool": "builtin.bash",
+    "args": "{\"command\":\"pnpm test -- webhooks\"}",
+    "output": "Tests 1 failed | 412 passed",
+    "dur": "12.4s",
+    "note": { "kind": "cut", "text": "cut for the model · .orrery/output/0192f3a0.txt · ctrl+o", "short": "cut · in a file" }
+  },
+  {
+    "name": "tool-cut-open",
+    "tool": "builtin.bash",
+    "args": "{\"command\":\"pnpm test -- webhooks\"}",
+    "output": "Tests 1 failed | 412 passed",
+    "dur": "12.4s",
+    "expanded": true,
+    "note": { "kind": "cut", "text": "cut for the model · .orrery/output/0192f3a0.txt · ctrl+o", "short": "cut · in a file" }
+  },
+  {
+    "name": "tool-cleared",
+    "tool": "builtin.read",
+    "args": "{\"path\":\"src/webhooks/stripe.ts\"}",
+    "output": "the file",
+    "dur": "0.1s",
+    "note": { "kind": "cleared", "text": "cleared from the model's view · read again if needed · ctrl+o", "short": "cleared · read again if needed" }
+  },
+  {
+    "name": "tool-no-note",
+    "tool": "builtin.read",
+    "args": "{\"path\":\"src/webhooks/stripe.ts\"}",
+    "output": "the file",
+    "dur": "0.1s",
+    "note": null
+  }
+]

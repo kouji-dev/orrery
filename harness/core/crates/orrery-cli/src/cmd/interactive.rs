@@ -336,6 +336,7 @@ pub(crate) fn config_source(cli: &Cli) -> crate::flows::ConfigSource {
             .clone()
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_default(),
+        cwd: cli.cwd.clone(),
         profile: cli.profile.clone(),
         user_dir: orrery_config::layer::user_dir(),
     }

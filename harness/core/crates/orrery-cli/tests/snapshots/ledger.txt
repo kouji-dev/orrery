@@ -13,16 +13,16 @@ Options:
           Only decisions by this subject: `agent`, `ext:<id>`, `agent:<name>`
 
       --workspace <PATH>
-          The workspace root. Defaults to the current directory
+          The project root. Defaults to the first folder holding `.git`, walking up from the current directory, else the current directory
 
       --rule <RULE>
           Only decisions naming this rule, by id or by the text it was written as
 
-      --ui <UI>
-          Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes
+      --system-prompt <TEXT>
+          Replace the base system prompt, for this run
 
-      --json
-          Shorthand for `--ui json`
+      --append-system-prompt <TEXT>
+          Add to the base system prompt, for this run
 
       --stream <STREAM>
           Only one stream. Without it, every stream that carries a decision: what was loaded and what was refused as well as what was allowed
@@ -32,6 +32,15 @@ Options:
           - audit:     Decisions, calls and consent. The evidence stream
           - telemetry: Counts and timings. Also `orrery telemetry`
 
+  -n, --limit <N>
+          Show at most this many, counted from the end
+
+      --ui <UI>
+          Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes
+
+      --json
+          Shorthand for `--ui json`
+
       --consent <MODE>
           What an `ask` rule does: `once` asks the person (default at a terminal), `always` allows, `never` denies (default under `run`). Overrides the profile's `consent`, within the managed clamp
 
@@ -39,9 +48,6 @@ Options:
           - always: Never ask: every `ask` rule is allowed. For a run whose operator has already decided
           - once:   Ask the person; `allow always` and `deny always` are remembered for the session. The default at a terminal
           - never:  Never ask: deny instead, so CI cannot hang. The default under `run`
-
-  -n, --limit <N>
-          Show at most this many, counted from the end
 
   -v...
           Log level on stderr. Never mixed into `--json` stdout. Repeatable

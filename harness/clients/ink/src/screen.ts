@@ -1282,6 +1282,13 @@ export class Screen {
    * one of those wins, else its reasoning. `false` when there is none.
    */
   toggleNewestFold(): boolean {
+    // A compaction marker no turn has come after: it is the newest thing.
+    const doc = this.store.ui();
+    const marker = doc ? from.newestMarker(doc, this.store.state().turns) : null;
+    if (marker !== null) {
+      this.toggleFold(marker);
+      return true;
+    }
     for (const turn of [...this.store.state().turns].reverse()) {
       const block = [...turn.surfaces].reverse().find((s) => foldable(s.kind));
       if (block) {
@@ -2058,7 +2065,9 @@ export class Screen {
         const turn = withSegments(this.store.state().turns[thing.at]!, this.store);
         const open = this.openThoughts.has(turn.id);
         const selected = this.selectedTurn === thing.at;
-        const key = `${turn.id}|${cw}|${open}|${selected}|${m}`;
+        // A tool line cleared later changes a settled turn's rows.
+        const cleared = turn.surfaces.reduce((n, s) => n + (s.note?.kind === "cleared" ? 1 : 0), 0);
+        const key = `${turn.id}|${cw}|${open}|${selected}|${m}|${cleared}`;
         const stable = turn.settled && (hidden === null || !turn.surfaces.some((s) => s.id === hidden));
         const hit = stable ? this.rowCache.get(key) : undefined;
         if (hit) return hit;
@@ -2090,7 +2099,9 @@ export class Screen {
         return rows;
       }
       case "notice": {
-        const rows = this.anyNode(doc, thing.id, this.nodeCursor.get(thing.id) ?? null, cw, m);
+        const n = doc.nodes[thing.id];
+        const cursor = this.nodeCursor.get(thing.id) ?? null;
+        const rows = n?.type === "element" && from.isMarker(n.el, n.props) ? from.notice(doc, thing.id, cursor, this.expandedTools.has(thing.id), cw, m) : this.anyNode(doc, thing.id, cursor, cw, m);
         if (rows.length > 0) rows.push([]);
         return rows;
       }

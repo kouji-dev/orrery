@@ -128,6 +128,9 @@ impl From<orrery_config::ConfigError> for FlowError {
 pub struct ConfigSource {
     /// The workspace root.
     pub workspace: PathBuf,
+    /// Where the session started: `!` runs here, and nested project layers
+    /// apply from here (decision 0116 §1).
+    pub cwd: Option<PathBuf>,
     /// The profile asked for, if any.
     pub profile: Option<String>,
     /// Where the user layer lives. `None` when no home directory is known,
@@ -141,6 +144,9 @@ impl ConfigSource {
     pub(crate) fn resolve(&self) -> Result<ResolvedConfig, FlowError> {
         let mut paths = ConfigPaths::for_workspace(&self.workspace);
         paths.user_dir.clone_from(&self.user_dir);
+        if let Some(cwd) = &self.cwd {
+            paths = paths.with_cwd(cwd);
+        }
         let mut ctx = StartupCtx::new(paths);
         if let Some(profile) = &self.profile {
             ctx = ctx.with_profile(profile.clone());
@@ -666,6 +672,7 @@ impl Flows {
             None => (rest, None),
         };
         let known = (!name.is_empty() && self.commands.find(name).is_some())
+            || name.starts_with("skill:")
             || self.ext_command(name, arg).is_some()
             || self.mcp_prompt(name).is_some();
         known.then(|| (name.to_owned(), arg.map(str::to_owned)))

@@ -16,7 +16,13 @@ Options:
           A sub-agent's answer is not the agent's: it inherits the agent's rules and its own file narrows them. The tool list a sub-agent is offered is filtered through exactly this question.
 
       --workspace <PATH>
-          The workspace root. Defaults to the current directory
+          The project root. Defaults to the first folder holding `.git`, walking up from the current directory, else the current directory
+
+      --system-prompt <TEXT>
+          Replace the base system prompt, for this run
+
+      --append-system-prompt <TEXT>
+          Add to the base system prompt, for this run
 
       --ui <UI>
           Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes

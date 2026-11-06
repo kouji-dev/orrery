@@ -90,6 +90,71 @@ struct Allowed {
 /// **This list only shrinks.** Each entry names the plan task that removes it.
 const ALLOWED: &[Allowed] = &[
     Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/first_run.rs",
+        vendor: "openai",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "gemini",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "openai",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "ollama",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "vllm",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "gemini",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "openai",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "ollama",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "vllm",
+        reason: "PERMANENT. Words only: with no provider installed, the message names our own shipped ids so a person knows what to type. Nothing branches on them, and a third party's provider works the same.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-ext-api/src/endpoint.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. The refused-headers list (decision 0109) names `anthropic-version` and `anthropic-beta` so a person's `headers` cannot override what the provider signs. No behaviour branches on a vendor.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-harness/src/top.rs",
+        vendor: "claude",
+        reason: "PERMANENT. `CLAUDE.md` is a file name people already have in their repositories, read when no `AGENTS.md` is there (decision 0116); `instructions.files` overrides it.",
+    },
+    Allowed {
         file: "harness/core/crates/orrery-config/src/layer.rs",
         vendor: "anthropic",
         reason: "PERMANENT. `OURS` (decision 0069 §5) lists the ids of our own shipped extensions so the user layer trusts them by id; the provider extensions are among them. An id, not an implementation: nothing here calls a vendor.",

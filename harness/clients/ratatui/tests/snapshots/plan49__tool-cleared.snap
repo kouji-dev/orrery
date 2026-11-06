@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+● read src/webhooks/stripe.ts                                               0.1s
+  ⎿ cleared from the model's view · read again if needed · ctrl+o
+── 40 ──
+● read src/webhooks/stripe.ts       0.1s
+  ⎿ cleared · read again if needed
+── 40 mono ──
+● read src/webhooks/stripe.ts  [ok] 0.1s
+  ⎿ cleared · read again if needed

@@ -116,6 +116,161 @@ fn system_messages_are_hoisted_and_the_stream_flag_is_set() {
     assert_eq!(body["messages"].as_array().expect("array").len(), 1);
 }
 
+/// Decision 0115 §6: on a model that takes one, an instruction stays where it
+/// is in `messages`, so the prefix does not move.
+#[test]
+fn a_system_message_stays_in_place_on_a_model_that_takes_one() {
+    let mut req = ModelRequest::new(
+        "claude-opus-5-5",
+        Arc::from([
+            Message::text(MessageRole::User, "hi"),
+            Message::text(MessageRole::System, "from src/AGENTS.md"),
+        ]),
+        1024,
+    );
+    req.system = Some(Arc::from("the top"));
+    let body = build_body(&req, &caps(true, true, true)).expect("builds");
+    assert_eq!(body["system"], "the top", "the top does not move");
+    assert_eq!(body["messages"][1]["role"], "system");
+    assert_eq!(body["messages"][1]["content"], "from src/AGENTS.md");
+
+    // Before a user turn the API refuses one: marked text instead.
+    let req = ModelRequest::new(
+        "claude-opus-5-5",
+        Arc::from([
+            Message::text(MessageRole::User, "hi"),
+            Message::text(MessageRole::System, "note"),
+            Message::text(MessageRole::User, "again"),
+        ]),
+        1024,
+    );
+    let body = build_body(&req, &caps(true, true, true)).expect("builds");
+    assert_eq!(body["messages"][1]["role"], "user");
+}
+
+/// A reminder for one turn is marked, and needs its beta.
+#[test]
+fn a_one_turn_reminder_is_marked_and_the_breakpoint_goes_before_it() {
+    let mut req = ModelRequest::new(
+        "claude-opus-5-5",
+        Arc::from([
+            Message::text(MessageRole::User, "hi"),
+            Message::text(MessageRole::System, "this turn only"),
+        ]),
+        1024,
+    );
+    req.one_turn = vec![1];
+    req.cache_breakpoint = Some(1);
+    let body = build_body(&req, &caps(true, true, true)).expect("builds");
+    assert_eq!(body["messages"][1]["clear_at"], "next_user_message");
+    assert!(
+        body["messages"][1].get("cache_control").is_none(),
+        "`cache_control` on it is a 400"
+    );
+    assert!(body["messages"][0].to_string().contains("cache_control"));
+    let betas = orrery_ext_provider_anthropic::request::context_betas(&req, &Default::default());
+    assert!(betas.contains(&orrery_ext_provider_anthropic::request::CLEAR_AT_BETA));
+}
+
+/// What a search found is loaded by reference, and `tools` holds still.
+#[test]
+fn a_found_tool_is_loaded_by_reference() {
+    let call = orrery_proto::CallId::new();
+    let deferred = orrery_proto::ToolDescriptor {
+        name: "jira.create_issue".into(),
+        description: "Create an issue".into(),
+        input_schema: serde_json::json!({ "type": "object" }),
+        atomic: false,
+    };
+    let mut req = ModelRequest::new(
+        "claude-opus-5-5",
+        Arc::from([
+            Message::text(MessageRole::User, "file a bug"),
+            Message {
+                role: MessageRole::User,
+                content: vec![ContentBlock::ToolResult {
+                    call,
+                    outcome: orrery_proto::Outcome::Ok {
+                        surface: None,
+                        value: Some(serde_json::json!({
+                            "tools": [{ "name": "jira.create_issue", "description": "d", "input_schema": {} }]
+                        })),
+                    },
+                }],
+            },
+        ]),
+        1024,
+    );
+    req.deferred_tools = Arc::from(vec![deferred]);
+    let body = build_body(&req, &caps(true, true, true)).expect("builds");
+    assert_eq!(body["tools"][0]["defer_loading"], true);
+    assert_eq!(body["tools"][0]["name"], "jira_create_issue");
+    let content = &body["messages"][1]["content"][0]["content"][0];
+    assert_eq!(content["type"], "tool_reference");
+    assert_eq!(content["tool_name"], "jira_create_issue");
+}
+
+/// Clearing is asked of the server, with its beta.
+#[test]
+fn clearing_is_asked_of_the_server() {
+    let mut req = ModelRequest::new(
+        "claude-opus-5-5",
+        Arc::from([Message::text(MessageRole::User, "hi")]),
+        1024,
+    );
+    req.clear_results = Some(orrery_provider::ClearResults {
+        trigger_tokens: 140_000,
+        keep: 5,
+        at_least_tokens: 20_000,
+        exclude: vec!["builtin.bash".to_owned()],
+    });
+    let body = build_body(&req, &caps(true, true, true)).expect("builds");
+    let edit = &body["context_management"]["edits"][0];
+    assert_eq!(edit["type"], "clear_tool_uses_20250919");
+    assert_eq!(edit["trigger"]["value"], 140_000);
+    assert_eq!(edit["keep"]["value"], 5);
+    assert_eq!(edit["clear_at_least"]["value"], 20_000);
+    assert_eq!(edit["exclude_tools"], serde_json::json!(["builtin_bash"]));
+    let betas = orrery_ext_provider_anthropic::request::context_betas(&req, &Default::default());
+    assert!(betas.contains(&orrery_ext_provider_anthropic::request::CONTEXT_MANAGEMENT_BETA));
+}
+
+/// An edited prefix asks the API to drop what no longer holds, only with
+/// thinking on.
+#[test]
+fn an_edited_prefix_drops_what_no_longer_holds() {
+    use orrery_ext_provider_anthropic::request::{Options, Thinking, build_body_with};
+    let mut req = ModelRequest::new(
+        "claude-opus-5-5",
+        Arc::from([Message::text(MessageRole::User, "hi")]),
+        1024,
+    );
+    req.prefix_edited = true;
+    let adaptive = Options {
+        thinking: Thinking::Adaptive("high"),
+        ..Options::default()
+    };
+    let body = build_body_with(&req, &caps(true, true, true), &adaptive, None).expect("builds");
+    assert_eq!(
+        body["thinking"]["block_binding"]["prefix_mismatch_behavior"],
+        "drop_block"
+    );
+    let plain = build_body_with(&req, &caps(true, true, true), &Options::default(), None).unwrap();
+    assert!(plain.get("thinking").is_none());
+}
+
+/// Which models can do what: older models get the fallbacks.
+#[test]
+fn the_sheet_says_what_each_model_can_do() {
+    use orrery_ext_provider_anthropic::request::context_ops;
+    assert!(context_ops("claude-opus-5-5").system_messages);
+    assert!(context_ops("claude-opus-5-5").server_clearing);
+    assert!(context_ops("claude-sonnet-5-5").one_turn_reminders);
+    assert!(!context_ops("claude-haiku-5-5").system_messages);
+    assert!(context_ops("claude-haiku-5-5").tool_references);
+    assert_eq!(context_ops("some-other-model"), Default::default());
+}
+
 #[test]
 fn an_image_without_the_capability_is_a_bad_request_not_a_silent_drop() {
     let req = ModelRequest::new(

@@ -1,6 +1,7 @@
 # 0080 · Context, compaction and memory: core defaults, named overrides
 
-**Status.** accepted · 2026-10-25 (the user, in session)
+**Status.** accepted · 2026-10-25 (the user, in session); amended 2026-11-06: §2 and §3 by
+[0115](0115-context-core-default-override.md), §5 and §6 by [0120](0120-compaction-a-tool-with-a-prompt.md)
 **Date.** 2026-10-25
 **Amends.**
 - [plan 12](../plans/12-memory.md): memory reaches the agent as core's tools, written through them

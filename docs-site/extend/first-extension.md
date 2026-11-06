@@ -153,7 +153,7 @@ export default defineExtension({
 });
 ```
 
-Seeing or changing calls needs `[requires] intercept = ["tool.before:builtin.bash"]`. The other hooks — `driver`, `contextBuilder`, `memory`, `compactor`, `toolSelector`, `mcpConnector`, `subscribes` with `onEvent` — follow the same shape; the SDK's README lists what each is given and answers. The worked example is `harness/extensions/examples/node-every-call`.
+A `contextBuilder` may answer the top of the prompt, and a `compactor` the top after a compaction: [`node-review-mode`](context-and-memory.md#replace-the-top) shows both. Seeing or changing calls needs `[requires] intercept = ["tool.before:builtin.bash"]`. The other hooks — `driver`, `contextBuilder`, `memory`, `compactor`, `toolSelector`, `mcpConnector`, `subscribes` with `onEvent` — follow the same shape; the SDK's README lists what each is given and answers. The worked example is `harness/extensions/examples/node-every-call`.
 
 ## Other languages
 

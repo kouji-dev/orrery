@@ -814,6 +814,8 @@ mod tests {
 
         // Without `run.send`, a `send` action is refused naming the grant.
         let text = std::fs::read_to_string(fixture().join("orrery.toml")).expect("fixture");
+        // A Windows checkout may hold it with CRLF.
+        let text = text.replace("\r\n", "\n");
         let ungranted =
             ExtensionManifest::from_toml_str(&text.replace("\"run.send\" = true\n", ""), "x")
                 .expect("parses");

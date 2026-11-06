@@ -377,6 +377,10 @@ pub struct ProviderDef {
     /// process sends this over the wire, so `None` there means the host
     /// assumes a conservative default.
     pub capabilities: Option<orrery_provider::Capabilities>,
+    /// What it can carry out for the context, per model prefix, first match
+    /// wins (decision 0115 §6). Empty: nothing, and the kernel edits the
+    /// request instead. Applies only to the provider's own endpoint.
+    pub context: Vec<(String, orrery_provider::ContextOps)>,
     /// Its OAuth sign-in, declared, for the host to run: a provider in its
     /// own process never sees the authorization code or either token
     /// (decision 0066 open question 1, answered (b)).
@@ -616,6 +620,7 @@ impl ProviderDef {
             prices: PriceSheet::default(),
             windows: WindowSheet::default(),
             capabilities: None,
+            context: Vec::new(),
             oauth: None,
             login_command: None,
             login_warning: None,
@@ -649,6 +654,13 @@ impl ProviderDef {
     #[must_use]
     pub fn with_capabilities(mut self, capabilities: orrery_provider::Capabilities) -> Self {
         self.capabilities = Some(capabilities);
+        self
+    }
+
+    /// What it can carry out for the context, per model prefix.
+    #[must_use]
+    pub fn with_context(mut self, context: Vec<(String, orrery_provider::ContextOps)>) -> Self {
+        self.context = context;
         self
     }
 

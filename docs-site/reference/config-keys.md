@@ -15,10 +15,16 @@ Secrets are written `"$VAR"` (the file holds only the variable's name) or, in th
 | Key | Meaning |
 |---|---|
 | `model` | The model a turn runs, over the setup's own `model`. |
+| `systemPrompt` | The base text of the system prompt, in place of Orrery's. Instructions and skills still follow it. Also under `[profile.<name>]`. Read at the start and at each compaction. |
+| `systemPromptAppend` | Text added after the base. Also under `[profile.<name>]`. |
 | `consent` | `once`, `always` or `never`. See [consent](../use/permissions.md#consent). |
 | `driver` · `router` | A loop driver and a delegation router an extension registered, by name. A name nothing registered fails at start. |
 | `context` | The context builder an extension registered, by name, in place of the harness's assembly ([Context, compaction and memory](../extend/context-and-memory.md)). |
 | `compactor` | The compactor an extension registered, by name. Unset, compaction uses the `summariser` role. |
+| `compaction.at` | The share of the window at which it compacts, from 0 to 1. Default `0.95`. A notice appears five points before. |
+| `instructions.files` | Which file counts in a folder, first found wins. Default `["AGENTS.md", "CLAUDE.md"]`; an empty list reads none ([Project instructions](../use/instructions.md)). |
+| `instructions.share` | Their part of the window, from 0 to 1. Default `0.10`. Past it the farthest are cut. |
+| `skills.indexShare` | The skill index's part of the window, from 0 to 1. Default `0.01`. Past it, descriptions go first ([Skills](../extend/skills.md)). |
 | `memory` | The memory an extension registered, by name. Unset, no memory tools are offered. |
 
 ## `[tools]`
@@ -26,6 +32,15 @@ Secrets are written `"$VAR"` (the file holds only the variable's name) or, in th
 | Key | Meaning |
 |---|---|
 | `tools.selector` | The selector an extension registered, which decides which tools are declared in the prompt and which only searchable ([Which tools the model sees](../extend/tool-offer.md)). Unset, every visible tool is declared. |
+
+| Key | Meaning |
+|---|---|
+| `tools.deferAt` | Past this share of the window, a group is found by search. Default `0.10`. |
+| `tools.outputShare` | One tool result's cap, as a share of the window. Default `0.10`. |
+| `tools.outputMaxTokens` | One tool result's cap, in tokens; the smaller of the two applies. Default `20000`. |
+| `tools.clearAt` | Past this share of the window, old results are cleared. Default `0.70`; `1` turns it off ([Tool output](../extend/context-and-memory.md#tool-output)). |
+
+A share outside 0 to 1 fails at load, naming the file and the line.
 
 ## `[roles]` and `[agents.<name>]`
 
@@ -124,7 +139,7 @@ Bounds on what extensions may do (decision 0077). Each has a default; a managed 
 | `limits.extensionRuns` | Runs an extension starts with no person's input in between. 3 by default. |
 | `limits.holdMs` | How long an extension's hold may keep a run alive. 600000 (10 minutes) by default. |
 | `limits.interceptorsPerPhase` | Interceptors from processes on one phase. 8 by default. |
-| `limits.interceptorMs.<phase>` | One interceptor's answer, in milliseconds. `tool.before` 1000 · `tool.after` 2000 · `context.build` 2000 · `memory.recall` 2000 · `provider.before` 1000. |
+| `limits.interceptorMs.<phase>` | One interceptor's answer, in milliseconds. `tool.before` 1000 · `tool.after` 2000 · `context.build` 2000 · `context.top` 2000 · `memory.recall` 2000 · `provider.before` 1000. |
 | `limits.phaseMs.<phase>` | All of a phase's interceptors together, in milliseconds. Three times `interceptorMs.<phase>` by default. |
 | `limits.inFlight` | Requests one extension has in flight. 16 by default. |
 | `limits.modelCalls` | Model calls one extension makes in a turn. 8 by default. |
@@ -193,6 +208,7 @@ Declaring the table loads the extension; its keys are settings that extension re
 |---|---|
 | `extensions.<id>.model` | The model an extension's `{ config: "model" }` model call uses ([Models and sessions](../extend/models-and-session.md#which-model)). |
 | `extensions.<id>.maxUsd` | Dollars the extension may spend when no run pays. See [Limits](#limits). |
+| `extensions.<id>.deferred` | `true` makes its tools always searchable, and `false` always declared. Unset, they are declared until they pass `tools.deferAt`. See [Which tools the model sees](../extend/tool-offer.md). |
 | `extensions.<id>.source` · `extensions.<id>.version` | Where an extension was installed from and which version: written by `orrery install`. |
 | `extensions.<id>.resident` | `true` keeps the extension's process running for the whole session; `false` lets it park after a quiet spell. Default: the manifest's `resident` (false unless it says otherwise). Must be `true` or `false`. |
 
@@ -211,7 +227,7 @@ Declaring the table loads the extension; its keys are settings that extension re
 | `mcp_servers.<name>.url` | A remote server, over streamable HTTP (or SSE, detected). Set this or `command`, not both. |
 | `mcp_servers.<name>.headers` | Headers sent on every request to `url`. A `"$VAR"` value is read from the profile's `env`, then the process. |
 | `mcp_servers.<name>.oauth` | `true` signs in with OAuth (`url` only). Tokens are kept outside the file; sign in with `orrery mcp login <name>`. |
-| `mcp_servers.<name>.deferred` | `true` makes its tools searchable rather than declared in every prompt. Default `false`. |
+| `mcp_servers.<name>.deferred` | `true` makes its tools always searchable, and `false` always declared. Unset, they are declared until they pass `tools.deferAt`. |
 
 ## `[mcp]`
 
@@ -224,7 +240,7 @@ Declaring the table loads the extension; its keys are settings that extension re
 | Key | Meaning |
 |---|---|
 | `skills.<name>.scope` | Which agents may load it. Empty means all. |
-| `skills.<name>.grant` | What its `scripts/` may do. Absent means they do not run. |
+| `skills.<name>.grant` | Parsed and shown. Nothing runs through it: scripts run through `builtin.bash`. |
 
 ## `[trust]`
 

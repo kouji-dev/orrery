@@ -28,12 +28,16 @@ Type `/` to list them. Tab completes.
 | `/providers [name]` | Set a provider up, change its key, endpoint or models, or remove it. |
 | `/mcp [add \| remove <name> \| resources \| read <server> <uri>]` | The MCP servers, adding or removing one, and the resources they offer. |
 | `/mcp.<server>.<prompt> [args]` | Send an MCP server's prompt, filled in by the server ([MCP servers](../extend/mcp.md#prompts-and-resources)). |
-| `/skills [add]` | The skills the model is given, and adding one. |
+| `/skills [add]` | The skills the model is given, each as `loaded`, `in the index`, `name only` or `you only`, and adding one. |
+| `/skill:<name> [args]` | Load a skill, with your arguments, as your next message ([Skills](../extend/skills.md)). |
+| `/compact [N] [prompt]` | Summarise the conversation: `N` recent turns stay, and your prompt steers it ([Compaction](../extend/context-and-memory.md#compaction)). |
+| `/context` | What fills the context window, by part. |
 | `/extensions [reload]` | Every extension: find, install, update, remove ([In a session](../extend/install.md#in-a-session)). `reload` attaches what was installed or updated since the session opened ([Attaching](../extend/install.md#attaching-extensions-reload)). |
 | `/ps` | The extensions' processes, live: state, memory, CPU, restarts. The same view as `p` in `/extensions`; `p` there goes back to the extensions, Esc closes. |
 | `/profile [new \| edit <name> \| use <name>]` | The profiles, and writing one. |
 | `/ui [move <id> <placement> \| hide <id> \| save <id>]` | What is placed on screen (id, placement, owner, state), and moving, hiding or keeping one as config ([CLI reference](../reference/cli.md#slash-commands)). |
 | `/new` | A fresh conversation: same model, no history. |
+| `/cost` | Tokens and cost, per turn. |
 | `/handoff [machine]` | Move this session to another machine on your Orrery Cloud account. |
 | `!<command>` | Run a shell command; its output goes with your next message. |
 | `/help` | What you can type. |
@@ -69,6 +73,12 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 Under the newest line, the agent's state: `thinking · 3s`, `running  shell · 5s`, `needs approval`, `needs your answer`. Every tool call is one folded line with its state, name and main argument, for example `● bash git diff --stat`. Its output stays folded until you open it.
 
 Reasoning is streamed and folded by default.
+
+**Limits of the tool notes** (a load, a search, a cut, a clear):
+
+- A cleared note adds one row to a folded call.
+- The notes are not kept: a resumed session draws its calls without them.
+- Inline mode with no screen document draws no notes.
 
 ## Placed surfaces
 

@@ -638,6 +638,17 @@ impl App {
     /// reasoning, so the newest turn's last one of those wins, else its
     /// reasoning. Ctrl+O. `false` when there is none.
     pub fn toggle_newest_fold(&mut self) -> bool {
+        // A compaction marker no turn has come after: it is the newest thing.
+        let state = self.store.state();
+        if let Some(id) = self
+            .store
+            .ui()
+            .and_then(|doc| orrery_cells::from::newest_marker(doc, &state.turns))
+            .map(str::to_owned)
+        {
+            self.toggle_fold(&id);
+            return true;
+        }
         let found = self.store.state().turns.iter().rev().find_map(|t| {
             if let Some(id) = t
                 .surfaces
@@ -964,6 +975,11 @@ impl App {
                     }
                 }
                 StoreChange::SurfaceChanged { turn, surface } => {
+                    // A settled turn's rows are cached: a tool line cleared
+                    // later changes where it is drawn.
+                    if self.store.turn(&turn).is_some_and(|t| t.settled) {
+                        self.rows_clear();
+                    }
                     self.note_model(&turn, &surface);
                     self.note_tool(&turn, &surface);
                 }

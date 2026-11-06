@@ -18,10 +18,10 @@ W3.5 (read-only part), W3.8; the user's ADE reports.
   the chat's extension states (list, `ext.suggest`, batch consent, progress), the update notice and
   its failed state, the first-run roles, offline / list-failed; `/extensions` in the slash menu.
 - [x] **A3** Plan 43 W0.3 board follow-ups (Landing-03/03b, H2-Sessions-40, App-05).
-- [ ] **A1** The ADE's **Add-ons** page: IDE add-ons and Extensions, never mixed; Extensions only
+- [x] **A1** The ADE's **Add-ons** page: IDE add-ons and Extensions, never mixed; Extensions only
   through the harness (`harness_ext_browse` → `orrery ext browse --json`). Opens on Extensions.
   Install / update / remove / load disabled until W3.5 gives the ADE a request for them.
-- [ ] **A4** `@getorrery/chat` with the one-list `/extensions` reaches the ADE (ADE PR #2, after D1).
+- [x] **A4** `@getorrery/chat` with the one-list `/extensions` reaches the ADE (ADE PR #2, after D1).
 - [ ] **A5** Mockups mirrored to the Design canvas.
 
 ### B · The ADE
@@ -71,19 +71,25 @@ W3.5 (read-only part), W3.8; the user's ADE reports.
 ### C · Packages never published
 The v0.2.0 harness release ran before `NPM_TOKEN` and `CARGO_REGISTRY_TOKEN` existed: none of these
 is on a registry today.
-- [ ] **C1** npm (`scripts/release/publish-npm.mjs`): `@getorrery/protocol`, `ext`, `styles`,
+- [x] **C1** npm (`scripts/release/publish-npm.mjs`): `@getorrery/protocol`, `ext`, `styles`,
   `client`, `cells`, `anim`, `bind`, `ui`, `chat`.
-- [ ] **C2** crates.io (`scripts/release/publish-crates.mjs`): `orrery-proto`, `wit`, `ext-api`,
+- [x] **C2** crates.io (`scripts/release/publish-crates.mjs`): `orrery-proto`, `wit`, `ext-api`,
   `ext-sdk`, `client`, `agui`, `transport`, `jsonrpc`, `grader`, `provider`, `session`, `policy`,
   `config`, `audit`, and `oauth` (newly published: the Anthropic and Gemini providers use it, and an
   extension depends on core only through published crates; `cargo xtask deps-check`).
 
 ### D · Releases, in order
-- [ ] **D1** Harness v0.2.1: merge harness PRs #3 and #4 and this work; the release publishes C1 and C2.
+- [x] **D1** Harness v0.2.1: merge harness PRs #3 and #4 and this work; the release publishes C1 and C2.
 - [x] **D2** kouji-ui minor (B4) through its changesets flow; the ADE and `ui/angular` bump to it.
-- [ ] **D3** ADE PR #2 (`@getorrery/*` from npm) bumped to 0.2.1, lockfile committed, merged;
+- [x] **D3** ADE PR #2 (`@getorrery/*` from npm) bumped to 0.2.1, lockfile committed, merged;
   `feat/after_pivot_claude-1101` rebased on it.
-- [ ] **D4** Publish the ADE v0.25.1 draft; then the ADE release carrying A and B.
+- [x] **D4** Publish the ADE v0.25.1 draft; then the ADE release carrying A and B (v0.26.0).
+
+## State
+
+Checked 2026-11-06 against the registries and ADE tag v0.26.0: A1, A4, C1, C2, D1, D3 and D4 are shipped
+(the npm and crates.io lists at 0.3.2). Left: A5, B12 (not seen in the running app), B15 (parked). What
+comes next is in [`docs/release-readiness.md`](../../../docs/release-readiness.md) §0.
 
 ## Risks
 - Every 0.x minor of `@getorrery/*` needs the ADE's ranges bumped; all nine move together (exact

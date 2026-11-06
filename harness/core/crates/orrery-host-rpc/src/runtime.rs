@@ -382,7 +382,14 @@ pub fn register(
             "policy" => ctx.policy(n, Arc::new(RpcPolicy::new(d, x, n))),
             "router" => ctx.router(n, Arc::new(RpcRouter::new(d, x, n))),
             "driver" => ctx.driver(n, Arc::new(hooks::RpcDriver::new(d, x, n))),
-            "context" => ctx.context_builder(n, Arc::new(hooks::RpcContextBuilder::new(d, x, n))),
+            "context" => ctx.context_builder(
+                n,
+                Arc::new(hooks::RpcContextBuilder::new(d, x, n).with_top(
+                    h.top,
+                    h.every_turn,
+                    h.top_only,
+                )),
+            ),
             "section" => ctx.context_section(
                 orrery_ext_api::context::ContextSectionDecl::new(n),
                 Some(Arc::new(hooks::RpcSection::new(d, x, n))),

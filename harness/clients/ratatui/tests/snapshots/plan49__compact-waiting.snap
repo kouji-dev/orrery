@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+── ✻ /compact waits for this turn to end ───────────────────────────────────────
+── 40 ──
+── ✻ /compact waits for this turn to …──
+── 40 mono ──
+── ✻ /compact waits for this turn to …──

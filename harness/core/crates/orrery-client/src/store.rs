@@ -49,6 +49,22 @@ pub struct SurfaceView {
     /// answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requester: Option<orrery_proto::Requester>,
+    /// What a tool call's line says about the context (plan 49): drawn under
+    /// its head row, folded or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<ToolNote>,
+}
+
+/// A line under a tool call's head (board H2-Agent-13): the words carry the
+/// state, in every client and with no colour.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolNote {
+    /// `cut`, `loaded`, `found` or `cleared`.
+    pub kind: String,
+    /// The words at 64 columns and over.
+    pub text: String,
+    /// The words below 64 columns.
+    pub short: String,
 }
 
 /// A consent prompt, and how it stands.
@@ -433,15 +449,18 @@ impl SurfaceStore {
                 let parsed: Option<Outcome> =
                     outcome.clone().and_then(|v| serde_json::from_value(v).ok());
                 let status = parsed.as_ref().map_or(Status::Done, outcome_status);
-                let result = parsed
-                    .as_ref()
-                    .and_then(outcome_surface)
-                    .unwrap_or_else(|| {
-                        Surface::new(SurfaceKind::Text {
-                            value: content.clone(),
-                            style: None,
-                        })
-                    });
+                let value = match &parsed {
+                    Some(Outcome::Ok { value, .. }) => value.clone(),
+                    _ => None,
+                };
+                let own = parsed.as_ref().and_then(outcome_surface);
+                let has_surface = own.is_some();
+                let result = own.unwrap_or_else(|| {
+                    Surface::new(SurfaceKind::Text {
+                        value: content.clone(),
+                        style: None,
+                    })
+                });
                 // A tool that showed its output while it ran and returned the
                 // same surface as its result is drawn once, inside its call:
                 // the live copy is folded in rather than left beside it.
@@ -452,8 +471,27 @@ impl SurfaceStore {
                 }
                 self.upsert(tool_call_id, move |s| {
                     s.status = Some(status);
-                    if let SurfaceKind::Stack { children, .. } = &mut s.kind {
-                        children.push(result.clone());
+                    if let SurfaceKind::Stack {
+                        title, children, ..
+                    } = &mut s.kind
+                    {
+                        let name = title.as_deref().unwrap_or_default();
+                        s.note = value.as_ref().and_then(|v| tool_note(name, v));
+                        children.push(
+                            value
+                                .as_ref()
+                                .filter(|_| !has_surface)
+                                .and_then(|v| body_text(name, v))
+                                .map_or_else(
+                                    || result.clone(),
+                                    |text| {
+                                        Surface::new(SurfaceKind::Text {
+                                            value: text.to_owned(),
+                                            style: None,
+                                        })
+                                    },
+                                ),
+                        );
                     }
                 })
             }
@@ -550,6 +588,7 @@ impl SurfaceStore {
                     style: None,
                 },
                 requester: None,
+                note: None,
             });
         }
         let surface = turn.surface_mut(id).expect("just inserted");
@@ -749,6 +788,20 @@ impl SurfaceStore {
                 what: format!("patch to an unknown surface {id}"),
             }];
         };
+        // A tool call's line, changed where it is drawn (`Publisher::tool_note`):
+        // a field that may not exist yet, so not the pointer write below.
+        if rest == "/note" {
+            surface.note = match op {
+                PatchOp::Replace { value, .. } | PatchOp::Add { value, .. } => {
+                    serde_json::from_value(value.clone()).ok()
+                }
+                PatchOp::Remove { .. } => None,
+            };
+            return vec![StoreChange::SurfaceChanged {
+                turn: turn_id,
+                surface: id,
+            }];
+        }
         let Ok(mut json) = serde_json::to_value(&*surface) else {
             return vec![StoreChange::Ignored {
                 what: format!("unserialisable surface {id}"),
@@ -962,8 +1015,108 @@ fn outcome_surface(outcome: &Outcome) -> Option<Surface> {
     }
 }
 
+/// What a settled call's value says past its output, as the line under it.
+/// `sdk-ts`'s store holds the same words.
+fn tool_note(name: &str, value: &serde_json::Value) -> Option<ToolNote> {
+    let note = |kind: &str, text: String, short: &str| {
+        Some(ToolNote {
+            kind: kind.to_owned(),
+            text,
+            short: short.to_owned(),
+        })
+    };
+    if let Some(capped) = value.get("capped") {
+        return match capped.get("path").and_then(serde_json::Value::as_str) {
+            Some(path) => note(
+                "cut",
+                format!("cut for the model · {path} · ctrl+o"),
+                "cut · in a file",
+            ),
+            None => note("cut", "cut for the model · ctrl+o".to_owned(), "cut"),
+        };
+    }
+    match name {
+        "skill.load" => {
+            if value.get("note").is_some() {
+                return note("loaded", "already loaded".to_owned(), "already loaded");
+            }
+            let size = tokens(value.get("text")?.as_str()?);
+            note(
+                "loaded",
+                format!("loaded · {size} tok · ctrl+o"),
+                &format!("loaded · {size} tok"),
+            )
+        }
+        "tools.search" => {
+            let names: Vec<&str> = value
+                .get("tools")?
+                .as_array()?
+                .iter()
+                .filter_map(|t| t.get("name")?.as_str())
+                .collect();
+            if names.is_empty() {
+                return note("found", "nothing found".to_owned(), "nothing found");
+            }
+            let n = names.len();
+            let count = format!("{n} tool{} loaded", if n == 1 { "" } else { "s" });
+            note("found", format!("{count} · {}", names.join(" · ")), &count)
+        }
+        _ => None,
+    }
+}
+
+/// What an opened call shows when its value holds the person's text under
+/// JSON: a skill's body, or what a capped tool with no surface of its own said.
+fn body_text<'a>(name: &str, value: &'a serde_json::Value) -> Option<&'a str> {
+    if name == "skill.load" || value.get("capped").is_some() {
+        return value.get("text")?.as_str();
+    }
+    None
+}
+
+/// `2.2k`, `340`: about four characters a token, in whole tenths so both
+/// stores round alike.
+fn tokens(text: &str) -> String {
+    let n = text.chars().count() / 4;
+    if n < 1000 {
+        return n.to_string();
+    }
+    let tenths = (n + 50) / 100;
+    format!("{}.{}k", tenths / 10, tenths % 10)
+}
+
 /// The part of a pointer under `/ui`, or `None` for any other root.
 fn ui_relative(path: &str) -> Option<&str> {
     let rest = path.strip_prefix(orrery_agui::UI_ROOT)?;
     (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+}
+
+#[cfg(test)]
+mod tool_notes {
+    use super::*;
+
+    #[test]
+    fn a_skills_size_reads_in_tenths_of_a_thousand() {
+        assert_eq!(tokens(&"x".repeat(1_360)), "340");
+        assert_eq!(tokens(&"x".repeat(8_800)), "2.2k");
+        assert_eq!(tokens(&"x".repeat(8_999)), "2.2k");
+    }
+
+    #[test]
+    fn a_cut_with_no_file_says_so() {
+        let note = tool_note(
+            "builtin.read",
+            &serde_json::json!({ "text": "t", "capped": { "tokens": 9, "cap": 2, "path": null } }),
+        )
+        .expect("a note");
+        assert_eq!(note.short, "cut");
+    }
+
+    #[test]
+    fn any_other_value_has_no_note() {
+        assert_eq!(
+            tool_note("builtin.read", &serde_json::json!({ "text": "t" })),
+            None
+        );
+    }
 }

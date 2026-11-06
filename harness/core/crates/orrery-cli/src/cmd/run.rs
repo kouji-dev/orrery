@@ -383,6 +383,21 @@ async fn next_wake(
 fn report(completed: &Completed) {
     match &completed.stop {
         RunStop::Completed { text, .. } => println!("{text}"),
+        RunStop::BudgetExhausted {
+            detail: Some(detail),
+            ..
+        } => {
+            // Not a limit anyone set: what fills the window, and a fix that
+            // works (decision 0119).
+            Report::failure("this does not fit the model's window, even after compacting")
+                .note(detail.clone())
+                .step("see what fills it", "orrery context <session>")
+                .step(
+                    "or use a model with a larger window",
+                    "orrery --provider <id>:<model> run -p …",
+                )
+                .eprint();
+        }
         RunStop::BudgetExhausted { budget: kind, .. } => {
             // Decision 0029: say which limit, and the flag and key that set it.
             let (what, flag, key) = match kind {

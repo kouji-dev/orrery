@@ -1,6 +1,7 @@
 # 0082 · Which tools the model is offered: hide and show, a selector, core's tool search
 
-**Status.** accepted · 2026-10-25 (the user, in session)
+**Status.** accepted · 2026-10-25 (the user, in session); amended 2026-11-06: §2 and §3 by
+[0118](0118-finding-tools-on-demand.md)
 **Date.** 2026-10-25
 **Amends.** [plan 04](../plans/04-tool-registry.md) (the visible set can be narrowed per session,
 and offered through a selector)

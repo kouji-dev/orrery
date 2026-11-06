@@ -122,6 +122,8 @@ impl ViewTarget {
 pub struct Publisher {
     hub: Hub,
     seq: AtomicU64,
+    /// The notice near `compaction.at` went out, and the context has not fallen since.
+    warned_near: std::sync::atomic::AtomicBool,
     state: std::sync::Mutex<Live>,
     /// Turns the name a model called a tool by into the tool it means.
     resolve: std::sync::OnceLock<Resolver>,
@@ -393,6 +395,7 @@ impl Publisher {
         Self {
             hub,
             seq: AtomicU64::new(0),
+            warned_near: std::sync::atomic::AtomicBool::new(false),
             state: std::sync::Mutex::new(Live::default()),
             resolve: std::sync::OnceLock::new(),
             view: std::sync::Mutex::new(None),
@@ -534,6 +537,30 @@ impl Publisher {
     /// (`None` when unknown: no meter, never a guessed one).
     pub fn ui_context(&self, used: Option<u64>, limit: Option<u64>) {
         self.ui(|v| v.context(used, limit));
+    }
+
+    /// One notice as the window fills, five points before `compaction.at`
+    /// (decision 0120 §8, `H2-Context-17-ctxmeter`); again only after it fell.
+    pub fn warn_near_compaction(&self, used: Option<u64>, limit: Option<u64>, at: f64) {
+        let (Some(used), Some(limit)) = (used, limit.filter(|l| *l > 0)) else {
+            return;
+        };
+        let share = used as f64 / limit as f64;
+        let near = share >= (at - 0.05).max(0.0);
+        if near
+            && !self
+                .warned_near
+                .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            self.note(&format!(
+                "context is at {:.0}%: it compacts at {:.0}%. /compact does it now, /context shows what fills it",
+                share * 100.0,
+                at * 100.0
+            ));
+        } else if !near {
+            self.warned_near
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 
     /// The model the banner names.
@@ -901,6 +928,22 @@ impl Publisher {
             "thinking",
             Some("esc to interrupt"),
         );
+    }
+
+    /// Change what a tool call's line says, where it is drawn: no new block in
+    /// the thread, and the call keeps its output (board H2-Agent-13). A `Set`
+    /// on the call's surface: `replace /surfaces/<call>/note` on the wire.
+    pub fn tool_note(&self, call: orrery_proto::CallId, kind: &str, text: &str, short: &str) {
+        let id = SurfaceId::from_uuid(*call.as_uuid());
+        self.publish(Event::Delta {
+            seq: self.next(),
+            surface: id,
+            patch: SurfacePatch::Set {
+                id,
+                path: vec!["note".to_owned()],
+                value: serde_json::json!({ "kind": kind, "text": text, "short": short }),
+            },
+        });
     }
 
     /// Close the message being written, if any: what the model says next
@@ -1866,6 +1909,10 @@ struct Narrating {
 }
 
 impl Provider for Narrating {
+    fn context_ops(&self, model: &str) -> orrery_provider::ContextOps {
+        self.inner.context_ops(model)
+    }
+
     fn id(&self) -> &str {
         self.inner.id()
     }
@@ -2038,6 +2085,11 @@ const NO_CAPABILITIES: Capabilities = Capabilities {
 };
 
 impl Provider for Switchable {
+    fn context_ops(&self, model: &str) -> orrery_provider::ContextOps {
+        self.current()
+            .map_or_else(Default::default, |p| p.context_ops(model))
+    }
+
     fn id(&self) -> &str {
         self.current().map_or(NO_PROVIDER, |p| intern_str(p.id()))
     }
@@ -2122,10 +2174,213 @@ impl ProviderAuth for NoModel {
     }
 }
 
+/// A cleared call's line, wide and narrow.
+pub(crate) const CLEARED_LONG: &str =
+    "cleared from the model's view · read again if needed · ctrl+o";
+/// See [`CLEARED_LONG`].
+pub(crate) const CLEARED_SHORT: &str = "cleared · read again if needed";
+
+/// What `/skill:<name> [args]` says as the person's message: what they typed.
+/// The skill's text goes in the log as a load's does.
+pub(crate) fn skill_message(loaded: &orrery_tools::LoadedSkill, typed: &str) -> String {
+    if typed.trim().is_empty() {
+        format!("Use the skill `{}`.", loaded.name)
+    } else {
+        typed.trim().to_owned()
+    }
+}
+
+/// A person's load in the thread: one folded tool line with its size, as the
+/// model's is (decision 0117 §7).
+pub(crate) fn publish_skill_load(publisher: &Publisher, loaded: &orrery_tools::LoadedSkill) {
+    let call = orrery_proto::CallId::new();
+    publisher.tool_started(call, "skill.load");
+    publisher.tool_args(
+        call,
+        &serde_json::json!({ "name": loaded.name }).to_string(),
+    );
+    publisher.tool_settled(
+        call,
+        Outcome::Ok {
+            value: Some(serde_json::json!({
+                "skill": loaded.name,
+                "folder": loaded.folder,
+                "text": loaded.body.as_deref().unwrap_or("already loaded"),
+            })),
+            surface: None,
+        },
+    );
+}
+
+/// The context did not fit: what fills the window, and a fix that works.
+pub(crate) fn unfit_message(detail: &str) -> String {
+    format!(
+        "This does not fit the model's window, even after compacting: {detail}. /context shows what fills it, or /model picks a larger window."
+    )
+}
+
+/// `14k`, `2.1k`, `900`.
+fn k(tokens: u64) -> String {
+    if tokens >= 10_000 {
+        format!("{}k", tokens / 1_000)
+    } else if tokens >= 1_000 {
+        format!("{:.1}k", tokens as f64 / 1_000.0)
+    } else {
+        tokens.to_string()
+    }
+}
+
+/// A finished marker's props (decision 0120 §8): which compactor ran, who asked
+/// and the prompt, labelled for where it went. The board names a compactor in
+/// the rule, so who asked then takes a row.
+fn marker_props(
+    compactor: Option<&str>,
+    by: orrery_kernel::CompactBy,
+    prompt: Option<String>,
+    stats: String,
+    summary: String,
+) -> serde_json::Value {
+    use orrery_kernel::CompactBy;
+    let asked = match by {
+        CompactBy::Person => "by you",
+        CompactBy::Model => "by the agent",
+        CompactBy::Extension => "by an extension",
+        CompactBy::Harness => "by Orrery",
+    };
+    let mut lines = Vec::new();
+    if compactor.is_some() {
+        lines.push(serde_json::json!({ "label": "asked", "text": asked }));
+    }
+    if let Some(prompt) = prompt.filter(|p| !p.trim().is_empty()) {
+        // A person's or an extension's goes in the top; the model's reaches the
+        // summary only.
+        let label = match by {
+            CompactBy::Person | CompactBy::Extension => "focus",
+            CompactBy::Model | CompactBy::Harness => "prompt",
+        };
+        lines.push(serde_json::json!({ "label": label, "text": prompt }));
+    }
+    serde_json::json!({
+        "state": "done",
+        "who": compactor.unwrap_or(asked),
+        "stats": stats,
+        "summary": summary,
+        "lines": lines,
+    })
+}
+
+/// What happened to the context, as a marker or a line in the thread. `last` is
+/// the marker the next rebuilt top belongs to.
+fn context_notice(
+    publisher: &Publisher,
+    compactor: Option<&str>,
+    builder: Option<&str>,
+    last: &std::sync::Mutex<Option<(String, serde_json::Value)>>,
+    event: orrery_kernel::ContextEvent,
+) {
+    use orrery_kernel::{ContextEvent, TopReason};
+    const RUNNING: &str = "compact-running";
+    let element = |props: serde_json::Value| {
+        orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+            el: "compact".to_owned(),
+            props,
+        })
+    };
+    match event {
+        ContextEvent::Compacting { turns, .. } => publisher.ui_notice(
+            RUNNING,
+            element(serde_json::json!({
+                "state": "running",
+                "busy": format!("compacting {turns} turns…"),
+            })),
+        ),
+        ContextEvent::Compacted {
+            by,
+            prompt,
+            turns,
+            before,
+            after,
+            summary,
+        } => {
+            publisher.ui_drop(RUNNING);
+            let node = format!("compact-{}", TurnId::new());
+            let props = marker_props(
+                compactor,
+                by,
+                prompt,
+                format!("{turns} turns · {} → {} tok", k(before), k(after)),
+                summary,
+            );
+            publisher.ui_notice(&node, element(props.clone()));
+            *last.lock().unwrap_or_else(|e| e.into_inner()) = Some((node, props));
+        }
+        // The top is rebuilt at the turn boundary after the marker, so the same
+        // marker gains its row, in place.
+        ContextEvent::TopChanged {
+            reason: TopReason::Checkpoint,
+            sections,
+        } => {
+            let marker = last.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some((node, mut props)) = marker {
+                if let Some(lines) = props["lines"].as_array_mut() {
+                    lines.push(serde_json::json!({
+                        "label": "top rebuilt",
+                        "text": sections.join(" · "),
+                    }));
+                }
+                publisher.ui_notice(&node, element(props));
+            }
+        }
+        ContextEvent::CompactFailed { by, why } => {
+            publisher.ui_drop(RUNNING);
+            let fix = match compactor {
+                Some(_) => {
+                    "Unset compactor in config.toml to use Orrery's, or /new to start fresh."
+                }
+                None => "Try again, or /new to start fresh.",
+            };
+            let failed = compactor.map(|name| format!("{name} failed"));
+            let _ = by;
+            publisher.ui_notice(
+                &format!("compact-{}", TurnId::new()),
+                element(serde_json::json!({
+                    "state": "failed",
+                    "who": failed,
+                    "note": format!("History is unchanged. {why}. {fix}"),
+                })),
+            );
+        }
+        ContextEvent::Cleared {
+            results,
+            tokens,
+            calls,
+        } => {
+            for call in calls {
+                publisher.tool_note(call, "cleared", CLEARED_LONG, CLEARED_SHORT);
+            }
+            let plural = if results == 1 { "result" } else { "results" };
+            publisher.note(&format!(
+                "cleared {results} old {plural} · {} freed · /context",
+                k(tokens)
+            ));
+        }
+        ContextEvent::TopNoAnswer { key } => {
+            let who = builder.map_or_else(
+                || "the context builder".to_owned(),
+                |name| format!("the context builder `{name}`"),
+            );
+            publisher.note(&format!(
+                "{who} did not answer in time, so the last top stays: raise {key} in config.toml"
+            ));
+        }
+        _ => {}
+    }
+}
+
 /// What a ceiling means, in words that say what to do.
 fn stopped_by(kind: orrery_proto::BudgetKind) -> String {
     match kind {
-        orrery_proto::BudgetKind::Tokens => "the conversation no longer fits the model's context window. /new starts a fresh one; a provider that takes `contextLength` in its [providers.<id>] table can be given a bigger window".to_owned(),
+        orrery_proto::BudgetKind::Tokens => "stopped by the tokens limit. Raise it with `[budget] maxTokens` in ~/.orrery/config.toml".to_owned(),
         // Decision 0029: say which limit, and the flag and the key that set
         // it, as `run -p`'s stop does.
         orrery_proto::BudgetKind::Turns => "stopped by the turns limit. Ask again to carry on; raise it for a session with `orrery --max-turns <n>`, or once with `[budget] maxTurns` in ~/.orrery/config.toml".to_owned(),
@@ -2353,8 +2608,22 @@ impl SessionStore for Recording {
 pub struct Setup {
     /// What an `ask` rule does (`--consent`, the profile's `consent`, plan 37).
     pub consent: orrery_policy::ConsentMode,
-    /// The workspace root. Every relative path a tool names resolves here.
+    /// The project root.
     pub workspace: PathBuf,
+    /// What the layers say about the top of the prompt, and where the session
+    /// started: every relative path a tool names resolves there (decision 0116
+    /// §1).
+    pub top: orrery_harness::top::TopSettings,
+    /// `skills.indexShare`.
+    pub skills_index_share: f64,
+    /// `tools.deferAt`.
+    pub tools_defer_at: f64,
+    /// `[extensions.<id>] deferred = true`.
+    pub deferred_groups: Vec<String>,
+    /// `[extensions.<id>] deferred = false`.
+    pub declared_groups: Vec<String>,
+    /// The parts `config.toml` names: `context`, `compactor`, `memory`, …
+    pub named: orrery_harness::NamedParts,
     /// Where the session database lives.
     pub state_dir: PathBuf,
     /// Which profile this was built from.
@@ -2498,8 +2767,53 @@ impl Switcher {
     }
 
     /// Replace the skills the model is told about, from the next turn on.
-    pub fn set_skills(&self, skills: Vec<String>) {
-        self.harness.kernel().set_skills(skills);
+    pub fn set_skills(&self, skills: Vec<orrery_skills::SkillRef>) {
+        self.harness.set_skills(skills);
+    }
+
+    /// Each skill and how it stands for the main agent (decision 0117 §7).
+    #[must_use]
+    pub fn skill_states(
+        &self,
+    ) -> (
+        Vec<(orrery_skills::SkillRef, orrery_harness::skills::SkillState)>,
+        u64,
+    ) {
+        let window = self.harness.kernel().window_tokens();
+        (self.harness.skills().states("main", window), window)
+    }
+
+    /// Whether a run is in flight.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.harness.busy()
+    }
+
+    /// What fills the window now, by part.
+    ///
+    /// # Errors
+    ///
+    /// When the store would not answer.
+    pub async fn context_report(
+        &self,
+    ) -> Result<orrery_kernel::ContextReport, orrery_kernel::KernelError> {
+        self.harness.context_report().await
+    }
+
+    /// Compact now, for a person.
+    ///
+    /// # Errors
+    ///
+    /// When the store would not answer.
+    pub async fn compact(
+        &self,
+        keep: Option<u32>,
+        prompt: Option<String>,
+        cancel: CancellationToken,
+    ) -> Result<orrery_kernel::CompactAnswer, orrery_kernel::KernelError> {
+        self.harness
+            .compact(keep, prompt, orrery_kernel::CompactBy::Person, cancel)
+            .await
     }
 
     /// Apply the extensions and MCP servers the layers declare now, from the
@@ -2657,6 +2971,12 @@ impl Session {
         // command before this line existed.
         config.mcp_servers = setup.mcp_servers.clone();
         config.skills = setup.skills.clone();
+        config.skills_index_share = setup.skills_index_share;
+        config.top = setup.top.clone();
+        config.tools_defer_at = setup.tools_defer_at;
+        config.deferred_groups = setup.deferred_groups.clone();
+        config.declared_groups = setup.declared_groups.clone();
+        setup.named.apply(&mut config);
         // The rules `orrery permissions explain` prints, handed to the engine
         // every tool call is checked against. One rule set, two readers.
         config.policy = Some(setup.policy.clone());
@@ -2666,7 +2986,25 @@ impl Session {
         // for every round before this one.
         config.surfaces = Some(publisher.clone());
 
+        let compactor_name = setup.named.compactor.clone();
+        let builder_name = setup.named.context.clone();
         let harness = Arc::new(Harness::build(config)?);
+        // What happens to the context, in the thread for whoever draws it.
+        {
+            let publisher = publisher.clone();
+            let last = std::sync::Mutex::new(None);
+            harness
+                .kernel()
+                .set_context_sink(Some(Arc::new(move |event| {
+                    context_notice(
+                        &publisher,
+                        compactor_name.as_deref(),
+                        builder_name.as_deref(),
+                        &last,
+                        event,
+                    );
+                })));
+        }
         if let Some(choice) = &setup.provider {
             match harness.served_provider(choice) {
                 Some(served) => slot.set(served?),
@@ -2999,6 +3337,12 @@ impl Session {
                     RunStop::NeedsLogin { reason } => {
                         publisher.error("provider.needs-login", reason, false);
                     }
+                    RunStop::BudgetExhausted {
+                        detail: Some(detail),
+                        ..
+                    } => {
+                        publisher.error("context.unfit", &unfit_message(detail), false);
+                    }
                     RunStop::BudgetExhausted { budget, .. } => {
                         publisher.error("turn.budget", &stopped_by(*budget), false);
                     }
@@ -3043,6 +3387,11 @@ impl Session {
                         Err(_) => None,
                     };
                     publisher.ui_context(used, harness.context_window());
+                    publisher.warn_near_compaction(
+                        used,
+                        harness.context_window(),
+                        harness.kernel().config().compaction_at,
+                    );
                 }
                 // Component data still waiting for its tick (dataUpdatesPerSec)
                 // goes out inside the turn: `run -p` stops reading at its end.
@@ -3719,6 +4068,106 @@ mod agents_panel {
                 "{why}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod compact_marker {
+    use orrery_kernel::{CompactBy, ContextEvent, TopReason};
+    use serde_json::json;
+
+    use super::*;
+
+    fn props(compactor: Option<&str>, by: CompactBy, prompt: Option<&str>) -> serde_json::Value {
+        marker_props(
+            compactor,
+            by,
+            prompt.map(str::to_owned),
+            "1 turns".into(),
+            "s".into(),
+        )
+    }
+
+    /// Decision 0120 §8: a named compactor does not hide who asked.
+    #[test]
+    fn a_named_compactor_keeps_who_asked_and_the_prompt() {
+        let p = props(Some("mine"), CompactBy::Person, Some("keep it"));
+        assert_eq!(p["who"], "mine");
+        assert_eq!(
+            p["lines"],
+            json!([
+                { "label": "asked", "text": "by you" },
+                { "label": "focus", "text": "keep it" },
+            ])
+        );
+    }
+
+    /// The label says where the prompt went: only a person's or an extension's
+    /// reaches the top.
+    #[test]
+    fn the_prompt_is_shown_for_whoever_gave_it() {
+        let model = props(None, CompactBy::Model, Some("x"));
+        assert_eq!(model["who"], "by the agent");
+        assert_eq!(model["lines"], json!([{ "label": "prompt", "text": "x" }]));
+        let ext = props(None, CompactBy::Extension, Some("x"));
+        assert_eq!(ext["lines"], json!([{ "label": "focus", "text": "x" }]));
+        let blank = props(None, CompactBy::Person, Some("  "));
+        assert_eq!(blank["lines"], json!([]));
+    }
+
+    /// The rebuilt top lands on the marker it belongs to, once.
+    #[test]
+    fn the_rebuilt_top_joins_the_marker_once() {
+        let hub = Hub::new("test");
+        let publisher = Publisher::new(hub.clone());
+        publisher.declare(crate::view::View::new(
+            crate::view::Banner {
+                name: "Orrery".into(),
+                version: "0.1.0".into(),
+                workspace: "~/w".into(),
+                trusted: true,
+                model: None,
+                harness: None,
+                branch: None,
+                session: None,
+            },
+            Vec::new(),
+        ));
+        let last = std::sync::Mutex::new(None);
+        let top = || ContextEvent::TopChanged {
+            reason: TopReason::Checkpoint,
+            sections: vec!["base".into(), "focus".into()],
+        };
+        let rows = || {
+            hub.attach(None)
+                .unwrap_or_default()
+                .iter()
+                .map(|f| serde_json::to_string(f).unwrap_or_default())
+                .collect::<String>()
+                .matches("top rebuilt")
+                .count()
+        };
+        // A resumed session's rebuild has no marker to join.
+        context_notice(&publisher, None, None, &last, top());
+        assert_eq!(rows(), 0);
+        context_notice(
+            &publisher,
+            None,
+            None,
+            &last,
+            ContextEvent::Compacted {
+                by: CompactBy::Person,
+                prompt: None,
+                turns: 1,
+                before: 10,
+                after: 1,
+                summary: "s".into(),
+            },
+        );
+        context_notice(&publisher, None, None, &last, top());
+        assert_eq!(rows(), 1);
+        context_notice(&publisher, None, None, &last, top());
+        assert_eq!(rows(), 1, "the next rebuild is not this marker's");
     }
 }
 

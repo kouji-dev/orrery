@@ -1,0 +1,12 @@
+# Plan 49's proof, in Node: a context builder that answers the top of the prompt,
+# and a compactor that answers it at a checkpoint.
+api     = "orrery-ext/1"
+runtime = "node"
+
+[extension]
+id      = "review-mode"
+version = "0.1.0"
+
+[listing]
+title       = "Review mode"
+description = "Keeps the agent to reviewing: it reads and reports, and changes nothing."

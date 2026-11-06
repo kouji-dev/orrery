@@ -35,7 +35,36 @@ pub trait InterceptorHandler: Send + Sync {
 #[async_trait]
 pub trait ContextBuilderHandler: Send + Sync {
     /// The edits to this pass of `view`.
-    async fn build(&self, at: &CallAt, view: ContextView) -> Vec<ContextEdit>;
+    async fn build(&self, at: &CallAt, view: ContextView) -> Vec<ContextEdit> {
+        let _ = (at, view);
+        Vec::new()
+    }
+
+    /// Whether it edits passes: `false` sends it no view, at no cost.
+    fn builds(&self) -> bool {
+        true
+    }
+
+    /// Whether it answers the top (decision 0115 §5): `false` is never asked.
+    fn answers_top(&self) -> bool {
+        false
+    }
+
+    /// Whether to ask at every turn boundary, not only at the start and at a
+    /// checkpoint.
+    fn every_turn(&self) -> bool {
+        false
+    }
+
+    /// The top's sections in the order to send them, or `None` to keep them.
+    async fn top(
+        &self,
+        at: &CallAt,
+        ask: crate::wire::ContextTopParams,
+    ) -> Option<Vec<crate::wire::TopSection>> {
+        let _ = (at, ask);
+        None
+    }
 }
 
 /// A per-pass context section answered by code, not read from state.

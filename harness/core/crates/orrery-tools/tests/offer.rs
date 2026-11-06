@@ -138,7 +138,7 @@ async fn selector_splits_and_cannot_widen() {
 }
 
 #[tokio::test]
-async fn search_gates_calls_per_turn() {
+async fn search_gates_calls_until_a_checkpoint() {
     let (reg, core) = with_core();
     let offer = reg.offer(&wide_scope(), &Split).await;
     core.begin_turn("test", &offer);
@@ -153,7 +153,7 @@ async fn search_gates_calls_per_turn() {
     let refused = core.check("test", &issue).expect_err("not found yet");
     assert!(refused.contains("tools.search"), "{refused}");
 
-    let hits = core.search("test", "issue");
+    let hits = core.search("test", "issue", 5);
     assert_eq!(hits.len(), 1);
     assert!(core.check("test", &issue).is_ok());
     assert!(
@@ -161,9 +161,10 @@ async fn search_gates_calls_per_turn() {
         "only what the search found"
     );
 
-    // A new turn forgets what was found.
+    // A new turn keeps what was found: nothing is searched for twice
+    // (decision 0118 §4).
     core.begin_turn("test", &offer);
-    assert!(core.check("test", &issue).is_err());
+    assert!(core.check("test", &issue).is_ok());
 }
 
 #[test]
@@ -202,4 +203,53 @@ fn memory_aspects_follow_scope() {
         CoreTools::capability(&compact, &serde_json::json!({})),
         None
     );
+}
+
+/// Decision 0118 §3, §4: a search answers schemas, finds by argument names too,
+/// and what it found stays through later offers until a checkpoint.
+#[tokio::test]
+async fn what_a_search_finds_stays_until_a_checkpoint() {
+    use std::collections::HashSet;
+    let core = Arc::new(CoreTools::new());
+    let mut reg = Registry::new();
+    register(&mut reg, "mcp.github", "issue", Layer::Project);
+    register(&mut reg, "mcp.github", "pr", Layer::Project);
+    let scope = wide_scope();
+    let offer = reg.offer(&scope, &Everything).await;
+    assert_eq!(offer.searchable.len(), 2);
+    core.begin_turn("test", &offer);
+    let issue: ToolRef = "mcp.github.issue".parse().unwrap();
+    let pr: ToolRef = "mcp.github.pr".parse().unwrap();
+
+    let hits = core.search("test", "issue", 5);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].name, "issue");
+    assert!(hits[0].input_schema.is_object(), "a schema");
+    assert_eq!(core.search("test", "github", 1).len(), 1, "the limit holds");
+    assert!(core.is_found("test", &issue));
+
+    // A later offer, as a named selector makes each turn: still found.
+    core.begin_turn("test", &offer);
+    assert!(core.check("test", &issue).is_ok(), "no second search");
+
+    // A checkpoint: what was used stays declared, the rest needs a new search.
+    let used: HashSet<String> = ["mcp.github.issue".to_owned()].into();
+    core.checkpoint("test", &used);
+    assert!(core.kept("test").contains(&issue));
+    assert!(!core.is_found("test", &pr));
+    assert!(core.check("test", &pr).is_err(), "a new search");
+    assert!(core.check("test", &issue).is_ok(), "kept");
+}
+
+/// Everything behind the search.
+struct Everything;
+
+#[async_trait]
+impl ToolSelector for Everything {
+    async fn select(&self, _: &AgentScope, visible: &[ToolDescriptor]) -> Selection {
+        Selection {
+            declared: Vec::new(),
+            searchable: visible.iter().map(|d| d.name.clone()).collect(),
+        }
+    }
 }

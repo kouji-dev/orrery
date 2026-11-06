@@ -11,6 +11,7 @@ pub mod cloud_sync;
 #[cfg(feature = "cloud")]
 pub mod cloud_wire;
 pub mod config;
+pub mod context;
 pub mod eval;
 pub mod ext;
 pub mod first_run;
@@ -239,6 +240,7 @@ pub(crate) fn layered_provider(
         &resolved.profile.name,
         KernelConfig {
             model: model_named_by(provider.as_ref()).unwrap_or_else(|| "fixture".to_owned()),
+            system_prompt: orrery_harness::top::DEFAULT_BASE_PROMPT.to_owned(),
             ..KernelConfig::default()
         },
     );
@@ -310,6 +312,7 @@ pub fn setup(cli: &Cli) -> Setup {
         &resolved.profile.name,
         KernelConfig {
             model: model_named_by(provider.as_ref()).unwrap_or_else(|| "fixture".to_owned()),
+            system_prompt: orrery_harness::top::DEFAULT_BASE_PROMPT.to_owned(),
             ..KernelConfig::default()
         },
     );
@@ -317,6 +320,10 @@ pub fn setup(cli: &Cli) -> Setup {
         Some(model) => KernelConfig { model, ..kernel },
         None => kernel,
     };
+    // A flag beats a file, and writes nothing (decision 0116 §4).
+    if let Some(prompt) = &cli.system_prompt {
+        kernel.system_prompt.clone_from(prompt);
+    }
     // The main agent's budget: a flag beats `[budget]` (decision 0029 §1).
     if let Some(turns) = cli.max_turns {
         kernel.budget.max_turns = turns;
@@ -345,9 +352,29 @@ pub fn setup(cli: &Cli) -> Setup {
         ),
     };
 
+    let cwd = cli.cwd.clone().unwrap_or_else(|| workspace.clone());
+    let mut top = orrery_harness::config::top_settings(&resolved, &cwd);
+    if let Some(append) = &cli.append_system_prompt {
+        top.append = Some(append.clone());
+    }
+    let (deferred_groups, declared_groups) =
+        orrery_harness::config::deferred_extensions(&resolved.values);
+
     Setup {
         consent,
         workspace,
+        top,
+        skills_index_share: orrery_harness::config::skills_index_share(
+            &resolved.values,
+            &resolved.profile.name,
+        ),
+        tools_defer_at: orrery_harness::config::tools_defer_at(
+            &resolved.values,
+            &resolved.profile.name,
+        ),
+        deferred_groups,
+        declared_groups,
+        named: orrery_harness::NamedParts::of(&resolved),
         state_dir,
         // `--profile`, else `[profiles] default`, else `default` (decision 0061).
         profile: resolved.profile.name.clone(),
@@ -364,16 +391,10 @@ pub fn setup(cli: &Cli) -> Setup {
         // and `orrery-harness` did not, so the run path never saw a server.
         // One list, read here, used by both.
         mcp_servers: mcp::declared_in(&resolved),
-        // And for the other half of plan 13. `for_agent` is not "list then
-        // refuse": a skill scoped to another agent is **absent** from this
-        // one's context, which is the same answer `orrery skills list --agent`
-        // gives.
-        skills: skills::discover_in(&resolved)
-            .skills
-            .for_agent("main")
-            .into_iter()
-            .cloned()
-            .collect(),
+        // And for the other half of plan 13: every skill found, since each
+        // agent's index holds what its own `scope` lets it load (decision 0117
+        // §3), which is the same answer `orrery skills list --agent` gives.
+        skills: skills::discover_in(&resolved).skills.all().to_vec(),
         // Same argument, for `[permissions]`: what `permissions explain` says
         // and what a turn is allowed to do have to be the one rule set, or a
         // denial the operator was shown is a denial nothing enforces.

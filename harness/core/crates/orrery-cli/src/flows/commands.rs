@@ -72,6 +72,8 @@ impl CommandRegistry {
         registry.register(Arc::new(Providers));
         registry.register(Arc::new(Mcp));
         registry.register(Arc::new(Skills));
+        registry.register(Arc::new(Compact));
+        registry.register(Arc::new(ContextView));
         registry.register(Arc::new(Profile));
         registry.register(Arc::new(Shell));
         registry.register(Arc::new(Handoff));
@@ -230,6 +232,37 @@ impl Command for Skills {
     }
     async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
         flows.skills(arg).await
+    }
+}
+
+struct Compact;
+#[async_trait]
+impl Command for Compact {
+    fn name(&self) -> &'static str {
+        "/compact"
+    }
+    fn args(&self) -> &'static str {
+        "[N] [prompt]"
+    }
+    fn summary(&self) -> &'static str {
+        "summarise the conversation so far: N recent turns stay, and your prompt steers it"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.compact(arg).await
+    }
+}
+
+struct ContextView;
+#[async_trait]
+impl Command for ContextView {
+    fn name(&self) -> &'static str {
+        "/context"
+    }
+    fn summary(&self) -> &'static str {
+        "what fills the context window, by part"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.context(arg).await
     }
 }
 
@@ -421,6 +454,14 @@ mod tests {
         assert_eq!(registry.find("models").map(|c| c.name()), Some("/model"));
         assert_eq!(registry.find("shell").map(|c| c.name()), Some("!"));
         assert!(registry.find("/nope").is_none());
+        assert_eq!(
+            registry.find("/compact").map(|c| c.args()),
+            Some("[N] [prompt]")
+        );
+        assert_eq!(
+            registry.find("/context").map(|c| c.name()),
+            Some("/context")
+        );
     }
 
     #[test]

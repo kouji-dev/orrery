@@ -24,6 +24,15 @@ under `harness/clients/conformance/streams/`; `$s` below is that folder.
   `RUN_FINISHED.result.micro_usd` is the cost; the session line is on stderr.
 - [ ] `run -p "…" --resume <that id>` → same session.
 
+## A2 · The context (plan 49)
+
+- [ ] From a subfolder of a repository: one `.orrery`, at the root; `--json session list` from the root sees the session; `Working folder:` in the request says the subfolder.
+- [ ] `orrery context <id> --json` → `parts`, with no model called.
+- [ ] `orrery session compact <id> --keep 1 --prompt "…" --json` → `compacted: true`; on a fresh session `compacted: false`, `why: nothing to compact`.
+- [ ] `orrery run -p` that cannot fit → exit 3, what fills the window, `orrery context` as the fix.
+- [ ] `--system-prompt`, `--append-system-prompt` reach the request; `[tools] clearAt = 7` fails at load with `config.toml:<line>`.
+- [ ] `orrery session rm <id> --yes` takes `<state>/output/<id>` with it.
+
 ## B · The stdin pipe
 
 - [ ] `"Reply with exactly: one" | & $orrery` → events on stdout, no banner.

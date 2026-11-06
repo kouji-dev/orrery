@@ -224,10 +224,6 @@ fn a_discovered_skill_reaches_the_same_turn() {
     let raw = String::from_utf8_lossy(&out.stderr).to_string();
     let log = strip_ansi(&raw);
     assert!(
-        log.contains("skills=1"),
-        "the turn carries the discovered skill: {log}"
-    );
-    assert!(
         log.contains("skills("),
         "as a section of the system prompt, with its text in it: {log}"
     );

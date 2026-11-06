@@ -1,0 +1,33 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+▾ ✓ skill.load
+{"name":"review-checklist"}
+Check it, all.
+▾ ✓ tools.search
+{"query":"create a jira issue"}
+{}
+▾ ✓ builtin.bash
+{"command":"pnpm test"}
+all of it
+▾ ✓ builtin.read
+{"path":"src/stripe.ts"}
+the file
+
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit            no model — /providers

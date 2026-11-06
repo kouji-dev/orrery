@@ -35,6 +35,9 @@ pub fn dispatch(cli: &Cli, command: &SessionCommand) -> ! {
     match command {
         SessionCommand::List => list(cli),
         SessionCommand::Show { id, agent } => show(cli, id, agent.as_deref()),
+        SessionCommand::Compact { id, keep, prompt } => {
+            crate::cmd::context::compact(cli, id, *keep, prompt.clone())
+        }
         SessionCommand::Rm { id, yes } => rm(cli, id, *yes),
     }
 }
@@ -242,6 +245,18 @@ fn show(cli: &Cli, id: &str, agent: Option<&str>) -> ! {
             &CharsOverFour,
         ))
         .unwrap_or_else(|e| fail(Exit::Kernel, e));
+    // What the top of the prompt was, each time it changed (decision 0115 §2).
+    let tops: Vec<(String, serde_json::Value)> = rt
+        .block_on(store.entries(handle.session, None))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            orrery_session::EntryKind::ContextTop {
+                reason, sections, ..
+            } => Some((reason, sections)),
+            _ => None,
+        })
+        .collect();
 
     if layers::wants_json(cli) {
         let mut out = serde_json::json!({
@@ -251,6 +266,10 @@ fn show(cli: &Cli, id: &str, agent: Option<&str>) -> ! {
             "branches": handle.branches.len(),
             "watermark": view.watermark.map(|s| s.0),
             "messages": view.messages,
+            "tops": tops
+                .iter()
+                .map(|(reason, sections)| serde_json::json!({ "reason": reason, "sections": sections }))
+                .collect::<Vec<_>>(),
         });
         if let Some((agent, (_, parent, task))) = &spawned {
             out["agent"] = serde_json::json!({ "id": agent, "parent": parent, "task": task });
@@ -286,6 +305,20 @@ fn show(cli: &Cli, id: &str, agent: Option<&str>) -> ! {
             "{} {}",
             field("task"),
             task.lines().next().unwrap_or_default()
+        );
+    }
+    for (reason, sections) in &tops {
+        let names: Vec<&str> = sections
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["name"].as_str())
+            .collect();
+        println!(
+            "{} {} {}",
+            field("top"),
+            style::id(reason),
+            style::quiet(&names.join(", "))
         );
     }
     if let Some(mark) = view.watermark {
@@ -391,6 +424,8 @@ fn rm(cli: &Cli, id: &str, yes: bool) -> ! {
     runtime()
         .block_on(store.delete(session))
         .unwrap_or_else(|e| fail(Exit::Usage, e));
+    // What its tools printed goes with it (decision 0119).
+    let _ = std::fs::remove_dir_all(state_dir(cli).join("output").join(session.to_string()));
 
     if layers::wants_json(cli) {
         println!("{}", serde_json::json!({ "deleted": session.to_string() }));

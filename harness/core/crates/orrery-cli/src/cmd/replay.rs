@@ -27,7 +27,9 @@
 
 use orrery_agui::Frame;
 use orrery_client_host::{NoControl, RenderCtx};
-use orrery_proto::{ContentBlock, SessionId, TurnId, Usage};
+use std::collections::HashSet;
+
+use orrery_proto::{CallId, ContentBlock, SessionId, TurnId, Usage};
 use orrery_session::{TurnKind, TurnRow};
 use orrery_transport::Hub;
 
@@ -131,8 +133,9 @@ fn encode(profile: &str, rows: &[TurnRow]) -> Vec<Frame> {
 pub(crate) fn encode_rows(
     profile: &str,
     rows: &[TurnRow],
+    cleared: &HashSet<CallId>,
 ) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
-    encode_turns(profile, rows, true)
+    encode_with(profile, rows, true, cleared, |_, _| {})
 }
 
 /// The name of the frame a kept session's history starts with: what Cloud
@@ -149,7 +152,7 @@ pub(crate) fn encode_kept(
     notice: &str,
     kept: serde_json::Value,
 ) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
-    encode_with("kept", rows, true, |hub, publisher| {
+    encode_with("kept", rows, true, &HashSet::new(), |hub, publisher| {
         hub.publish_agui(vec![orrery_agui::AguiEvent::Custom {
             name: KEPT_EVENT.to_owned(),
             value: kept,
@@ -185,7 +188,7 @@ fn encode_turns(
     rows: &[TurnRow],
     people: bool,
 ) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
-    encode_with(profile, rows, people, |_, _| {})
+    encode_with(profile, rows, people, &HashSet::new(), |_, _| {})
 }
 
 /// What a kept session's input says: there is nothing to send to.
@@ -196,6 +199,7 @@ fn encode_with(
     profile: &str,
     rows: &[TurnRow],
     people: bool,
+    cleared: &HashSet<CallId>,
     before: impl FnOnce(&Hub, &Publisher),
 ) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
     // Sized from the rows so the ring cannot swallow the front of a long
@@ -257,6 +261,14 @@ fn encode_with(
                 }
                 described(&publisher, outcome);
                 publisher.tool_settled(*call, outcome.clone());
+                if cleared.contains(call) {
+                    publisher.tool_note(
+                        *call,
+                        "cleared",
+                        crate::session::CLEARED_LONG,
+                        crate::session::CLEARED_SHORT,
+                    );
+                }
             }
             // A summary, a join and a recall all read back as prose, which is
             // exactly what `materialise` hands a model. Replay shows the person

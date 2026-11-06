@@ -385,7 +385,8 @@ impl App {
             }
             Thing::Notice(id) => {
                 let cursor = self.node_cursor.get(id.as_str()).cloned();
-                let mut rows = from::node(doc, id, cursor.as_deref(), cw, m);
+                let open = self.expanded_tools.contains(id.as_str());
+                let mut rows = from::notice(doc, id, cursor.as_deref(), open, cw, m);
                 if !rows.is_empty() {
                     rows.push(vec![]);
                 }

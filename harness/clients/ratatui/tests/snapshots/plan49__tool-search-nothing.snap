@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+● Search fly to the moon                                                    0.1s
+  ⎿ nothing found
+── 40 ──
+● Search fly to the moon            0.1s
+  ⎿ nothing found
+── 40 mono ──
+● Search fly to the moon       [ok] 0.1s
+  ⎿ nothing found

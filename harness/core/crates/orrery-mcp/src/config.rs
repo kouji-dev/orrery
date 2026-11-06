@@ -63,6 +63,8 @@ pub fn server_from_table(
     let url = text("url")?;
     let oauth = flag("oauth")?;
     let deferred = flag("deferred")?;
+    // `deferred = false` is an answer, not an absence: declared whatever it costs.
+    let declared = table.get("deferred") == Some(&Value::Bool(false));
 
     let transport = match (command, url) {
         (Some(_), Some(_)) => {
@@ -156,6 +158,7 @@ pub fn server_from_table(
         layer,
         oauth,
         deferred,
+        declared,
     })
 }
 

@@ -138,6 +138,7 @@ mod tests {
         let outcome = RunStop::BudgetExhausted {
             budget: BudgetKind::Turns,
             usage: Usage::default(),
+            detail: None,
         };
         assert_eq!(Exit::from_run(&outcome, &[]), Exit::Budget);
     }

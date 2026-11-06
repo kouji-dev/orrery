@@ -18,6 +18,7 @@ export const METHOD = {
   interceptorRun: "interceptor/run",
   driverAfterTask: "driver/afterTask",
   contextBuild: "context/build",
+  contextTop: "context/top",
   contextSection: "context/section",
   memorySave: "memory/save",
   memorySearch: "memory/search",
@@ -36,7 +37,7 @@ export const METHOD = {
 /** Single hooks: definition field → the `HookWire` kind and the functions it must have. */
 const SINGLE = {
   driver: ["driver", ["afterTask"]],
-  contextBuilder: ["context", ["build"]],
+  contextBuilder: ["context", []],
   memory: ["memory", ["save", "search", "forget"]],
   compactor: ["compactor", ["compact"]],
   toolSelector: ["selector", ["select"]],
@@ -71,6 +72,10 @@ export function checkHooks(definition) {
       if (typeof hook[f] !== "function") throw new TypeError(`\`${field}\` \`${hook.name}\` has no \`${f}\` function`);
     }
   }
+  const builder = definition.contextBuilder;
+  if (builder !== undefined && typeof builder.build !== "function" && typeof builder.top !== "function") {
+    throw new TypeError(`\`contextBuilder\` \`${builder.name}\` has neither a \`build\` nor a \`top\` function`);
+  }
   for (const s of definition.contextSections ?? []) {
     if (typeof s?.name !== "string" || s.name === "") throw new TypeError("a context section has no `name`");
     if ((s.fromState === undefined) === (s.render === undefined)) {
@@ -97,7 +102,15 @@ export function hookOffers(definition) {
       : {}),
   }));
   for (const [field, [kind]] of Object.entries(SINGLE)) {
-    if (definition[field]) hooks.push({ kind, name: definition[field].name });
+    if (!definition[field]) continue;
+    const hook = { kind, name: definition[field].name };
+    // The host asks only what is here, so a builder with no `top` costs nothing.
+    if (field === "contextBuilder") {
+      if (typeof definition[field].top === "function") hook.top = true;
+      if (definition[field].everyTurn) hook.every_turn = true;
+      if (typeof definition[field].build !== "function") hook.top_only = true;
+    }
+    hooks.push(hook);
   }
   const out = { hooks };
   if (definition.rules?.length) out.rules = definition.rules;
@@ -154,6 +167,13 @@ export function answerHook(definition, method, p, hostAt) {
       return (async () => ({
         edits: (await single(definition, "contextBuilder", "context builder", p.name).build(p.view, host())) ?? [],
       }))();
+    case METHOD.contextTop:
+      return (async () => {
+        const b = single(definition, "contextBuilder", "context builder", p.name);
+        const { reason, agent, sections = [], focus = null, summary = null } = p;
+        const answer = await b.top({ reason, agent, sections, focus, summary }, host());
+        return answer == null ? {} : { sections: answer };
+      })();
     case METHOD.contextSection:
       return (async () => {
         const s = (definition.contextSections ?? []).find((x) => x.name === p.name);

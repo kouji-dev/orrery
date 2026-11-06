@@ -43,6 +43,7 @@ export function keptItems(entries: readonly KeptEntry[]): TranscriptItem[] {
           out.push(tools);
         }
         const row: ToolRow = {
+          note: null,
           id: k.call,
           glyph: k.ok === null ? "·" : k.ok ? "✓" : "✗",
           tone: k.ok === null ? "muted" : k.ok ? "ok" : "err",

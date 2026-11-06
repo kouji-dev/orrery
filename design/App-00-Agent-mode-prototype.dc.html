@@ -382,9 +382,40 @@ class Component extends DCLogic {
     const steps = ['asking Orrery Cloud', 'snapshot: 3 files · 1.2 KB', 'uploading 4.1 KB', to + ' is claiming it', 'attached on ' + to, 'Moved to ' + to + ' by ade at 14:05 UTC'];
     steps.forEach((t, i) => this.later(600 * (i + 1), () => this.push(id, { k: 'event', text: t }), id));
   }
+  // plan 49: /compact [N] [prompt], /context, /skill:<name> in the thread (ADE-18 §07). The store's own /compact is replaced; one wrap per page.
+  ctxInstall() {
+    const S = window.OrrSessions; if (!S || S.__ctx) return; S.__ctx = 1;
+    const old = S.command; const wait = {};
+    const ev = (id, text, tone) => S.push(id, { k: 'event', text: text, tone: tone });
+    const tool = (id, label, cmd, tok, lines, out) => S.push(id, { k: 'tool', state: 'ok', label: label, cmd: cmd, tok: tok, lines: lines, out: out });
+    const compact = (id, n, prompt) => {
+      ev(id, 'history summarized · by you · ' + (n ? 'kept last ' + n + ' of ' : '') + '14 turns · 118k → 2.1k tok');
+      if (prompt) ev(id, 'focus  ' + prompt);
+      ev(id, 'top rebuilt  AGENTS.md read again · 2 skills, 3 tools kept');
+      tool(id, 'summary', 'what the model keeps', '2.1k tok', '', ['goal · retry Stripe webhooks with backoff', 'done · backoff in src/webhooks/stripe.ts, 9 tests pass', 'open · e2e is flaky, preview-deploy failed']);
+      tool(id, 'Search', 'create a jira issue', '3 tools loaded', 'jira.create_issue · jira.comment · jira.get_issue');
+      tool(id, 'Bash', 'pnpm test', 'cut for the model', '4,210 lines in a file');
+      tool(id, 'Read', 'src/webhooks/stripe.ts', "cleared from the model's view", 'read again if needed');
+      ev(id, 'cleared 12 old results · 34k freed · /context');
+      S.agent(id).ctx = '9%';
+    };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') Object.keys(wait).forEach((id) => { delete wait[id]; ev(id, '/compact taken back · nothing summarized'); }); }, true);
+    S.subscribe(() => Object.keys(wait).forEach((id) => { if (S.state(id) !== 'running' && S.state(id) !== 'blocked') { const w = wait[id]; delete wait[id]; compact(id, w.n, w.prompt); } }));
+    S.command = (id, line) => {
+      const m = /^\/(compact|context|skill:[\w-]+)(?:\s+(.*))?$/.exec(line.trim()); if (!m) return old(id, line);
+      S.push(id, { k: 'user', text: line.trim(), time: 'now' });
+      if (m[1] === 'context') tool(id, 'Context', 'claude-sonnet-5-5 · 40% of 200k', '', '', ['base · 0.4k', 'instructions · 1.5k', 'tools · 1.6k', 'skill index · 0.5k', 'loaded · 5.1k', 'results · 52.2k', 'messages · 18.7k', 'free · 120.0k', 'instructions  AGENTS.md · src/api/AGENTS.md', 'loaded  skill review-checklist · 2 tools loaded', 'cleared  12 results · 34k freed', "top  Orrery's · compaction at 95%"]);
+      else if (m[1] !== 'compact') tool(id, 'Skill', m[1].slice(6), 'loaded', '2.2k tok');
+      else {
+        const num = /^(\d+)(?:\s+(.*))?$/.exec(m[2] || ''); const w = { n: num ? num[1] : '', prompt: ((num ? num[2] : m[2]) || '').trim() };
+        if (S.state(id) === 'running' || S.state(id) === 'blocked') { wait[id] = w; ev(id, '/compact waits for this turn to end · esc takes it back'); } else compact(id, w.n, w.prompt);
+      }
+      return true;
+    };
+  }
   componentDidMount() {
     // one store per page: an embed and a full prototype on the same page show the same live session
-    const S = window.OrrSessions;
+    const S = window.OrrSessions; this.ctxInstall();
     // one store for every view of a session: this ADE, Orrery Cloud and the phone read and write the same transcript
     this.unsub = S.subscribe((e) => {
       const m = this.st(); m.agentState = Object.assign({}, S.states());

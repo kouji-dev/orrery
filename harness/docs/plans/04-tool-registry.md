@@ -1,5 +1,7 @@
 # 04 · Tool registry — one namespace, one resolver, one dispatch path
 
+> **Amended by [decision 0118](../decisions/0118-finding-tools-on-demand.md):** the default offer, what a search answers and how long a find lasts.
+
 > **Amended by decision [0082](../decisions/0082-which-tools-the-model-is-offered.md):** per-session hides within the visible set, a selector, and core's `tools.search`.
 
 **Goal.** Every tool from every source — builtin, extension, MCP, skill — held under a namespaced id, resolved by a documented precedence, shown to the model as a deliberate subset, and dispatched through exactly one function that cannot skip the policy check. When this is done, two extensions claiming `search` coexist and the model sees a tool list that is a real subset rather than a promise in a prompt.

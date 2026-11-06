@@ -122,6 +122,8 @@ fn order_is_prefix_then_memory() {
         history: vec![Message::text(MessageRole::Assistant, "earlier")],
         input: orrery_kernel::context::input_message(&UserInput::text("now")),
         tools: Vec::new(),
+        tail: Vec::new(),
+        tail_at: None,
     };
 
     // Recalled memory is not in the system prompt at all.

@@ -105,6 +105,18 @@ impl<'a> Keys<'a> {
         Some((amount * 1_000_000.0) as u64)
     }
 
+    /// A share of the window. A value outside 0 to 1 is refused when the
+    /// layers are read (`orrery_config::validate`), so it never reaches here.
+    fn share(&self, key: &str) -> Option<f64> {
+        let slot = self
+            .candidates(key)
+            .into_iter()
+            .find_map(|k| self.values.winner(&k))?;
+        slot.value
+            .as_float()
+            .or_else(|| slot.value.as_integer().map(|n| n as f64))
+    }
+
     fn u32(&self, key: &str) -> Option<u32> {
         self.int(key).and_then(|n| u32::try_from(n).ok())
     }
@@ -163,6 +175,18 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
     if let Some(n) = keys.u64("contextReserveTokens") {
         out.context_reserve_tokens = n;
     }
+    if let Some(n) = keys.share("compaction.at") {
+        out.compaction_at = n;
+    }
+    if let Some(n) = keys.share("tools.clearAt") {
+        out.clear_at = n;
+    }
+    if let Some(n) = keys.share("tools.outputShare") {
+        out.output_share = n;
+    }
+    if let Some(n) = keys.u64("tools.outputMaxTokens").filter(|n| *n > 0) {
+        out.output_max_tokens = n;
+    }
 
     let prices = price_table(values, profile);
     if !prices.is_empty() {
@@ -173,6 +197,70 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
         out.windows = windows;
     }
     out
+}
+
+/// What the layers say about the top (decisions 0116, 0117, 0118).
+#[must_use]
+pub fn top_settings(
+    resolved: &orrery_config::ResolvedConfig,
+    cwd: &std::path::Path,
+) -> crate::top::TopSettings {
+    let keys = Keys::new(&resolved.values, &resolved.profile.name);
+    let files = keys
+        .candidates("instructions.files")
+        .into_iter()
+        .find(|k| resolved.values.winner(k).is_some())
+        .map_or_else(crate::top::default_instruction_files, |k| {
+            resolved.values.strings(&k)
+        });
+    crate::top::TopSettings {
+        cwd: Some(cwd.to_path_buf()),
+        user_dir: orrery_config::layer::user_dir(),
+        trusted: resolved.trust.is_trusted(),
+        files,
+        share: keys
+            .share("instructions.share")
+            .unwrap_or(crate::top::DEFAULT_INSTRUCTIONS_SHARE),
+        append: keys.str("systemPromptAppend").map(str::to_owned),
+        environment: true,
+    }
+}
+
+/// `skills.indexShare`: the index's part of the window.
+#[must_use]
+pub fn skills_index_share(values: &Provenanced, profile: &str) -> f64 {
+    Keys::new(values, profile)
+        .share("skills.indexShare")
+        .unwrap_or(0.01)
+}
+
+/// `tools.deferAt`: past this share of the window a group is found by search.
+#[must_use]
+pub fn tools_defer_at(values: &Provenanced, profile: &str) -> f64 {
+    Keys::new(values, profile)
+        .share("tools.deferAt")
+        .unwrap_or(0.10)
+}
+
+/// `[extensions.<id>] deferred`: which groups are set by hand, as
+/// `(searchable, declared)`.
+#[must_use]
+pub fn deferred_extensions(values: &Provenanced) -> (Vec<String>, Vec<String>) {
+    let (mut on, mut off) = (Vec::new(), Vec::new());
+    for key in values.keys_under("extensions") {
+        let Some(id) = key
+            .strip_prefix("extensions.")
+            .and_then(|r| r.strip_suffix(".deferred"))
+        else {
+            continue;
+        };
+        match values.bool(key) {
+            Some(true) => on.push(id.to_owned()),
+            Some(false) => off.push(id.to_owned()),
+            None => {}
+        }
+    }
+    (on, off)
 }
 
 /// The agent files discovery found (decisions 0013, 0021), handed to the

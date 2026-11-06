@@ -536,7 +536,8 @@ pub struct SkillRow {
     pub name: String,
     /// Its version.
     pub version: String,
-    /// `on`, `off`, `update`, `installing`.
+    /// `on`, `off`, `update`, `installing`; or what the model has of it:
+    /// `loaded`, `in the index`, `name only`, `you only`.
     pub state: String,
     /// The version available, when `update`.
     #[serde(default)]
@@ -561,13 +562,27 @@ pub struct SkillsView {
     /// What failed.
     #[serde(default)]
     pub error: Option<String>,
+    /// A dim last row: `index 0.5k of 2k · 1 name only`.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 fn installed() -> String {
     "installed".into()
 }
 
-/// Tabs, then name, version and state per row; install progress inline.
+/// The words for what the model has of a skill (decision 0117), when the
+/// state says that.
+fn has_word(state: &str, wide: bool) -> Option<&str> {
+    match state {
+        "in the index" if !wide => Some("index"),
+        "loaded" | "in the index" | "name only" | "you only" | "gone" => Some(state),
+        _ => None,
+    }
+}
+
+/// Tabs, then name, version and state per row; install progress inline. Rows
+/// that say what the model has drop the tabs and read `/skill:<name>`'s keys.
 #[must_use]
 pub fn skills(p: &SkillsView, w: usize, m: bool) -> Vec<Item> {
     if p.items.is_empty() {
@@ -591,8 +606,9 @@ pub fn skills(p: &SkillsView, w: usize, m: bool) -> Vec<Item> {
         },
         t("  Available", "d"),
     ];
-    let mut rows = vec![tabs, vec![]];
     let wide = w >= 64;
+    let has = p.items.iter().any(|s| has_word(&s.state, wide).is_some());
+    let mut rows = if has { vec![] } else { vec![tabs, vec![]] };
     for (i, s) in p.items.iter().enumerate() {
         let on = i == p.selected;
         let st: Line = match s.state.as_str() {
@@ -604,13 +620,23 @@ pub fn skills(p: &SkillsView, w: usize, m: bool) -> Vec<Item> {
                 b
             }
             "off" => vec![t("off", "dd")],
-            _ => vec![if m { t("[on]", "i") } else { t("●", "ok") }],
+            state => match has_word(state, wide) {
+                Some(word) => vec![t(word, if state == "loaded" { "ok" } else { "d" })],
+                None => vec![if m { t("[on]", "i") } else { t("●", "ok") }],
+            },
         };
         let l = lr(
             vec![
                 arrow(on),
                 t(
-                    ps(&s.name, if wide { 22 } else { 16 }),
+                    ps(
+                        &s.name,
+                        match (wide, has) {
+                            (true, true) => 19,
+                            (true, false) => 22,
+                            _ => 16,
+                        },
+                    ),
                     if s.state == "off" {
                         "dd"
                     } else if on {
@@ -638,15 +664,20 @@ pub fn skills(p: &SkillsView, w: usize, m: bool) -> Vec<Item> {
         rows.push(vec![]);
         rows.extend(err_lines(e, w - 4, m));
     }
+    if let Some(n) = &p.note {
+        rows.push(vec![]);
+        rows.push(fit(vec![t(n, "d")], w - 4));
+    }
     out(ov(
         rows,
         w,
         m,
         "Skills",
-        if wide {
-            Some("space toggle · u update")
-        } else {
-            None
+        match (wide, has) {
+            (true, true) => Some("enter load · a add · esc close"),
+            (false, true) => Some("esc close"),
+            (true, false) => Some("space toggle · u update"),
+            (false, false) => None,
         },
     ))
 }

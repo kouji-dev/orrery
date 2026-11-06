@@ -33,6 +33,17 @@ describe("transcript", () => {
     expect((items[1] as { text: string }).text).toMatch(/^done · /);
   });
 
+  it("a tool row says what happened to the context, in words", () => {
+    const tools = transcript(state("tool-notes")).find((i) => i.kind === "tools") as Extract<TranscriptItem, { kind: "tools" }>;
+    expect(tools.rows.map((r) => [r.label, r.cmd, r.meta])).toEqual([
+      ["Skill", "review-checklist", "loaded · 3 tok"],
+      ["Search", "create a jira issue", "2 tools loaded"],
+      ["bash", "pnpm test", "cut · in a file"],
+      ["read", "src/stripe.ts", "cleared · read again if needed"],
+    ]);
+    expect(tools.rows[2]!.note).toBe("cut for the model · .orrery/output/a.txt");
+  });
+
   it("a tool call is a tools card whose row names the tool and its main argument", () => {
     const items = transcript(state("tool-call"));
     const tools = items.find((i) => i.kind === "tools") as Extract<TranscriptItem, { kind: "tools" }>;

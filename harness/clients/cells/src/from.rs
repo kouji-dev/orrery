@@ -4,7 +4,7 @@
 //! elements. This is the one place a Rust client turns the first into the
 //! second, so two clients cannot map a diff or a tool call differently.
 
-use orrery_client::{SurfaceView, TurnView};
+use orrery_client::{SurfaceView, ToolNote, TurnView};
 use orrery_proto::{
     DiffLineKind, FieldKind, NodeId, NodeKind, Status, Surface, SurfaceKind, TextStyle, TreeNode,
     TurnMeta, UiDoc,
@@ -151,15 +151,29 @@ pub fn tool_name(name: &str) -> &str {
     name.strip_prefix("builtin.").unwrap_or(name)
 }
 
+/// A tool's word on its line: core's `skill.load` is `Skill` and `tools.search`
+/// is `Search` (board H2-Agent-13); anything else, its short name.
+#[must_use]
+pub fn tool_label(name: &str) -> &str {
+    match name {
+        "skill.load" => "Skill",
+        "tools.search" => "Search",
+        other => tool_name(other),
+    }
+}
+
 /// A call's main argument, for its one line (decision 0024): `bash` → the
 /// command, `read` / `write` / `edit` → the path, `glob` / `grep` → the
-/// pattern, anything else → its first string argument. First line only.
+/// pattern, a skill's load → its name, a search → its query, anything else →
+/// its first string argument. First line only.
 #[must_use]
 pub fn main_arg(name: &str, raw: &str) -> String {
     let key = match tool_name(name) {
         "bash" => Some("command"),
         "read" | "write" | "edit" => Some("path"),
         "glob" | "grep" => Some("pattern"),
+        "skill.load" => Some("name"),
+        "tools.search" => Some("query"),
         _ => None,
     };
     if let Some(k) = key
@@ -175,7 +189,9 @@ pub fn main_arg(name: &str, raw: &str) -> String {
 /// A tool call. Folded (the default, decision 0024): one row — its state,
 /// its name, its main argument — and nothing of its output, which is not
 /// even laid out; an attached agent's result block still shows, folded.
-/// Open: the head, the arguments, then the result under `⎿`.
+/// Open: the head, the arguments, then the result under `⎿`. A note says what
+/// happened to the context, folded or not; it takes the `⎿` when nothing else
+/// has, but a cut sits under the preview it speaks of.
 #[must_use]
 pub fn tool_call(
     name: &str,
@@ -184,6 +200,7 @@ pub fn tool_call(
     local: &Local,
     w: usize,
     m: bool,
+    note: Option<&ToolNote>,
 ) -> Vec<Line> {
     let raw = match children.first().map(|c| &c.kind) {
         Some(SurfaceKind::Text { value, .. }) => value.as_str(),
@@ -198,7 +215,7 @@ pub fn tool_call(
     };
     let mut o = blocks(
         &[Block::Tool {
-            name: tool_name(name).into(),
+            name: tool_label(name).into(),
             args,
             st,
             dur: local.dur.clone(),
@@ -207,6 +224,7 @@ pub fn tool_call(
         w,
         m,
     );
+    let head = o.len();
     let c = if st == ToolSt::Err { "er" } else { "d" };
     if local.expanded && !raw.trim().is_empty() {
         for l in raw.trim().lines() {
@@ -255,6 +273,14 @@ pub fn tool_call(
                 }
             }
         }
+    }
+    if let Some(n) = note {
+        let elbow = o.len() == head && n.kind != "cut";
+        let text = if w >= 64 { &n.text } else { &n.short };
+        o.push(vec![
+            t(if elbow { "  ⎿ " } else { "    " }, "dd"),
+            t(crate::tr(text, w.saturating_sub(4)), "d"),
+        ]);
     }
     o
 }
@@ -908,7 +934,7 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
             } if is_tool_call(children) => {
                 tools += 1;
                 out.extend(marked(
-                    tool_call(name, s.status, children, &local, w, m),
+                    tool_call(name, s.status, children, &local, w, m, s.note.as_ref()),
                     &s.id,
                 ));
             }
@@ -1130,6 +1156,62 @@ pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -
         }
     }
     out
+}
+
+/// Whether a node's props are a finished compaction marker: `ctrl+o` opens it.
+#[must_use]
+pub fn is_marker(el: &str, props: &serde_json::Value) -> bool {
+    el == "compact"
+        && props
+            .get("state")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(|s| s == "done")
+}
+
+/// The newest marker in the thread, when no turn has started since it: what
+/// `ctrl+o` opens before a tool call. The ids sort by time: a marker's is
+/// `compact-<uuid v7>`, and a turn's is a uuid v7.
+#[must_use]
+pub fn newest_marker<'a>(doc: &'a UiDoc, turns: &[TurnView]) -> Option<&'a str> {
+    let thread = doc
+        .nodes
+        .values()
+        .find(|n| matches!(n.kind, NodeKind::Thread {}))?;
+    let id = thread.children.iter().rev().find(|id| {
+        doc.nodes.get(*id).is_some_and(
+            |n| matches!(&n.kind, NodeKind::Element { el, props } if is_marker(el, props)),
+        )
+    })?;
+    let at = id.as_str().strip_prefix("compact-").unwrap_or(id.as_str());
+    turns
+        .iter()
+        .all(|t| t.id.as_str() < at)
+        .then_some(id.as_str())
+}
+
+/// A node in the thread, with its fold: a finished marker shows its summary
+/// while open, and its first row carries the fold mark a click finds.
+#[must_use]
+pub fn notice(
+    doc: &UiDoc,
+    id: &NodeId,
+    cursor: Option<&str>,
+    open: bool,
+    w: usize,
+    m: bool,
+) -> Vec<Line> {
+    if let Some(NodeKind::Element { el, props }) = doc.nodes.get(id).map(|n| &n.kind)
+        && is_marker(el, props)
+    {
+        let mut p = props.clone();
+        if let Some(o) = p.as_object_mut() {
+            o.insert("open".into(), serde_json::json!(open));
+        }
+        if let Ok(items) = crate::el::render(el, p, w, m) {
+            return marked(lines_of(items), id.as_str());
+        }
+    }
+    node(doc, id, cursor, w, m)
 }
 
 /// How many options an element offers to choose from, when it is one a
@@ -1363,6 +1445,7 @@ mod folded_calls {
             &Local::default(),
             60,
             false,
+            None,
         ));
         assert_eq!(folded.len(), 1, "{folded:?}");
         assert!(folded[0].starts_with("● glob **"), "{folded:?}");
@@ -1377,6 +1460,7 @@ mod folded_calls {
             &open,
             60,
             false,
+            None,
         ));
         assert!(
             opened.iter().any(|r| r.contains(r#"{"pattern":"**"}"#)),
@@ -1399,6 +1483,7 @@ mod folded_calls {
             &Local::default(),
             40,
             false,
+            None,
         ));
         assert_eq!(folded.len(), 1);
         assert!(

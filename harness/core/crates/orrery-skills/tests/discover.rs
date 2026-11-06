@@ -142,3 +142,19 @@ fn a_skill_carries_its_grant_from_configuration_not_from_the_file() {
     // scripts running at all.
     assert!(found.skills.get("release-notes").unwrap().grant.is_none());
 }
+
+/// One bad file is one skill missing, and the line a person is told names it.
+#[test]
+fn a_skill_that_will_not_parse_is_said_with_its_file() {
+    let tree = three_layers();
+    let dir = tree.root.join("user/.orrery/skills/broken");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), "no front matter").unwrap();
+
+    let found = discover(&tree.roots, &Settings::new());
+    let notes = found.problem_notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("did not load"), "{notes:?}");
+    assert!(notes[0].contains("broken"), "{notes:?}");
+    assert!(found.skills.get("house-style").is_some(), "the rest load");
+}

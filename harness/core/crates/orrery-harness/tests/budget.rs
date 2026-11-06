@@ -210,6 +210,7 @@ fn stop_is_a_value() {
         turn: orrery_proto::TurnId::new(),
         kind: BudgetKind::Turns,
         usage: orrery_proto::Usage::default(),
+        detail: None,
     };
     assert_eq!(takes_outcome(stopped), Some(BudgetKind::Turns));
 

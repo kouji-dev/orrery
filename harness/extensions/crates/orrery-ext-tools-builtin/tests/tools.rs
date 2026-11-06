@@ -549,6 +549,19 @@ async fn grep_reports_matches_it_may_read() {
     assert!(!text.contains("b.txt"), "{text}");
 }
 
+/// A binary file is not searched: `sessions.db-wal` matched on a real call, and
+/// its bytes filled the window.
+#[tokio::test]
+async fn grep_skips_a_binary_file() {
+    let harness = rig().with_file(
+        format!("{WS}/a.db"),
+        "needle   
+",
+    );
+    let outcome = call(&harness, "grep", json!({ "pattern": "needle", "path": WS })).await;
+    assert!(!text_of(&outcome).contains("a.db"));
+}
+
 /// A name is information too: discovery goes through the broker, so a file the
 /// grants do not cover is not listed and therefore not searched.
 #[tokio::test]

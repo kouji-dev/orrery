@@ -809,6 +809,7 @@ mod tests {
         let stop = RunStop::BudgetExhausted {
             budget: BudgetKind::Turns,
             usage: Usage::default(),
+            detail: None,
         };
         let o = ended(
             "dir-finder-1",
@@ -934,6 +935,7 @@ mod tests {
         let stop = RunStop::BudgetExhausted {
             budget: BudgetKind::Turns,
             usage: Usage::default(),
+            detail: None,
         };
         let o = ended("sub-1", &stop, None, &Watch::default(), &budget, &look);
         let found = o.found_so_far.clone().expect("found so far");
@@ -995,6 +997,7 @@ mod tests {
         let stop = RunStop::BudgetExhausted {
             budget: BudgetKind::Turns,
             usage: Usage::default(),
+            detail: None,
         };
         let mut o = ended(
             "sub-1",

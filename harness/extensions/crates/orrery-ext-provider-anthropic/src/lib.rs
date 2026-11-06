@@ -54,6 +54,15 @@ use crate::sse::SseParser;
 
 /// The API version header this client speaks.
 const API_VERSION: &str = "2023-06-01";
+
+/// What this provider does, as the host must know it without building one.
+pub const CAPABILITIES: Capabilities = Capabilities {
+    tools: true,
+    images: true,
+    cache: true,
+    max_context: 200_000,
+    max_output: 64_000,
+};
 /// The grant this provider asks the broker for.
 pub const GRANT: &str = "anthropic";
 
@@ -152,14 +161,15 @@ impl AnthropicProvider {
             options,
             extra: Arc::new(Extra::default()),
             memory: Arc::new(ReasoningMemory::new()),
-            capabilities: Capabilities {
-                tools: true,
-                images: true,
-                cache: true,
-                max_context: 200_000,
-                max_output: 64_000,
-            },
+            capabilities: CAPABILITIES,
         }
+    }
+
+    /// Keep signed reasoning in `memory`, shared with the next stream's provider.
+    #[must_use]
+    pub fn with_memory(mut self, memory: Arc<ReasoningMemory>) -> Self {
+        self.memory = memory;
+        self
     }
 
     /// Point at another origin — a loopback server in a test, or a gateway.
@@ -214,12 +224,21 @@ impl Provider for AnthropicProvider {
         &self.capabilities
     }
 
+    fn context_ops(&self, model: &str) -> orrery_provider::ContextOps {
+        if self.base_url != BASE_URL {
+            // A gateway may not take these fields.
+            return orrery_provider::ContextOps::default();
+        }
+        request::context_ops(model)
+    }
+
     fn stream(
         &self,
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let options = self.options.with_effort(req.effort.as_deref());
+        let context_betas = request::context_betas(&req, &options);
         let body = match request::build_body_with(
             &req,
             &self.capabilities,
@@ -241,8 +260,12 @@ impl Provider for AnthropicProvider {
             .append_query(&format!("{}/v1/messages", self.base_url));
         let extra = Arc::clone(&self.extra);
         let has_tools = body.get("tools").is_some();
-        let mapper = EventMapper::with_memory(Arc::clone(&self.memory))
-            .with_tool_names(req.tools.iter().map(|t| t.name.as_str()));
+        let mapper = EventMapper::with_memory(Arc::clone(&self.memory)).with_tool_names(
+            req.tools
+                .iter()
+                .chain(req.deferred_tools.iter())
+                .map(|t| t.name.as_str()),
+        );
 
         // The credential is fetched **inside** the task, not before it:
         // reading one is a broker call (and may renew an OAuth token), so it
@@ -251,7 +274,8 @@ impl Provider for AnthropicProvider {
         if let Some(broker) = self.broker.clone() {
             tokio::spawn(async move {
                 let cred = signer.cred_use().await;
-                let betas = request::betas(&options, has_tools, is_oauth(&cred));
+                let mut betas = request::betas(&options, has_tools, is_oauth(&cred));
+                betas.extend(&context_betas);
                 let req = NetRequest {
                     method: "POST".to_owned(),
                     url,
@@ -275,7 +299,8 @@ impl Provider for AnthropicProvider {
                     return;
                 }
             };
-            let betas = request::betas(&options, has_tools, credential.is_oauth());
+            let mut betas = request::betas(&options, has_tools, credential.is_oauth());
+            betas.extend(&context_betas);
             let signed = Signed {
                 credential,
                 betas: betas.join(","),

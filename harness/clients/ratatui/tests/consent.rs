@@ -169,6 +169,7 @@ fn a_consent_bar_swallows_the_composers_keys() {
 #[test]
 fn a_question_widget_is_not_a_consent_bar() {
     let surface = as_surface(&orrery_client::SurfaceView {
+        note: None,
         id: "q-1".into(),
         status: Some(orrery_proto::Status::Running),
         kind: orrery_proto::SurfaceKind::Question {

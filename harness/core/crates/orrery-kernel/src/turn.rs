@@ -28,8 +28,8 @@ use orrery_proto::{
     Verdict,
 };
 use orrery_provider::{
-    CompletedToolCall, ModelEvent, ModelRequest, Provider, ProviderError, StopReason,
-    ToolCallAccumulator,
+    ClearResults, CompletedToolCall, ContextOps, ModelEvent, ModelRequest, Provider, ProviderError,
+    StopReason, ToolCallAccumulator,
 };
 use orrery_session::{BranchLease, EntryKind, NewTurn, SessionStore, TurnKind};
 use orrery_tools::{CallCtx, Registry, Resolution, ToolBudget};
@@ -38,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::budget::{PriceTable, TurnBudget};
 use crate::context::{
-    CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor, NoMemory,
+    CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor, NoMemory, Section,
     input_message, tools_section,
 };
 use crate::error::KernelError;
@@ -56,6 +56,10 @@ use crate::shape::{
 use crate::stage::{
     RemoteStage, RequestOptions, StageAt, StageBudgets, StagePoint, ToolSettled, apply_options,
     bounded,
+};
+use crate::top::{
+    BranchContext, CompactBy, ContextEvent, ContextReport, ContextSink, KernelTop, Note, Rebuild,
+    TopAsk, TopBuilder, TopReason,
 };
 
 tokio::task_local! {
@@ -92,8 +96,38 @@ pub struct CompactRequest {
     pub upto: Option<TurnId>,
     /// What the summary must keep.
     pub focus: Option<String>,
-    /// Text added to the summariser's prompt for this compaction.
+    /// Text added to the summariser's prompt for this compaction. From a
+    /// person or an extension it also goes in the top, until the next
+    /// checkpoint (decision 0120 §3).
     pub instructions: Option<String>,
+    /// How many recent turns stay word for word.
+    pub keep: Option<u32>,
+    /// Who asked.
+    pub by: CompactBy,
+}
+
+/// How a compaction someone asked for came out (decision 0120 §8).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompactAnswer {
+    /// It was written.
+    Done {
+        /// How many turns the summary stands in for.
+        turns: u64,
+        /// The conversation's tokens before.
+        before: u64,
+        /// And after.
+        after: u64,
+    },
+    /// There is nothing older than what must stay.
+    Nothing,
+    /// No compactor is configured.
+    Unavailable,
+    /// It failed, and the history is as it was.
+    Failed {
+        /// Why.
+        why: String,
+    },
 }
 
 /// Ask for a compaction from inside a tool call: the kernel compacts the
@@ -297,6 +331,8 @@ pub struct PassResult {
     pub stop: Option<StopReason>,
     /// How many attempts it took, retries included.
     pub attempts: u32,
+    /// What the provider cleared itself: results, tokens.
+    pub cleared: Option<(u64, u64)>,
 }
 
 impl PassResult {
@@ -375,6 +411,8 @@ pub enum TurnOutcome {
         kind: BudgetKind,
         /// What it cost before it stopped.
         usage: Usage,
+        /// When the context did not fit: what fills the window.
+        detail: Option<String>,
     },
     /// Somebody, or something, stopped it.
     Cancelled {
@@ -548,7 +586,25 @@ pub struct KernelConfig {
     /// (decision 0070). The kernel does not read it: the harness folds it
     /// into the [`WindowOf`] it gives [`Kernel::set_windows`].
     pub windows: Vec<(String, u64)>,
+    /// `compaction.at`: compact when the prompt passes this share of the
+    /// window (decision 0120 §2).
+    pub compaction_at: f64,
+    /// `tools.clearAt`: clear old results when the prompt passes this share of
+    /// the window. `1` turns it off (decision 0119 §2).
+    pub clear_at: f64,
+    /// `tools.outputShare`: one result's cap, as a share of the window.
+    pub output_share: f64,
+    /// `tools.outputMaxTokens`: one result's cap, in tokens.
+    pub output_max_tokens: u64,
+    /// Where a call's whole output is kept, one folder per session.
+    pub output_dir: Option<std::path::PathBuf>,
 }
+
+/// The latest results that stay when old ones are cleared (decision 0119 §2).
+pub const CLEAR_KEEP: usize = 5;
+/// A clear frees at least this share of the window, or does not happen, so the
+/// cache rewrite is worth it (decision 0119 §2).
+pub const CLEAR_AT_LEAST: f64 = 0.10;
 
 /// A model's context window, in tokens, when something names it (decision
 /// 0070). `None` falls back to the provider's
@@ -584,6 +640,11 @@ impl Default for KernelConfig {
             context_reserve_tokens: 4_096,
             prices: PriceTable::empty(),
             windows: Vec::new(),
+            compaction_at: 0.95,
+            clear_at: 0.70,
+            output_share: 0.10,
+            output_max_tokens: 20_000,
+            output_dir: None,
         }
     }
 }
@@ -595,6 +656,8 @@ impl Default for KernelConfig {
 /// and every crate holding one would become generic too — for no benefit, since
 /// the call is a network round trip either way.
 pub struct Kernel {
+    /// A compaction an extension asked for, run before the next pass.
+    queued_compact: Mutex<Option<CompactRequest>>,
     store: Arc<dyn SessionStore>,
     provider: Arc<dyn Provider>,
     /// The tools a call resolves against. Swapped whole by
@@ -633,6 +696,14 @@ pub struct Kernel {
     /// How many earlier turns the last context left out to fit the window.
     /// See [`Kernel::take_elided`].
     elided: std::sync::atomic::AtomicUsize,
+    /// Orrery's default top ([`crate::top`]).
+    top_default: Arc<dyn TopBuilder>,
+    /// A person's override, under a deadline: `context = "<name>"`.
+    top_override: parking_lot::RwLock<Option<(Arc<dyn TopBuilder>, std::time::Duration)>>,
+    /// The top, what is loaded and what was cleared, per branch.
+    contexts: Mutex<std::collections::HashMap<BranchId, BranchContext>>,
+    /// Who hears what happened to the context.
+    context_sink: parking_lot::RwLock<Option<ContextSink>>,
 }
 
 impl std::fmt::Debug for Kernel {
@@ -675,6 +746,11 @@ impl Kernel {
             windows: parking_lot::RwLock::new(None),
             skills: parking_lot::RwLock::new(config.skills.clone()),
             elided: std::sync::atomic::AtomicUsize::new(0),
+            top_default: Arc::new(KernelTop),
+            top_override: parking_lot::RwLock::new(None),
+            contexts: Mutex::new(std::collections::HashMap::new()),
+            queued_compact: Mutex::new(None),
+            context_sink: parking_lot::RwLock::new(None),
             config,
         }
     }
@@ -723,6 +799,31 @@ impl Kernel {
     pub fn with_context_builder(mut self, builder: Arc<dyn ContextBuilder>) -> Self {
         self.context_builder = builder;
         self
+    }
+
+    /// Answer the top with this: Orrery's default, behind the seam an override
+    /// uses.
+    #[must_use]
+    pub fn with_top_builder(mut self, builder: Arc<dyn TopBuilder>) -> Self {
+        self.top_default = builder;
+        self
+    }
+
+    /// Ask this after the default, with `deadline` to answer; `None` for none
+    /// (`context = "<name>"`, decision 0115 §5).
+    pub fn set_top_override(&self, builder: Option<(Arc<dyn TopBuilder>, std::time::Duration)>) {
+        *self.top_override.write() = builder;
+    }
+
+    /// Tell this what happens to the context: a compaction, a clear, a cap.
+    pub fn set_context_sink(&self, sink: Option<ContextSink>) {
+        *self.context_sink.write() = sink;
+    }
+
+    fn say(&self, event: ContextEvent) {
+        if let Some(sink) = self.context_sink.read().as_ref() {
+            sink(event);
+        }
     }
 
     /// Shape each pass's history with this, which has `deadline` to answer
@@ -838,6 +939,15 @@ impl Kernel {
     /// interactive session is one the model sees on its next message.
     pub fn set_skills(&self, skills: Vec<String>) {
         *self.skills.write() = skills;
+        self.refresh_top();
+    }
+
+    /// Ask for the top again at each branch's next turn boundary: a person
+    /// changed what it holds, and a cache rewrite is what that costs.
+    pub fn refresh_top(&self) {
+        for context in self.contexts.lock().values_mut() {
+            context.stale = true;
+        }
     }
 
     /// Ask for another model from the next turn on.
@@ -867,6 +977,12 @@ impl Kernel {
     /// is the provider's `max_context`.
     pub fn set_windows(&self, windows: WindowOf) {
         *self.windows.write() = Some(windows);
+    }
+
+    /// The window the model in use runs in, in tokens.
+    #[must_use]
+    pub fn window_tokens(&self) -> u64 {
+        self.window()
     }
 
     /// The window the model in use runs in, in tokens: what
@@ -965,6 +1081,9 @@ impl Kernel {
         // before it and nothing after, so a turn can never summarise away the
         // question it is answering.
         let floor = lease.next_seq();
+        // The top changes here or not at all: at a turn boundary, with no
+        // round in flight (decision 0115 §2.6).
+        self.settle_top(lease, &input, turn).await?;
         // Memory first, and inside the floor so compaction cannot summarise it
         // away mid-turn: recalled content opens the volatile suffix (§4.3), and
         // the row is what makes that reproducible on a replay.
@@ -978,12 +1097,20 @@ impl Kernel {
                 }),
             )
             .await?;
+        let input_seq = Seq(lease.next_seq().0.saturating_sub(1));
+        // What the default adds to the log as a turn starts: today's date.
+        let notes = self
+            .top_default
+            .turn_notes(&input.scope.agent, &self.loaded_of(branch));
+        self.append_notes(lease, notes).await?;
 
         let mut state = TurnState {
             turn,
             passes: 0,
             text: String::new(),
             tool_calls: 0,
+            tail: None,
+            input_seq,
         };
 
         let outcome = self
@@ -1147,6 +1274,15 @@ impl Kernel {
                 index: state.passes,
             };
             let pass_cancel = cancel.child();
+            // An extension's `context.compact` arrives from outside the call
+            // the model is in, so it waits for the pass boundary.
+            let queued = self.queued_compact.lock().take();
+            if let Some(asked) = queued {
+                let answer = self
+                    .compact_on_request(lease, input, pass, budget, floor, asked, &pass_cancel)
+                    .await?;
+                tracing::debug!(target: "orrery.kernel.context", ?answer, "an extension's compaction");
+            }
 
             // 2 · context.build, with compaction if it does not fit.
             let Built {
@@ -1154,11 +1290,11 @@ impl Kernel {
                 applied,
                 ids,
             } = match self
-                .build_context(lease, input, pass, budget, floor, &pass_cancel)
+                .build_context(lease, input, pass, budget, floor, &pass_cancel, state)
                 .await?
             {
                 Ok(built) => built,
-                Err(kind) => return Ok(self.stopped(state.turn, kind, budget)),
+                Err(unfit) => return Ok(self.unfit(state.turn, unfit, budget)),
             };
             // What a shaper changed is in the session before it is sent, so a
             // replay shows what the model saw (invariant 7).
@@ -1167,7 +1303,7 @@ impl Kernel {
             }
 
             // 3 · provider.before.
-            let request = self.request_from(&draft);
+            let request = self.request_from(&draft, lease.branch(), &input.scope);
             let (mut request, chain) = self.interceptors.run::<ProviderBefore>(
                 &self.ctx(input, pass, budget),
                 &MatchCtx::for_agent(input.scope.agent.clone()),
@@ -1244,6 +1380,11 @@ impl Kernel {
                     });
                 }
             };
+            self.calibrate(
+                lease.branch(),
+                &result.usage,
+                result.cleared.map(|(_, tokens)| tokens),
+            );
             // Priced with the model this pass ran on: a sub-agent's own, when
             // it has one.
             let model = self.model();
@@ -1279,6 +1420,10 @@ impl Kernel {
 
             if !result.text.is_empty() {
                 state.text = result.text.clone();
+            }
+            if let Some((results, tokens)) = result.cleared {
+                self.provider_cleared(input.session, lease.branch(), pass, results, tokens)
+                    .await;
             }
 
             // 7 · append the pass before the next one begins.
@@ -1328,6 +1473,35 @@ impl Kernel {
                     return Ok(stop);
                 }
             }
+            // A folder's instructions, once every result of this round is in:
+            // nothing may sit between a call and its result.
+            let loaded = self.loaded_of(lease.branch());
+            let rows = self.store.turns(lease.branch()).await?;
+            let failed: std::collections::HashSet<CallId> = rows
+                .iter()
+                .filter_map(|r| match &r.kind {
+                    TurnKind::ToolResult { call, outcome, .. }
+                        if !matches!(outcome, Outcome::Ok { .. } | Outcome::Truncated { .. }) =>
+                    {
+                        Some(*call)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let notes = result
+                .calls
+                .iter()
+                .filter(|call| !failed.contains(&call.call))
+                .flat_map(|call| {
+                    self.top_default.tool_notes(
+                        &input.scope.agent,
+                        &self.tool_named(&call.name, &input.scope),
+                        &call.input,
+                        &loaded,
+                    )
+                })
+                .collect();
+            self.append_notes(lease, notes).await?;
         }
     }
 
@@ -1374,7 +1548,9 @@ impl Kernel {
             Resolution::Ambiguous { chose, .. } => chose,
             Resolution::Unknown { name, did_you_mean } => {
                 let message = if did_you_mean.is_empty() {
-                    format!("there is no tool called `{name}` in this agent's tool set")
+                    format!(
+                        "there is no tool called `{name}` in this agent's tool set; use one you were given, or `tools.search` to find what is there"
+                    )
                 } else {
                     format!(
                         "there is no tool called `{name}`; did you mean {}?",
@@ -1561,6 +1737,8 @@ impl Kernel {
         if spent != Usage::default() {
             budget.charge(&spent);
         }
+        // Capped where it enters the log (decision 0119 §1).
+        let outcome = self.capped(input.session, call.call, outcome).await;
         self.append_result(lease, call.call, tool_input.r#ref, outcome)
             .await?;
 
@@ -1568,8 +1746,10 @@ impl Kernel {
         let asked = compact.lock().take();
         if let Some(asked) = asked {
             if !cancel.is_cancelled() {
-                self.compact_on_request(lease, input, pass, budget, floor, asked, pass_cancel)
+                let answer = self
+                    .compact_on_request(lease, input, pass, budget, floor, asked, pass_cancel)
                     .await?;
+                tracing::debug!(target: "orrery.kernel.context", ?answer, "context.compact");
             }
         }
 
@@ -1658,8 +1838,9 @@ impl Kernel {
 
     /// Assemble the context, compacting while it does not fit.
     ///
-    /// `Ok(Err(kind))` is "it still does not fit and we have stopped trying",
-    /// which the caller turns into a [`TurnOutcome::StoppedByBudget`].
+    /// `Ok(Err(detail))` is "it still does not fit and we have stopped trying",
+    /// which the caller turns into a [`TurnOutcome::StoppedByBudget`] that says
+    /// what fills the window.
     #[allow(clippy::too_many_arguments)]
     async fn build_context(
         &self,
@@ -1669,8 +1850,11 @@ impl Kernel {
         budget: &mut TurnBudget,
         floor: Seq,
         cancel: &TurnCancel,
-    ) -> Result<Result<Built, BudgetKind>, KernelError> {
+        state: &mut TurnState,
+    ) -> Result<Result<Built, String>, KernelError> {
         let capabilities = *self.provider.capabilities();
+        let ops = self.provider.context_ops(&self.model());
+        let branch = lease.branch();
         let max = self.window();
         let window = TokenBudget {
             max,
@@ -1678,6 +1862,12 @@ impl Kernel {
         };
         let counter = self.provider.counter();
         let adapter = CounterAdapter(counter.clone());
+        let top = self
+            .contexts
+            .lock()
+            .get(&branch)
+            .and_then(|c| c.top.clone())
+            .unwrap_or_default();
 
         // **Memory is not read here.** It is read once, at turn start, and
         // written to the branch as a `TurnKind::Recalled` row before the
@@ -1687,20 +1877,34 @@ impl Kernel {
         // Reading it here as well would send it twice. `recalled` stays as a
         // field because a `context.build` interceptor may still fill it.
         let recalled: Vec<Message> = Vec::new();
+        let mut unfit = String::new();
 
         for attempt in 0..=self.config.compaction_attempts {
-            // The store fits the history into what the system prompt leaves
-            // free, rather than into the whole window: a prompt and a
-            // conversation share one context, and giving the store the whole
-            // window would let the two of them overflow it between them.
-            let system_tokens = counter.count_text(&self.system_text(capabilities.tools, input));
+            let visible = self.registry().visible(&input.scope);
+            let (tools, listed) = if capabilities.tools {
+                (visible, Vec::new())
+            } else {
+                (Vec::new(), visible)
+            };
+            // The store fits the history into what the top and the tool
+            // definitions leave free, rather than into the whole window: they
+            // share one context, and giving the store the whole window would
+            // let them overflow it between them. What was cleared no longer
+            // counts, though the store still holds it.
+            let freed = self.freed(branch);
+            let top_tokens = counter.count_text(&top_text(&top))
+                + counter.count_text(&tools_section(&listed))
+                + schema_tokens(&tools, counter.as_ref());
             let for_history = TokenBudget {
                 max: window.max,
-                reserve: window.reserve.saturating_add(system_tokens),
+                reserve: window
+                    .reserve
+                    .saturating_add(top_tokens)
+                    .saturating_sub(freed),
             };
-            let materialised = self
+            let mut materialised = self
                 .store
-                .materialise(lease.branch(), for_history, &adapter)
+                .materialise(branch, for_history, &adapter)
                 .await?;
             // **Elision is the compaction trigger.** `materialise` fits a
             // branch by dropping turns out of the middle of the view, which
@@ -1709,16 +1913,29 @@ impl Kernel {
             // — so a view that had to elide is not a view to send, it is a
             // signal that the history needs shrinking for good.
             let elided = !materialised.elided.is_empty();
-            // The entry each message came from, read only when something will
-            // be shown the branch: by default nothing is.
-            let shaping = self.shaper.read().is_some()
-                || self.stage_at_point(StagePoint::ContextBuild).is_some();
-            let rows = if shaping {
-                self.store.turns(lease.branch()).await?
+            // Orrery's clearing is the policy with no builder named, and the
+            // provider's own where it has one (decision 0119 §3, §4).
+            let shaper_named = self.shaper.read().is_some();
+            let has_cleared = self
+                .contexts
+                .lock()
+                .get(&branch)
+                .is_some_and(|c| !c.cleared.is_empty());
+            let estimate = materialised.tokens_estimated + top_tokens;
+            let clearing = !shaper_named
+                && !ops.server_clearing
+                && (has_cleared
+                    || (self.config.clear_at < 1.0
+                        && estimate as f64 > self.config.clear_at * max as f64));
+            // The entry each message came from, read only when something needs
+            // it: by default nothing does.
+            let shaping = shaper_named || self.stage_at_point(StagePoint::ContextBuild).is_some();
+            let mut rows = if shaping || clearing {
+                self.store.turns(branch).await?
             } else {
                 Vec::new()
             };
-            let mut ids: Vec<Option<(TurnId, &'static str)>> = if shaping {
+            let mut ids: Vec<Option<(TurnId, &'static str)>> = if shaping || clearing {
                 row_of_each(&rows, &materialised)
                     .into_iter()
                     .map(|r| r.map(|r| (r.id, r.kind.tag())))
@@ -1726,28 +1943,39 @@ impl Kernel {
             } else {
                 vec![None; materialised.messages.len()]
             };
-            let mut history = materialised.messages;
+            let mut history = std::mem::take(&mut materialised.messages);
             let newest = history.pop().unwrap_or_else(|| input_message(&input.input));
             // The newest input is never editable.
             ids.truncate(history.len());
 
-            let tools = if capabilities.tools {
-                self.registry().visible(&input.scope)
-            } else {
-                Vec::new()
-            };
             // The parts in, the draft out: the system sections, their order
             // and the cache breakpoint are the builder's (`KernelContext`).
-            let draft = self.context_builder.build(ContextParts {
-                base: self.config.system_prompt.clone(),
-                agent: self.config.agent_prompt.clone(),
-                spawned: agent_system_prompt(),
+            let mut draft = self.context_builder.build(ContextParts {
+                top: top.clone(),
                 tools,
-                skills: self.skills(),
+                listed,
                 recalled: recalled.clone(),
                 history,
                 input: newest,
             });
+            // The tail is read once a turn and stays where it was put, so what
+            // later reasoning was bound to does not move (decision 0115 §3).
+            match &state.tail {
+                Some(tail) => draft.tail = tail.clone(),
+                None => state.tail = Some(draft.tail.clone()),
+            }
+            if !draft.tail.is_empty() {
+                if rows.is_empty() {
+                    rows = self.store.turns(branch).await?;
+                }
+                let after = rows
+                    .iter()
+                    .filter(|r| {
+                        r.seq > state.input_seq && !matches!(r.kind, TurnKind::Summary { .. })
+                    })
+                    .count();
+                draft.tail_at = Some((draft.history.len() + 1).saturating_sub(after));
+            }
             let system = &draft.system;
             let tools = &draft.tools;
 
@@ -1773,12 +2001,12 @@ impl Kernel {
                     .map(|t| t.name.clone())
                     .collect::<Vec<_>>()
                     .join(","),
-                skills = self.skills().len(),
-                // Extension context sections and recalled memory, after the
-                // breakpoint: otherwise nothing shows a section reached a pass.
+                // Extension context sections, after the log, and recalled
+                // memory: otherwise nothing shows a section reached a pass.
                 recalled = %draft
                     .recalled
                     .iter()
+                    .chain(&draft.tail)
                     .map(crate::shape::preview)
                     .collect::<Vec<_>>()
                     .join(" | "),
@@ -1817,137 +2045,145 @@ impl Kernel {
                 if !entries.is_empty() {
                     let view = ContextView {
                         entries,
-                        since: self.shown.lock().get(&lease.branch()).copied(),
+                        since: self.shown.lock().get(&branch).copied(),
                         budget: window,
                     };
                     let edits = self.shape(input, pass, view, cancel).await;
                     applied = apply_edits(&mut draft, &mut history_ids, edits);
                 }
             }
+            if clearing && draft.history.len() == history_ids.len() {
+                let fresh = self
+                    .clear_old_results(
+                        input.session,
+                        branch,
+                        &mut draft,
+                        &history_ids,
+                        &rows,
+                        floor,
+                        counter.as_ref(),
+                        max,
+                    )
+                    .await;
+                applied.extend(fresh);
+            }
 
             // With nothing to compact with, a view that had to leave the oldest
             // turns out is sent — and the count is kept for whoever draws the
             // turn to say so. Stopping instead would end the conversation.
             let can_compact = self.compactor.can_compact();
-            if (!elided || !can_compact) && self.fits(&draft, counter.as_ref(), window) {
-                self.elided.store(
-                    if can_compact {
-                        0
-                    } else {
-                        materialised.elided.len()
-                    },
-                    std::sync::atomic::Ordering::SeqCst,
-                );
-                if let Some(last) = last_shown {
-                    self.shown.lock().insert(lease.branch(), last);
+            let tokens = self.tokens_of(&draft, counter.as_ref(), branch);
+            let fits = tokens <= window.available();
+            let whole = !elided || !can_compact;
+            // Past `compaction.at`, compact before the window is full: a
+            // compaction that failed this turn is not tried again in it.
+            let tried = self
+                .contexts
+                .lock()
+                .get(&branch)
+                .is_some_and(|c| c.compact_failed == Some(pass.turn));
+            let over = can_compact
+                && attempt == 0
+                && !tried
+                && tokens as f64 > self.config.compaction_at * max as f64;
+            if !(whole && fits && !over) {
+                if can_compact
+                    && attempt < self.config.compaction_attempts
+                    && self
+                        .compact_once(
+                            lease,
+                            input,
+                            pass,
+                            budget,
+                            window,
+                            floor,
+                            attempt + 1,
+                            !(whole && fits),
+                            cancel,
+                        )
+                        .await?
+                {
+                    continue;
                 }
-                let mut ids = vec![None; draft.recalled.len()];
-                if history_ids.len() == draft.history.len() {
-                    ids.extend(history_ids);
+                if !(whole && fits) {
+                    unfit = what_fills(&draft, counter.as_ref(), window, tokens, &self.model());
+                    break;
+                }
+            }
+            self.elided.store(
+                if can_compact {
+                    0
                 } else {
-                    ids.resize(draft.recalled.len() + draft.history.len(), None);
-                }
-                ids.push(None);
-                return Ok(Ok(Built {
-                    draft,
-                    applied,
-                    ids,
-                }));
+                    materialised.elided.len()
+                },
+                std::sync::atomic::Ordering::SeqCst,
+            );
+            if let Some(last) = last_shown {
+                self.shown.lock().insert(branch, last);
             }
-            if !can_compact {
-                break;
+            // A tail that is not marked for one turn is gone from the next, which
+            // edits what later reasoning was bound to.
+            let tail_moves =
+                !draft.tail.is_empty() && (!ops.system_messages || !ops.one_turn_reminders);
+            if !applied.is_empty() || tail_moves {
+                self.contexts.lock().entry(branch).or_default().edited = true;
             }
-            if attempt == self.config.compaction_attempts {
-                break;
-            }
-            if !self
-                .compact_once(
-                    lease,
-                    input,
-                    pass,
-                    budget,
-                    &draft,
-                    window,
-                    floor,
-                    attempt + 1,
-                    cancel,
-                )
-                .await?
-            {
-                break;
-            }
+            let ids = ids_beside(&draft, history_ids);
+            return Ok(Ok(Built {
+                draft,
+                applied,
+                ids,
+            }));
         }
         // Out of attempts, or nothing to compact with. Stopping is the honest
         // answer: the alternative is to send a conversation with its middle
         // silently missing and let the model answer about half of it.
-        tracing::info!(
-            target: "orrery.kernel.context",
-            %pass,
-            "the context does not fit and compaction did not make it fit"
-        );
-        Ok(Err(BudgetKind::Tokens))
+        Ok(Err(unfit))
     }
 
-    /// The system prompt this pass would carry, for measuring before the
-    /// history is fitted around it.
-    fn system_text(&self, tools_supported: bool, input: &TurnInput) -> String {
-        let mut out = self.config.system_prompt.clone();
-        if let Some(agent) = &self.config.agent_prompt {
-            out.push_str(
-                "
-
-",
-            );
-            out.push_str(agent);
-        }
-        if let Some(text) = agent_system_prompt() {
-            out.push_str("\n\n");
-            out.push_str(&text);
-        }
-        if tools_supported {
-            out.push_str(
-                "
-
-",
-            );
-            out.push_str(&tools_section(&self.registry().visible(&input.scope)));
-        }
-        if !self.skills().is_empty() {
-            out.push_str(
-                "
-
-",
-            );
-            out.push_str(&self.skills().join(
-                "
-
-",
-            ));
-        }
-        out
+    /// What was cleared on `branch` and no longer counts against the window.
+    fn freed(&self, branch: BranchId) -> u64 {
+        self.contexts
+            .lock()
+            .get(&branch)
+            .map_or(0, |c| c.cleared_tokens + c.server_cleared_tokens)
     }
 
-    /// Whether a draft fits the window it has to go into.
-    fn fits(
+    /// What a draft takes of the window. The tool schemas travel beside the
+    /// prompt and fill the same window.
+    fn tokens_of(
         &self,
         draft: &ContextDraft,
         counter: &dyn orrery_provider::TokenCounter,
-        window: TokenBudget,
-    ) -> bool {
-        // The tool schemas travel beside the prompt and fill the same window.
-        let schemas = if draft.tools.is_empty() {
-            0
-        } else {
-            counter.count_text(&serde_json::to_string(&draft.tools).unwrap_or_default())
-        };
-        let tokens = counter
+        branch: BranchId,
+    ) -> u64 {
+        let estimate = counter
             .count_messages(&draft.messages())
             .saturating_add(counter.count_text(&draft.system_text()))
-            .saturating_add(schemas);
-        tokens <= window.available()
+            .saturating_add(schema_tokens(&draft.tools, counter));
+        let mut contexts = self.contexts.lock();
+        let context = contexts.entry(branch).or_default();
+        context.last_estimate = estimate;
+        // A counter's guess can be far from the model's own count: the last
+        // response said how far, and a window must not overflow on that gap.
+        // What the server cleared is in the model's count, not the counter's.
+        ((estimate as f64 * context.token_ratio.max(1.0)) as u64)
+            .saturating_sub(context.server_cleared_tokens)
     }
 
-    /// One compaction attempt. `false` means it cannot be done at all.
+    /// The model counted the prompt, after what the server cleared from it:
+    /// remember how far the counter was off.
+    fn calibrate(&self, branch: BranchId, usage: &orrery_proto::Usage, cleared: Option<u64>) {
+        let mut contexts = self.contexts.lock();
+        let context = contexts.entry(branch).or_default();
+        if context.last_estimate > 0 && usage.input_tokens > 0 {
+            let whole = usage.input_tokens + cleared.unwrap_or(context.server_cleared_tokens);
+            context.token_ratio = (whole as f64 / context.last_estimate as f64).clamp(1.0, 8.0);
+        }
+    }
+
+    /// One compaction attempt, as the window fills. `false` means it cannot be
+    /// done at all.
     #[allow(clippy::too_many_arguments)]
     async fn compact_once(
         &self,
@@ -1955,10 +2191,10 @@ impl Kernel {
         input: &TurnInput,
         pass: PassId,
         budget: &mut TurnBudget,
-        draft: &ContextDraft,
         window: TokenBudget,
         floor: Seq,
         attempt: u32,
+        must: bool,
         cancel: &TurnCancel,
     ) -> Result<bool, KernelError> {
         // Everything written before this turn began. **Not** the branch's last
@@ -1970,21 +2206,59 @@ impl Kernel {
             // itself, and no amount of summarising the past will help.
             return Ok(false);
         }
+        let rows = self.store.turns(lease.branch()).await?;
+        // Early, there has to be something new to summarise. When the next call
+        // cannot fit, a summary too long to fit is itself worth another go.
+        if !must && !has_turns(&rows, upto) {
+            return Ok(false);
+        }
+        let messages = self.whole_view(lease.branch(), &rows, upto).await?;
         let plan = CompactPlan {
             branch: lease.branch(),
             upto,
-            messages: draft.messages(),
+            messages,
             target: window,
             attempt,
             focus: None,
             instructions: None,
         };
-        self.compact_with(lease, input, pass, budget, plan, cancel)
-            .await
+        let answer = self
+            .compact_with(lease, input, pass, budget, plan, CompactBy::Harness, cancel)
+            .await?;
+        Ok(matches!(answer, CompactAnswer::Done { .. }))
     }
 
-    /// `context.compact` from a tool (decision 0080 §5): the same compactor
-    /// as at overflow, up to what was asked but never into this turn.
+    /// The whole view up to `upto`, nothing dropped to fit, so nothing it covers
+    /// is left unsummarised (decision 0120 §5).
+    async fn whole_view(
+        &self,
+        branch: BranchId,
+        rows: &[orrery_session::TurnRow],
+        upto: Seq,
+    ) -> Result<Vec<Message>, KernelError> {
+        let seen = self
+            .store
+            .materialise(
+                branch,
+                TokenBudget {
+                    max: u64::MAX,
+                    reserve: 0,
+                },
+                &CounterAdapter(self.provider.counter()),
+            )
+            .await?;
+        let rows_of = row_of_each(rows, &seen);
+        Ok(seen
+            .messages
+            .iter()
+            .zip(&rows_of)
+            .take_while(|(_, r)| r.is_none_or(|r| r.seq <= upto))
+            .map(|(m, _)| m.clone())
+            .collect())
+    }
+
+    /// `context.compact`, `/compact` (decisions 0080 §5, 0120 §2): the same
+    /// compactor as at overflow, up to what was asked but never into this turn.
     #[allow(clippy::too_many_arguments)]
     async fn compact_on_request(
         &self,
@@ -1995,44 +2269,51 @@ impl Kernel {
         floor: Seq,
         asked: CompactRequest,
         cancel: &TurnCancel,
-    ) -> Result<bool, KernelError> {
+    ) -> Result<CompactAnswer, KernelError> {
         if !self.compactor.can_compact() {
-            return Ok(false);
+            return Ok(CompactAnswer::Unavailable);
         }
-        let limit = Seq(floor.0.saturating_sub(1));
+        let mut limit = Seq(floor.0.saturating_sub(1));
         let rows = self.store.turns(lease.branch()).await?;
+        // A bare number keeps that many recent turns word for word.
+        if let Some(keep) = asked.keep.filter(|k| *k > 0) {
+            let mark = rows
+                .iter()
+                .filter_map(|r| match &r.kind {
+                    TurnKind::Summary { covers, .. } => Some(covers.1),
+                    _ => None,
+                })
+                .max();
+            let starts: Vec<Seq> = rows
+                .iter()
+                .filter(|r| {
+                    matches!(r.kind, TurnKind::User { .. })
+                        && r.seq <= limit
+                        && mark.is_none_or(|m| r.seq > m)
+                })
+                .map(|r| r.seq)
+                .collect();
+            let Some(start) = starts.iter().rev().nth(keep as usize - 1) else {
+                return Ok(CompactAnswer::Nothing);
+            };
+            limit = Seq(start.0.saturating_sub(1));
+        }
         let upto = asked
             .upto
             .and_then(|id| rows.iter().find(|r| r.id == id))
             .map_or(limit, |r| r.seq.min(limit));
         if upto.0 == 0 {
-            return Ok(false);
+            return Ok(CompactAnswer::Nothing);
         }
+        if !has_turns(&rows, upto) {
+            return Ok(CompactAnswer::Nothing);
+        }
+        let messages = self.whole_view(lease.branch(), &rows, upto).await?;
         let max = self.window();
         let window = TokenBudget {
             max,
             reserve: self.reserve_for(max),
         };
-        // The whole view, unfitted, so nothing it covers is left unsummarised.
-        let seen = self
-            .store
-            .materialise(
-                lease.branch(),
-                TokenBudget {
-                    max: u64::MAX,
-                    reserve: 0,
-                },
-                &CounterAdapter(self.provider.counter()),
-            )
-            .await?;
-        let rows_of = row_of_each(&rows, &seen);
-        let messages = seen
-            .messages
-            .iter()
-            .zip(&rows_of)
-            .take_while(|(_, r)| r.is_none_or(|r| r.seq <= upto))
-            .map(|(m, _)| m.clone())
-            .collect();
         let plan = CompactPlan {
             branch: lease.branch(),
             upto,
@@ -2042,12 +2323,13 @@ impl Kernel {
             focus: asked.focus,
             instructions: asked.instructions,
         };
-        self.compact_with(lease, input, pass, budget, plan, cancel)
+        self.compact_with(lease, input, pass, budget, plan, asked.by, cancel)
             .await
     }
 
-    /// Run `context.compact`'s chain and the compactor over a plan, and write
-    /// the summary. `false` when it did not happen.
+    /// Run `context.compact`'s chain and the compactor over a plan, write the
+    /// summary and what follows it, and leave the top for the next boundary.
+    #[allow(clippy::too_many_arguments)]
     async fn compact_with(
         &self,
         lease: &BranchLease,
@@ -2055,63 +2337,229 @@ impl Kernel {
         pass: PassId,
         budget: &mut TurnBudget,
         plan: CompactPlan,
+        by: CompactBy,
         cancel: &TurnCancel,
-    ) -> Result<bool, KernelError> {
+    ) -> Result<CompactAnswer, KernelError> {
         let attempt = plan.attempt;
+        let branch = lease.branch();
         let (plan, chain) = self.interceptors.run::<ContextCompact>(
             &self.ctx(input, pass, budget),
             &MatchCtx::for_agent(input.scope.agent.clone()),
             plan,
         );
         if chain.is_final() {
-            return Ok(false);
+            return Ok(CompactAnswer::Nothing);
         }
+        let turns = plan
+            .messages
+            .iter()
+            .filter(|m| {
+                m.role == MessageRole::User
+                    && !m
+                        .content
+                        .iter()
+                        .any(|b| matches!(b, ContentBlock::ToolResult { .. }))
+            })
+            .count() as u64;
+        self.say(ContextEvent::Compacting { by, turns });
 
         match self.compactor.compact(&plan, cancel.token()).await {
-            Ok(Compacted { summary, usage }) => {
+            Ok(Compacted {
+                summary,
+                usage,
+                top,
+            }) => {
                 // Charged to the turn that triggered it, like any other model
                 // call (translation #8).
                 budget.charge(&usage);
+                let before = self.view_tokens(branch).await?;
+                // The lists of files and the skills used follow the summary,
+                // as part of it: a message never goes in `system`, since it can
+                // hold text from tool results (decision 0120 §6).
+                let rows = self.store.turns(lease.branch()).await?;
+                let mark = rows
+                    .iter()
+                    .filter_map(|r| match &r.kind {
+                        TurnKind::Summary { covers, .. } => Some(covers.1),
+                        _ => None,
+                    })
+                    .max();
+                let used: Vec<(String, serde_json::Value)> = rows
+                    .iter()
+                    .filter(|r| mark.is_none_or(|m| r.seq > m))
+                    .filter_map(|r| match &r.kind {
+                        TurnKind::Assistant { content, .. } => Some(content),
+                        _ => None,
+                    })
+                    .flatten()
+                    .filter_map(|b| match b {
+                        ContentBlock::ToolUse {
+                            name, input: args, ..
+                        } => Some((self.tool_named(name, &input.scope), args.clone())),
+                        _ => None,
+                    })
+                    .collect();
+                let text = match self.top_default.after_checkpoint(&input.scope.agent, &used) {
+                    Some(after) => format!("{summary}\n\n{after}"),
+                    None => summary.clone(),
+                };
                 self.store
                     .compact(
                         lease,
                         plan.upto,
                         NewTurn::new(TurnKind::Summary {
                             covers: (Seq(1), plan.upto),
-                            text: summary,
+                            text,
                             usage,
                         }),
                     )
                     .await?;
-                Ok(true)
+                let after = self.view_tokens(branch).await?;
+                let said = summary.clone();
+                // A prompt reaches the top only from a person or an extension:
+                // a tool result must not be able to write itself into `system`
+                // by asking the model to compact.
+                let focus = match by {
+                    CompactBy::Person | CompactBy::Extension => plan.instructions.clone(),
+                    CompactBy::Model | CompactBy::Harness => None,
+                };
+                if let Err(e) = self
+                    .store
+                    .record(
+                        input.session,
+                        EntryKind::ContextCheckpoint {
+                            branch,
+                            focus: focus.clone(),
+                            top: top.as_ref().and_then(|t| serde_json::to_value(t).ok()),
+                        },
+                    )
+                    .await
+                {
+                    tracing::warn!(target: "orrery.kernel.context", error = %e, "a checkpoint could not be recorded");
+                }
+                {
+                    let mut contexts = self.contexts.lock();
+                    let context = contexts.entry(branch).or_default();
+                    context.rebuild = Some(Rebuild {
+                        focus,
+                        summary: Some(summary),
+                        top,
+                    });
+                    context.loaded.clear();
+                    context.cleared.clear();
+                    context.cleared_tokens = 0;
+                    context.server_cleared_tokens = 0;
+                    context.server_cleared_results = 0;
+                    context.edited = true;
+                    context.compactions += 1;
+                }
+                self.say(ContextEvent::Compacted {
+                    by,
+                    prompt: plan.instructions.clone(),
+                    turns,
+                    before,
+                    after,
+                    summary: said,
+                });
+                Ok(CompactAnswer::Done {
+                    turns,
+                    before,
+                    after,
+                })
             }
             Err(e) => {
                 tracing::info!(
                     target: "orrery.kernel.context",
                     attempt,
                     error = %e,
-                    "compaction did not happen; the turn stops on tokens"
+                    "compaction did not happen; the history is as it was"
                 );
-                Ok(false)
+                let why = e.to_string();
+                self.contexts
+                    .lock()
+                    .entry(branch)
+                    .or_default()
+                    .compact_failed = Some(pass.turn);
+                self.say(ContextEvent::CompactFailed {
+                    by,
+                    why: why.clone(),
+                });
+                Ok(CompactAnswer::Failed { why })
             }
         }
     }
 
-    /// A draft, as the provider takes it.
-    fn request_from(&self, draft: &ContextDraft) -> ModelRequest {
+    /// A name the model wrote as `ext.name`: an offered name may be the short one.
+    fn tool_named(&self, name: &str, scope: &AgentScope) -> String {
+        match self.registry().resolve(name, scope) {
+            Resolution::Ok { r#ref } => r#ref.to_string(),
+            Resolution::Ambiguous { chose, .. } => chose.to_string(),
+            _ => name.to_owned(),
+        }
+    }
+
+    /// The conversation's tokens on `branch`, nothing dropped.
+    async fn view_tokens(&self, branch: BranchId) -> Result<u64, KernelError> {
+        Ok(self
+            .store
+            .materialise(
+                branch,
+                TokenBudget {
+                    max: u64::MAX,
+                    reserve: 0,
+                },
+                &CounterAdapter(self.provider.counter()),
+            )
+            .await?
+            .tokens_estimated)
+    }
+
+    /// A draft, as the provider takes it, with each context operation carried
+    /// out the way this provider can (decision 0115 §6).
+    fn request_from(
+        &self,
+        draft: &ContextDraft,
+        branch: BranchId,
+        scope: &AgentScope,
+    ) -> ModelRequest {
         let system = draft.system_text();
+        let model = self.model();
+        let ops = self.provider.context_ops(&model);
+        let mut messages = draft.messages();
+        let tail = draft.tail_indices();
+        // A reminder for one turn: marked where the provider can, else text.
+        let one_turn: Vec<usize> = if ops.system_messages && ops.one_turn_reminders {
+            tail.clone().collect()
+        } else {
+            Vec::new()
+        };
+        for i in &one_turn {
+            messages[*i].role = MessageRole::System;
+        }
+        // An instruction in the log: marked text where a provider has no
+        // `system` message.
+        if !ops.system_messages {
+            for message in &mut messages {
+                if message.role == MessageRole::System {
+                    message.role = MessageRole::User;
+                }
+            }
+        }
+        let (tools, deferred) = self.split_found(&draft.tools, scope, ops);
+        let max = self.window();
+        let edited = self.contexts.lock().get(&branch).is_some_and(|c| c.edited);
         ModelRequest {
-            model: self.model(),
+            model,
             system: (!system.is_empty()).then(|| Arc::from(system.as_str())),
-            messages: Arc::from(draft.messages()),
-            tools: Arc::from(draft.tools.clone()),
+            messages: Arc::from(messages),
+            tools: Arc::from(tools),
             // Never more than the room the window keeps for it, nor than the
             // model says it can write.
             max_output_tokens: {
                 let caps = self.provider.capabilities();
                 self.config
                     .max_output_tokens
-                    .min(self.reserve_for(self.window()).max(256))
+                    .min(self.reserve_for(max).max(256))
                     .min(caps.max_output)
             },
             temperature: self.config.temperature,
@@ -2125,7 +2573,54 @@ impl Kernel {
                 .try_with(Clone::clone)
                 .ok()
                 .or_else(|| self.config.effort.clone()),
+            one_turn,
+            deferred_tools: Arc::from(deferred),
+            clear_results: (ops.server_clearing && self.config.clear_at < 1.0).then(|| {
+                ClearResults {
+                    trigger_tokens: (self.config.clear_at * max as f64) as u64,
+                    keep: CLEAR_KEEP as u32,
+                    at_least_tokens: (CLEAR_AT_LEAST * max as f64) as u64,
+                    // What it clears cannot be kept in a file first, so what
+                    // cannot be fetched again stays (decision 0119 §2).
+                    exclude: draft
+                        .tools
+                        .iter()
+                        .filter(|t| {
+                            self.tool_named(&t.name, scope)
+                                .parse::<ToolRef>()
+                                .is_ok_and(|r| crate::output::keep_before_clearing(&r))
+                        })
+                        .map(|t| t.name.clone())
+                        .collect(),
+                }
+            }),
+            prefix_edited: edited,
         }
+    }
+
+    /// `tools` for a provider that loads a found tool by reference: what is
+    /// searchable moves to the deferred list, so `tools` never changes. For
+    /// every other provider a found tool simply is in `tools`, at one cache
+    /// miss (decision 0118 §5).
+    fn split_found(
+        &self,
+        tools: &[orrery_proto::ToolDescriptor],
+        scope: &AgentScope,
+        ops: ContextOps,
+    ) -> (
+        Vec<orrery_proto::ToolDescriptor>,
+        Vec<orrery_proto::ToolDescriptor>,
+    ) {
+        if !ops.tool_references {
+            return (tools.to_vec(), Vec::new());
+        }
+        let deferred = self.registry().searchable(scope);
+        let kept = tools
+            .iter()
+            .filter(|t| !deferred.iter().any(|d| d.name == t.name))
+            .cloned()
+            .collect();
+        (kept, deferred)
     }
 
     /// Write a brief (decision 0026): one model call over `branch`'s
@@ -2180,6 +2675,12 @@ impl Kernel {
                 )
             })?;
         let mut messages = closed_calls_only(seen.messages);
+        // A brief has no prefix to keep: an instruction in the log is plain text.
+        for message in &mut messages {
+            if message.role == MessageRole::System {
+                message.role = MessageRole::User;
+            }
+        }
         messages.push(Message::text(
             MessageRole::User,
             format!("Write the brief for a new agent. Its task:\n\n{task}"),
@@ -2199,6 +2700,10 @@ impl Kernel {
             stop: self.config.stop.clone(),
             cache_breakpoint: None,
             effort: None,
+            one_turn: Vec::new(),
+            deferred_tools: Arc::from(Vec::new()),
+            clear_results: None,
+            prefix_edited: false,
         };
         let pass = PassId {
             turn: TurnId::new(),
@@ -2371,6 +2876,7 @@ impl Kernel {
             usage: Usage::default(),
             stop: None,
             attempts: attempt,
+            cleared: None,
         };
 
         loop {
@@ -2417,6 +2923,9 @@ impl Kernel {
                 ModelEvent::TextDelta { text } => result.text.push_str(&text),
                 ModelEvent::ThinkingDelta { text } => result.thinking.push_str(&text),
                 ModelEvent::Usage { usage } => result.usage += usage,
+                ModelEvent::Cleared { tool_uses, tokens } => {
+                    result.cleared = Some((tool_uses, tokens));
+                }
                 ModelEvent::Done { stop } => {
                     result.stop = Some(stop);
                     break;
@@ -2652,7 +3161,695 @@ impl Kernel {
             turn,
             kind,
             usage: *budget.spent(),
+            detail: None,
         }
+    }
+
+    /// The context did not fit: a stop that says what fills the window.
+    fn unfit(&self, turn: TurnId, detail: String, budget: &TurnBudget) -> TurnOutcome {
+        tracing::info!(target: "orrery.kernel.context", %turn, %detail, "the context does not fit");
+        TurnOutcome::StoppedByBudget {
+            turn,
+            kind: BudgetKind::Tokens,
+            usage: *budget.spent(),
+            detail: Some(detail),
+        }
+    }
+
+    /// What was appended on this branch since the last checkpoint.
+    fn loaded_of(&self, branch: BranchId) -> std::collections::HashSet<String> {
+        self.contexts
+            .lock()
+            .get(&branch)
+            .map(|c| c.loaded.clone())
+            .unwrap_or_default()
+    }
+
+    /// Add notes to the log, each label once per checkpoint.
+    async fn append_notes(&self, lease: &BranchLease, notes: Vec<Note>) -> Result<(), KernelError> {
+        for note in notes {
+            let fresh = self
+                .contexts
+                .lock()
+                .entry(lease.branch())
+                .or_default()
+                .loaded
+                .insert(note.label.clone());
+            if fresh {
+                self.store
+                    .append(
+                        lease,
+                        NewTurn::new(TurnKind::Instruction {
+                            label: note.label,
+                            text: note.text,
+                        }),
+                    )
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Read back what a resumed branch already holds: what was appended since
+    /// its last checkpoint, and which results were cleared.
+    async fn seed_context(
+        &self,
+        session: SessionId,
+        agent: &str,
+        branch: BranchId,
+    ) -> Result<(), KernelError> {
+        let rows = self.store.turns(branch).await?;
+        let mark = rows
+            .iter()
+            .filter_map(|r| match &r.kind {
+                TurnKind::Summary { covers, .. } => Some(covers.1),
+                _ => None,
+            })
+            .max();
+        let compactions = rows
+            .iter()
+            .filter(|r| matches!(r.kind, TurnKind::Summary { .. }))
+            .count() as u64;
+        let loaded = rows
+            .iter()
+            .filter(|r| mark.is_none_or(|m| r.seq > m))
+            .filter_map(|r| match &r.kind {
+                TurnKind::Instruction { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect();
+        if !rows.is_empty() {
+            self.top_default.seeded(agent, &rows, mark);
+        }
+        // A store without the entry log still runs: nothing was cleared, and
+        // no checkpoint is left over from another process.
+        let mut cleared = std::collections::BTreeMap::new();
+        let mut checkpoint = None;
+        for entry in self.store.entries(session, None).await.unwrap_or_default() {
+            match entry.kind {
+                EntryKind::ContextEdit { edits, .. } => {
+                    let edits: Vec<ContextEdit> = serde_json::from_value(edits).unwrap_or_default();
+                    for edit in edits {
+                        if let ContextEdit::Clear { entry, text } = edit {
+                            cleared.insert(entry, text);
+                        }
+                    }
+                }
+                EntryKind::ContextCheckpoint {
+                    branch: on,
+                    focus,
+                    top,
+                } if on == branch => {
+                    cleared.clear();
+                    checkpoint = Some((focus, top));
+                }
+                _ => {}
+            }
+        }
+        let mut contexts = self.contexts.lock();
+        let context = contexts.entry(branch).or_default();
+        context.loaded = loaded;
+        context.cleared = cleared;
+        context.compactions = compactions;
+        // The last checkpoint still holds: its prompt stays in the top until
+        // the next one, and a compactor's own top is what is sent.
+        if let Some((focus, top)) = checkpoint {
+            context.focus.clone_from(&focus);
+            context.rebuild = Some(Rebuild {
+                focus,
+                summary: None,
+                top: top.and_then(|t| serde_json::from_value(t).ok()),
+            });
+        }
+        Ok(())
+    }
+
+    /// Answer the top if this turn boundary calls for it, and record a change.
+    async fn settle_top(
+        &self,
+        lease: &BranchLease,
+        input: &TurnInput,
+        turn: TurnId,
+    ) -> Result<(), KernelError> {
+        let branch = lease.branch();
+        // A branch this process has not seen: read back what it already holds.
+        let first = self
+            .contexts
+            .lock()
+            .get(&branch)
+            .is_none_or(|c| c.top.is_none());
+        if first {
+            self.seed_context(input.session, &input.scope.agent, branch)
+                .await?;
+        }
+        let (stale, rebuild, last, focus) = {
+            let mut contexts = self.contexts.lock();
+            let context = contexts.entry(branch).or_default();
+            let stale = std::mem::take(&mut context.stale);
+            (
+                stale,
+                context.rebuild.take(),
+                context.top.clone(),
+                context.focus.clone(),
+            )
+        };
+        let every_turn = self
+            .top_override
+            .read()
+            .as_ref()
+            .is_some_and(|(b, _)| b.every_turn());
+        let reason = if rebuild.is_some() {
+            TopReason::Checkpoint
+        } else if first {
+            TopReason::Start
+        } else if stale || every_turn {
+            TopReason::Turn
+        } else {
+            return Ok(());
+        };
+        let focus = match &rebuild {
+            Some(rebuild) => rebuild.focus.clone(),
+            None => focus,
+        };
+        let answer = self
+            .answer_top(reason, input, rebuild, last.clone(), focus.clone())
+            .await;
+        let changed = last.as_ref() != Some(&answer);
+        {
+            let mut contexts = self.contexts.lock();
+            let context = contexts.entry(branch).or_default();
+            context.focus = focus;
+            context.top_reason = Some(reason);
+            context.top = Some(answer.clone());
+            // Reasoning bound to the old top no longer holds.
+            context.edited |= changed && last.is_some();
+            context.top_changes += u64::from(changed);
+        }
+        if changed {
+            self.say(ContextEvent::TopChanged {
+                reason,
+                sections: answer.iter().map(|s| s.name.clone()).collect(),
+            });
+            if let Err(e) = self
+                .store
+                .record(
+                    input.session,
+                    EntryKind::ContextTop {
+                        turn,
+                        reason: reason.name().to_owned(),
+                        sections: serde_json::to_value(&answer).unwrap_or_default(),
+                    },
+                )
+                .await
+            {
+                tracing::warn!(target: "orrery.kernel.context", error = %e, "a change of the top could not be recorded");
+            }
+        }
+        Ok(())
+    }
+
+    /// The top for this ask, in the order of decision 0120 §4: a compactor's
+    /// answer, then a builder's, then Orrery's default.
+    async fn answer_top(
+        &self,
+        reason: TopReason,
+        input: &TurnInput,
+        rebuild: Option<Rebuild>,
+        last: Option<Vec<Section>>,
+        focus: Option<String>,
+    ) -> Vec<Section> {
+        let (summary, compactor_top) = match rebuild {
+            Some(rebuild) => (rebuild.summary, rebuild.top),
+            None => (None, None),
+        };
+        let mut sections = vec![Section::new("base", self.config.system_prompt.clone())];
+        if let Some(agent) = &self.config.agent_prompt {
+            sections.push(Section::new("agent", agent.clone()));
+        }
+        if let Some(text) = agent_system_prompt() {
+            sections.push(Section::new("spawned", text));
+        }
+        let skills = self.skills();
+        if !skills.is_empty() {
+            sections.push(Section::new("skills", skills.join("\n\n")));
+        }
+        let mut ask = TopAsk {
+            reason,
+            agent: input.scope.agent.clone(),
+            scope: input.scope.clone(),
+            sections,
+            focus: focus.clone(),
+            summary,
+        };
+        let mut answer = self
+            .top_default
+            .top(&ask)
+            .await
+            .unwrap_or_else(|| ask.sections.clone());
+        if let Some(focus) = focus.filter(|f| !f.trim().is_empty()) {
+            answer.push(Section::new("focus", focus));
+        }
+        if let Some(top) = compactor_top {
+            return top;
+        }
+        let builder = self.top_override.read().clone();
+        let Some((builder, deadline)) = builder else {
+            return answer;
+        };
+        ask.sections = answer.clone();
+        match tokio::time::timeout(deadline, builder.top(&ask)).await {
+            Ok(Some(top)) => top,
+            Ok(None) => answer,
+            Err(_) => {
+                self.say(ContextEvent::TopNoAnswer {
+                    key: "limits.interceptorMs.\"context.top\"".to_owned(),
+                });
+                tracing::warn!(
+                    target: "orrery.kernel.context",
+                    deadline_ms = deadline.as_millis() as u64,
+                    "the context builder did not answer the top in time"
+                );
+                last.unwrap_or(answer)
+            }
+        }
+    }
+
+    /// One tool result, as it enters the log: the model gets part of it when it
+    /// is over the cap, and the whole of it stays in a file (decision 0119 §1).
+    async fn capped(&self, session: SessionId, call: CallId, outcome: Outcome) -> Outcome {
+        let cap = self.output_cap();
+        let tokens = outcome.model_len().div_ceil(4);
+        if tokens <= cap
+            || !matches!(outcome, Outcome::Ok { .. } | Outcome::Truncated { .. })
+            || crate::output::holds_image(&outcome)
+        {
+            return outcome;
+        }
+        let text = crate::output::model_text(&outcome);
+        let path = match &self.config.output_dir {
+            Some(dir) => {
+                crate::output::keep(
+                    &crate::output::output_path(dir, &session.to_string(), call),
+                    &text,
+                )
+                .await
+            }
+            None => None,
+        };
+        self.say(ContextEvent::Capped {
+            call,
+            tokens,
+            cap,
+            path: path.clone(),
+        });
+        let cut = crate::output::cut(&text, tokens, cap, path.as_deref());
+        crate::output::capped(outcome, cut, tokens, cap, path)
+    }
+
+    /// One result's cap in tokens: the smaller of the two keys.
+    fn output_cap(&self) -> u64 {
+        let share = (self.window() as f64 * self.config.output_share) as u64;
+        share.min(self.config.output_max_tokens).max(1)
+    }
+
+    /// Put the cleared results back in place, and clear more when the prompt
+    /// has passed `tools.clearAt` (decision 0119 §2). Answers what is new.
+    #[allow(clippy::too_many_arguments)]
+    async fn clear_old_results(
+        &self,
+        session: SessionId,
+        branch: BranchId,
+        draft: &mut ContextDraft,
+        ids: &[Option<TurnId>],
+        rows: &[orrery_session::TurnRow],
+        floor: Seq,
+        counter: &dyn orrery_provider::TokenCounter,
+        max: u64,
+    ) -> Vec<ContextEdit> {
+        let cleared = self
+            .contexts
+            .lock()
+            .get(&branch)
+            .map(|c| c.cleared.clone())
+            .unwrap_or_default();
+        for (entry, text) in &cleared {
+            crate::shape::clear_result(draft, ids, entry, text);
+        }
+        if self.config.clear_at >= 1.0 {
+            return Vec::new();
+        }
+        let tokens = self.tokens_of(draft, counter, branch);
+        if (tokens as f64) <= self.config.clear_at * max as f64 {
+            return Vec::new();
+        }
+        // In the view, oldest first; the latest few stay, and this turn's.
+        let results: Vec<&orrery_session::TurnRow> = ids
+            .iter()
+            .flatten()
+            .filter_map(|id| rows.iter().find(|r| r.id == *id))
+            .filter(|r| matches!(r.kind, TurnKind::ToolResult { .. }))
+            .collect();
+        let older = results.len().saturating_sub(CLEAR_KEEP);
+        let at_least = (max as f64 * CLEAR_AT_LEAST) as u64;
+        let mut chosen = Vec::new();
+        let mut freed = 0;
+        for row in &results[..older] {
+            if freed >= at_least {
+                break;
+            }
+            if row.seq >= floor || cleared.contains_key(&row.id) {
+                continue;
+            }
+            let TurnKind::ToolResult { outcome, r#ref, .. } = &row.kind else {
+                continue;
+            };
+            // Instructions are never cleared (decision 0119), and a second load
+            // only answers "already loaded".
+            if r#ref.ext.as_str() == orrery_tools::core_tools::SKILL_EXT {
+                continue;
+            }
+            freed += outcome.model_len().div_ceil(4);
+            chosen.push(*row);
+        }
+        if freed < at_least {
+            return Vec::new();
+        }
+        let mut fresh = Vec::new();
+        let mut calls = Vec::new();
+        for row in chosen {
+            let TurnKind::ToolResult {
+                call,
+                r#ref,
+                outcome,
+            } = &row.kind
+            else {
+                continue;
+            };
+            calls.push(*call);
+            let text = crate::output::model_text(outcome);
+            let tool_input = rows.iter().find_map(|r| match &r.kind {
+                TurnKind::Assistant { content, .. } => content.iter().find_map(|b| match b {
+                    ContentBlock::ToolUse { call: c, input, .. } if c == call => Some(input),
+                    _ => None,
+                }),
+                _ => None,
+            });
+            let kept = match &self.config.output_dir {
+                Some(dir) if crate::output::keep_before_clearing(r#ref) => {
+                    crate::output::keep(
+                        &crate::output::output_path(dir, &session.to_string(), *call),
+                        &text,
+                    )
+                    .await
+                }
+                _ => None,
+            };
+            let line = crate::output::cleared_line(r#ref, tool_input, &text, kept.as_deref());
+            crate::shape::clear_result(draft, ids, &row.id, &line);
+            fresh.push(ContextEdit::Clear {
+                entry: row.id,
+                text: line,
+            });
+        }
+        {
+            let mut contexts = self.contexts.lock();
+            let context = contexts.entry(branch).or_default();
+            for edit in &fresh {
+                if let ContextEdit::Clear { entry, text } = edit {
+                    context.cleared.insert(*entry, text.clone());
+                }
+            }
+            context.cleared_tokens = context.cleared_tokens.saturating_add(freed);
+        }
+        self.say(ContextEvent::Cleared {
+            results: fresh.len() as u64,
+            tokens: freed,
+            calls,
+        });
+        fresh
+    }
+
+    /// The provider cleared old results itself: record it, and stop counting
+    /// them against the window.
+    async fn provider_cleared(
+        &self,
+        session: SessionId,
+        branch: BranchId,
+        pass: PassId,
+        results: u64,
+        tokens: u64,
+    ) {
+        {
+            let mut contexts = self.contexts.lock();
+            let context = contexts.entry(branch).or_default();
+            // The server clears anew on each request: this is where it stands
+            // now, and only growth is news.
+            context.server_cleared_tokens = tokens;
+            let shown = context.server_cleared_results;
+            context.server_cleared_results = results;
+            if results <= shown {
+                return;
+            }
+        }
+        // It clears oldest first, among what it was allowed to.
+        let rows = self.store.turns(branch).await.unwrap_or_default();
+        let calls = rows
+            .iter()
+            .filter_map(|r| match &r.kind {
+                TurnKind::ToolResult { call, r#ref, .. }
+                    if !crate::output::keep_before_clearing(r#ref) =>
+                {
+                    Some(*call)
+                }
+                _ => None,
+            })
+            .take(results as usize)
+            .collect();
+        self.say(ContextEvent::Cleared {
+            results,
+            tokens,
+            calls,
+        });
+        if let Err(e) = self
+            .store
+            .record(
+                session,
+                EntryKind::ContextEdit {
+                    turn: pass.turn,
+                    pass: pass.index,
+                    edits: serde_json::json!([{ "op": "cleared-by-provider", "results": results, "tokens": tokens }]),
+                },
+            )
+            .await
+        {
+            tracing::warn!(target: "orrery.kernel.context", error = %e, "a provider's clear could not be recorded");
+        }
+    }
+
+    /// What fills the window on `branch`, by part (decision 0115 §7). Read from
+    /// the session and the last top: nothing is asked of a model or a builder.
+    ///
+    /// # Errors
+    ///
+    /// When the store would not answer.
+    pub async fn context_report(
+        &self,
+        session: SessionId,
+        branch: BranchId,
+        scope: &AgentScope,
+    ) -> Result<ContextReport, KernelError> {
+        // A branch this process has not run: what it holds is in its entries.
+        let unseen = self
+            .contexts
+            .lock()
+            .get(&branch)
+            .is_none_or(|c| c.top.is_none());
+        let mut recorded: Option<(Option<TopReason>, Vec<Section>)> = None;
+        let mut recorded_changes = 0;
+        if unseen {
+            self.seed_context(session, &scope.agent, branch).await?;
+            for entry in self.store.entries(session, None).await.unwrap_or_default() {
+                if let EntryKind::ContextTop {
+                    reason, sections, ..
+                } = entry.kind
+                {
+                    recorded_changes += 1;
+                    let reason = serde_json::from_value(reason.into()).ok();
+                    recorded = serde_json::from_value(sections)
+                        .ok()
+                        .map(|sections| (reason, sections));
+                }
+            }
+        }
+        let counter = self.provider.counter();
+        let max = self.window();
+        let seen = self
+            .store
+            .materialise(
+                branch,
+                TokenBudget {
+                    max: u64::MAX,
+                    reserve: 0,
+                },
+                &CounterAdapter(counter.clone()),
+            )
+            .await?;
+        let mut report = ContextReport {
+            window: max,
+            reserve: self.reserve_for(max),
+            compaction_at: self.config.compaction_at,
+            clear_at: self.config.clear_at,
+            ..ContextReport::default()
+        };
+        let rows = self.store.turns(branch).await?;
+        for (message, row) in seen.messages.iter().zip(row_of_each(&rows, &seen)) {
+            let tokens = counter.count_messages(std::slice::from_ref(message));
+            match row.map(|r| &r.kind) {
+                Some(TurnKind::Instruction { .. }) => report.loaded_tokens += tokens,
+                Some(TurnKind::ToolResult { r#ref, .. }) => {
+                    if matches!(
+                        r#ref.ext.as_str(),
+                        orrery_tools::core_tools::SKILL_EXT | orrery_tools::core_tools::TOOLS_EXT
+                    ) {
+                        report.loaded_tokens += tokens;
+                    } else {
+                        report.tool_results += tokens;
+                    }
+                }
+                _ => report.conversation += tokens,
+            }
+        }
+        // What was loaded since the last checkpoint, by name.
+        let mark = seen.watermark;
+        for row in rows.iter().filter(|r| mark.is_none_or(|m| r.seq > m)) {
+            if let TurnKind::ToolResult {
+                r#ref,
+                outcome: Outcome::Ok {
+                    value: Some(value), ..
+                },
+                ..
+            } = &row.kind
+                && r#ref.ext.as_str() == orrery_tools::core_tools::SKILL_EXT
+                && let Some(skill) = value.get("skill").and_then(serde_json::Value::as_str)
+            {
+                report.loaded.push(format!("skill {skill}"));
+            }
+            if let TurnKind::ToolResult {
+                r#ref,
+                outcome: Outcome::Ok {
+                    value: Some(value), ..
+                },
+                ..
+            } = &row.kind
+                && r#ref.ext.as_str() == orrery_tools::core_tools::TOOLS_EXT
+            {
+                for tool in value
+                    .get("tools")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str))
+                {
+                    report.loaded.push(format!("tool {tool}"));
+                }
+            }
+        }
+        let visible = self.registry().visible(scope);
+        report.tools_declared = visible.len() as u64;
+        report.tools = if visible.is_empty() {
+            0
+        } else {
+            counter.count_text(&serde_json::to_string(&visible).unwrap_or_default())
+        };
+        let contexts = self.contexts.lock();
+        if let Some(context) = contexts.get(&branch) {
+            for section in context.top.iter().flatten() {
+                *report.top.entry(section.name.clone()).or_default() +=
+                    counter.count_text(&section.text);
+            }
+            report.cleared = context.cleared.len() as u64;
+            let freed = context.cleared_tokens + context.server_cleared_tokens;
+            report.cleared_tokens = freed;
+            report.tool_results = report.tool_results.saturating_sub(freed);
+            report.loaded.extend(
+                context
+                    .loaded
+                    .iter()
+                    .filter(|l| !l.starts_with("date:"))
+                    // A person's `/skill:` reads as the model's load does.
+                    .map(|l| {
+                        l.strip_prefix("skill:")
+                            .map_or_else(|| l.clone(), |s| format!("skill {s}"))
+                    }),
+            );
+            report.loaded.sort();
+            report.loaded.dedup();
+            report.top_reason = context.top_reason;
+            report.top_changes = context.top_changes;
+            report.instructions = context
+                .top
+                .iter()
+                .flatten()
+                .find(|s| s.name == "instructions")
+                .map(|s| s.text.clone());
+            report.focus = context.focus.clone();
+            report.compactions = context.compactions;
+        }
+        if let Some((reason, sections)) = &recorded {
+            for section in sections {
+                *report.top.entry(section.name.clone()).or_default() +=
+                    counter.count_text(&section.text);
+            }
+            report.top_reason = *reason;
+            report.top_changes = recorded_changes;
+            report.instructions = sections
+                .iter()
+                .find(|s| s.name == "instructions")
+                .map(|s| s.text.clone());
+        }
+        Ok(report)
+    }
+
+    /// An extension asked to compact: done before the next pass, in this turn or
+    /// the next one (decision 0120 §3).
+    pub fn queue_compaction(&self, asked: CompactRequest) {
+        *self.queued_compact.lock() = Some(asked);
+    }
+
+    /// Compact now, for a person or an extension (decision 0120 §2). The branch
+    /// is the caller's: it holds the lease.
+    ///
+    /// # Errors
+    ///
+    /// When the store would not answer.
+    pub async fn compact_now(
+        &self,
+        lease: &BranchLease,
+        session: SessionId,
+        scope: AgentScope,
+        asked: CompactRequest,
+        cancel: CancellationToken,
+    ) -> Result<CompactAnswer, KernelError> {
+        if !self.compactor.can_compact() {
+            return Ok(CompactAnswer::Unavailable);
+        }
+        let input = TurnInput::new(session, UserInput::text(""), scope);
+        let pass = PassId {
+            turn: TurnId::new(),
+            index: 0,
+        };
+        let mut budget = TurnBudget::new(self.config.budget).priced(self.model(), self.prices());
+        let floor = lease.next_seq();
+        self.compact_on_request(
+            lease,
+            &input,
+            pass,
+            &mut budget,
+            floor,
+            asked,
+            &TurnCancel::new(cancel),
+        )
+        .await
     }
 }
 
@@ -2662,6 +3859,11 @@ struct TurnState {
     passes: u32,
     text: String,
     tool_calls: u32,
+    /// This turn's context sections, as the first pass read them: they stay in
+    /// the prefix for the rest of the turn.
+    tail: Option<Vec<Message>>,
+    /// Where this turn's input is.
+    input_seq: Seq,
 }
 
 /// Why a pass did not produce a result.
@@ -2688,6 +3890,7 @@ fn empty_pass(pass: PassId, attempts: u32) -> PassResult {
         usage: Usage::default(),
         stop: None,
         attempts,
+        cleared: None,
     }
 }
 
@@ -2721,6 +3924,89 @@ fn unresolved(name: &str) -> ToolRef {
         ext: ExtId::new("unresolved").expect("`unresolved` is a valid ext id"),
         name: name.to_owned(),
     })
+}
+
+/// The top, as one string.
+fn top_text(top: &[Section]) -> String {
+    top.iter()
+        .map(|s| s.text.as_str())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// What these tools' definitions take of the window.
+fn schema_tokens(
+    tools: &[orrery_proto::ToolDescriptor],
+    counter: &dyn orrery_provider::TokenCounter,
+) -> u64 {
+    if tools.is_empty() {
+        0
+    } else {
+        counter.count_text(&serde_json::to_string(tools).unwrap_or_default())
+    }
+}
+
+/// Whether anything up to `upto` is not already in a summary.
+fn has_turns(rows: &[orrery_session::TurnRow], upto: Seq) -> bool {
+    let mark = rows
+        .iter()
+        .filter_map(|r| match &r.kind {
+            TurnKind::Summary { covers, .. } => Some(covers.1),
+            _ => None,
+        })
+        .max();
+    rows.iter().any(|r| {
+        r.seq <= upto
+            && mark.is_none_or(|m| r.seq > m)
+            && !matches!(r.kind, TurnKind::Summary { .. })
+    })
+}
+
+/// The entry beside each of a draft's messages, for what a remote stage names.
+fn ids_beside(draft: &ContextDraft, mut history: Vec<Option<TurnId>>) -> Vec<Option<TurnId>> {
+    history.resize(draft.history.len(), None);
+    let mut out = vec![None; draft.recalled.len()];
+    match draft.tail_at.filter(|at| *at <= draft.history.len()) {
+        Some(at) => {
+            out.extend_from_slice(&history[..at]);
+            out.extend(std::iter::repeat_n(None, draft.tail.len()));
+            out.extend_from_slice(&history[at..]);
+            out.push(None);
+        }
+        None => {
+            out.extend(history);
+            out.push(None);
+            out.extend(std::iter::repeat_n(None, draft.tail.len()));
+        }
+    }
+    out
+}
+
+/// What fills the window, in words: the stop message's first half (decision
+/// 0119, "The stop message").
+fn what_fills(
+    draft: &ContextDraft,
+    counter: &dyn orrery_provider::TokenCounter,
+    window: TokenBudget,
+    tokens: u64,
+    model: &str,
+) -> String {
+    let top = counter.count_text(&draft.system_text());
+    let tools = schema_tokens(&draft.tools, counter);
+    let messages = draft.messages();
+    let log = counter.count_messages(&messages);
+    let biggest = messages
+        .iter()
+        .map(|m| counter.count_messages(std::slice::from_ref(m)))
+        .max()
+        .unwrap_or(0);
+    format!(
+        "`{model}` holds {} tokens, {} of them kept for the answer, and this needs {tokens}: \
+         instructions and skills {top}, tool definitions {tools}, the conversation {log} \
+         (its largest message {biggest})",
+        window.max, window.reserve
+    )
 }
 
 /// The store counts messages; the provider counts tokens. One adapter, because

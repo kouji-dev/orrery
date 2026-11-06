@@ -18,7 +18,7 @@ use crate::registry::Registry;
 pub struct Selection {
     /// Declared to the model.
     pub declared: Vec<String>,
-    /// Not declared; callable once `tools.search` found it this turn.
+    /// Not declared; callable once `tools.search` found it.
     pub searchable: Vec<String>,
 }
 
@@ -31,6 +31,14 @@ pub struct Selection {
 pub trait ToolSelector: Send + Sync {
     /// Split `visible` for this scope's model.
     async fn select(&self, scope: &AgentScope, visible: &[ToolDescriptor]) -> Selection;
+
+    /// The same, with the tool each descriptor names: what a selector that
+    /// decides by group needs, since an offered name may be the short one.
+    async fn select_offered(&self, scope: &AgentScope, visible: &[Offered]) -> Selection {
+        let descriptors: Vec<ToolDescriptor> =
+            visible.iter().map(|o| o.descriptor.clone()).collect();
+        self.select(scope, &descriptors).await
+    }
 }
 
 /// The core default: declare every visible tool.
@@ -82,16 +90,18 @@ impl Registry {
     /// offered this turn. Order is the visible set's, whatever order the
     /// selector answered in, so the prefix stays byte-stable.
     pub async fn offer(&self, scope: &AgentScope, selector: &dyn ToolSelector) -> Offer {
-        let visible = self.visible_refs(scope);
-        let descriptors: Vec<ToolDescriptor> = visible.iter().map(|(_, d)| d.clone()).collect();
-        let selection = selector.select(scope, &descriptors).await;
+        let visible: Vec<Offered> = self
+            .visible_refs(scope)
+            .into_iter()
+            .map(|(r#ref, descriptor)| Offered { r#ref, descriptor })
+            .collect();
+        let selection = selector.select_offered(scope, &visible).await;
         let named = |names: &[String], r: &ToolRef, d: &ToolDescriptor| {
             names.iter().any(|n| *n == d.name || *n == r.to_string())
         };
 
         let mut offer = Offer::default();
-        for (r#ref, descriptor) in visible {
-            let item = Offered { r#ref, descriptor };
+        for item in visible {
             if named(&selection.declared, &item.r#ref, &item.descriptor) {
                 offer.declared.push(item);
             } else if named(&selection.searchable, &item.r#ref, &item.descriptor) {

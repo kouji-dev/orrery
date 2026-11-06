@@ -88,6 +88,16 @@ pub enum TurnKind {
         /// What the model sees.
         text: String,
     },
+    /// An instruction added to the log rather than to the top (decisions 0115
+    /// §3, 0116 §3): a folder's file, today's date. Rendered as a `system`
+    /// message; a provider that cannot take one gets marked text.
+    Instruction {
+        /// What it is, for a person and for "once per checkpoint": a path, or
+        /// `date:2026-11-06`.
+        label: String,
+        /// What the model sees.
+        text: String,
+    },
 }
 
 /// What an absent `by` on a [`TurnKind::User`] means.
@@ -108,6 +118,7 @@ impl TurnKind {
             TurnKind::Summary { .. } => "summary",
             TurnKind::Recalled { .. } => "recalled",
             TurnKind::ExtMessage { .. } => "ext-message",
+            TurnKind::Instruction { .. } => "instruction",
         }
     }
 

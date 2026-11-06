@@ -97,6 +97,8 @@ pub struct EventMapper {
     memory: Option<Arc<ReasoningMemory>>,
     /// Wire tool name → the harness's own (`builtin_read` → `builtin.read`).
     tool_names: HashMap<String, String>,
+    /// What this response already reported.
+    reported: Usage,
 }
 
 impl EventMapper {
@@ -166,7 +168,9 @@ impl EventMapper {
                 let id = v["message"]["id"].as_str().unwrap_or_default().to_owned();
                 let mut out = vec![ModelEvent::Started { id }];
                 if let Some(u) = Self::usage(&v["message"]["usage"])? {
-                    out.push(ModelEvent::Usage { usage: u });
+                    out.push(ModelEvent::Usage {
+                        usage: self.fresh(u),
+                    });
                 }
                 Ok(out)
             }
@@ -286,7 +290,21 @@ impl EventMapper {
                 let v = json(ev)?;
                 let mut out = Vec::new();
                 if let Some(u) = Self::usage(&v["usage"])? {
-                    out.push(ModelEvent::Usage { usage: u });
+                    out.push(ModelEvent::Usage {
+                        usage: self.fresh(u),
+                    });
+                }
+                // What the server cleared itself (decision 0119 §3).
+                let applied = v["context_management"]["applied_edits"].as_array();
+                let (tool_uses, tokens) =
+                    applied.into_iter().flatten().fold((0, 0), |(n, t), e| {
+                        (
+                            n + e["cleared_tool_uses"].as_u64().unwrap_or(0),
+                            t + e["cleared_input_tokens"].as_u64().unwrap_or(0),
+                        )
+                    });
+                if tool_uses > 0 || tokens > 0 {
+                    out.push(ModelEvent::Cleared { tool_uses, tokens });
                 }
                 if let Some(raw) = v["delta"]["stop_reason"].as_str() {
                     out.push(ModelEvent::Done {
@@ -317,6 +335,26 @@ impl EventMapper {
         v["index"].as_u64().ok_or_else(|| {
             ProviderError::BadRequest("content block frame has no `index`".to_owned())
         })
+    }
+
+    /// The API's usage is a running total for the response, and `message_delta`
+    /// can repeat what `message_start` said: only what is new is passed on, as
+    /// the kernel adds them up.
+    fn fresh(&mut self, total: Usage) -> Usage {
+        let new = Usage {
+            input_tokens: total
+                .input_tokens
+                .saturating_sub(self.reported.input_tokens),
+            output_tokens: total
+                .output_tokens
+                .saturating_sub(self.reported.output_tokens),
+            cache_hits: total.cache_hits.saturating_sub(self.reported.cache_hits),
+            micro_usd: total.micro_usd,
+        };
+        self.reported.input_tokens = self.reported.input_tokens.max(total.input_tokens);
+        self.reported.output_tokens = self.reported.output_tokens.max(total.output_tokens);
+        self.reported.cache_hits = self.reported.cache_hits.max(total.cache_hits);
+        new
     }
 
     fn usage(v: &serde_json::Value) -> Result<Option<Usage>, ProviderError> {

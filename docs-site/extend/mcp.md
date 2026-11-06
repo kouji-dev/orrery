@@ -56,7 +56,8 @@ args = ["stdio"]
 deferred = true
 ```
 
-- `deferred = true` makes the server's tools **searchable** rather than declared: the model finds them with `tools.search` instead of reading every description in every prompt.
+- With nothing set, a server is declared until its tools pass `tools.deferAt` of the window, 10% by default, and is then found by search ([Which tools the model sees](tool-offer.md)).
+- `deferred = true` makes the server's tools always **searchable**: the model finds them with `tools.search` instead of reading every description in every prompt. `deferred = false` keeps them declared whatever they cost.
 - Its tools are still behind the same policy check. A server's tool list is kept on disk, keyed by how the server is declared, so a deferred or lazy server is not started just to list its tools. Changing its `command`, `args`, `url` or `headers` asks again.
 
 ## Prompts and resources

@@ -23,7 +23,7 @@
 //! Implementation plan: `harness/docs/plans/13-skills-mcp.md`, rendered by
 //! `harness/docs/plans/17-cli.md` task 11.
 
-use orrery_skills::discover::{LayerRoot, Settings};
+use orrery_skills::discover::Settings;
 use orrery_skills::{SkillRef, SkillSettings};
 
 use crate::args::{Cli, SkillsCommand};
@@ -242,17 +242,7 @@ fn discover(cli: &Cli) -> orrery_skills::discover::Found {
 pub(crate) fn discover_in(
     resolved: &orrery_config::ResolvedConfig,
 ) -> orrery_skills::discover::Found {
-    let roots: Vec<LayerRoot> = resolved
-        .layers
-        .iter()
-        .filter_map(|l| {
-            l.path.parent().map(|dir| LayerRoot {
-                layer: l.layer,
-                dir: dir.to_path_buf(),
-            })
-        })
-        .collect();
-    orrery_skills::discover(&roots, &settings(resolved))
+    orrery_skills::discover::from_manifest(&resolved.manifest, &settings(resolved))
 }
 
 /// What configuration says about each skill, by name.

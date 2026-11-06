@@ -162,15 +162,31 @@ export function toolName(name: string): string {
   return name.startsWith("builtin.") ? name.slice("builtin.".length) : name;
 }
 
+/** A tool's word on its line: core's `skill.load` is `Skill` and `tools.search` is `Search` (board H2-Agent-13); anything else, its short name. */
+export function toolLabel(name: string): string {
+  return name === "skill.load" ? "Skill" : name === "tools.search" ? "Search" : toolName(name);
+}
+
 /**
  * A call's main argument, for its one line (decision 0024): `bash` → the
  * command, `read` / `write` / `edit` → the path, `glob` / `grep` → the
- * pattern, anything else → its first string argument. First line only.
+ * pattern, a skill's load → its name, a search → its query, anything else →
+ * its first string argument. First line only.
  */
 export function mainArg(name: string, raw: string): string {
   const short = toolName(name);
   const key =
-    short === "bash" ? "command" : short === "read" || short === "write" || short === "edit" ? "path" : short === "glob" || short === "grep" ? "pattern" : null;
+    short === "bash"
+      ? "command"
+      : short === "read" || short === "write" || short === "edit"
+        ? "path"
+        : short === "glob" || short === "grep"
+          ? "pattern"
+          : short === "skill.load"
+            ? "name"
+            : short === "tools.search"
+              ? "query"
+              : null;
   if (key !== null) {
     try {
       const v = JSON.parse(raw.trim()) as unknown;
@@ -191,8 +207,12 @@ function linesOf(its: Item[]): Line[] {
   return o;
 }
 
-/** A tool call: its head row, then its result under `⎿`. */
-export function toolCall(name: string, status: Status | null | undefined, children: Surface[], local: Local, w: number, m: boolean): Line[] {
+/**
+ * A tool call: its head row, then its result under `⎿`. A note says what
+ * happened to the context, folded or not; it takes the `⎿` when nothing else
+ * has, but a cut sits under the preview it speaks of.
+ */
+export function toolCall(name: string, status: Status | null | undefined, children: Surface[], local: Local, w: number, m: boolean, note?: SurfaceView["note"]): Line[] {
   const first = children[0]?.kind;
   const raw = first?.t === "text" ? first.value : "";
   const args = mainArg(name, raw);
@@ -204,7 +224,8 @@ export function toolCall(name: string, status: Status | null | undefined, childr
         : status === "cancelled"
           ? "deny"
           : "ok";
-  const o = blocks([{ b: "tool", name: toolName(name), args, st, dur: local.dur ?? null, sel: false }], w, m);
+  const o = blocks([{ b: "tool", name: toolLabel(name), args, st, dur: local.dur ?? null, sel: false }], w, m);
+  const head = o.length;
   const c = st === "err" ? "er" : "d";
   const open = local.expanded === true;
   if (open && raw.trim() !== "") for (const l of raw.trim().split(/\r?\n/)) o.push(...para([sp(4)], l, w, "dd", null));
@@ -230,6 +251,10 @@ export function toolCall(name: string, status: Status | null | undefined, childr
       });
     }
   });
+  if (note != null) {
+    const elbow = o.length === head && note.kind !== "cut";
+    o.push([t(elbow ? "  ⎿ " : "    ", "dd"), t(tr(w >= 64 ? note.text : note.short, Math.max(w - 4, 0)), "d")]);
+  }
   return o;
 }
 
@@ -612,7 +637,7 @@ export function turn(tv: TurnView, o: TurnOpts, w: number, m: boolean): Line[] {
     const k = s.kind;
     if (k.t === "stack" && k.title != null && isToolCall(k.children)) {
       tools += 1;
-      out.push(...marked(toolCall(k.title, s.status, k.children ?? [], local, w, m), s.id));
+      out.push(...marked(toolCall(k.title, s.status, k.children ?? [], local, w, m, s.note), s.id));
     } else if (k.t === "custom" && k.kind === AGENT_RESULT_KIND) {
       out.push(...marked(surfaceLines({ id: null, status: s.status, kind: k }, local, w, m), s.id));
     } else {
@@ -639,6 +664,42 @@ export function turn(tv: TurnView, o: TurnOpts, w: number, m: boolean): Line[] {
   }
   if (o.selected) out.push(keys("c copy|r retry|e edit|f fork|esc", w, 2));
   return out;
+}
+
+/** Whether a node's props are a finished compaction marker: `ctrl+o` opens it. */
+export function isMarker(el: string, props: unknown): boolean {
+  if (el !== "compact") return false;
+  const state = (props as { state?: unknown } | null | undefined)?.state;
+  return state == null || state === "done";
+}
+
+/**
+ * The newest marker in the thread, when no turn has started since it: what
+ * `ctrl+o` opens before a tool call. The ids sort by time: a marker's is
+ * `compact-<uuid v7>`, and a turn's is a uuid v7.
+ */
+export function newestMarker(doc: UiDoc, turns: TurnView[]): string | null {
+  const thread = Object.values(doc.nodes).find((n) => n.type === "thread");
+  const id = [...(thread?.children ?? [])].reverse().find((c) => {
+    const n = doc.nodes[c];
+    return n?.type === "element" && isMarker(n.el, n.props);
+  });
+  if (id === undefined) return null;
+  const at = id.startsWith("compact-") ? id.slice("compact-".length) : id;
+  return turns.every((x) => x.id < at) ? id : null;
+}
+
+/** A node in the thread, with its fold: a finished marker shows its summary while open, and its first row carries the fold mark a click finds. */
+export function notice(doc: UiDoc, id: string, cursor: string | null | undefined, open: boolean, w: number, m: boolean): Line[] {
+  const n = doc.nodes[id];
+  if (n?.type === "element" && isMarker(n.el, n.props)) {
+    try {
+      return marked(linesOf(render(n.el, { ...(n.props as object), open }, w, m)), id);
+    } catch {
+      // Props it cannot read: drawn as any other node, which says so.
+    }
+  }
+  return node(doc, id, cursor, w, m);
 }
 
 function arrLen(props: Record<string, unknown>, k: string): number | null {

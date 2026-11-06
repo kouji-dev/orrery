@@ -1,4 +1,5 @@
-//! Core's own tools: `tools.search` (decision 0082 §3), `memory.save`,
+//! Core's own tools: `tools.search` (decisions 0082 §3, 0118), `skill.load`
+//! (decision 0117), `memory.save`,
 //! `memory.search`, `memory.forget` and `context.compact` (decision 0080),
 //! `ui.show` and `ui.hide` (decision 0088: searchable, never declared; the
 //! harness puts [`UI_EXT`] behind the search).
@@ -37,8 +38,10 @@ use crate::error::ToolError;
 use crate::offer::Offer;
 use crate::registry::{OfferFilter, Registry, ToolSpec};
 
-/// How many results one `tools.search` returns at most.
-const SEARCH_LIMIT: usize = 10;
+/// How many results one `tools.search` returns when it does not say.
+const SEARCH_LIMIT: usize = 5;
+/// How many one may ask for.
+const SEARCH_MOST: usize = 20;
 
 /// The extension id core's tool search is registered under.
 pub const TOOLS_EXT: &str = "tools";
@@ -49,6 +52,9 @@ pub const CONTEXT_EXT: &str = "context";
 
 /// The extension id `ui.show` and `ui.hide` are registered under.
 pub const UI_EXT: &str = "ui";
+
+/// The extension id `skill.load` is registered under.
+pub const SKILL_EXT: &str = "skill";
 
 /// `tools.search`.
 #[must_use]
@@ -107,6 +113,29 @@ pub struct CompactRequest {
     pub instructions: Option<String>,
 }
 
+/// What `skill.load` answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoadedSkill {
+    /// Its name.
+    pub name: String,
+    /// Its body, or `None` when it is already loaded.
+    pub body: Option<String>,
+    /// Its folder: `references/` and `scripts/` are under it.
+    pub folder: String,
+}
+
+/// `skill.load`, answered by the skills in force (decision 0117 §4).
+pub trait SkillTools: Send + Sync {
+    /// Whether `agent` has a skill to load: otherwise the tool is not offered.
+    fn any(&self, agent: &str) -> bool;
+    /// Load `name` for `agent`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, worded for the model.
+    fn load(&self, agent: &str, name: &str) -> Result<LoadedSkill, String>;
+}
+
 /// `context.compact`, answered by the compactor the kernel uses at overflow.
 #[async_trait]
 pub trait CompactTool: Send + Sync {
@@ -161,11 +190,14 @@ pub trait UiTools: Send + Sync {
     fn hide(&self, ctx: &CallCtx, id: String) -> Result<(), String>;
 }
 
-/// What one agent's turn offered behind the search, and what it found.
+/// What one agent's offer put behind the search, and what it found. Found
+/// stays until a checkpoint (decision 0118 §4).
 #[derive(Debug, Default)]
 struct Turn {
     searchable: Vec<(ToolRef, ToolDescriptor)>,
     found: HashSet<ToolRef>,
+    /// Found and used before the last checkpoint: declared from then on.
+    kept: HashSet<ToolRef>,
 }
 
 /// Core's tools for one session: their bindings and the search's turn state.
@@ -174,6 +206,7 @@ pub struct CoreTools {
     memory: RwLock<Option<Arc<dyn MemoryTools>>>,
     compact: RwLock<Option<Arc<dyn CompactTool>>>,
     ui: RwLock<Option<Arc<dyn UiTools>>>,
+    skills: RwLock<Option<Arc<dyn SkillTools>>>,
     /// Per agent: a sub-agent's turn is not its parent's.
     turns: Mutex<IndexMap<String, Turn>>,
 }
@@ -208,11 +241,26 @@ impl CoreTools {
             (
                 ext(TOOLS_EXT),
                 ToolSpec::new("search")
-                    .described("Find tools that are available but not declared. Answers names and descriptions; call a found tool in this same turn.")
+                    .described("Find tools that are available but not loaded. Answers each one's name, description and input schema; what it finds stays callable from your next step on.")
                     .with_schema(json!({
                         "type": "object",
-                        "properties": { "query": { "type": "string", "minLength": 1, "description": "Words describing what the tool should do." } },
+                        "properties": {
+                            "query": { "type": "string", "minLength": 1, "description": "Words describing what the tool should do." },
+                            "limit": { "type": "integer", "minimum": 1, "maximum": SEARCH_MOST, "description": "How many to answer; 5 by default." }
+                        },
                         "required": ["query"],
+                        "additionalProperties": false
+                    }))
+                    .atomic(true),
+            ),
+            (
+                ext(SKILL_EXT),
+                ToolSpec::new("load")
+                    .described("Load a skill listed in your instructions. Answers its text and its folder, and it stays loaded.")
+                    .with_schema(json!({
+                        "type": "object",
+                        "properties": { "name": { "type": "string", "minLength": 1, "description": "The skill's name, as the list gives it." } },
+                        "required": ["name"],
                         "additionalProperties": false
                     }))
                     .atomic(true),
@@ -308,6 +356,11 @@ impl CoreTools {
         *self.compact.write() = compact;
     }
 
+    /// Bind `skill.load`, or unbind with `None`.
+    pub fn bind_skills(&self, skills: Option<Arc<dyn SkillTools>>) {
+        *self.skills.write() = skills;
+    }
+
     /// Bind `ui.show` and `ui.hide`, or unbind with `None`.
     pub fn bind_ui(&self, ui: Option<Arc<dyn UiTools>>) {
         *self.ui.write() = ui;
@@ -347,46 +400,138 @@ impl CoreTools {
         })
     }
 
-    /// Start `agent`'s turn: what its offer put behind the search, and
-    /// nothing found yet.
+    /// Take `agent`'s offer: what it puts behind the search. What was found
+    /// and is still searchable stays found.
     pub fn begin_turn(&self, agent: &str, offer: &Offer) {
-        let turn = Turn {
-            searchable: offer
+        let mut turns = self.turns.lock();
+        let (found, kept) = turns
+            .shift_remove(agent)
+            .map_or_else(Default::default, |t| (t.found, t.kept));
+        let searchable: Vec<(ToolRef, ToolDescriptor)> = offer
+            .searchable
+            .iter()
+            .map(|o| (o.r#ref.clone(), o.descriptor.clone()))
+            .collect();
+        let found = found
+            .into_iter()
+            .filter(|f| searchable.iter().any(|(r, _)| r == f))
+            .collect();
+        turns.insert(
+            agent.to_owned(),
+            Turn {
+                searchable,
+                found,
+                kept,
+            },
+        );
+    }
+
+    /// A checkpoint: what `agent` found and used stays declared from now on,
+    /// and the rest needs a new search (decision 0118 §4).
+    pub fn checkpoint(&self, agent: &str, used: &HashSet<String>) {
+        let mut turns = self.turns.lock();
+        let Some(turn) = turns.get_mut(agent) else {
+            return;
+        };
+        let mut kept: HashSet<ToolRef> = turn.found.drain().collect();
+        kept.extend(turn.kept.drain());
+        kept.retain(|f| used.contains(&f.to_string()));
+        turn.kept = kept;
+    }
+
+    /// What stays declared after the last checkpoint.
+    #[must_use]
+    pub fn kept(&self, agent: &str) -> HashSet<ToolRef> {
+        self.turns
+            .lock()
+            .get(agent)
+            .map(|t| t.kept.clone())
+            .unwrap_or_default()
+    }
+
+    /// Whether `agent` found `tool`.
+    #[must_use]
+    pub fn is_found(&self, agent: &str, tool: &ToolRef) -> bool {
+        self.turns
+            .lock()
+            .get(agent)
+            .is_some_and(|t| t.found.contains(tool) || t.kept.contains(tool))
+    }
+
+    /// What `agent` can find by search, found or not.
+    #[must_use]
+    pub fn searchable(&self, agent: &str) -> Vec<ToolDescriptor> {
+        self.turns
+            .lock()
+            .get(agent)
+            .map(|t| t.searchable.iter().map(|(_, d)| d.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// What `agent` can find by search, by tool.
+    #[must_use]
+    pub fn searchable_refs(&self, agent: &str) -> Vec<ToolRef> {
+        self.turns
+            .lock()
+            .get(agent)
+            .map(|t| t.searchable.iter().map(|(r, _)| r.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Mark what a resumed branch already found, by the names in its searches'
+    /// answers.
+    pub fn seed_found(&self, agent: &str, names: &[String]) {
+        let mut turns = self.turns.lock();
+        let turn = turns.entry(agent.to_owned()).or_default();
+        for name in names {
+            let by_name = turn
                 .searchable
                 .iter()
-                .map(|o| (o.r#ref.clone(), o.descriptor.clone()))
-                .collect(),
-            found: HashSet::new(),
-        };
-        self.turns.lock().insert(agent.to_owned(), turn);
+                .find(|(_, d)| d.name == *name)
+                .map(|(r, _)| r.clone());
+            if let Some(tool) = by_name.or_else(|| name.parse::<ToolRef>().ok()) {
+                turn.found.insert(tool);
+            }
+        }
+    }
+
+    /// What a resumed branch kept across its last checkpoint.
+    pub fn seed_kept(&self, agent: &str, names: &[String]) {
+        let mut turns = self.turns.lock();
+        let turn = turns.entry(agent.to_owned()).or_default();
+        turn.kept
+            .extend(names.iter().filter_map(|n| n.parse::<ToolRef>().ok()));
     }
 
     /// Whether `agent` may call `tool` now.
     ///
     /// # Errors
     ///
-    /// The tool is only searchable this turn and no `tools.search` in this
-    /// turn found it. The message is the model's: what to do instead.
+    /// The tool is searchable and no `tools.search` found it. The message is
+    /// the model's: what to do instead.
     pub fn check(&self, agent: &str, tool: &ToolRef) -> Result<(), String> {
         let turns = self.turns.lock();
         let Some(turn) = turns.get(agent) else {
             return Ok(());
         };
-        if turn.found.contains(tool) || !turn.searchable.iter().any(|(r, _)| r == tool) {
+        if turn.found.contains(tool)
+            || turn.kept.contains(tool)
+            || !turn.searchable.iter().any(|(r, _)| r == tool)
+        {
             return Ok(());
         }
         Err(format!(
-            "`{tool}` is not declared this turn. Call `tools.search` with what you need; \
-             once it lists `{tool}`, call it in the same turn."
+            "`{tool}` is not loaded. Call `tools.search` with what you need; \
+             once it lists `{tool}`, call it from your next step on."
         ))
     }
 
     /// Search `agent`'s searchable set, and record what was found.
     ///
-    /// Each query word scores 2 in a name and 1 in a description, case
-    /// ignored; the best [`SEARCH_LIMIT`] come back, ties in offer order.
+    /// Each query word scores 2 in a name and 1 in a description or an argument
+    /// name, case ignored; the best `limit` come back, ties in offer order.
     #[must_use]
-    pub fn search(&self, agent: &str, query: &str) -> Vec<(String, String)> {
+    pub fn search(&self, agent: &str, query: &str, limit: usize) -> Vec<ToolDescriptor> {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         let mut turns = self.turns.lock();
         let Some(turn) = turns.get_mut(agent) else {
@@ -398,34 +543,90 @@ impl CoreTools {
             .map(|item| {
                 let name = format!("{} {}", item.0, item.1.name).to_lowercase();
                 let desc = item.1.description.to_lowercase();
+                let args = item
+                    .1
+                    .input_schema
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .map(|p| {
+                        p.keys()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .to_lowercase()
+                    })
+                    .unwrap_or_default();
                 let score = words
                     .iter()
-                    .map(|w| 2 * usize::from(name.contains(w)) + usize::from(desc.contains(w)))
+                    .map(|w| {
+                        2 * usize::from(name.contains(w))
+                            + usize::from(desc.contains(w))
+                            + usize::from(args.contains(w))
+                    })
                     .sum();
                 (score, item)
             })
             .filter(|(score, _)| *score > 0)
             .collect();
         scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-        scored.truncate(SEARCH_LIMIT);
-        let hits: Vec<(ToolRef, String, String)> = scored
+        scored.truncate(limit.clamp(1, SEARCH_MOST));
+        let hits: Vec<(ToolRef, ToolDescriptor)> = scored
             .into_iter()
-            .map(|(_, (r, d))| (r.clone(), d.name.clone(), d.description.clone()))
+            .map(|(_, (r, d))| (r.clone(), d.clone()))
             .collect();
-        turn.found.extend(hits.iter().map(|(r, _, _)| r.clone()));
-        hits.into_iter().map(|(_, n, d)| (n, d)).collect()
+        turn.found.extend(hits.iter().map(|(r, _)| r.clone()));
+        hits.into_iter().map(|(_, d)| d).collect()
     }
 
     async fn call(&self, r#ref: &ToolRef, input: Value, ctx: &CallCtx) -> Option<Outcome> {
         let str_of = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_owned);
         let outcome = match (r#ref.ext.as_str(), r#ref.name.as_str()) {
             (TOOLS_EXT, "search") => {
-                let hits = self.search(&ctx.scope.agent, &str_of("query").unwrap_or_default());
+                let limit = input
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map_or(SEARCH_LIMIT, |n| n as usize);
+                let query = str_of("query").unwrap_or_default();
+                let hits = self.search(&ctx.scope.agent, &query, limit);
                 let tools: Vec<Value> = hits
                     .into_iter()
-                    .map(|(name, description)| json!({ "name": name, "description": description }))
+                    .map(|d| {
+                        json!({
+                            "name": d.name,
+                            "description": d.description,
+                            "input_schema": d.input_schema,
+                        })
+                    })
                     .collect();
-                ok(json!({ "tools": tools }))
+                if tools.is_empty() {
+                    ok(json!({
+                        "tools": [],
+                        "note": format!("Nothing matched `{query}`. Try other words, or carry on without it."),
+                    }))
+                } else {
+                    ok(json!({ "tools": tools }))
+                }
+            }
+            (SKILL_EXT, "load") => {
+                let skills = self.skills.read().clone();
+                let Some(skills) = skills else {
+                    return Some(failed("unbound", "no skills are in force"));
+                };
+                match skills.load(&ctx.scope.agent, &str_of("name").unwrap_or_default()) {
+                    Ok(loaded) => match loaded.body {
+                        Some(body) => ok(json!({
+                            "skill": loaded.name,
+                            "folder": loaded.folder,
+                            "text": body,
+                        })),
+                        None => ok(json!({
+                            "skill": loaded.name,
+                            "folder": loaded.folder,
+                            "note": "Already loaded: it is earlier in this conversation.",
+                        })),
+                    },
+                    Err(why) => failed("skill", why),
+                }
             }
             (MEMORY_EXT, name) => {
                 let memory = self.memory.read().clone();
@@ -509,6 +710,11 @@ impl OfferFilter for CoreTools {
         match r#ref.ext.as_str() {
             // Declared by `Registry::offer`, and only when something is searchable.
             TOOLS_EXT => r#ref.name != "search",
+            SKILL_EXT => self
+                .skills
+                .read()
+                .as_ref()
+                .is_some_and(|s| s.any(&_scope.agent)),
             MEMORY_EXT => self.memory.read().is_some(),
             CONTEXT_EXT if r#ref.name == "compact" => self.compact.read().is_some(),
             UI_EXT => self.ui.read().is_some(),
@@ -532,7 +738,7 @@ impl ToolHost for WithCoreTools {
     ) -> Result<Outcome, ToolError> {
         let core = matches!(
             r#ref.ext.as_str(),
-            TOOLS_EXT | MEMORY_EXT | CONTEXT_EXT | UI_EXT
+            TOOLS_EXT | MEMORY_EXT | CONTEXT_EXT | UI_EXT | SKILL_EXT
         );
         if core {
             if let Some(outcome) = self.core.call(r#ref, input.clone(), ctx).await {

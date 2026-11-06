@@ -52,6 +52,17 @@ impl Registry {
             .collect()
     }
 
+    /// The tools `scope`'s model can find by search, found or not (decision
+    /// 0118 §5): what the offer filter says, and nothing outside the visible
+    /// set can be in it.
+    #[must_use]
+    pub fn searchable(&self, scope: &AgentScope) -> Vec<ToolDescriptor> {
+        self.offer
+            .iter()
+            .flat_map(|f| f.searchable(scope))
+            .collect()
+    }
+
     /// [`Registry::visible`], each descriptor with the tool it names.
     #[must_use]
     pub(crate) fn visible_refs(&self, scope: &AgentScope) -> Vec<(ToolRef, ToolDescriptor)> {

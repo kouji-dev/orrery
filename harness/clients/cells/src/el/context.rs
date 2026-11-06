@@ -4,7 +4,8 @@
 use serde::Deserialize;
 
 use crate::{
-    Col, Item, Line, TRow, TableOpts, fit, lr, para, pr, ps, rule, sel, sp, spin, t, table,
+    Col, Item, Line, TRow, TableOpts, chars, fit, flow, lr, para, pr, ps, rule, sel, sp, spin, t,
+    table,
 };
 
 use super::chrome::{FooterView, footer_lines};
@@ -56,6 +57,15 @@ pub fn ctxmeter(p: &CtxMeterView, w: usize, m: bool) -> Vec<Item> {
 
 // ── L2·18 · Context breakdown ───────────────────────────────────────────────
 
+/// A labelled row under an element: `focus  keep the webhook retry`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Detail {
+    /// `focus`, `loaded`, `compaction`.
+    pub label: String,
+    /// What it says.
+    pub text: String,
+}
+
 /// A share of the context window.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Part {
@@ -90,6 +100,9 @@ pub struct ContextView {
     /// Cells filled before the rest reads free (a fresh session).
     #[serde(default)]
     pub filled: Option<usize>,
+    /// What the grid cannot say: what is loaded, cleared, who answers the top.
+    #[serde(default)]
+    pub details: Vec<Detail>,
 }
 
 fn two_hundred() -> f64 {
@@ -146,6 +159,13 @@ pub fn context(p: &ContextView, w: usize, m: bool) -> Vec<Item> {
                 .collect()
         })
         .collect();
+    // Longer names than the board's first five take their own width.
+    let longest = p.parts.iter().map(|x| chars(&x.label)).max().unwrap_or(0);
+    let lw = match (longest <= 9, wide) {
+        (true, _) => 9,
+        (false, true) => longest,
+        (false, false) => longest + 2,
+    };
     let mut leg: Vec<Line> = p
         .parts
         .iter()
@@ -156,14 +176,18 @@ pub fn context(p: &ContextView, w: usize, m: bool) -> Vec<Item> {
                 } else {
                     t("■", &x.class)
                 },
-                t(format!(" {}", ps(&x.label, 9)), "i"),
+                t(format!(" {}", ps(&x.label, lw)), "i"),
                 t(pr(&format!("{:.1}k", x.k), 7), "d"),
             ]
         })
         .collect();
-    leg.push(vec![t("  total  ", "d"), t(&p.total, "i")]);
+    // With details the title carries the total (board H2-Context-18, by part).
+    if p.details.is_empty() {
+        leg.push(vec![t("  total  ", "d"), t(&p.total, "i")]);
+    }
     let mut o = vec![hd, vec![]];
     if wide {
+        let rows = grid.len();
         for (i, g) in grid.into_iter().enumerate() {
             let mut l = g;
             l.push(sp(3));
@@ -172,10 +196,31 @@ pub fn context(p: &ContextView, w: usize, m: bool) -> Vec<Item> {
             }
             o.push(l);
         }
+        // Parts past the grid's rows stay in the legend's column.
+        for x in leg
+            .iter()
+            .skip(rows)
+            .take(p.parts.len().saturating_sub(rows))
+        {
+            let mut l = vec![sp((cols * cell_w + 3) as isize)];
+            l.extend(x.clone());
+            o.push(l);
+        }
     } else {
         o.extend(grid);
         o.push(vec![]);
         o.extend(leg.into_iter().map(|l| fit(l, w)));
+    }
+    if !p.details.is_empty() {
+        o.push(vec![]);
+        let dw = p
+            .details
+            .iter()
+            .map(|d| chars(&d.label) + 2)
+            .fold(14, usize::max);
+        for d in &p.details {
+            o.extend(para(vec![t(ps(&d.label, dw), "d")], &d.text, w, "i", None));
+        }
     }
     out(o)
 }
@@ -487,6 +532,13 @@ pub struct CompactView {
     /// What happened instead, and what to do.
     #[serde(default)]
     pub note: Option<String>,
+    /// Who did it (`by you`, `by the agent`, a compactor's name), or who failed
+    /// (`my-summariser failed`).
+    #[serde(default)]
+    pub who: Option<String>,
+    /// Rows under the marker: `focus  …`.
+    #[serde(default)]
+    pub lines: Vec<Detail>,
 }
 
 fn done() -> String {
@@ -509,7 +561,10 @@ pub fn compaction(p: &CompactView, w: usize, m: bool) -> Vec<Item> {
             let mut o = vec![r(
                 vec![
                     crate::g(m, "✗", "error", "er"),
-                    t(" compaction failed", "er"),
+                    t(
+                        format!(" {}", p.who.as_deref().unwrap_or("compaction failed")),
+                        "er",
+                    ),
                 ],
                 "er",
             )];
@@ -522,27 +577,55 @@ pub fn compaction(p: &CompactView, w: usize, m: bool) -> Vec<Item> {
             ));
             o
         }
-        _ if p.open => {
-            let mut o = vec![r(
-                vec![
-                    t("history summarized ", "i"),
-                    t(format!("· {}", p.stats), "d"),
-                ],
-                "dd",
-            )];
-            o.extend(para(vec![t("  │ ", "dd")], &p.summary, w, "it d", None));
-            o
-        }
         _ => {
+            // Named, the marker keeps who and the key below 64 columns, and the
+            // stats drop to a row of their own (board H2-Context-21).
+            let short = w < 64 && p.who.is_some();
+            let mut words: Vec<&str> = p.who.iter().map(String::as_str).collect();
+            if !short {
+                words.push(&p.stats);
+            }
+            if !p.open && (w >= 64 || short) {
+                words.push("ctrl+o");
+            }
             let l = r(
                 vec![
-                    t("history summarized ", "i"),
-                    t(format!("· {}", p.stats), "d"),
-                    t(if w >= 64 { " · ctrl+o" } else { "" }, "d"),
+                    t(
+                        if short {
+                            "summarized "
+                        } else {
+                            "history summarized "
+                        },
+                        "i",
+                    ),
+                    t(format!("· {}", words.join(" · ")), "d"),
                 ],
                 "dd",
             );
-            vec![if p.selected { sel(l) } else { l }]
+            let mut o = vec![if p.selected && !p.open { sel(l) } else { l }];
+            if short && !p.stats.is_empty() {
+                o.push(vec![sp(2), t(&p.stats, "d")]);
+            }
+            if p.open {
+                o.extend(para(vec![t("  │ ", "dd")], &p.summary, w, "it d", None));
+            }
+            let lw = p
+                .lines
+                .iter()
+                .map(|d| chars(&d.label) + 2)
+                .max()
+                .unwrap_or(0);
+            for d in &p.lines {
+                o.extend(flow(
+                    vec![
+                        sp(2),
+                        t(ps(&d.label, lw), "d"),
+                        t(d.text.replace('\n', " "), "i"),
+                    ],
+                    w,
+                ));
+            }
+            o
         }
     };
     out(o)

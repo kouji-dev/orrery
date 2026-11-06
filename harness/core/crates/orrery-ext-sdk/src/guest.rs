@@ -235,6 +235,7 @@ fn provider_wire(def: &ProviderDef) -> wire::ProviderWire {
         prices: def.prices.clone(),
         windows: def.windows.clone(),
         capabilities: def.capabilities,
+        context: def.context.clone(),
         signs_in: def.auth.is_some() || def.oauth.is_some(),
         oauth: def.oauth.clone(),
         login_command: def.login_command.clone(),

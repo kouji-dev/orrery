@@ -56,6 +56,7 @@ pub mod status;
 pub mod steps;
 pub mod surfaces;
 pub mod tasks;
+pub mod top;
 pub mod workspace;
 
 use std::sync::Arc;
@@ -69,8 +70,8 @@ use tokio_util::sync::CancellationToken;
 
 pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
 pub use build::{
-    BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, Reloaded, ResolvedConfig,
-    StoreChoice, default_tool_budget, extension_sources, provider_for,
+    BuildError, DEFAULT_RULES, ExtensionSource, NamedParts, ProviderChoice, Reloaded,
+    ResolvedConfig, StoreChoice, default_tool_budget, extension_sources, provider_for,
 };
 pub use config::{
     agent_timing, configured_providers, extension_params, kernel_config, price_table, saved_models,
@@ -169,6 +170,8 @@ pub struct Harness {
     hosts: build::RpcHosts,
     /// The agent tree of the run in flight (decision 0008).
     agents: Arc<orrery_agents::Agents>,
+    /// The skills in force (decision 0117).
+    skills: Arc<skills::SkillBook>,
     /// The session's tasks (decision 0027).
     tasks: Arc<orrery_agents::Tasks>,
     /// What extensions registered at runtime (decision 0010).
@@ -389,6 +392,7 @@ impl Harness {
             resume: parking_lot::Mutex::new(assembled.plan),
             workflows: assembled.workflows,
             graders: assembled.graders,
+            skills: assembled.skills,
         };
         harness.refresh_on_registration();
         harness.budget_by_window();
@@ -406,6 +410,64 @@ impl Harness {
         #[cfg(not(feature = "rpc-extensions"))]
         let () = assembled.timers;
         Ok(harness)
+    }
+
+    /// The skills in force, and which each agent has loaded (decision 0117).
+    #[must_use]
+    pub fn skills(&self) -> &Arc<skills::SkillBook> {
+        &self.skills
+    }
+
+    /// Replace the skills in force, from the next turn on: a person added one.
+    pub fn set_skills(&self, skills: Vec<orrery_skills::SkillRef>) {
+        self.skills.replace(skills);
+        self.kernel.refresh_top();
+    }
+
+    /// What fills the window now, by part (decision 0115 §7).
+    ///
+    /// # Errors
+    ///
+    /// When the store would not answer.
+    pub async fn context_report(
+        &self,
+    ) -> Result<orrery_kernel::ContextReport, orrery_kernel::KernelError> {
+        let branch = self.conversation.read().1;
+        self.kernel
+            .context_report(self.session(), branch, &self.scope)
+            .await
+    }
+
+    /// Compact the conversation now, for a person (decision 0120 §2). The caller
+    /// waits for a turn in flight first: a compaction takes the branch's lease.
+    ///
+    /// # Errors
+    ///
+    /// When the store would not answer. A compaction that could not be done is
+    /// a [`CompactAnswer`](orrery_kernel::CompactAnswer).
+    pub async fn compact(
+        &self,
+        keep: Option<u32>,
+        prompt: Option<String>,
+        by: orrery_kernel::CompactBy,
+        cancel: CancellationToken,
+    ) -> Result<orrery_kernel::CompactAnswer, orrery_kernel::KernelError> {
+        let (session, branch) = *self.conversation.read();
+        let lease = self.store.lease(branch).await?;
+        self.kernel
+            .compact_now(
+                &lease,
+                session,
+                self.scope.clone(),
+                orrery_kernel::CompactRequest {
+                    keep,
+                    instructions: prompt,
+                    by,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .await
     }
 
     /// The kernel budgets each pass against [`window_of`] for the model in

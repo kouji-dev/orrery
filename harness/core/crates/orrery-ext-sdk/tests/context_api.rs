@@ -80,6 +80,7 @@ const HOOKS: &[&str] = &[
     "wire::MEMORY_FORGET",
     "wire::MEMORY_RECALL",
     "wire::COMPACTOR_COMPACT",
+    "wire::CONTEXT_TOP",
     "wire::TOOLS_SELECT",
     "wire::MCP_CONNECT",
     "wire::MCP_TOOLS",

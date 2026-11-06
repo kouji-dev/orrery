@@ -34,5 +34,5 @@ pub use error::ClientError;
 pub use session::AguiSession;
 pub use store::{
     DETACHED_TURN, Gap, PromptView, ReasoningView, Resolution, StoreChange, StoreState,
-    SurfaceStore, SurfaceView, TurnError, TurnView,
+    SurfaceStore, SurfaceView, ToolNote, TurnError, TurnView,
 };

@@ -321,6 +321,12 @@ importers:
         specifier: workspace:*
         version: link:../../node/ext-sdk
 
+  harness/extensions/examples/node-review-mode:
+    dependencies:
+      '@getorrery/ext':
+        specifier: workspace:*
+        version: link:../../node/ext-sdk
+
   harness/extensions/node/ext-sdk: {}
 
   harness/protocol: {}

@@ -90,6 +90,7 @@ const HOST = {
   "driver.afterTask": "driver",
   "interceptor.run": "interceptors",
   "context.build": "contextBuilder",
+  "context.top": "contextBuilder",
   "context.section": "contextSections",
   "memory.save": "memory",
   "memory.search": "memory",
@@ -118,7 +119,7 @@ const hostMissing = new Set([
 const EVERY_HOOK = {
   interceptors: { "tool.before": { name: "n", mode: "gate", run: () => null } },
   driver: { name: "n", afterTask: () => null },
-  contextBuilder: { name: "n", build: () => [] },
+  contextBuilder: { name: "n", build: () => [], top: () => null },
   contextSections: [{ name: "n", render: () => "x" }],
   memory: { name: "n", save: () => "id", search: () => [], forget: () => {} },
   compactor: { name: "n", compact: () => ({}) },

@@ -305,21 +305,34 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), Registr
 ///
 /// [`RegistryError::Io`] naming the file it could not copy.
 pub fn copy_tree(from: &Path, to: &Path) -> Result<(), RegistryError> {
+    copy_inside(from, to, &mut Vec::new())
+}
+
+/// `above`: the real folders this copy is inside, so a link back up is not followed.
+fn copy_inside(from: &Path, to: &Path, above: &mut Vec<PathBuf>) -> Result<(), RegistryError> {
+    let real = std::fs::canonicalize(from).map_err(|e| RegistryError::io(from, &e))?;
+    if above.contains(&real) {
+        return Ok(());
+    }
+    above.push(real);
     std::fs::create_dir_all(to).map_err(|e| RegistryError::io(to, &e))?;
     let entries = std::fs::read_dir(from).map_err(|e| RegistryError::io(from, &e))?;
     for entry in entries {
         let entry = entry.map_err(|e| RegistryError::io(from, &e))?;
         let src = entry.path();
         let dst = to.join(entry.file_name());
-        let kind = entry.file_type().map_err(|e| RegistryError::io(&src, &e))?;
+        // Through a link: pnpm links a package's dependencies, and an installed
+        // copy must hold them.
+        let kind = std::fs::metadata(&src).map_err(|e| RegistryError::io(&src, &e))?;
         if kind.is_dir() {
             if src.file_name().is_some_and(|n| n == ".git") {
                 continue;
             }
-            copy_tree(&src, &dst)?;
+            copy_inside(&src, &dst, above)?;
         } else {
             std::fs::copy(&src, &dst).map_err(|e| RegistryError::io(&src, &e))?;
         }
     }
+    above.pop();
     Ok(())
 }

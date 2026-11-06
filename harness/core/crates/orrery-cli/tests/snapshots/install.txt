@@ -25,19 +25,31 @@ Options:
           Shorthand for `--to user`
 
       --workspace <PATH>
-          The workspace root. Defaults to the current directory
+          The project root. Defaults to the first folder holding `.git`, walking up from the current directory, else the current directory
 
       --link
           Symlink a local path instead of copying it: the development loop
 
-      --ui <UI>
-          Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes
+      --system-prompt <TEXT>
+          Replace the base system prompt, for this run
 
-      --json
-          Shorthand for `--ui json`
+      --append-system-prompt <TEXT>
+          Add to the base system prompt, for this run
 
       --yes
           Grant everything the extension asks for without asking
+
+      --force
+          Replace an existing install rather than refusing
+
+      --ui <UI>
+          Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes
+
+      --index <PATH>
+          An index file to resolve bare names against: an `extensions.json` list or a signed `index.toml`
+
+      --json
+          Shorthand for `--ui json`
 
       --consent <MODE>
           What an `ask` rule does: `once` asks the person (default at a terminal), `always` allows, `never` denies (default under `run`). Overrides the profile's `consent`, within the managed clamp
@@ -46,12 +58,6 @@ Options:
           - always: Never ask: every `ask` rule is allowed. For a run whose operator has already decided
           - once:   Ask the person; `allow always` and `deny always` are remembered for the session. The default at a terminal
           - never:  Never ask: deny instead, so CI cannot hang. The default under `run`
-
-      --force
-          Replace an existing install rather than refusing
-
-      --index <PATH>
-          An index file to resolve bare names against: an `extensions.json` list or a signed `index.toml`
 
   -v...
           Log level on stderr. Never mixed into `--json` stdout. Repeatable

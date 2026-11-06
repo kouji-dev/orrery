@@ -152,6 +152,10 @@ pub enum RunStop {
         budget: BudgetKind,
         /// What it cost.
         usage: Usage,
+        /// When the context did not fit the window: what fills it. Absent for
+        /// a ceiling someone set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
     /// Something asked for more than a configured cap allows (decision 0010).
     LimitExceeded {

@@ -1,0 +1,12 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+── history summarized · my-summariser · 14 turns · 118k → 2.1k tok · ctrl+o ────
+── 40 ──
+── summarized · my-summariser · ctrl+…──
+  14 turns · 118k → 2.1k tok
+── 40 mono ──
+── summarized · my-summariser · ctrl+…──
+  14 turns · 118k → 2.1k tok

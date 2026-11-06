@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+● Search create a jira issue                                                0.1s
+  ⎿ 3 tools loaded · jira.create_issue · jira.comment · jira.get_issue
+── 40 ──
+● Search create a jira issue        0.1s
+  ⎿ 3 tools loaded
+── 40 mono ──
+● Search create a jira issue   [ok] 0.1s
+  ⎿ 3 tools loaded

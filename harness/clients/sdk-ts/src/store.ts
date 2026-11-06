@@ -63,6 +63,18 @@ export interface SurfaceView {
   kind: SurfaceKind;
   /** Set on a flow's Question / Form: another connection's draws read-only. */
   requester?: Requester;
+  /** What a tool call's line says about the context (plan 49): drawn under its head row, folded or not. */
+  note?: ToolNote;
+}
+
+/** A line under a tool call's head (board H2-Agent-13): the words carry the state, in every client and with no colour. */
+export interface ToolNote {
+  /** `cut`, `loaded`, `found` or `cleared`. */
+  kind: string;
+  /** The words at 64 columns and over. */
+  text: string;
+  /** The words below 64 columns. */
+  short: string;
 }
 
 /**
@@ -260,6 +272,44 @@ function outcomeSurface(outcome: unknown): Surface | undefined {
   return o?.surface;
 }
 
+/** `2.2k`, `340`: about four characters a token, in whole tenths so both stores round alike. */
+function tokens(text: string): string {
+  const n = Math.floor([...text].length / 4);
+  if (n < 1000) return String(n);
+  const tenths = Math.floor((n + 50) / 100);
+  return `${Math.floor(tenths / 10)}.${tenths % 10}k`;
+}
+
+/** What a settled call's value says past its output, as the line under it. `orrery-client`'s store holds the same words. */
+function toolNote(name: string, value: Record<string, unknown>): ToolNote | undefined {
+  if (value["capped"] != null) {
+    const path = (value["capped"] as { path?: unknown }).path;
+    return typeof path === "string"
+      ? { kind: "cut", text: `cut for the model · ${path} · ctrl+o`, short: "cut · in a file" }
+      : { kind: "cut", text: "cut for the model · ctrl+o", short: "cut" };
+  }
+  if (name === "skill.load") {
+    if (value["note"] !== undefined) return { kind: "loaded", text: "already loaded", short: "already loaded" };
+    if (typeof value["text"] !== "string") return undefined;
+    const size = tokens(value["text"]);
+    return { kind: "loaded", text: `loaded · ${size} tok · ctrl+o`, short: `loaded · ${size} tok` };
+  }
+  if (name === "tools.search") {
+    if (!Array.isArray(value["tools"])) return undefined;
+    const names = value["tools"].map((x) => (x as { name?: unknown } | null)?.name).filter((x): x is string => typeof x === "string");
+    if (names.length === 0) return { kind: "found", text: "nothing found", short: "nothing found" };
+    const count = `${names.length} tool${names.length === 1 ? "" : "s"} loaded`;
+    return { kind: "found", text: `${count} · ${names.join(" · ")}`, short: count };
+  }
+  return undefined;
+}
+
+/** What an opened call shows when its value holds the person's text under JSON: a skill's body, or what a capped tool with no surface of its own said. */
+function bodyText(name: string, value: Record<string, unknown>): string | undefined {
+  if (name !== "skill.load" && value["capped"] == null) return undefined;
+  return typeof value["text"] === "string" ? value["text"] : undefined;
+}
+
 /** The projection itself. */
 export class SurfaceStore {
   private data: StoreState = emptyState();
@@ -419,7 +469,8 @@ export class SurfaceStore {
         return [{ kind: "ignored", what: `TOOL_CALL_END:${event.toolCallId}` }];
       case EventType.TOOL_CALL_RESULT: {
         const status = outcomeStatus(event.outcome);
-        const result: Surface = outcomeSurface(event.outcome) ?? {
+        const own = outcomeSurface(event.outcome);
+        const result: Surface = own ?? {
           kind: { t: "text", value: event.content },
         };
         // A tool that showed its output while it ran and returned the same
@@ -429,10 +480,16 @@ export class SurfaceStore {
           const turn = this.holding(result.id);
           turn.surfaces = turn.surfaces.filter((s) => s.id !== result.id);
         }
+        const o = event.outcome as { t?: string; value?: unknown } | undefined;
+        const value = o?.t === "ok" && o.value !== null && typeof o.value === "object" ? (o.value as Record<string, unknown>) : null;
         return this.upsert(event.toolCallId, (s) => {
           s.status = status;
           if (s.kind.t === "stack") {
-            s.kind.children = [...(s.kind.children ?? []), result];
+            const name = s.kind.title ?? "";
+            const note = value !== null ? toolNote(name, value) : undefined;
+            if (note !== undefined) s.note = note;
+            const body = value !== null && own === undefined ? bodyText(name, value) : undefined;
+            s.kind.children = [...(s.kind.children ?? []), body !== undefined ? { kind: { t: "text", value: body } } : result];
           }
         });
       }
@@ -653,6 +710,12 @@ export class SurfaceStore {
     // more of `kind.value` here. Removing the chunks is the kernel making
     // room for a new value, which the `replace` that follows sets.
     const field = rest.join("/");
+    // A tool call's line, changed where it is drawn: a field that may not exist yet.
+    if (field === "note") {
+      if (op.op === "remove") delete surface.note;
+      else surface.note = op.value as ToolNote;
+      return [{ kind: "surface-changed", turn: turn.id, surface: id }];
+    }
     if (field === "kind/chunks" || field === "kind/chunks/-") {
       if (op.op === "remove") return [];
       if (op.op !== "add") return [{ kind: "ignored", what: `${op.op} on ${op.path}` }];

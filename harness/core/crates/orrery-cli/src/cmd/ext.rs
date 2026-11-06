@@ -1332,6 +1332,7 @@ fn resolve(cli: &Cli, target: Option<&Path>) -> (ExtensionManifest, Option<Origi
         let dir = cli
             .workspace
             .clone()
+            .filter(|_| cli.workspace_named)
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, e)));
         return from_dir(&dir);
     };

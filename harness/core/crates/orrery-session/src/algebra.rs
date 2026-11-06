@@ -217,6 +217,10 @@ fn render(row: &TurnRow) -> Message {
                 text: format!("[ext:{ext}] {text}"),
             }],
         },
+        TurnKind::Instruction { text, .. } => Message {
+            role: MessageRole::System,
+            content: vec![ContentBlock::Text { text: text.clone() }],
+        },
     }
 }
 

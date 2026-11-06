@@ -67,6 +67,8 @@ pub struct ServerSpec {
     /// `deferred = true`: its tools are searchable rather than declared
     /// (decision 0082).
     pub deferred: bool,
+    /// `deferred = false`: declared whatever its tools cost (decision 0118 §1).
+    pub declared: bool,
 }
 
 impl ServerSpec {
@@ -79,6 +81,7 @@ impl ServerSpec {
             layer,
             oauth: false,
             deferred: false,
+            declared: false,
         }
     }
 
@@ -91,6 +94,7 @@ impl ServerSpec {
             layer,
             oauth: false,
             deferred: false,
+            declared: false,
         }
     }
 }

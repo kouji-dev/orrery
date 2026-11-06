@@ -148,6 +148,7 @@ answers the shape it was given.
 | `rules: [{ t: "refuse", tools, reason } \| { t: "default", tool, pointer, value }]` | no call | applied by the host in process. |
 | `driver: { name, afterTask({ last, tasks }, host) }` | `driver/afterTask` | the next input (text), or nothing and the run ends (decision 0078). |
 | `contextBuilder: { name, build(view, host) }` | `context/build` | edits: `{ t: "omit" \| "replace" \| "insert", … }` (decision 0080). |
+| `contextBuilder: { name, everyTurn?, top({ reason, agent, sections, focus, summary }, host) }` | `context/top` | the top's sections, or nothing to keep them (decision 0115). Both `build` and `top` are optional. |
 | `contextSections: [{ name, fromState } \| { name, render(host) }]` | none (from state) or `context/section` | text for this pass, or nothing. |
 | `memory: { name, save, search, forget, recall? }` | `memory/*` | an id; entries; nothing; entries. |
 | `compactor: { name, compact({ plan, upto, focus, instructions }, host) }` | `compactor/compact` | the kernel's `Compacted`. |

@@ -1,0 +1,20 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+── ✗ my-summariser failed ──────────────────────────────────────────────────────
+  History is unchanged. It did not answer in 120 s. Unset compactor in
+  config.toml to use Orrery's, or /new to start fresh.
+── 40 ──
+── ✗ my-summariser failed ──────────────
+  History is unchanged. It did not
+  answer in 120 s. Unset compactor in
+  config.toml to use Orrery's, or /new
+  to start fresh.
+── 40 mono ──
+── [error] my-summariser failed ────────
+  History is unchanged. It did not
+  answer in 120 s. Unset compactor in
+  config.toml to use Orrery's, or /new
+  to start fresh.

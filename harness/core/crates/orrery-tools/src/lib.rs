@@ -33,7 +33,8 @@ pub mod visible;
 
 pub use budget::ToolBudget;
 pub use core_tools::{
-    CompactRequest, CompactTool, CoreTools, MemoryHit, MemoryTools, ShowRequest, UiTools,
+    CompactRequest, CompactTool, CoreTools, LoadedSkill, MemoryHit, MemoryTools, ShowRequest,
+    SkillTools, UiTools,
 };
 pub use dispatch::{
     AllowAll, CallCtx, PolicyCheck, PolicyDecision, ToolHost, ToolInterceptor, UnavailableHost,

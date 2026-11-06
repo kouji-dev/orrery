@@ -22,6 +22,34 @@ const SHELL_MAX_LINES: usize = 200;
 /// How much of `!command`'s output is kept, per stream.
 const SHELL_OUTPUT_BYTES: u64 = 4 << 20;
 
+/// `/compact`'s argument: a leading bare number is how many recent turns stay,
+/// and everything else is the prompt (decision 0120 §2).
+fn parse_compact(arg: Option<&str>) -> (Option<u32>, Option<String>) {
+    let arg = arg.unwrap_or_default().trim();
+    let (first, rest) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+    match first.parse::<u32>() {
+        Ok(keep) => (
+            Some(keep),
+            Some(rest.trim().to_owned()).filter(|r| !r.is_empty()),
+        ),
+        Err(_) => (None, Some(arg.to_owned()).filter(|a| !a.is_empty())),
+    }
+}
+
+/// What `/compact` says of how it came out.
+fn compact_said(answer: orrery_kernel::CompactAnswer) -> Result<String, FlowError> {
+    match answer {
+        orrery_kernel::CompactAnswer::Nothing => {
+            Ok("nothing to compact yet: the history is this message\n".to_owned())
+        }
+        orrery_kernel::CompactAnswer::Unavailable => Err(FlowError::Said(
+            "there is no compactor without a model: /providers sets one up".to_owned(),
+        )),
+        // The marker says how it went, in the thread.
+        _ => Ok(String::new()),
+    }
+}
+
 impl Flows {
     /// `/new`: a fresh conversation. The old one stays in the store.
     pub(super) async fn new_conversation(&self) -> Result<String, FlowError> {
@@ -364,27 +392,111 @@ impl Flows {
     fn reload_skills(&self) -> Result<usize, FlowError> {
         let resolved = self.config.resolve()?;
         let found = crate::cmd::skills::discover_in(&resolved);
-        let visible: Vec<_> = found
-            .skills
-            .for_agent("main")
-            .into_iter()
-            .cloned()
-            .collect();
-        self.switcher
-            .set_skills(orrery_harness::skills::render(&visible));
-        Ok(visible.len())
+        let visible = found.skills.for_agent("main").len();
+        for note in found.problem_notes() {
+            self.publisher.note(&note);
+        }
+        self.switcher.set_skills(found.skills.all().to_vec());
+        Ok(visible)
     }
 
+    /// `/skills`, each as it stands: `loaded`, `in the index`, `name only` or
+    /// `you only`, and the index's share of the window (decision 0117 §7).
     fn skills_element(&self) -> Result<serde_json::Value, FlowError> {
-        let resolved = self.config.resolve()?;
-        let found = crate::cmd::skills::discover_in(&resolved);
-        let items: Vec<serde_json::Value> = found
-            .skills
-            .for_agent("main")
-            .into_iter()
-            .map(|s| serde_json::json!({ "name": s.name, "version": s.description, "state": "on" }))
+        // A skill that will not parse has no row: it is said here, with its file.
+        let found = crate::cmd::skills::discover_in(&self.config.resolve()?);
+        for note in found.problem_notes() {
+            self.publisher.note(&note);
+        }
+        let (states, window) = self.switcher.skill_states();
+        let items: Vec<serde_json::Value> = states
+            .iter()
+            .map(|(s, state)| {
+                serde_json::json!({
+                    "name": s.name,
+                    "version": s.description,
+                    "state": state.word(),
+                })
+            })
             .collect();
-        Ok(serde_json::json!({ "items": items, "selected": 0 }))
+        let name_only = states
+            .iter()
+            .filter(|(_, s)| *s == orrery_harness::skills::SkillState::NameOnly)
+            .count();
+        let budget = (window as f64 * self.skills_share()) as u64;
+        let note = (window > 0).then(|| {
+            let mut note = format!("index within {budget} tokens");
+            if name_only > 0 {
+                note.push_str(&format!(" · {name_only} name only"));
+            }
+            note
+        });
+        Ok(serde_json::json!({ "items": items, "selected": 0, "note": note }))
+    }
+
+    fn skills_share(&self) -> f64 {
+        self.config.resolve().map_or(0.01, |r| {
+            orrery_harness::config::skills_index_share(&r.values, &r.profile.name)
+        })
+    }
+
+    /// `/compact [N] [prompt]` (decision 0120 §2): a bare number keeps that many
+    /// recent turns word for word, and everything else is the prompt. During a
+    /// turn it waits for the turn to end, and Esc takes it back.
+    pub(super) async fn compact(&self, arg: Option<&str>) -> Result<String, FlowError> {
+        let (keep, prompt) = parse_compact(arg);
+        let cancel = self.question_cancel();
+        if self.switcher.busy() {
+            const WAITING: &str = "compact-waiting";
+            self.publisher.ui_notice(
+                WAITING,
+                orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                    el: "compact".to_owned(),
+                    props: serde_json::json!({
+                        "state": "running",
+                        "busy": "/compact waits for this turn to end · esc takes it back",
+                    }),
+                }),
+            );
+            while self.switcher.busy() {
+                tokio::select! {
+                    () = cancel.cancelled() => {
+                        self.publisher.ui_drop(WAITING);
+                        return Err(FlowError::Cancelled);
+                    }
+                    () = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
+                }
+            }
+            self.publisher.ui_drop(WAITING);
+        }
+        let answer = self
+            .switcher
+            .compact(keep, prompt, cancel)
+            .await
+            .map_err(|e| FlowError::Said(e.to_string()))?;
+        compact_said(answer)
+    }
+
+    /// `/context`: what fills the window, by part, and what is loaded, cleared
+    /// and what the top last changed for (decision 0115 §7).
+    pub(super) async fn context(&self, _arg: Option<&str>) -> Result<String, FlowError> {
+        let report = self
+            .switcher
+            .context_report()
+            .await
+            .map_err(|e| FlowError::Said(e.to_string()))?;
+        let resolved = self.config.resolve()?;
+        let model = self
+            .switcher
+            .current()
+            .map(|(_, model)| model)
+            .unwrap_or_default();
+        self.show_element(
+            "context-view",
+            "context",
+            crate::cmd::context::element(&report, &model, &resolved),
+        );
+        Ok(String::new())
     }
 
     #[allow(
@@ -568,7 +680,8 @@ impl Flows {
         // (`ping -t`, a dev server) with it instead of orphaning them.
         // A shell line, handed to `cmd` as typed: quotes reach it unescaped
         // (plan 33 part A), so `!echo "hi"` prints `"hi"`.
-        let spec = orrery_broker::SpawnSpec::shell(line.as_str()).cwd(&self.config.workspace);
+        let spec = orrery_broker::SpawnSpec::shell(line.as_str())
+            .cwd(self.config.cwd.as_ref().unwrap_or(&self.config.workspace));
         let child = orrery_broker::Child::spawn(&spec, SHELL_TIMEOUT, SHELL_OUTPUT_BYTES, None)
             .map_err(|e| FlowError::Said(format!("could not run `{line}`: {e}")))?;
         let cancel = self.cancel_token();
@@ -763,7 +876,45 @@ pub(crate) fn resource_text(read: &serde_json::Value) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{profile_keys, split_command};
+    use super::{FlowError, compact_said, parse_compact, profile_keys, split_command};
+
+    /// Decision 0120 §2: a bare number keeps turns, and everything else is the prompt.
+    #[test]
+    fn compact_takes_a_number_then_a_prompt() {
+        let prompt = |s: &str| Some(s.to_owned());
+        assert_eq!(parse_compact(None), (None, None));
+        assert_eq!(parse_compact(Some("   ")), (None, None));
+        assert_eq!(parse_compact(Some("8")), (Some(8), None));
+        assert_eq!(parse_compact(Some(" keep it ")), (None, prompt("keep it")));
+        assert_eq!(
+            parse_compact(Some("8  keep it ")),
+            (Some(8), prompt("keep it"))
+        );
+        // Not a bare number: the whole line is the prompt, the number kept in it.
+        assert_eq!(parse_compact(Some("-1 x")), (None, prompt("-1 x")));
+        assert_eq!(parse_compact(Some("8x y")), (None, prompt("8x y")));
+        assert_eq!(
+            parse_compact(Some("99999999999 y")),
+            (None, prompt("99999999999 y"))
+        );
+    }
+
+    /// Decision 0120: `/compact` with no compactor says what to do.
+    #[test]
+    fn compact_with_no_compactor_names_the_fix() {
+        use orrery_kernel::CompactAnswer;
+        let Err(FlowError::Said(said)) = compact_said(CompactAnswer::Unavailable) else {
+            panic!("a refusal");
+        };
+        assert!(said.contains("/providers"), "{said}");
+        assert!(
+            compact_said(CompactAnswer::Nothing)
+                .unwrap()
+                .contains("nothing to compact")
+        );
+        let failed = CompactAnswer::Failed { why: "w".into() };
+        assert_eq!(compact_said(failed).unwrap(), "", "the marker says it");
+    }
 
     /// The flow's keys, written by hand, are the same profile (decision 0003).
     #[test]

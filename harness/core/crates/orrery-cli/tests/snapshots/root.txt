@@ -14,6 +14,7 @@ Commands:
   node         This machine's node: the long-running kernel that holds its sessions
   replay       Re-emit a stored session as events, so any renderer can draw any past session
   session      Inspect stored sessions
+  context      What fills a session's context window, by part
   install      Install an extension. A bare name is looked up in Orrery's extension list
   remove       Remove an installed extension
   registry     Author a signed registry index: the pin set an organisation enforces
@@ -41,7 +42,13 @@ Options:
           Which profile to resolve
 
       --workspace <PATH>
-          The workspace root. Defaults to the current directory
+          The project root. Defaults to the first folder holding `.git`, walking up from the current directory, else the current directory
+
+      --system-prompt <TEXT>
+          Replace the base system prompt, for this run
+
+      --append-system-prompt <TEXT>
+          Add to the base system prompt, for this run
 
       --ui <UI>
           Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes

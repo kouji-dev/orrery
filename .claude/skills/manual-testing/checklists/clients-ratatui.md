@@ -236,6 +236,22 @@ Setup as §D4.
 - [ ] [narrow] 40 columns: names keep their first 8 characters
   (`dir-find`); too many to fit → `views ‹ name ›  i/n`.
 
+## D6 · The context (plan 49)
+
+In a repository with an `AGENTS.md`, a `.orrery/skills/review/SKILL.md`, started from a subfolder and trusted.
+
+- [ ] `/context` → by part: base, instructions, tools, skill index, loaded, results, messages, free; below, what is loaded and cleared, who answers the top, when it compacts. At 40 columns the legend sits under the grid; with `NO_COLOR` each cell is its letter.
+- [ ] `/skills` → `review` says `in the index`; after `/skill:review check this` it says `loaded`.
+- [ ] `/skill:review check this` → the line asked for it, then a turn; the model has the body and your words.
+- [ ] `/compact keep the retry` → `compacting N turns…`, then `history summarized · by you · N turns · a → b tok · ctrl+o`, and `focus keep the retry` under it. `ctrl+o` opens the summary. At 40 columns `summarized · by you · ctrl+o` with the stats below.
+- [ ] `/compact` on a fresh session → `nothing to compact yet`.
+- [ ] `/compact` during a turn → `/compact waits for this turn to end · esc takes it back`; Esc takes it back; left alone it runs after the turn.
+- [ ] `compactor = "nope"` in config → refused at start, naming it. A compactor that fails → `✗ <name> failed`, the history unchanged, and what to do.
+- [ ] A read of a big file → the card says `cut for the model · <path> · ctrl+o`; the thread still shows all of it.
+- [ ] Past 70% of the window (`[windows."<model>"] tokens` low) → one notice `cleared N old results · Nk freed · /context`, and the old card's line says `cleared from the model's view` in place, with no jump.
+- [ ] Near the window's end → a notice five points before `compaction.at`, then the marker.
+- [ ] A context that cannot fit → `This does not fit the model's window`, what fills it, and `/context` and `/model` as the fix. Never `maxTokens`.
+
 ## E · Consent
 
 - [ ] [both] Ask for a write (`create a.txt with "x"`) with consent on →

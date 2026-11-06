@@ -28,12 +28,15 @@ pub mod context;
 pub mod error;
 pub mod intercept;
 pub mod lifecycle;
+mod output;
+pub use output::cleared_calls;
 pub mod phase;
 pub mod retry;
 pub mod run;
 pub mod shape;
 pub mod stage;
 pub mod think;
+pub mod top;
 pub mod turn;
 
 pub use budget::{Price, PriceTable, TurnBudget};
@@ -60,9 +63,13 @@ pub use stage::{
     RemoteStage, RequestOptions, StageAt, StageBudgets, StagePoint, ToolSettled, apply_options,
 };
 pub use think::{InlineThinking, split_inline_thinking};
+pub use top::{
+    CompactBy, ContextEvent, ContextReport, ContextSink, KernelTop, Note, TopAsk, TopBuilder,
+    TopReason,
+};
 pub use turn::{
-    CallRevoker, CompactRequest, DEFAULT_TOOL_TIMEOUT_MS, Kernel, KernelConfig, NoRevoker, PassId,
-    PassResult, PendingCall, ResolvedManifest, ToolInput, TurnCancel, TurnInput, TurnOutcome,
-    TurnSummary, WindowOf, charge_call, current_agent, current_branch, request_compaction,
-    with_effort,
+    CallRevoker, CompactAnswer, CompactRequest, DEFAULT_TOOL_TIMEOUT_MS, Kernel, KernelConfig,
+    NoRevoker, PassId, PassResult, PendingCall, ResolvedManifest, ToolInput, TurnCancel, TurnInput,
+    TurnOutcome, TurnSummary, WindowOf, charge_call, current_agent, current_branch,
+    request_compaction, with_effort,
 };

@@ -234,6 +234,8 @@ A branch is made of ordinary turns, so a sub-agent's work stays inspectable in t
 
 ### 4.3 · Memory
 
+> **Amended by [decision 0115](decisions/0115-context-core-default-override.md):** everything the model is sent has what core keeps, Orrery's default and a person's override; the top may change at a turn boundary.
+
 > **Amended by decision [0080](decisions/0080-context-compaction-and-memory-defaults-and-overrides.md):** memory reaches the agent as core's `memory.*` tools; recall at turn start is optional; the context builder, the compactor and memory each have a core default and an override named in config.
 
 **What it is.** A pluggable layer, and the only component in this section we do not implement ourselves. Memory is whatever an extension chooses to carry across passes, turns or sessions. Everyone has a flavour, so the kernel owns the scoping, lifetime and visibility rules and an extension owns the store, the content and the retrieval strategy.
@@ -861,6 +863,8 @@ stateDiagram-v2
 **Bounded delegation, not fan-out.** Parallel steps are for independent work with a join condition, not for racing five agents at one problem.
 
 ### 4.11 · Skills and MCP
+
+> **Amended by [decision 0117](decisions/0117-skills-an-index-and-a-load.md):** the model is given an index of skills and loads a body when it needs one.
 
 Two extension mechanisms that already have industry-standard shapes. Adopt both as specified; add only the governance layer.
 

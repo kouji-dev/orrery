@@ -32,9 +32,15 @@ In order, the first that applies:
 
 The trust decision is made from the managed, organisation and user layers alone, before anything in the workspace is read. An extension cannot influence the decision that governs whether it loads.
 
+## What the question lists
+
+Asked at a terminal, the question names what the answer is about: the project's config files, and what would reach the model, such as `AGENTS.md` and `.orrery/skills/ (2 skills)`. A repository with only an `AGENTS.md` is asked about too, because that text goes in the system prompt. Instruction files and skills load only in a trusted workspace.
+
+The workspace is the [project root](../use/instructions.md#the-project-root). An answer given to a subfolder does not carry to its repository, so you are asked once more.
+
 ## What still works untrusted
 
-Everything from your user layer: your providers, your extensions in `~/.orrery/extensions`, your skills and agents. That is why setup guides put providers in `~/.orrery/config.toml`.
+Everything from your user layer: your providers, your extensions in `~/.orrery/extensions`, your skills, agents and `~/.orrery/AGENTS.md`. That is why setup guides put providers in `~/.orrery/config.toml`.
 
 Running `orrery` from your home folder, or above it, has no workspace layer at all: its `.orrery` would be your user folder.
 

@@ -280,6 +280,10 @@ pub const INTERCEPTOR_RUN: &str = "interceptor/run";
 /// Host → guest: its context builder, once per pass (decision 0080),
 /// [`ContextBuildParams`] → [`ContextBuildReply`].
 pub const CONTEXT_BUILD: &str = "context/build";
+/// Host → guest: its context builder's answer for the top of the prompt, at the
+/// start, at a checkpoint and with `every_turn` at each turn boundary (decision
+/// 0115 §5), [`ContextTopParams`] → [`ContextTopReply`].
+pub const CONTEXT_TOP: &str = "context/top";
 /// Host → guest: one of its context sections, under a short deadline,
 /// [`ContextSectionParams`] → [`ContextSectionReply`].
 pub const CONTEXT_SECTION: &str = "context/section";
@@ -467,6 +471,15 @@ pub struct HookWire {
     /// Which calls reach an interceptor; absent, every call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<InterceptFilter>,
+    /// A context builder that answers `context/top`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub top: bool,
+    /// A context builder asked at every turn boundary too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every_turn: bool,
+    /// A context builder with no `context/build`: only the top is asked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub top_only: bool,
 }
 
 impl HookWire {
@@ -478,6 +491,9 @@ impl HookWire {
             name: name.into(),
             phase: None,
             mode: None,
+            top: false,
+            every_turn: false,
+            top_only: false,
             filter: None,
         }
     }
@@ -1059,6 +1075,10 @@ pub struct ProviderWire {
     /// What it can do, when it can say without its settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<orrery_provider::Capabilities>,
+    /// What it can carry out for the context, per model prefix, first match
+    /// wins (decision 0115 §6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<(String, orrery_provider::ContextOps)>,
     /// Whether it has a login.
     #[serde(default)]
     pub signs_in: bool,
@@ -1136,6 +1156,18 @@ pub struct RequestWire {
     /// The effort asked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Which messages are reminders for this turn only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub one_turn: Vec<usize>,
+    /// Tools the model can load by reference.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deferred_tools: Vec<orrery_proto::ToolDescriptor>,
+    /// Old tool results for the provider to clear: `(trigger, keep, at least)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear_results: Option<(u64, u32, u64, Vec<String>)>,
+    /// Reasoning bound to an edited prefix may no longer hold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prefix_edited: bool,
 }
 
 impl From<&orrery_provider::ModelRequest> for RequestWire {
@@ -1150,6 +1182,13 @@ impl From<&orrery_provider::ModelRequest> for RequestWire {
             stop: r.stop.clone(),
             cache_breakpoint: r.cache_breakpoint,
             effort: r.effort.clone(),
+            one_turn: r.one_turn.clone(),
+            deferred_tools: r.deferred_tools.to_vec(),
+            clear_results: r
+                .clear_results
+                .clone()
+                .map(|c| (c.trigger_tokens, c.keep, c.at_least_tokens, c.exclude)),
+            prefix_edited: r.prefix_edited,
         }
     }
 }
@@ -1163,6 +1202,19 @@ impl From<RequestWire> for orrery_provider::ModelRequest {
         request.stop = r.stop;
         request.cache_breakpoint = r.cache_breakpoint;
         request.effort = r.effort;
+        request.one_turn = r.one_turn;
+        request.deferred_tools = r.deferred_tools.into();
+        request.clear_results =
+            r.clear_results
+                .map(|(trigger_tokens, keep, at_least_tokens, exclude)| {
+                    orrery_provider::ClearResults {
+                        trigger_tokens,
+                        keep,
+                        at_least_tokens,
+                        exclude,
+                    }
+                });
+        request.prefix_edited = r.prefix_edited;
         request
     }
 }
@@ -2355,6 +2407,47 @@ pub struct ContextBuildReply {
     pub edits: Vec<ContextEdit>,
 }
 
+/// One block of the top of the prompt, named so a builder can find the one it
+/// meant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TopSection {
+    /// `base`, `instructions`, `skills`, `focus`, or a builder's own.
+    pub name: String,
+    /// The text.
+    pub text: String,
+}
+
+/// What `context/top` is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextTopParams {
+    /// Which of its builders.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// Why it is asked: `start`, `checkpoint` or `turn`.
+    pub reason: String,
+    /// Which agent the top is for.
+    pub agent: String,
+    /// What Orrery's default would send.
+    #[serde(default)]
+    pub sections: Vec<TopSection>,
+    /// A person's or an extension's prompt at the last compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<String>,
+    /// The summary the compaction wrote, at `checkpoint`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+/// What `context/top` answers: the sections to send, or none to keep them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextTopReply {
+    /// In the order to send them. Core adds the tool section when a provider
+    /// needs one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sections: Option<Vec<TopSection>>,
+}
+
 /// What `context/section` is given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextSectionParams {
@@ -3128,6 +3221,21 @@ mod tests {
                 reserve: 0,
             },
         );
+        round_trip(&super::ContextTopParams {
+            name: "n".into(),
+            at: at(),
+            reason: "checkpoint".into(),
+            agent: "main".into(),
+            sections: vec![super::TopSection {
+                name: "base".into(),
+                text: "b".into(),
+            }],
+            focus: Some("f".into()),
+            summary: None,
+        });
+        round_trip(&super::ContextTopReply {
+            sections: Some(Vec::new()),
+        });
         round_trip(&super::ContextBuildParams {
             name: "lean".into(),
             at: at(),

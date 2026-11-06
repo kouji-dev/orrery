@@ -208,6 +208,7 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 
 ## Limits
 
+- **An install from a folder copies through links.** A dependency pnpm links is copied whole into the extension, so a large `node_modules` makes a large install. A link back up the tree is skipped; a link to nothing fails, naming it.
 - **Rate limit.** 60 GitHub requests an hour without a token; with one, 5000. A rate-limited scan says so and names `GITHUB_TOKEN` and `gh auth login`.
 - **Private repositories.** The scan works with a token, but the zips download by their browser URL, which a token does not open: such an install fails at the download. Install from a path, or make the release public.
 - **First 100 releases only**, and a repository tree GitHub truncates may miss a manifest.

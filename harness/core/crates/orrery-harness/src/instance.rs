@@ -237,6 +237,10 @@ pub(crate) struct Named {
 }
 
 impl Provider for Named {
+    fn context_ops(&self, model: &str) -> orrery_provider::ContextOps {
+        self.inner.context_ops(model)
+    }
+
     fn id(&self) -> &str {
         &self.name
     }

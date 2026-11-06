@@ -593,9 +593,15 @@ fn with_usage(stop: RunStop, spent: orrery_proto::Usage) -> RunStop {
 fn stop_of(outcome: TurnOutcome) -> RunStop {
     match outcome {
         TurnOutcome::Completed { usage, text, .. } => RunStop::Completed { usage, text },
-        TurnOutcome::StoppedByBudget { kind, usage, .. } => RunStop::BudgetExhausted {
+        TurnOutcome::StoppedByBudget {
+            kind,
+            usage,
+            detail,
+            ..
+        } => RunStop::BudgetExhausted {
             budget: kind,
             usage,
+            detail,
         },
         TurnOutcome::Cancelled { reason, usage, .. } => RunStop::Cancelled { reason, usage },
         TurnOutcome::NeedsLogin { reason } => RunStop::NeedsLogin { reason },

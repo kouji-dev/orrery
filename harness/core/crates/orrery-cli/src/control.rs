@@ -237,6 +237,55 @@ impl KernelControl {
         true
     }
 
+    /// `/skill:<name> [args]` (decision 0117 §4): the skill's text and the
+    /// arguments, as the next message, under the line that asked for it. A
+    /// person's route: it reaches a skill hidden from the model.
+    fn skill_command(&self, name: &str, args: Option<&serde_json::Value>) -> bool {
+        let Some(skill) = name.strip_prefix("skill:") else {
+            return false;
+        };
+        let typed = args
+            .and_then(|a| {
+                a.as_str()
+                    .map(str::to_owned)
+                    .or_else(|| a.get("arg").and_then(|v| v.as_str()).map(str::to_owned))
+            })
+            .unwrap_or_default();
+        let line = format!("/{name} {typed}").trim_end().to_owned();
+        match self
+            .harness
+            .skills()
+            .load_for(&self.harness.scope().agent, skill)
+        {
+            Ok(loaded) => {
+                let text = crate::session::skill_message(&loaded, &typed);
+                if let Some(body) = &loaded.body {
+                    self.harness.skills().queue_for_log(
+                        &self.harness.scope().agent,
+                        &loaded.name,
+                        format!(
+                            "Skill {} (its folder: {}):\n{body}",
+                            loaded.name, loaded.folder
+                        ),
+                    );
+                }
+                if let Some(control) = self.me.get().and_then(std::sync::Weak::upgrade) {
+                    control.start_input(UserInput::text(text), Some(line));
+                }
+                crate::session::publish_skill_load(&self.publisher, &loaded);
+            }
+            Err(why) => {
+                let turn = TurnId::new();
+                self.publisher.turn_started(turn);
+                self.publisher
+                    .error("skill", &format!("`{line}`: {why}"), false);
+                self.publisher
+                    .turn_settled(turn, orrery_proto::Usage::default());
+            }
+        }
+        true
+    }
+
     /// The flows, for the command that opens the session to start them.
     #[must_use]
     pub fn flows(&self) -> Option<&Arc<Flows>> {
@@ -276,6 +325,9 @@ impl KernelControl {
             return;
         }
         if self.mcp_prompt(name.trim_start_matches('/'), args.as_ref()) {
+            return;
+        }
+        if self.skill_command(name.trim_start_matches('/'), args.as_ref()) {
             return;
         }
         match &self.flows {

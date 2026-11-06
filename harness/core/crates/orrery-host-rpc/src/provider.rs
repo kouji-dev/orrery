@@ -173,6 +173,7 @@ pub struct RpcProvider {
     ext: ExtId,
     settings: ProviderSettings,
     capabilities: Capabilities,
+    context: Vec<(String, orrery_provider::ContextOps)>,
     guest: Arc<dyn GuestCalls>,
     streams: ProviderStreams,
     secrets: Secrets,
@@ -205,12 +206,23 @@ impl RpcProvider {
             ext,
             settings,
             capabilities,
+            context: Vec::new(),
             guest,
             streams,
             secrets: None,
             grant: None,
             extra: Arc::default(),
         }
+    }
+
+    /// What it can carry out for the context, per model prefix. A setup with
+    /// its own endpoint gets none of it: a gateway may not take these fields.
+    #[must_use]
+    pub fn with_context(mut self, context: Vec<(String, orrery_provider::ContextOps)>) -> Self {
+        if self.settings.base_url().is_none() {
+            self.context = context;
+        }
+        self
     }
 
     /// The `headers` and `query` the host adds to this provider's requests.
@@ -268,6 +280,14 @@ impl Provider for RpcProvider {
 
     fn capabilities(&self) -> &Capabilities {
         &self.capabilities
+    }
+
+    fn context_ops(&self, model: &str) -> orrery_provider::ContextOps {
+        self.context
+            .iter()
+            .find(|(prefix, _)| model.starts_with(prefix.as_str()))
+            .map(|(_, ops)| *ops)
+            .unwrap_or_default()
     }
 
     /// Dropping the stream, or cancelling `cancel`, sends `$/cancel` and the
@@ -605,6 +625,7 @@ pub fn provider_defs(
                 (wire.id.clone(), ext.clone(), guest.clone(), streams.clone());
             let grant = wire.grant.clone();
             let capabilities = wire.capabilities.unwrap_or(ASSUMED);
+            let context = wire.context.clone();
             let mut def = ProviderDef::new(
                 wire.id.clone(),
                 wire.label.clone(),
@@ -623,7 +644,8 @@ pub fn provider_defs(
                         )
                         .with_secrets(ctx.creds())
                         .with_grant(grant.clone())
-                        .with_extra(extra),
+                        .with_extra(extra)
+                        .with_context(context.clone()),
                     ) as Arc<dyn Provider>)
                 }),
             )
@@ -637,6 +659,7 @@ pub fn provider_defs(
             def.multi = wire.multi;
             def.settings = wire.settings.clone();
             def.capabilities = wire.capabilities;
+            def.context = wire.context.clone();
             def.login_command = wire.login_command.clone();
             def.login_warning = wire.login_warning.clone();
             def.login_foot = wire.login_foot.clone();

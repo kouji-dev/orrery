@@ -6,7 +6,44 @@ order: 14
 
 # Which tools the model sees
 
-The model is told every tool in its visible set in each prompt: the tools that exist, narrowed by the scope and by what policy would not deny. Every description costs tokens on every pass, so an extension can narrow what this session's model is told, and choose how the rest is offered.
+Every tool's definition costs tokens on every call, so not every tool is declared. Some are found when they are needed, and stay once found.
+
+## The default
+
+| Group | Offered |
+|---|---|
+| `builtin`, `tools.search`, `context.compact`, the agent tools, and `skill.load` when there is a skill | Always declared. |
+| Any other extension or MCP server | Declared until its definitions pass `tools.deferAt` of the window, 10% by default. Past it, the whole group is found by search. |
+| `ui.show`, `ui.hide` | Always found by search. |
+
+The offer is decided at the start and at each [compaction](context-and-memory.md#compaction), so it leaves the provider's cache alone in between.
+
+To set it by hand:
+
+```toml
+[tools]
+deferAt = 0.05
+
+[mcp_servers.github]
+command = "github-mcp-server"
+deferred = true      # always found by search
+
+[extensions.jira]
+deferred = false     # always declared, whatever it costs
+```
+
+## Finding a tool
+
+The top of the prompt holds one line for each searchable group, so the model knows what exists:
+
+```text
+# Tools to search for
+- mcp.github: 41 tools. Issues, pull requests and code search on GitHub.
+```
+
+The core tool `tools.search { query, limit? }` answers each match's name, description and input schema, 5 by default and 20 at most. It matches words in the name, the description and the argument names, and only within what this agent may see.
+
+A found tool is callable from the model's next step until the next compaction. After one, the tools used since the last stay declared, and the rest need a new search.
 
 ## Hide and show
 
@@ -18,11 +55,11 @@ await ctx.tools.show(["mcp.github.*"]);   // lift it again
 Rust: `tools_hide(names)` and `tools_show(names)` on the host handle.
 
 - An extension lifts only its own hides. It cannot show a tool the visible set excludes: a role never widens what a step is granted.
-- The offer changes at turn boundaries only, never in the middle of a pass, so the cached part of the prompt changes at most once per turn.
+- The offer changes at turn boundaries only, never in the middle of a pass.
 
-## Choose how tools are offered
+## Your own selector
 
-By default every visible tool is declared in the prompt, as it always was. A selector chooses which are declared and which are only searchable:
+A selector replaces the default:
 
 ```toml
 [tools]
@@ -40,32 +77,26 @@ toolSelector: {
 },
 ```
 
-The selector returns two lists, both subsets of the visible set. Anything else it names is dropped. It runs once per turn, so it costs one round trip per turn.
-
-## Search for the rest
-
-When some tools are searchable, the model finds them with the core tool `tools.search`. The search answers the tools that match within its own visible set. A call to a searchable tool must follow a search that found it, in the same turn.
-
-The core tools `ui.show` and `ui.hide` are searchable as well, so their schema is not in every prompt. What the agent places stays in its history, and costs tokens on later turns ([The agent's route](placements.md#the-agents-route)).
-
-An MCP server can be made searchable from its own table, so a large server does not fill every prompt:
-
-```toml
-[mcp_servers.github]
-command = "github-mcp-server"
-args = ["stdio"]
-deferred = true
-```
-
-See [MCP servers](mcp.md#keep-a-big-servers-tools-out-of-every-prompt).
+It returns two lists, both subsets of the visible set. Anything else it names is dropped. It runs once per turn, so it costs one round trip per turn, and a change of its answer changes the top of the prompt.
 
 ## Cost
 
-None by default. A selector costs one round trip per turn. Deferred and hidden tools shrink every prompt, which is the point.
+- A searchable tool costs one more model call, once.
+- The list goes out once: in the request's tools, or as text in the prompt only for a provider with no native tools.
+- On Claude's newer models a found tool is declared up front as `defer_loading` and loaded by reference, so finding one leaves the cache alone. On any other provider it joins the request's tools, which misses the cache once.
 
 ## Config keys
 
-- `[tools] selector` names the selector. A name nothing registered fails at start.
-- `[mcp_servers.<name>] deferred` makes that server's tools searchable.
+`tools.deferAt`, `tools.selector`, `mcp_servers.<name>.deferred` and `extensions.<id>.deferred` are in [Config keys](../reference/config-keys.md).
 
-Both are in [Config keys](../reference/config-keys.md).
+## Limits
+
+- **Only the model has to search.** A slash command, a client or an extension names its tool outright, so it never needs a `tools.search` first. Policy still checks the call.
+- **Search is by words,** so a badly described tool can be missed. There is no semantic search.
+- **No match answers an empty list** and says so. A tool removed after it was found fails with what to do.
+- **A search never reaches outside the visible set,** and a found tool is checked by policy like any other.
+- **`tools.deferAt` counts one group at a time,** not all of them together, so many small groups can still fill a window.
+- **A group at the threshold changes the offer at the next compaction,** and the model has to search for it after that.
+- **A server that is down still answers from its cached list;** the call then fails with the reason.
+- **A selector runs once per turn.** A change of its answer rewrites the cache, and on Claude's newest models it can drop earlier reasoning.
+- What the agent places with `ui.show` stays in its history, and costs tokens on later turns ([The agent's route](placements.md#the-agents-route)).

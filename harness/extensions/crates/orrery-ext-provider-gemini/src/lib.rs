@@ -175,20 +175,25 @@ impl NativeExtension for Gemini {
 /// setting.
 #[must_use]
 pub fn def() -> ProviderDef {
+    // A process extension builds a provider per stream: thought signatures must
+    // outlive one stream.
+    let memo = Arc::new(SignatureMemo::new());
     ProviderDef::new(
         ID,
         "Google Gemini",
-        Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
+        Arc::new(move |settings: &ProviderSettings, ctx: &ProviderCtx| {
             let thinking = thinking_of(settings)?;
             let base_url = settings.base_url().unwrap_or(BASE_URL);
             Ok(Arc::new(
                 GeminiProvider::new(base_url, orrery_openai_wire::transport_for(ctx)?, ctx.creds())
                     .brokered(ctx.broker().is_some())
                     .with_thinking(thinking)
+                    .with_memo(Arc::clone(&memo))
                     .with_oauth(oauth::auth(ctx.creds(), settings)?, oauth::pinned(settings)?),
             ) as Arc<dyn Provider>)
         }),
     )
+    .with_capabilities(default_capabilities())
     .with_vars(GEMINI_VARS)
     .with_oauth(oauth::shape().decl())
     .with_auth(auth())
@@ -328,6 +333,13 @@ impl GeminiProvider {
     pub fn with_oauth(mut self, oauth: orrery_oauth::OAuthAuth, pin: bool) -> Self {
         self.oauth = Arc::new(oauth);
         self.pin_oauth = pin;
+        self
+    }
+
+    /// Keep thought signatures in `memo`, shared with the next stream's provider.
+    #[must_use]
+    pub fn with_memo(mut self, memo: Arc<SignatureMemo>) -> Self {
+        self.memo = memo;
         self
     }
 

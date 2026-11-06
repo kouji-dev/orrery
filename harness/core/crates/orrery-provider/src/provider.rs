@@ -36,6 +36,26 @@ pub struct Capabilities {
     pub max_output: u64,
 }
 
+/// What a provider can carry out for the context, beyond a plain request
+/// (decision 0115 §6). Everything off is a provider with neither feature: the
+/// kernel then edits and re-sends, at one cache miss each time.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ContextOps {
+    /// A `system` message may be appended to `messages`, so an instruction
+    /// added in a session leaves the prefix alone.
+    pub system_messages: bool,
+    /// A reminder can be marked to last one turn and stay in the prefix
+    /// (`ModelRequest::one_turn`).
+    pub one_turn_reminders: bool,
+    /// A found tool is loaded by reference from `ModelRequest::deferred_tools`
+    /// rather than added to `tools`.
+    pub tool_references: bool,
+    /// Old tool results can be cleared by the provider
+    /// (`ModelRequest::clear_results`).
+    pub server_clearing: bool,
+}
+
 /// One model a provider can be asked for.
 ///
 /// What a picker shows. `id` is exactly what goes in
@@ -127,5 +147,12 @@ pub trait Provider: Send + Sync + 'static {
     fn context_window(&self, model: &str) -> Option<u64> {
         let _ = model;
         None
+    }
+
+    /// What this provider can carry out for the context on `model`. The
+    /// default is nothing: the kernel falls back to editing the request.
+    fn context_ops(&self, model: &str) -> ContextOps {
+        let _ = model;
+        ContextOps::default()
     }
 }

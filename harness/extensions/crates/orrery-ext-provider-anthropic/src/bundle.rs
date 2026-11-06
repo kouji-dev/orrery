@@ -81,6 +81,8 @@ pub fn def() -> ProviderDef {
         .with_key_help("https://console.anthropic.com/settings/keys")
         .with_prices(crate::prices::sheet())
         .with_windows(crate::windows::sheet())
+        .with_context(crate::request::context_sheet())
+        .with_capabilities(crate::CAPABILITIES)
         .with_setting(
             SettingSpec::reasoning(
                 "Extended thinking with a token budget: low 1024, medium 8192, high 32768. \
@@ -200,9 +202,13 @@ pub fn def() -> ProviderDef {
 /// A setting outside its values fails here, with the key and the values it
 /// takes, rather than on the first turn.
 fn build() -> BuildProvider {
-    Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
+    // A process extension builds a provider per stream: what must outlive one
+    // stream, the signed reasoning of a tool loop, lives here.
+    let memory = Arc::new(crate::reasoning::ReasoningMemory::new());
+    Arc::new(move |settings: &ProviderSettings, ctx: &ProviderCtx| {
         let provider = crate::AnthropicProvider::from_settings(ctx.creds(), settings)?
-            .with_broker(ctx.broker());
+            .with_broker(ctx.broker())
+            .with_memory(Arc::clone(&memory));
         Ok(Arc::new(provider) as Arc<dyn Provider>)
     })
 }

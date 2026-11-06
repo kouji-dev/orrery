@@ -1,16 +1,16 @@
 //! `context.build`: the assembly order is fixed, and the reason is cost.
 //!
 //! ```text
-//! system, in this order and no other:
-//!   1. base system prompt
-//!   2. agent prompt (role binding)
-//!   3. tool descriptors      ← registry.visible(scope), index-stable
-//!   4. skills
+//! the top, answered at a turn boundary at most (crate::top):
+//!   base, instructions, agent, spawned, skill index, focus
+//!   tool list, only for a provider with no native tools
 //!   ────────────────── cache_breakpoint
-//! then the volatile suffix:
+//! the log, which only grows until a checkpoint:
 //!   recalled memory
 //!   history
 //!   this input
+//! the tail, for this turn only:
+//!   context sections, kept right after the turn's input
 //! ```
 //!
 //! Stable prefix first. A memory provider injecting near the top would
@@ -31,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 /// One block of the system prompt, named so that a rewrite can find the one it
 /// meant.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Section {
     /// `base`, `agent`, `tools`, `skills`, or whatever an interceptor added.
     pub name: String,
@@ -66,6 +66,11 @@ pub struct ContextDraft {
     pub input: Message,
     /// The tools the model may call, as the registry offered them.
     pub tools: Vec<ToolDescriptor>,
+    /// Context sections: for this turn only, never part of the cached log.
+    pub tail: Vec<Message>,
+    /// How many of `history` come before the tail. `None`: the input is this
+    /// turn's first message, and the tail follows it.
+    pub tail_at: Option<usize>,
 }
 
 impl ContextDraft {
@@ -80,14 +85,38 @@ impl ContextDraft {
             .join("\n\n")
     }
 
-    /// The conversation, oldest first: recalled, then history, then the input.
+    /// The conversation, oldest first: recalled, then history, then the input,
+    /// with the tail right after this turn's first input.
     #[must_use]
     pub fn messages(&self) -> Vec<Message> {
-        let mut out = Vec::with_capacity(self.recalled.len() + self.history.len() + 1);
+        let mut out =
+            Vec::with_capacity(self.recalled.len() + self.history.len() + self.tail.len() + 1);
         out.extend(self.recalled.iter().cloned());
-        out.extend(self.history.iter().cloned());
-        out.push(self.input.clone());
+        match self.tail_at.filter(|at| *at <= self.history.len()) {
+            Some(at) => {
+                out.extend(self.history[..at].iter().cloned());
+                out.extend(self.tail.iter().cloned());
+                out.extend(self.history[at..].iter().cloned());
+                out.push(self.input.clone());
+            }
+            None => {
+                out.extend(self.history.iter().cloned());
+                out.push(self.input.clone());
+                out.extend(self.tail.iter().cloned());
+            }
+        }
         out
+    }
+
+    /// Where the tail sits in [`messages`](Self::messages).
+    #[must_use]
+    pub fn tail_indices(&self) -> std::ops::Range<usize> {
+        let start = self.recalled.len()
+            + match self.tail_at.filter(|at| *at <= self.history.len()) {
+                Some(at) => at,
+                None => self.history.len() + 1,
+            };
+        start..start + self.tail.len()
     }
 
     /// Where the provider's prompt cache should key, as an index into
@@ -98,7 +127,11 @@ impl ContextDraft {
     /// ignores it, and that degradation is a no-op rather than an error.
     #[must_use]
     pub fn message_breakpoint(&self) -> usize {
-        self.recalled.len() + self.history.len()
+        let before = self.recalled.len() + self.history.len();
+        match self.tail_at.filter(|at| *at <= self.history.len()) {
+            Some(_) => before + self.tail.len(),
+            None => before,
+        }
     }
 
     /// Which section holds the tool descriptors, if any does.
@@ -135,6 +168,9 @@ pub struct Compacted {
     pub summary: String,
     /// What producing it cost. Charged to the turn, like anything else.
     pub usage: Usage,
+    /// A compactor's own answer for the top: first answer wins at the rebuild
+    /// (decision 0120 §4).
+    pub top: Option<Vec<Section>>,
 }
 
 /// A compaction that could not be done.
@@ -409,7 +445,7 @@ pub(crate) fn summary_request(
 Keep, above all: {focus}"
         ));
     }
-    let mut messages = plan.messages.clone();
+    let mut messages = cut_for_summary(&plan.messages);
     messages.push(Message::text(MessageRole::User, ask));
     let mut request = orrery_provider::ModelRequest::new(
         model,
@@ -418,6 +454,40 @@ Keep, above all: {focus}"
     );
     request.system = Some(std::sync::Arc::from(system.as_str()));
     request
+}
+
+/// How much of one tool result the default summariser reads (decision 0120
+/// §5), so a request that overflowed can still be summarised.
+const SUMMARY_RESULT_CHARS: usize = 2_000;
+
+/// What the summariser is sent: long results cut, and every message one a
+/// provider takes in any position.
+fn cut_for_summary(messages: &[Message]) -> Vec<Message> {
+    use orrery_proto::{ContentBlock, Outcome};
+    messages
+        .iter()
+        .map(|m| {
+            let mut m = m.clone();
+            if m.role == MessageRole::System {
+                m.role = MessageRole::User;
+            }
+            for block in &mut m.content {
+                let ContentBlock::ToolResult { outcome, .. } = block else {
+                    continue;
+                };
+                if outcome.model_len() as usize <= SUMMARY_RESULT_CHARS {
+                    continue;
+                }
+                let text = crate::output::model_text(outcome);
+                let cut: String = text.chars().take(SUMMARY_RESULT_CHARS).collect();
+                *outcome = Outcome::Ok {
+                    surface: None,
+                    value: Some(serde_json::Value::String(format!("{cut}… [cut]"))),
+                };
+            }
+            m
+        })
+        .collect()
 }
 
 #[async_trait]
@@ -460,7 +530,11 @@ impl Compactor for SummaryCompactor {
                 message: format!("`{}` wrote an empty summary", self.model),
             });
         }
-        Ok(Compacted { summary, usage })
+        Ok(Compacted {
+            summary,
+            usage,
+            top: None,
+        })
     }
 }
 

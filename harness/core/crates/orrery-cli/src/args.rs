@@ -20,9 +20,27 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub profile: Option<String>,
 
-    /// The workspace root. Defaults to the current directory.
+    /// The project root. Defaults to the first folder holding `.git`, walking
+    /// up from the current directory, else the current directory.
     #[arg(long, global = true, value_name = "PATH")]
     pub workspace: Option<std::path::PathBuf>,
+
+    /// Where the session started: relative paths and `bash` run from here.
+    /// Worked out at start, never a flag.
+    #[arg(skip)]
+    pub cwd: Option<std::path::PathBuf>,
+
+    /// Whether `--workspace` was written rather than found.
+    #[arg(skip)]
+    pub workspace_named: bool,
+
+    /// Replace the base system prompt, for this run.
+    #[arg(long, global = true, value_name = "TEXT")]
+    pub system_prompt: Option<String>,
+
+    /// Add to the base system prompt, for this run.
+    #[arg(long, global = true, value_name = "TEXT")]
+    pub append_system_prompt: Option<String>,
 
     /// Which client renders. Drawing on a tty, events otherwise; `--ui <id>`
     /// names any client this build registered or a `[ui.<id>]` table describes
@@ -324,6 +342,12 @@ pub enum Command {
         #[command(subcommand)]
         command: SessionCommand,
     },
+    /// What fills a session's context window, by part.
+    Context {
+        /// The session id. Defaults to the latest.
+        #[arg(value_name = "SESSION")]
+        session: Option<String>,
+    },
     /// Install an extension. A bare name is looked up in Orrery's extension list.
     ///
     /// Six source forms, disambiguated by prefix: `name`, `name@1.2.0`,
@@ -558,6 +582,19 @@ pub enum SessionCommand {
         /// `--agent dir-finder-1` (decision 0030).
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
+    },
+    /// Summarise a session's history now, as `/compact` does. The original
+    /// turns stay in the session.
+    Compact {
+        /// The session id.
+        #[arg(value_name = "ID")]
+        id: String,
+        /// How many recent turns stay word for word.
+        #[arg(long, value_name = "N")]
+        keep: Option<u32>,
+        /// Steers the summary, and goes in the top until the next compaction.
+        #[arg(long, value_name = "TEXT")]
+        prompt: Option<String>,
     },
     /// Delete one session. History cannot be reconstructed, so this asks first.
     Rm {

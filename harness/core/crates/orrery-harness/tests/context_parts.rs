@@ -30,11 +30,9 @@ fn conversation() -> Arc<parking_lot::RwLock<(SessionId, BranchId)>> {
 
 fn parts() -> ContextParts {
     ContextParts {
-        base: "base".into(),
-        agent: None,
-        spawned: None,
+        top: vec![orrery_kernel::Section::new("base", "base")],
         tools: Vec::new(),
-        skills: Vec::new(),
+        listed: Vec::new(),
         recalled: Vec::new(),
         history: vec![Message::text(MessageRole::User, "one")],
         input: Message::text(MessageRole::User, "now"),
@@ -54,7 +52,7 @@ impl ContextSectionHandler for Clock {
 }
 
 #[tokio::test]
-async fn sections_go_after_the_breakpoint_and_a_slow_one_is_left_out() {
+async fn sections_go_in_the_tail_and_a_slow_one_is_left_out() {
     let reg = ExtRegistry::new();
     let todo = ExtCtx::new(reg.clone(), "todo", json!({}));
     todo.state_private("items", json!("buy milk"))
@@ -91,7 +89,8 @@ async fn sections_go_after_the_breakpoint_and_a_slow_one_is_left_out() {
     );
     assert_eq!(draft.cache_breakpoint, plain.cache_breakpoint);
     assert_eq!(draft.history, plain.history);
-    let text = format!("{:?}", draft.recalled);
+    assert!(draft.recalled.is_empty(), "the tail, not before the log");
+    let text = format!("{:?}", draft.tail);
     assert!(
         text.contains("buy milk") && text.contains("12:00"),
         "{text}"
@@ -191,7 +190,7 @@ async fn context_compact_outside_a_turn_says_so() {
         orrery_tools::ToolBudget::new(1000, 1 << 10),
     );
     assert!(
-        KernelCompact
+        KernelCompact::default()
             .compact(&ctx, Default::default())
             .await
             .is_err()
@@ -243,8 +242,111 @@ async fn a_deferred_servers_tools_are_searchable_and_callable_once_found() {
     assert!(!offered.iter().any(|n| n.contains("find")), "{offered:?}");
     let find = "mcp.notes.find".parse().unwrap();
     assert!(core.check("main", &find).is_err(), "not found yet");
-    assert!(!core.search("main", "note").is_empty());
+    assert!(!core.search("main", "note", 5).is_empty());
     assert!(core.check("main", &find).is_ok(), "found this turn");
+}
+
+/// Decision 0118 §1: core's tools stay declared, a big group goes behind the
+/// search, and `deferred = false` keeps it declared whatever it costs.
+#[tokio::test]
+async fn the_default_offer_defers_a_big_group_and_keeps_core_tools() {
+    use orrery_harness::core_tools::DefaultOffer;
+    let build = |declared: Vec<String>| async move {
+        let core = Arc::new(CoreTools::new());
+        let gate = Arc::new(OfferGate::new(core.clone(), Vec::<String>::new()));
+        let mut registry = Registry::new().with_offer(gate.clone());
+        CoreTools::register(&mut registry);
+        registry.register(
+            &"builtin".parse().unwrap(),
+            Layer::Project,
+            ToolSpec::new("read").described("a very long description ".repeat(200)),
+        );
+        for n in 0..20 {
+            registry.register(
+                &"mcp.big".parse().unwrap(),
+                Layer::Project,
+                ToolSpec::new(format!("tool{n}")).described("long ".repeat(200)),
+            );
+        }
+        registry.register(
+            &"mcp.small".parse().unwrap(),
+            Layer::Project,
+            ToolSpec::new("one").described("small"),
+        );
+        let selector = DefaultOffer {
+            defer_at: 0.10,
+            declared: declared.into_iter().collect(),
+            window: Arc::new(|| 10_000),
+        };
+        gate.begin_turn(&registry, &scope(), &selector).await;
+        let visible: Vec<String> = registry
+            .visible(&scope())
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        (core, visible)
+    };
+
+    let (core, visible) = build(Vec::new()).await;
+    assert!(
+        visible.iter().any(|n| n == "read"),
+        "core stays, however long: {visible:?}"
+    );
+    assert!(
+        visible.iter().any(|n| n == "one"),
+        "a small group stays: {visible:?}"
+    );
+    assert!(
+        !visible.iter().any(|n| n.starts_with("tool")),
+        "{visible:?}"
+    );
+    assert_eq!(core.searchable("main").len(), 20);
+
+    let (_, visible) = build(vec!["mcp.big".to_owned()]).await;
+    assert!(
+        visible.iter().any(|n| n == "tool0"),
+        "deferred = false: {visible:?}"
+    );
+}
+
+/// What was found is declared from the next pass, and after a checkpoint what
+/// was used stays and the rest goes behind the search again.
+#[tokio::test]
+async fn a_found_tool_is_offered_and_a_used_one_outlives_a_checkpoint() {
+    let core = Arc::new(CoreTools::new());
+    let gate = Arc::new(OfferGate::new(core.clone(), ["mcp.notes".to_owned()]));
+    let mut registry = Registry::new().with_offer(gate.clone());
+    CoreTools::register(&mut registry);
+    for name in ["find", "write"] {
+        registry.register(
+            &"mcp.notes".parse().unwrap(),
+            Layer::Project,
+            ToolSpec::new(name).described(format!("{name} a note")),
+        );
+    }
+    let names = |r: &Registry| {
+        r.visible(&scope())
+            .into_iter()
+            .map(|d| d.name)
+            .collect::<Vec<_>>()
+    };
+    gate.begin_turn(&registry, &scope(), &DeclareAll).await;
+    assert!(!names(&registry).contains(&"find".to_owned()));
+    assert_eq!(core.search("main", "find write", 5).len(), 2);
+    assert!(
+        names(&registry).contains(&"find".to_owned()),
+        "found: offered now"
+    );
+    assert!(names(&registry).contains(&"write".to_owned()));
+
+    core.checkpoint("main", &["mcp.notes.find".to_owned()].into());
+    gate.begin_turn(&registry, &scope(), &DeclareAll).await;
+    let after = names(&registry);
+    assert!(after.contains(&"find".to_owned()), "used: stays {after:?}");
+    assert!(
+        !after.contains(&"write".to_owned()),
+        "unused: goes back {after:?}"
+    );
 }
 
 struct NoScreen;
@@ -289,7 +391,39 @@ async fn the_ui_tools_are_searchable_not_declared() {
     let show = "ui.show".parse().unwrap();
     let refused = core.check("main", &show).unwrap_err();
     assert!(refused.contains("tools.search"), "{refused}");
-    let found = core.search("main", "show surface pane");
-    assert!(found.iter().any(|(n, _)| n.contains("show")), "{found:?}");
+    let found = core.search("main", "show surface pane", 5);
+    assert!(found.iter().any(|d| d.name.contains("show")), "{found:?}");
     assert!(core.check("main", &show).is_ok(), "found this turn");
+}
+
+/// Decision 0118 §4: a kept tool stays while it is used, is callable, and goes
+/// at the first checkpoint it was not used in.
+#[tokio::test]
+async fn a_kept_tool_lives_checkpoint_to_checkpoint_while_it_is_used() {
+    let core = Arc::new(CoreTools::new());
+    let gate = Arc::new(OfferGate::new(core.clone(), ["mcp.notes".to_owned()]));
+    let mut registry = Registry::new().with_offer(gate.clone());
+    CoreTools::register(&mut registry);
+    registry.register(
+        &"mcp.notes".parse().unwrap(),
+        Layer::Project,
+        ToolSpec::new("find").described("find a note"),
+    );
+    let find: orrery_proto::ToolRef = "mcp.notes.find".parse().unwrap();
+    gate.begin_turn(&registry, &scope(), &DeclareAll).await;
+    assert_eq!(core.search("main", "find", 5).len(), 1);
+
+    core.checkpoint("main", &["mcp.notes.find".to_owned()].into());
+    assert!(
+        core.is_found("main", &find),
+        "mid-turn, it is still callable"
+    );
+    core.checkpoint("main", &["mcp.notes.find".to_owned()].into());
+    assert!(core.kept("main").contains(&find), "used again: stays");
+    core.checkpoint("main", &std::collections::HashSet::new());
+    assert!(!core.kept("main").contains(&find), "not used: goes");
+    assert!(!core.is_found("main", &find));
+
+    core.seed_kept("main", &["mcp.notes.find".to_owned()]);
+    assert!(core.kept("main").contains(&find), "read back on resume");
 }

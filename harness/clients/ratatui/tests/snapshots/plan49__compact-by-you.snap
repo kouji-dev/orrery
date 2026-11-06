@@ -1,0 +1,17 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+── history summarized · by you · 14 turns · 118k → 2.1k tok · ctrl+o ───────────
+  focus  keep the webhook retry; from now on touch only src/webhooks
+── 40 ──
+── summarized · by you · ctrl+o ────────
+  14 turns · 118k → 2.1k tok
+  focus  keep the webhook retry; from
+  now on touch only src/webhooks
+── 40 mono ──
+── summarized · by you · ctrl+o ────────
+  14 turns · 118k → 2.1k tok
+  focus  keep the webhook retry; from
+  now on touch only src/webhooks

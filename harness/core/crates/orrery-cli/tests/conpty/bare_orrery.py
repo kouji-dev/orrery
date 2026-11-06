@@ -30,10 +30,10 @@ TAIL = "three crates: proto, provider and kernel."
 
 
 class Tui:
-    def __init__(self, args, env, cols, rows):
+    def __init__(self, args, env, cols, rows, cwd=None):
         self.screen = pyte.Screen(cols, rows)
         self.feed = pyte.ByteStream(self.screen)
-        self.proc = PtyProcess.spawn(args, dimensions=(rows, cols), env=env)
+        self.proc = PtyProcess.spawn(args, cwd=cwd, dimensions=(rows, cols), env=env)
         self.chunks = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
 

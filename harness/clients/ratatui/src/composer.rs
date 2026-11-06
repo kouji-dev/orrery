@@ -87,7 +87,9 @@ pub fn command(line: &str) -> Option<Outgoing> {
     let rest = line.strip_prefix('/')?;
     // `//` and `/ ` are text, not commands: a path, a comment, a slash.
     let (name, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    // `/skill:<name>` is a command the host knows by its prefix (decision 0117).
+    let word = name.strip_prefix("skill:").unwrap_or(name);
+    if name.is_empty() || !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
     }
     let arg = arg.trim();

@@ -27,6 +27,8 @@ export interface ToolRow {
   running: boolean;
   /** The whole result, for an opened row. */
   result: string;
+  /** What happened to the context, in full, for an opened row: `cut for the model · <path>`. */
+  note: string | null;
 }
 
 export interface FileChange {
@@ -84,7 +86,7 @@ export type TranscriptItem =
       error: string | null;
       open: boolean;
     }
-  | { kind: "node"; key: string; id: string };
+  | { kind: "node"; key: string; id: string; open?: boolean };
 
 /**
  * An extension's model call or agent (decision 0076 §3, §5), folded by the
@@ -165,7 +167,7 @@ function toolRow(s: SurfaceView): ToolRow {
   const children = k.children ?? [];
   const first = children[0]?.kind;
   const raw = first?.t === "text" ? first.value : "";
-  const name = from.toolName(k.title ?? "");
+  const name = from.toolLabel(k.title ?? "");
   const result = children
     .slice(1)
     .map((c) => (c.kind.t === "text" ? c.kind.value : c.kind.t === "markdown" ? c.kind.value : ""))
@@ -176,8 +178,8 @@ function toolRow(s: SurfaceView): ToolRow {
   const [glyph, tone]: [string, ToolRow["tone"]] =
     st === "failed" ? ["✗", "err"] : st === "cancelled" ? ["■", "muted"] : running ? (st === "pending" ? ["○", "muted"] : ["●", "live"]) : ["✓", "ok"];
   const firstLine = result.split("\n")[0] ?? "";
-  const meta = running ? (st === "pending" ? "queued" : "running") : st === "failed" ? firstLine || "failed" : st === "cancelled" ? "stopped" : firstLine.length > 0 && firstLine.length <= 40 ? firstLine : "done";
-  return { id: s.id, glyph, tone, label: name, cmd: from.mainArg(k.title ?? "", raw), meta, running, result };
+  const meta = running ? (st === "pending" ? "queued" : "running") : st === "failed" ? firstLine || "failed" : st === "cancelled" ? "stopped" : s.note ? s.note.short : firstLine.length > 0 && firstLine.length <= 40 ? firstLine : "done";
+  return { id: s.id, glyph, tone, label: name, cmd: from.mainArg(k.title ?? "", raw), meta, running, result, note: s.note ? s.note.text.replace(/ · ctrl\+o$/, "") : null };
 }
 
 export function diffOf(path: string, hunks: Hunk[]): { file: FileChange; rows: DiffRow[] } {
@@ -380,7 +382,10 @@ export function transcript(state: StoreState, local: TranscriptLocal = EMPTY_LOC
   for (const tv of state.turns) turnItems(tv, metas[tv.id], state, local, pending, out);
   // What the host put in the thread itself: notices, an element left there.
   const thread = state.ui ? Object.entries(state.ui.nodes).find(([, n]) => n.type === "thread") : undefined;
-  for (const id of thread?.[1].children ?? []) out.push({ kind: "node", key: `node:${id}`, id });
+  for (const id of thread?.[1].children ?? []) {
+    const key = `node:${id}`;
+    out.push(isOpen(key, false, local) ? { kind: "node", key, id, open: true } : { kind: "node", key, id });
+  }
   return out;
 }
 

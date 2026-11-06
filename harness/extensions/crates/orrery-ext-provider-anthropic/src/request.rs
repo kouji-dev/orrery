@@ -23,6 +23,76 @@ pub const FAST_MODE_BETA: &str = "fast-mode-2026-02-01";
 /// The smallest thinking budget the API accepts.
 pub const MIN_THINKING_BUDGET: u64 = 1_024;
 
+/// Marks a `system` message in `messages` as lasting one turn.
+pub const CLEAR_AT_BETA: &str = "mid-conversation-system-clear-at-2026-08-21";
+/// Lets the server clear old tool results.
+pub const CONTEXT_MANAGEMENT_BETA: &str = "context-management-2025-06-27";
+/// Lets a request say what to do with reasoning bound to an edited prefix.
+pub const THINKING_BINDING_BETA: &str = "thinking-binding-controls-2026-08-01";
+
+/// What each model can carry out for the context, first match wins (decision
+/// 0115 §6): `system` messages in `messages`, one-turn reminders, tools loaded
+/// by reference, and clearing on the server. Sonnet 5 and Haiku 5.5 have no
+/// `system` message; a model not listed gets the fallbacks.
+#[must_use]
+pub fn context_sheet() -> Vec<(String, orrery_provider::ContextOps)> {
+    use orrery_provider::ContextOps;
+    let all = ContextOps {
+        system_messages: true,
+        one_turn_reminders: true,
+        tool_references: true,
+        server_clearing: true,
+    };
+    let no_system = ContextOps {
+        tool_references: true,
+        server_clearing: true,
+        ..ContextOps::default()
+    };
+    [
+        ("claude-opus-5", all),
+        ("claude-opus-4-8", all),
+        ("claude-fable-5", all),
+        ("claude-mythos-5", all),
+        ("claude-sonnet-5-5", all),
+        ("claude-sonnet-5", no_system),
+        ("claude-haiku-5", no_system),
+        ("claude-sonnet-4-6", no_system),
+        ("claude-opus-4", no_system),
+    ]
+    .into_iter()
+    .map(|(prefix, ops)| (prefix.to_owned(), ops))
+    .collect()
+}
+
+/// What `model` can carry out for the context.
+#[must_use]
+pub fn context_ops(model: &str) -> orrery_provider::ContextOps {
+    context_sheet()
+        .into_iter()
+        .find(|(prefix, _)| model.starts_with(prefix.as_str()))
+        .map(|(_, ops)| ops)
+        .unwrap_or_default()
+}
+
+/// The betas a request's context operations need, after the `compat` allow list.
+#[must_use]
+pub fn context_betas(req: &ModelRequest, opts: &Options) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if !req.one_turn.is_empty() {
+        out.push(CLEAR_AT_BETA);
+    }
+    if req.clear_results.is_some() {
+        out.push(CONTEXT_MANAGEMENT_BETA);
+    }
+    if req.prefix_edited && opts.thinking.is_on() {
+        out.push(THINKING_BINDING_BETA);
+    }
+    if let Some(allowed) = &opts.compat.betas {
+        out.retain(|b| allowed.iter().any(|a| a == b));
+    }
+    out
+}
+
 /// How the model thinks, per the provider's settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Thinking {
@@ -468,23 +538,73 @@ pub fn build_body_with(
     // Signed thinking goes back only while thinking is on.
     let memory = memory.filter(|_| opts.thinking.is_on());
 
+    let ops = context_ops(&req.model);
+    // `cache_control` on a `system` message is a 400: the breakpoint goes on
+    // the turn before it.
+    let breakpoint = req
+        .cache_breakpoint
+        .filter(|at| *at < req.messages.len())
+        .map(|at| {
+            (0..=at)
+                .rev()
+                .find(|i| req.messages[*i].role != MessageRole::System)
+                .unwrap_or(at)
+        });
     let mut messages = Vec::with_capacity(req.messages.len());
     for (i, m) in req.messages.iter().enumerate() {
-        // Anthropic has no system role inside `messages`; an in-band system
-        // message is hoisted rather than rejected.
         if m.role == MessageRole::System {
-            for block in &m.content {
-                if let ContentBlock::Text { text } = block {
-                    if !system.is_empty() {
-                        system.push_str("\n\n");
+            let next = req.messages.get(i + 1).map(|n| n.role);
+            let after_user = messages
+                .last()
+                .and_then(|v: &Value| v["role"].as_str())
+                .is_some_and(|r| r == "user")
+                && req.messages[i - usize::from(i > 0)].role == MessageRole::User;
+            // Text-only, right after a user turn, and last or before the
+            // model's: anything else is marked text, which the API takes
+            // anywhere (decision 0115 §6).
+            let fits = i > 0 && after_user && matches!(next, None | Some(MessageRole::Assistant));
+            if !ops.system_messages {
+                // A model with none: hoisted rather than rejected.
+                for block in &m.content {
+                    if let ContentBlock::Text { text } = block {
+                        if !system.is_empty() {
+                            system.push_str("\n\n");
+                        }
+                        system.push_str(text);
                     }
-                    system.push_str(text);
                 }
+            } else if fits {
+                let text: String = m
+                    .content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let mut value = json!({ "role": "system", "content": text });
+                if req.one_turn.contains(&i) {
+                    value["clear_at"] = json!("next_user_message");
+                }
+                messages.push(value);
+            } else if let Some(value) = message(
+                &Message {
+                    role: MessageRole::User,
+                    content: m.content.clone(),
+                },
+                caps,
+                false,
+                opts,
+                memory,
+                req,
+            )? {
+                messages.push(value);
             }
             continue;
         }
-        let mark = caps.cache && opts.compat.cache_control && req.cache_breakpoint == Some(i);
-        if let Some(value) = message(m, caps, mark, opts, memory)? {
+        let mark = caps.cache && opts.compat.cache_control && breakpoint == Some(i);
+        if let Some(value) = message(m, caps, mark, opts, memory, req)? {
             messages.push(value);
         }
     }
@@ -531,7 +651,25 @@ pub fn build_body_with(
         if let Some(display) = opts.display {
             thinking["display"] = json!(display);
         }
+        // Something before the newest message was edited: drop the reasoning
+        // that no longer holds, rather than refuse the request (decision 0120 §7).
+        if req.prefix_edited {
+            thinking["block_binding"] = json!({ "prefix_mismatch_behavior": "drop_block" });
+        }
         body.insert("thinking".to_owned(), thinking);
+    }
+    if let Some(clear) = &req.clear_results {
+        let mut edit = json!({
+            "type": "clear_tool_uses_20250919",
+            "trigger": { "type": "input_tokens", "value": clear.trigger_tokens },
+            "keep": { "type": "tool_uses", "value": clear.keep },
+            "clear_at_least": { "type": "input_tokens", "value": clear.at_least_tokens },
+        });
+        if !clear.exclude.is_empty() {
+            let names: Vec<_> = clear.exclude.iter().map(|n| wire_tool_name(n)).collect();
+            edit["exclude_tools"] = json!(names);
+        }
+        body.insert("context_management".to_owned(), json!({ "edits": [edit] }));
     }
     if let Some(tier) = opts.service_tier {
         body.insert("service_tier".to_owned(), json!(tier));
@@ -548,22 +686,29 @@ pub fn build_body_with(
     // A provider without `tools` is never sent tool descriptors — not an empty
     // array, no key at all. Tool input streams eagerly on the tool itself, so
     // no beta is needed for it.
-    if caps.tools && !req.tools.is_empty() {
+    if caps.tools && (!req.tools.is_empty() || !req.deferred_tools.is_empty()) {
+        let declared = req.tools.iter().map(|t| {
+            json!({
+                "name": wire_tool_name(&t.name),
+                "description": t.description,
+                "input_schema": t.input_schema,
+                "eager_input_streaming": true,
+            })
+        });
+        // Known to the request and not loaded until a result refers to it, so
+        // what a search finds leaves this list, and the prefix, alone.
+        let deferred = req.deferred_tools.iter().map(|t| {
+            json!({
+                "name": wire_tool_name(&t.name),
+                "description": t.description,
+                "input_schema": t.input_schema,
+                "eager_input_streaming": true,
+                "defer_loading": true,
+            })
+        });
         body.insert(
             "tools".to_owned(),
-            Value::Array(
-                req.tools
-                    .iter()
-                    .map(|t| {
-                        json!({
-                            "name": wire_tool_name(&t.name),
-                            "description": t.description,
-                            "input_schema": t.input_schema,
-                            "eager_input_streaming": true,
-                        })
-                    })
-                    .collect(),
-            ),
+            Value::Array(declared.chain(deferred).collect()),
         );
     }
     Ok(Value::Object(body))
@@ -577,6 +722,7 @@ fn message(
     mark: bool,
     opts: &Options,
     memory: Option<&ReasoningMemory>,
+    req: &ModelRequest,
 ) -> Result<Option<Value>, ProviderError> {
     let mut blocks = Vec::with_capacity(m.content.len());
     // An assistant turn this provider streamed gets its signed thinking back,
@@ -590,6 +736,12 @@ fn message(
         }
     }
     for b in &m.content {
+        if let ContentBlock::ToolResult { call, outcome } = b
+            && let Some(references) = tool_references(*call, outcome, req)
+        {
+            blocks.push(references);
+            continue;
+        }
         if let Some(v) = block(b, caps)? {
             blocks.push(v);
         }
@@ -620,6 +772,41 @@ fn message(
         },
         "content": blocks,
     })))
+}
+
+/// A `tools.search` answer as references to what it found: the provider loads
+/// the schemas, and the answer does not repeat them (decision 0118 §5). An
+/// answer lists `tools` it can only have got from the deferred list.
+fn tool_references(
+    call: orrery_proto::CallId,
+    outcome: &Outcome,
+    req: &ModelRequest,
+) -> Option<Value> {
+    if req.deferred_tools.is_empty() {
+        return None;
+    }
+    let Outcome::Ok {
+        value: Some(value), ..
+    } = outcome
+    else {
+        return None;
+    };
+    let content: Vec<Value> = value
+        .get("tools")?
+        .as_array()?
+        .iter()
+        .filter_map(|t| t.get("name").and_then(Value::as_str))
+        .filter(|name| req.deferred_tools.iter().any(|d| d.name == *name))
+        .map(|name| json!({ "type": "tool_reference", "tool_name": wire_tool_name(name) }))
+        .collect();
+    (!content.is_empty()).then(|| {
+        json!({
+            "type": "tool_result",
+            "tool_use_id": sanitize_tool_id(&call.to_string()),
+            "is_error": false,
+            "content": content,
+        })
+    })
 }
 
 fn block(b: &ContentBlock, caps: &Capabilities) -> Result<Option<Value>, ProviderError> {

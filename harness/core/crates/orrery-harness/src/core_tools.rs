@@ -5,10 +5,10 @@
 //!   ([`ExtMemoryTools`]); with none chosen they are not offered.
 //! - `context.compact` asks the kernel to compact once the call settles
 //!   ([`KernelCompact`]), with the compactor overflow uses.
-//! - `[tools] selector = "<name>"` ([`ExtSelector`]) and `deferred = true`
-//!   MCP servers split the visible set into declared and searchable at each
-//!   turn boundary ([`OfferGate`]); a searchable tool is callable once
-//!   `tools.search` found it in the same turn ([`SearchGate`]).
+//! - Orrery's default offer ([`DefaultOffer`]), or `[tools] selector = "<name>"`
+//!   ([`ExtSelector`]), with `deferred` groups, split the visible set into
+//!   declared and searchable ([`OfferGate`]); a searchable tool is callable
+//!   once `tools.search` found it, until the next checkpoint ([`SearchGate`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock, Weak};
@@ -17,7 +17,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use orrery_ext_api::hooks::{MemoryHandler, ToolSelectorHandler};
 use orrery_kernel::{Kernel, LifecycleCtx, LifecycleError, LifecycleHandler, LifecyclePoint};
-use orrery_proto::{AgentScope, Outcome, ToolDescriptor, ToolRef};
+use orrery_proto::{AgentScope, Outcome, Subject, ToolDescriptor, ToolRef};
 use orrery_tools::core_tools::search_ref;
 use orrery_tools::{
     CallCtx, CompactRequest, CompactTool, CoreTools, DeclareAll, MemoryHit, MemoryTools,
@@ -88,17 +88,39 @@ impl MemoryTools for ExtMemoryTools {
 }
 
 /// `context.compact`, bound to the kernel's `request_compaction`.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct KernelCompact;
+#[derive(Clone, Debug, Default)]
+pub struct KernelCompact {
+    kernel: Arc<OnceLock<Weak<Kernel>>>,
+}
+
+impl KernelCompact {
+    /// The kernel an extension's request waits on.
+    pub fn attach(&self, kernel: &Arc<Kernel>) {
+        let _ = self.kernel.set(Arc::downgrade(kernel));
+    }
+}
 
 #[async_trait]
 impl CompactTool for KernelCompact {
-    async fn compact(&self, _ctx: &CallCtx, request: CompactRequest) -> Result<String, String> {
-        let asked = orrery_kernel::request_compaction(orrery_kernel::CompactRequest {
+    async fn compact(&self, ctx: &CallCtx, request: CompactRequest) -> Result<String, String> {
+        let by = compact_by(&ctx.subject);
+        let asked = orrery_kernel::CompactRequest {
             upto: request.upto.as_deref().and_then(|u| u.parse().ok()),
             focus: request.focus,
             instructions: request.instructions,
-        });
+            keep: None,
+            // Who asked decides whether the prompt reaches the top (decision 0120 §3).
+            by,
+        };
+        // An extension's call comes over its own connection, outside any tool
+        // call of the turn: it waits for the next pass.
+        if by == orrery_kernel::CompactBy::Extension
+            && let Some(kernel) = self.kernel.get().and_then(Weak::upgrade)
+        {
+            kernel.queue_compaction(asked);
+            return Ok("The conversation is summarised before the next model call.".to_owned());
+        }
+        let asked = orrery_kernel::request_compaction(asked);
         if asked {
             Ok("The conversation is summarised once this call settles; nothing before the summary reaches you again.".to_owned())
         } else {
@@ -107,6 +129,33 @@ impl CompactTool for KernelCompact {
                     .to_owned(),
             )
         }
+    }
+}
+
+/// Who `context.compact` is asked by: an extension's own call, or the model's.
+fn compact_by(subject: &Subject) -> orrery_kernel::CompactBy {
+    match subject {
+        Subject::Ext(_) => orrery_kernel::CompactBy::Extension,
+        _ => orrery_kernel::CompactBy::Model,
+    }
+}
+
+#[cfg(test)]
+mod compact_by_tests {
+    use super::*;
+
+    #[test]
+    fn an_extension_asks_as_an_extension_and_the_model_as_the_model() {
+        let ext = orrery_proto::ExtId::new("mine").unwrap();
+        assert_eq!(
+            compact_by(&Subject::Ext(ext)),
+            orrery_kernel::CompactBy::Extension
+        );
+        assert_eq!(compact_by(&Subject::Agent), orrery_kernel::CompactBy::Model);
+        assert_eq!(
+            compact_by(&Subject::SubAgent("a".into())),
+            orrery_kernel::CompactBy::Model
+        );
     }
 }
 
@@ -178,6 +227,75 @@ impl ToolSelector for ExtSelector {
     }
 }
 
+/// The window the default offer reads: the kernel's, once there is one.
+#[derive(Debug, Default)]
+pub struct WindowValue(std::sync::atomic::AtomicU64);
+
+/// See [`WindowValue`].
+pub type WindowCell = Arc<WindowValue>;
+
+impl WindowValue {
+    /// The window, in tokens.
+    #[must_use]
+    pub fn get(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Set it.
+    pub fn set(&self, tokens: u64) {
+        self.0.store(tokens, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Orrery's default offer (decision 0118 §1): core's tools always declared,
+/// and any other group declared until its definitions pass `tools.deferAt` of
+/// the window. Behind the same trait as a named selector.
+pub struct DefaultOffer {
+    /// `tools.deferAt`.
+    pub defer_at: f64,
+    /// Groups set `deferred = false`: declared whatever they cost.
+    pub declared: HashSet<String>,
+    /// The window in force, in tokens.
+    pub window: Arc<dyn Fn() -> u64 + Send + Sync>,
+}
+
+/// The groups that are always declared.
+const ALWAYS_DECLARED: &[&str] = &[
+    "builtin",
+    orrery_tools::core_tools::TOOLS_EXT,
+    orrery_tools::core_tools::CONTEXT_EXT,
+    orrery_tools::core_tools::SKILL_EXT,
+    orrery_agents::TOOLS_EXT,
+];
+
+#[async_trait]
+impl ToolSelector for DefaultOffer {
+    /// With no tool to group by, everything is declared.
+    async fn select(&self, scope: &AgentScope, visible: &[ToolDescriptor]) -> Selection {
+        DeclareAll.select(scope, visible).await
+    }
+
+    async fn select_offered(&self, _scope: &AgentScope, visible: &[Offered]) -> Selection {
+        let limit = (self.window)() as f64 * self.defer_at;
+        let mut sizes: HashMap<&str, u64> = HashMap::new();
+        for tool in visible {
+            let chars = serde_json::to_string(&tool.descriptor).map_or(0, |s| s.len()) as u64;
+            *sizes.entry(tool.r#ref.ext.as_str()).or_default() += chars.div_ceil(4);
+        }
+        let mut selection = Selection::default();
+        for tool in visible {
+            let group = tool.r#ref.ext.as_str();
+            let over = limit > 0.0 && sizes.get(group).copied().unwrap_or(0) as f64 > limit;
+            if over && !ALWAYS_DECLARED.contains(&group) && !self.declared.contains(group) {
+                selection.searchable.push(tool.descriptor.name.clone());
+            } else {
+                selection.declared.push(tool.descriptor.name.clone());
+            }
+        }
+        selection
+    }
+}
+
 tokio::task_local! {
     /// Set while the offer itself is computed: the visible set unnarrowed by
     /// last turn's choice.
@@ -218,6 +336,12 @@ impl OfferGate {
         self.deferred.contains(r#ref.ext.as_str())
     }
 
+    /// Whether `scope`'s agent has had an offer.
+    #[must_use]
+    pub fn has_offer(&self, agent: &str) -> bool {
+        self.declared.read().contains_key(agent)
+    }
+
     /// Compute `scope`'s offer for its next turn, with `selector`.
     pub async fn begin_turn(
         &self,
@@ -232,6 +356,16 @@ impl OfferGate {
             .partition(|o| !self.is_deferred(&o.r#ref));
         offer.declared = keep;
         offer.searchable.extend(moved);
+        // Found and used before a checkpoint: declared from then on.
+        let kept = self.core.kept(&scope.agent);
+        if !kept.is_empty() {
+            let (declared, searchable): (Vec<Offered>, Vec<Offered>) = offer
+                .searchable
+                .drain(..)
+                .partition(|o| kept.contains(&o.r#ref));
+            offer.declared.extend(declared);
+            offer.searchable = searchable;
+        }
         let search = search_ref();
         if !offer.searchable.is_empty() && !offer.declared.iter().any(|o| o.r#ref == search) {
             if let Some(e) = registry.entry(&search) {
@@ -269,21 +403,30 @@ impl OfferFilter for OfferGate {
         if raw {
             return true;
         }
+        // What a search found is callable until the next checkpoint.
+        if self.core.is_found(&scope.agent, r#ref) {
+            return true;
+        }
         match self.declared.read().get(&scope.agent) {
             Some(declared) => declared.contains(r#ref),
             None => !self.is_deferred(r#ref),
         }
     }
+
+    fn searchable(&self, scope: &AgentScope) -> Vec<ToolDescriptor> {
+        self.core.searchable(&scope.agent)
+    }
 }
 
-/// Refuses a searchable tool no `tools.search` in this turn found.
+/// Refuses a model's call to a searchable tool no `tools.search` found. A person's
+/// command, a client or an extension names its tool outright, and policy still checks it.
 pub struct SearchGate {
     core: Arc<CoreTools>,
     inner: Arc<dyn ToolHost>,
 }
 
 impl SearchGate {
-    /// `inner`, behind the same-turn check.
+    /// `inner`, behind the check.
     #[must_use]
     pub fn new(core: Arc<CoreTools>, inner: Arc<dyn ToolHost>) -> Self {
         Self { core, inner }
@@ -298,7 +441,11 @@ impl ToolHost for SearchGate {
         input: Value,
         ctx: &CallCtx,
     ) -> Result<Outcome, ToolError> {
-        if let Err(reason) = self.core.check(&ctx.scope.agent, r#ref) {
+        let model = matches!(ctx.subject, Subject::Agent | Subject::SubAgent(_));
+        if let Some(reason) = model
+            .then(|| self.core.check(&ctx.scope.agent, r#ref).err())
+            .flatten()
+        {
             return Ok(Outcome::Denied {
                 rule: orrery_proto::RuleId::new(),
                 reason,
@@ -313,8 +460,14 @@ impl ToolHost for SearchGate {
 pub struct TurnBoundary {
     kernel: OnceLock<Weak<Kernel>>,
     offer: Option<(Arc<OfferGate>, Arc<dyn ToolSelector>)>,
+    /// A named selector is asked once per turn (decision 0082 §4); Orrery's
+    /// default only at the start and at a checkpoint, so it leaves the cache
+    /// alone between (decision 0118 §1).
+    every_turn: bool,
     sections: Option<Arc<Sections>>,
     deadline: Duration,
+    /// What the default offer measures against, kept to the model in force.
+    window: Option<WindowCell>,
 }
 
 impl TurnBoundary {
@@ -323,15 +476,26 @@ impl TurnBoundary {
     #[must_use]
     pub fn new(
         offer: Option<(Arc<OfferGate>, Arc<dyn ToolSelector>)>,
+        every_turn: bool,
         sections: Option<Arc<Sections>>,
         deadline: Duration,
     ) -> Self {
         Self {
             kernel: OnceLock::new(),
             offer,
+            every_turn,
             sections,
             deadline,
+            window: None,
         }
+    }
+
+    /// Keep `window` to the kernel's at each offer: at build the kernel may have
+    /// no provider yet, and a `/model` changes it.
+    #[must_use]
+    pub fn with_window(mut self, window: WindowCell) -> Self {
+        self.window = Some(window);
+        self
     }
 
     /// The kernel whose registry the offer is computed over.
@@ -339,17 +503,61 @@ impl TurnBoundary {
         let _ = self.kernel.set(Arc::downgrade(kernel));
     }
 
-    /// Prepare `scope`'s next turn.
-    pub async fn prepare(&self, scope: &AgentScope) {
+    /// Compute `scope`'s offer now: the start, a checkpoint.
+    pub async fn settle_offer(&self, scope: &AgentScope) {
         if let (Some((gate, selector)), Some(kernel)) =
             (&self.offer, self.kernel.get().and_then(Weak::upgrade))
         {
+            if let Some(window) = &self.window {
+                window.set(kernel.window_tokens());
+            }
             let registry = kernel.registry();
             let bounded = Bounded {
                 inner: selector.clone(),
                 deadline: self.deadline,
             };
             gate.begin_turn(&registry, scope, &bounded).await;
+        }
+    }
+
+    /// What `agent` can find by search, by tool.
+    #[must_use]
+    pub fn searchable(&self, agent: &str) -> Vec<ToolRef> {
+        self.offer
+            .as_ref()
+            .map(|(gate, _)| gate.core.searchable_refs(agent))
+            .unwrap_or_default()
+    }
+
+    /// What a resumed branch already found.
+    pub fn seed_found(&self, agent: &str, names: &[String]) {
+        if let Some((gate, _)) = &self.offer {
+            gate.core.seed_found(agent, names);
+        }
+    }
+
+    /// What a resumed branch kept across its last checkpoint.
+    pub fn seed_kept(&self, agent: &str, names: &[String]) {
+        if let Some((gate, _)) = &self.offer {
+            gate.core.seed_kept(agent, names);
+        }
+    }
+
+    /// A checkpoint: what `agent` found and used stays declared.
+    pub fn checkpoint(&self, agent: &str, used: &HashSet<String>) {
+        if let Some((gate, _)) = &self.offer {
+            gate.core.checkpoint(agent, used);
+        }
+    }
+
+    /// Prepare `scope`'s next turn.
+    pub async fn prepare(&self, scope: &AgentScope) {
+        let first = self
+            .offer
+            .as_ref()
+            .is_some_and(|(gate, _)| !gate.has_offer(&scope.agent));
+        if self.every_turn || first {
+            self.settle_offer(scope).await;
         }
         if let Some(sections) = &self.sections {
             sections.refresh(&scope.agent).await;
@@ -388,6 +596,19 @@ impl ToolSelector for Bounded {
             Err(_) => {
                 tracing::warn!(target: "orrery.harness.tools", "the tool selector did not answer in time; every visible tool is declared");
                 DeclareAll.select(scope, visible).await
+            }
+        }
+    }
+
+    async fn select_offered(&self, scope: &AgentScope, visible: &[Offered]) -> Selection {
+        match tokio::time::timeout(self.deadline, self.inner.select_offered(scope, visible)).await {
+            Ok(selection) => selection,
+            Err(_) => {
+                tracing::warn!(target: "orrery.harness.tools", "the tool selector did not answer in time; every visible tool is declared");
+                Selection {
+                    declared: visible.iter().map(|o| o.descriptor.name.clone()).collect(),
+                    searchable: Vec::new(),
+                }
             }
         }
     }

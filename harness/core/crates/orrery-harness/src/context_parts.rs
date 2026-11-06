@@ -2,9 +2,9 @@
 //! the kernel takes them:
 //!
 //! - [`RpcShaper`]: `context = "<name>"`, a builder's edits to each pass;
-//! - [`Sections`] and [`SectionsBuilder`]: context sections after the cache
-//!   breakpoint, read from state each pass with no call, or rendered by a
-//!   handler under a short deadline at turn boundaries;
+//! - [`Sections`] and [`SectionsBuilder`]: context sections in the tail, after
+//!   the log, read from state with no call or rendered by a handler under a
+//!   short deadline, once a turn;
 //! - [`summariser`] and [`ExtCompactor`]: the default compactor (the
 //!   `summariser` role) and `compactor = "<name>"`;
 //! - [`ExtRecall`]: recall at turn start from `memory = "<name>"`.
@@ -54,6 +54,59 @@ impl ContextShaper for RpcShaper {
     async fn shape(&self, at: &StageAt, view: &ContextView) -> Vec<ContextEdit> {
         let call = call_at(&self.conversation, &at.agent, Some(at.turn));
         kernel_edits(self.handler.build(&call, wire_view(view)).await)
+    }
+}
+
+/// `context = "<name>"` answering the top: a builder's `top`, behind the seam
+/// Orrery's default uses (decision 0115 §5).
+pub struct ExtTop {
+    handler: Arc<dyn ContextBuilderHandler>,
+    conversation: Conversation,
+}
+
+impl ExtTop {
+    /// Over `handler`.
+    #[must_use]
+    pub fn new(handler: Arc<dyn ContextBuilderHandler>, conversation: Conversation) -> Self {
+        Self {
+            handler,
+            conversation,
+        }
+    }
+}
+
+#[async_trait]
+impl orrery_kernel::TopBuilder for ExtTop {
+    fn every_turn(&self) -> bool {
+        self.handler.every_turn()
+    }
+
+    async fn top(&self, ask: &orrery_kernel::TopAsk) -> Option<Vec<orrery_kernel::Section>> {
+        let at = call_at(&self.conversation, &ask.agent, None);
+        let sections = ask
+            .sections
+            .iter()
+            .map(|s| orrery_ext_api::wire::TopSection {
+                name: s.name.clone(),
+                text: s.text.clone(),
+            })
+            .collect();
+        let params = orrery_ext_api::wire::ContextTopParams {
+            name: String::new(),
+            at: at.clone(),
+            reason: ask.reason.name().to_owned(),
+            agent: ask.agent.clone(),
+            sections,
+            focus: ask.focus.clone(),
+            summary: ask.summary.clone(),
+        };
+        let answer = self.handler.top(&at, params).await?;
+        Some(
+            answer
+                .into_iter()
+                .map(|s| orrery_kernel::Section::new(s.name, s.text))
+                .collect(),
+        )
     }
 }
 
@@ -178,8 +231,8 @@ impl Sections {
     }
 }
 
-/// The kernel's own assembly, with the sections after the breakpoint: they
-/// open the volatile suffix, so nothing cached moves when they change.
+/// The kernel's own assembly, with the sections in the tail: a section that
+/// changes misses the cache for nothing but itself (decision 0115 §3).
 pub struct SectionsBuilder {
     sections: Arc<Sections>,
 }
@@ -196,7 +249,7 @@ impl ContextBuilder for SectionsBuilder {
     fn build(&self, parts: ContextParts) -> ContextDraft {
         let mut draft = KernelContext.build(parts);
         if let Some(message) = self.sections.message() {
-            draft.recalled.push(message);
+            draft.tail.push(message);
         }
         draft
     }
@@ -281,6 +334,11 @@ pub(crate) fn compacted_of(reply: &Value) -> Result<Compacted, CompactError> {
             .cloned()
             .and_then(|u| serde_json::from_value(u).ok())
             .unwrap_or_default(),
+        // A compactor may answer the top too (decision 0120 §4).
+        top: reply
+            .get("top")
+            .cloned()
+            .and_then(|t| serde_json::from_value(t).ok()),
     })
 }
 

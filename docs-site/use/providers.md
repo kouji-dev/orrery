@@ -215,6 +215,22 @@ model = "sonnet"                  # an alias Claude Code offers: /model lists th
 - **No price or exact window.** `/model` shows `sub` and spend counts as zero, and the windows come from a small sheet (`sonnet`, `opus` and `haiku` at 200K; another alias has none until `[windows]` names it).
 - **Windows first.** Tested on Windows with `claude` 2.1.318. macOS and Linux, including a keychain login, are untested.
 
+## What each model does for the context
+
+A long session costs less on a provider that can change the context without resending it ([what each provider does](../extend/context-and-memory.md#what-each-provider-does)):
+
+| Models | `system` messages and one-turn reminders | Load a found tool by reference, clear old results on the server |
+|---|---|---|
+| `claude-opus-5*`, `claude-opus-4-8`, `claude-fable-5*`, `claude-mythos-5*`, `claude-sonnet-5-5` | Yes | Yes |
+| `claude-sonnet-5`, `claude-haiku-5*`, `claude-sonnet-4-6`, other `claude-opus-4*` | No | Yes |
+| Any other, and any setup with its own `baseUrl` | No | No |
+
+Where a model does not, Orrery falls back to text in a message and to editing the request, which costs one cache miss each time.
+
+### Limits
+
+- The Anthropic beta headers these need go through `[providers.<name>.compat] "anthropic-beta"` like any other: a list that leaves one out turns off that part of the request and not the kernel's expectation, so leave it unset unless a gateway requires it.
+
 ## Rate limits
 
 A 429 or quota error is retried with back-off, 3 attempts by default (`[retry] maxAttempts`). Then the run stops and says when to try again.

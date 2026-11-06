@@ -112,6 +112,29 @@ impl Outcome {
     pub fn is_ok(&self) -> bool {
         matches!(self, Outcome::Ok { .. } | Outcome::Truncated { .. })
     }
+
+    /// How long this outcome is as the model is sent it, in bytes of JSON.
+    ///
+    /// A success carries a `surface` for the screen and a `value` for the model,
+    /// and every provider sends one of them: the `value` when there is one.
+    /// Counting the whole outcome counted a file twice, which made a 30 KB read
+    /// look like 60 KB and stopped a turn at half of a 20k window.
+    #[must_use]
+    pub fn model_len(&self) -> u64 {
+        fn json<T: Serialize>(v: &T) -> u64 {
+            serde_json::to_string(v).map_or(0, |s| s.len() as u64)
+        }
+        match self {
+            Outcome::Ok {
+                value: Some(value), ..
+            } => json(value),
+            Outcome::Ok {
+                value: None,
+                surface: Some(surface),
+            } => json(surface),
+            other => json(other),
+        }
+    }
 }
 
 /// A tool's fully-qualified name: the extension that owns it, and the name

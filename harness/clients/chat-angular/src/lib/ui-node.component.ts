@@ -261,6 +261,67 @@ function isNotice(t: unknown): t is Notice {
                 }
               </div>
             }
+            @case ("compact") {
+              <!-- The marker (element L2·21, board ADE-18 §07): the original turns stay above it. -->
+              <div class="marker" [attr.data-state]="compact().state ?? 'done'">
+                @switch (compact().state ?? "done") {
+                  @case ("running") {
+                    <div class="mline" role="status"><span class="live"></span> <span class="muted">{{ compact().busy }}</span></div>
+                  }
+                  @case ("failed") {
+                    <div class="err">✗ {{ compact().who ?? "compaction failed" }}</div>
+                    <div class="muted">{{ compact().note }}</div>
+                  }
+                  @default {
+                    <button type="button" class="mfold" [attr.aria-expanded]="open()" (click)="fold.emit()"><span aria-hidden="true">{{ open() ? "▾" : "▸" }}</span> {{ compactLine() }}</button>
+                    @if (open()) {
+                      <div class="msum">{{ compact().summary }}</div>
+                    }
+                    @for (d of compact().lines ?? []; track d.label) {
+                      <div class="kv"><span class="muted">{{ d.label }}</span><span>{{ d.text }}</span></div>
+                    }
+                  }
+                }
+              </div>
+            }
+            @case ("context") {
+              <!-- \`/context\` (element L2·18, board ADE-18 §07): each part named and sized, so no colour carries it alone. -->
+              <section class="card" aria-label="Context">
+                <div class="title">Context <span class="muted">{{ context().title }}</span></div>
+                @if (context().state === "loading") {
+                  <div class="muted" role="status">counting tokens…</div>
+                } @else if (context().state === "error") {
+                  <div class="err">✗ {{ context().error }}</div>
+                } @else {
+                  @for (x of context().parts; track x.label) {
+                    <div class="part"><span class="swatch" [attr.data-c]="x.class" aria-hidden="true"></span><span>{{ x.label }}</span><span class="muted">{{ x.k.toFixed(1) }}k</span></div>
+                  }
+                  @for (d of context().details ?? []; track d.label) {
+                    <div class="kv"><span class="muted">{{ d.label }}</span><span>{{ d.text }}</span></div>
+                  }
+                }
+              </section>
+            }
+            @case ("skills") {
+              <!-- \`/skills\` (element L2·26): the word at the right says what the model has of each. -->
+              <div class="list" role="listbox" aria-label="Skills">
+                @for (s of skills().items ?? []; track s.name) {
+                  <button type="button" role="option" class="row skill" [disabled]="choosing() !== null" [attr.aria-selected]="$index === (skills().selected ?? 0)" (click)="choose($index)">
+                    <span class="label">{{ s.name }}</span>
+                    <span class="detail">{{ s.version }}</span>
+                    <span class="detail" [class.ok]="s.state === 'loaded'">{{ s.state }}</span>
+                  </button>
+                } @empty {
+                  <div class="muted mempty">no skills installed</div>
+                }
+                @if (skills().error) {
+                  <div class="err mempty">✗ {{ skills().error }}</div>
+                }
+                @if (skills().note) {
+                  <div class="muted mempty">{{ skills().note }}</div>
+                }
+              </div>
+            }
             @case ("extensions") {
               <!-- \`/extensions\` (decision 0100 §1, 0101 §3): the one list, its processes, one row's details -->
               <orrery-extensions [props]="p()" (act)="act($event.action, $event.value)" />
@@ -360,6 +421,22 @@ function isNotice(t: unknown): t is Notice {
       .live { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
       .badge { padding: 1px 7px; border-radius: var(--r-pill); border: 1px solid color-mix(in oklch, var(--accent), transparent 55%); background: color-mix(in oklch, var(--accent), transparent 88%); color: var(--accent-ink); }
       .kv { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; font: 12px var(--font-mono); }
+      .marker { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; border-top: 1px solid var(--hair); font: 12px var(--font-mono); color: var(--ink-3); }
+      .marker .mline { display: flex; align-items: center; gap: 8px; }
+      .mfold { all: unset; cursor: pointer; }
+      .mfold:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+      .msum { padding-left: 12px; border-left: 1px solid var(--hair); font-style: italic; white-space: pre-wrap; }
+      .part { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 8px; font: 12px var(--font-mono); }
+      .swatch { width: 8px; height: 8px; border-radius: 2px; background: var(--ink-4); }
+      .swatch[data-c="ac"] { background: var(--accent); }
+      .swatch[data-c="ok"] { background: var(--sem-add); }
+      .swatch[data-c="at"] { background: var(--sem-attn); }
+      .swatch[data-c="lv"] { background: var(--sem-live); }
+      .swatch[data-c="ch"] { background: var(--sem-change); }
+      .swatch[data-c="d"] { background: var(--ink-3); }
+      .swatch[data-c="i"] { background: var(--ink); }
+      .row.skill { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: center; gap: 8px; }
+      .row.skill .detail.ok { color: var(--sem-add); }
       .models { display: flex; flex-direction: column; gap: 8px; }
       .mgroup { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; }
       .mhead { padding: 6px 11px; font: 12px var(--font-mono); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
@@ -383,6 +460,10 @@ function isNotice(t: unknown): t is Notice {
   ],
 })
 export class OrreryUiNodeComponent {
+  /** A compaction marker's fold: the person's, kept in the transcript. */
+  readonly open = input(false);
+  /** The marker's line was clicked. */
+  readonly fold = output<void>();
   readonly doc = input.required<UiDoc>();
   readonly id = input.required<string>();
   /** A choice made on this node or one under it. */
@@ -418,6 +499,14 @@ export class OrreryUiNodeComponent {
     return props && typeof props === "object" && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
   });
   protected readonly choices = computed(() => (this.elName() ? from.options(this.elName()!, this.p()) : null));
+  protected readonly compact = computed(() => this.p() as unknown as el.context.CompactView);
+  protected readonly context = computed(() => this.p() as unknown as el.context.ContextView);
+  protected readonly skills = computed(() => this.p() as unknown as el.sessions.SkillsView);
+  /** The marker's line: `history summarized · by you · 14 turns · 118k → 2.1k tok`. */
+  protected readonly compactLine = computed(() => {
+    const c = this.compact();
+    return ["history summarized", c.who, c.stats].filter(Boolean).join(" · ");
+  });
   /** `/model`'s groups, each model numbered by its place across groups (what `choose` sends). */
   protected readonly modelGroups = computed(() => {
     const groups = (this.p() as unknown as el.context.ModelsView).groups ?? [];

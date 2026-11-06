@@ -255,6 +255,30 @@ pub enum EntryKind {
         /// The edits, by entry id.
         edits: serde_json::Value,
     },
+    /// The top of the prompt changed (decision 0115 §2): what the model was
+    /// sent from this turn on, for replay and `/context`.
+    #[serde(rename = "context.top")]
+    ContextTop {
+        /// The turn it changed for.
+        turn: TurnId,
+        /// Why it was asked: `start`, `checkpoint` or `turn`.
+        reason: String,
+        /// Its sections, in order: `[{name, text}]`.
+        sections: serde_json::Value,
+    },
+    /// A compaction was written (decision 0120): what the next top is built
+    /// from, in this process or the next one.
+    #[serde(rename = "context.checkpoint")]
+    ContextCheckpoint {
+        /// The branch it was written on: a sub-agent's top is its own.
+        branch: BranchId,
+        /// A person's or an extension's prompt, in the top until the next one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        focus: Option<String>,
+        /// A compactor's own answer for the top: `[{name, text}]`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        top: Option<serde_json::Value>,
+    },
     /// A command was typed or sent.
     #[serde(rename = "command")]
     Command {
@@ -373,6 +397,8 @@ impl EntryKind {
             EntryKind::ExtSend { .. } => "ext.send",
             EntryKind::ExtCall { .. } => "ext.call",
             EntryKind::ContextEdit { .. } => "context.edit",
+            EntryKind::ContextTop { .. } => "context.top",
+            EntryKind::ContextCheckpoint { .. } => "context.checkpoint",
             EntryKind::Command { .. } => "command",
             EntryKind::CommandResult { .. } => "command.result",
             EntryKind::SettingChange { .. } => "setting.change",
@@ -512,6 +538,16 @@ mod tests {
                 turn: TurnId::new(),
                 pass: 1,
                 edits: serde_json::json!([{"drop": "e1"}]),
+            },
+            EntryKind::ContextTop {
+                turn: TurnId::new(),
+                reason: "start".into(),
+                sections: serde_json::json!([{"name": "base", "text": "b"}]),
+            },
+            EntryKind::ContextCheckpoint {
+                branch: BranchId::new(),
+                focus: Some("keep the retry".into()),
+                top: None,
             },
             EntryKind::Command {
                 name: "model".into(),

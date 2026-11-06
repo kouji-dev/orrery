@@ -1,5 +1,7 @@
 # 10 · Configuration — five layers, one effective config, and proof of where every value came from
 
+> **Amended by [decision 0116](../decisions/0116-project-instructions-and-root.md):** the workspace root is found by walking up to `.git`; the working folder stays where Orrery started.
+
 **Goal.** Resolve managed, organisation, user, workspace and project into one effective configuration; refuse to load project-supplied code until the project is trusted; make "configure your own harness" concrete through profiles; and answer "where did this value come from" for any key. When this is done, two profiles produce measurably different agents from one binary.
 
 **Covers.** §4.9 in full · the `[profile.*]` half of §4.6 · §7's "set in" column.

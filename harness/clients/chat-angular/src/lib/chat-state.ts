@@ -7,7 +7,7 @@
 
 import { type Signal, computed, signal } from "@angular/core";
 import { type ContentPart, type Frame, type StoreState, SurfaceStore, USER_MESSAGE } from "@getorrery/client";
-import { session } from "@getorrery/cells";
+import { from, session } from "@getorrery/cells";
 import type { AnimDef, UiDoc } from "@getorrery/protocol";
 import type { ReviewFile } from "@getorrery/ui";
 
@@ -343,6 +343,15 @@ export class ChatState {
 
   uiIntent(node: string, action: string, value: unknown): Promise<void> {
     return this.connection.uiIntent(node, action, value);
+  }
+
+  /** `ctrl+o`: open or fold the newest compaction marker, when no turn has come after it. */
+  toggleMarker(): boolean {
+    const st = this._state();
+    const id = st.ui ? from.newestMarker(st.ui, st.turns) : null;
+    if (id === null) return false;
+    this.toggle(`node:${id}`);
+    return true;
   }
 
   /** Open a closed fold, or close an open one. */

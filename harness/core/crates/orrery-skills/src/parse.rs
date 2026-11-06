@@ -49,6 +49,16 @@ impl SkillDoc {
         self.front.get(Value::from(key))
     }
 
+    /// Whether the model may load this on its own. `disable-model-invocation:
+    /// true` keeps it out of the index, and a person can still load it
+    /// (decision 0117 §3).
+    #[must_use]
+    pub fn model_may_load(&self) -> bool {
+        self.get("disable-model-invocation")
+            .and_then(Value::as_bool)
+            != Some(true)
+    }
+
     /// Render back to `SKILL.md`.
     ///
     /// Keys this crate does not know go back out, which is what makes

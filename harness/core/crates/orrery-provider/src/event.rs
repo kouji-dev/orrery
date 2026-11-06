@@ -55,6 +55,13 @@ pub enum ModelEvent {
         /// The spend so far.
         usage: Usage,
     },
+    /// The provider cleared old tool results itself (decision 0119 §3).
+    Cleared {
+        /// How many results.
+        tool_uses: u64,
+        /// How many input tokens that freed.
+        tokens: u64,
+    },
     /// The response is over.
     Done {
         /// Why it stopped.

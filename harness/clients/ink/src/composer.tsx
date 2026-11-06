@@ -20,7 +20,8 @@ export function parseLine(
   if (line.startsWith("!") && line.length > 1) {
     return { kind: "command", name: "shell", args: line.slice(1).trim() };
   }
-  const slash = /^\/([A-Za-z0-9-]+)(?:\s+(.*))?$/.exec(line);
+  // `/skill:<name>` is a command the host knows by its prefix (decision 0117).
+  const slash = /^\/(skill:[A-Za-z0-9-]*|[A-Za-z0-9-]+)(?:\s+(.*))?$/.exec(line);
   if (slash) {
     const args = slash[2]?.trim();
     return args ? { kind: "command", name: slash[1]!, args } : { kind: "command", name: slash[1]! };

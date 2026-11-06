@@ -356,9 +356,94 @@ fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The project root for a session started in `cwd` (decision 0116 §1): the
+/// first folder walking up that holds `.git`, a folder or a file, so a git
+/// worktree is its own root. The walk stops before `home`, since a home folder
+/// that is itself a repository is not a project. With no repository the root
+/// is `cwd`.
+#[must_use]
+pub fn find_root(cwd: &Path, home: Option<&Path>) -> PathBuf {
+    let cwd = canonical(cwd);
+    let home = home.map(canonical);
+    let mut at = Some(cwd.as_path());
+    while let Some(dir) = at {
+        if home.as_deref() == Some(dir) {
+            break;
+        }
+        if dir.join(".git").exists() {
+            return dir.to_path_buf();
+        }
+        at = dir.parent();
+    }
+    cwd
+}
+
+/// Where a session is: the project root, and the working folder relative paths
+/// and `bash` start from. `--workspace` wins for the root, and the working
+/// folder stays where the process started as long as that is inside it.
+#[must_use]
+pub fn locate(workspace: Option<&Path>, here: &Path) -> (PathBuf, PathBuf) {
+    let here = canonical(here);
+    let root = match workspace {
+        Some(path) => canonical(path),
+        None => find_root(&here, Os::home().as_deref()),
+    };
+    let cwd = if here.starts_with(&root) {
+        here
+    } else {
+        root.clone()
+    };
+    (root, cwd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_root_is_the_first_folder_with_git_walking_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonical(dir.path()).join("repo");
+        let deep = root.join("a/b");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        assert_eq!(find_root(&deep, None), root);
+        assert_eq!(find_root(&root, None), root);
+    }
+
+    #[test]
+    fn a_git_file_is_a_root_too_so_a_worktree_is_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let outer = canonical(dir.path());
+        std::fs::create_dir_all(outer.join(".git")).unwrap();
+        let tree = outer.join("worktrees/one");
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        std::fs::write(tree.join(".git"), "gitdir: elsewhere").unwrap();
+        assert_eq!(find_root(&tree.join("src"), None), tree);
+    }
+
+    #[test]
+    fn the_walk_stops_before_home_and_no_repository_is_the_working_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = canonical(dir.path()).join("home");
+        let deep = home.join("work/deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(home.join(".git")).unwrap();
+        assert_eq!(find_root(&deep, Some(&home)), deep, "home is not a project");
+    }
+
+    #[test]
+    fn the_flag_wins_and_the_working_folder_stays_inside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = canonical(dir.path());
+        let root = base.join("repo");
+        let deep = root.join("a");
+        let other = base.join("other");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        assert_eq!(locate(Some(&root), &deep), (root.clone(), deep));
+        assert_eq!(locate(Some(&root), &other), (root.clone(), root));
+    }
 
     #[test]
     fn no_shipped_dir_without_the_env() {

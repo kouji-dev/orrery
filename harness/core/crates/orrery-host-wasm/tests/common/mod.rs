@@ -23,8 +23,13 @@ pub fn probe() -> &'static [u8] {
     static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
     BYTES.get_or_init(|| {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/guests/sandbox-probe");
+        // `--target-dir` explicitly: an inherited `CARGO_TARGET_DIR` would send
+        // the build elsewhere from where it is read back.
+        let out = dir.join("target");
         let status = std::process::Command::new(env!("CARGO"))
             .args(["build", "--release", "--target", "wasm32-wasip2"])
+            .arg("--target-dir")
+            .arg(&out)
             .current_dir(&dir)
             .status()
             .expect("cargo runs");
@@ -34,7 +39,7 @@ pub fn probe() -> &'static [u8] {
              `rustup target add wasm32-wasip2`. This test cannot be skipped — \
              it is what proves the sandbox."
         );
-        let wasm = dir.join("target/wasm32-wasip2/release/sandbox_probe.wasm");
+        let wasm = out.join("wasm32-wasip2/release/sandbox_probe.wasm");
         std::fs::read(&wasm).unwrap_or_else(|e| panic!("reading {}: {e}", wasm.display()))
     })
 }

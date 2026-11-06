@@ -292,6 +292,25 @@ exports[`the conformance fixtures > tool-call: the store agrees at every checkpo
 "
 `;
 
+exports[`the conformance fixtures > tool-notes: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ skill.load
+  {"name":"review-checklist"}
+  Check it, all.
+✓ tools.search
+  {"query":"create a jira issue"}
+  {}
+✓ builtin.bash
+  {"command":"pnpm test"}
+  all of it
+✓ builtin.read
+  {"path":"src/stripe.ts"}
+  the file
+
+── turn-2
+"
+`;
+
 exports[`the conformance fixtures > tool-output-folded: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-9
 ✓ builtin.read

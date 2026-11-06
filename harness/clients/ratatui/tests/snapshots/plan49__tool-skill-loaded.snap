@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/plan49.rs
+expression: out
+---
+── 80 ──
+● Skill review-checklist                                                    0.1s
+  ⎿ loaded · 2.2k tok · ctrl+o
+── 40 ──
+● Skill review-checklist            0.1s
+  ⎿ loaded · 2.2k tok
+── 40 mono ──
+● Skill review-checklist       [ok] 0.1s
+  ⎿ loaded · 2.2k tok
