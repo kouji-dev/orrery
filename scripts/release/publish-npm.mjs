@@ -133,11 +133,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     // ng-packagr libraries publish from dist/ itself: a publishConfig.directory would make pnpm
     // link dist/ into the workspace, so a checkout without a build could not resolve them.
     const cwd = p.ng ? join(p.dir, 'dist') : p.dir;
-    const r = run('pnpm', args, { cwd, stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8' });
+    const r = run('pnpm', args, { cwd, stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8' });
+    process.stdout.write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
     // Already published, or held by npm (staged, never served): skip it and carry on;
     // --verify names what is still missing at the end.
-    if (r.status !== 0 && /E409|previously (published|staged)/.test(r.stderr ?? '')) {
+    if (r.status !== 0 && /E409|previously (published|staged)/.test(`${r.stdout}${r.stderr}`)) {
       console.log(`::warning::${m.name}@${m.version}: npm refuses this version (already published or staged); skipped`);
       skipped.push(`${m.name}@${m.version}`);
       continue;

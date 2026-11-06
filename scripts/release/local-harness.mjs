@@ -382,7 +382,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       writeFileSync(rc, '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n');
       const env = { NODE_AUTH_TOKEN: secrets.NODE_AUTH_TOKEN, NPM_CONFIG_USERCONFIG: rc };
       await run(process.execPath, ['scripts/release/publish-npm.mjs'], { env });
-      await run(process.execPath, ['scripts/release/publish-npm.mjs', '--verify', '--wait', '600'], { env });
+      await run(process.execPath, ['scripts/release/publish-npm.mjs', '--verify', '--wait', '1800'], { env });
       rmSync(dirname(rc), { recursive: true, force: true });
     });
 
