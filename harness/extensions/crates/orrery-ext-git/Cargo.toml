@@ -13,8 +13,8 @@ repository.workspace = true
 # nothing else changes. See harness/extensions/README.md.
 [dependencies]
 orrery-ext-sdk = { workspace = true }
-orrery-ext-api = { version = "0.3.4", path = "../../../core/crates/orrery-ext-api" }
-orrery-proto = { version = "0.3.4", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.3.5", path = "../../../core/crates/orrery-ext-api" }
+orrery-proto = { version = "0.3.5", path = "../../../core/crates/orrery-proto" }
 async-trait = { workspace = true }
 # gitoxide, with the ADE's feature set minus everything the read-only verbs do
 # not need. No network features on purpose: clone, push, fetch and pull are not

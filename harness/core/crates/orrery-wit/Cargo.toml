@@ -1,6 +1,6 @@
 [package]
 name = "orrery-wit"
-version = "0.3.4"
+version = "0.3.5"
 description = "The WIT world as data plus the generated host bindings, including the flat-arena surface encoding."
 edition.workspace = true
 rust-version.workspace = true

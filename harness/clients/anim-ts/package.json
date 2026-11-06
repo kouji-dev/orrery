@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/anim",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Draws an animated vector in a terminal (decision 0043): image (Kitty, iTerm2, Sixel), pixel or glyphs, from an `orrery.ui.anim` definition. The TS twin of the orrery-anim crate. `@getorrery/anim/browser` draws the SVG frames directly for a page (no resvg, no zlib).",
   "type": "module",
   "main": "src/index.ts",

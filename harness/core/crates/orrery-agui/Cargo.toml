@@ -1,6 +1,6 @@
 [package]
 name = "orrery-agui"
-version = "0.3.4"
+version = "0.3.5"
 description = "The AG-UI encoder: kernel frames out to AG-UI events. Encode only, never decode."
 edition.workspace = true
 rust-version.workspace = true
