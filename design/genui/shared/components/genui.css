@@ -1,0 +1,105 @@
+/* genui's composition glue, shared by its components after ../system/components.css and ../system/layout.css.
+   Only layout and the few things the design system has no class for; every look comes from the .o-* classes. */
+:host { display: block; min-width: 0; }
+*, *::before, *::after { box-sizing: border-box; } /* the page's reset does not reach into a shadow root */
+:host([hidden]) { display: none; }
+button { font: inherit; }
+
+/* a thread: o-msg, o-tool, o-consent and o-attached in a column */
+.scroll { height: 100%; overflow: auto; }
+.thread { list-style: none; margin: 0 auto; padding: var(--sp-10) var(--sp-10) var(--sp-8); max-width: 760px; display: flex; flex-direction: column; gap: var(--sp-7); }
+:host([variant="compact"]) .thread { padding: var(--sp-6); gap: var(--sp-5); }
+.thread > li { display: flex; flex-direction: column; min-width: 0; }
+.caret { display: inline-block; width: 7px; height: 1.1em; margin-left: 2px; vertical-align: text-bottom; background: var(--ink-2); animation: o-blink 1.06s steps(2) infinite; }
+.diff span { display: block; white-space: pre; }
+.diff .add { color: var(--code-add-ink); background: var(--code-add-bg); }
+.diff .del { color: var(--code-del-ink); background: var(--code-del-bg); }
+.plan { list-style: none; margin: 0; padding: 0 var(--sp-1); display: flex; flex-direction: column; gap: var(--sp-2); }
+.plan li { display: flex; gap: var(--sp-4); align-items: center; }
+.plan .todo { color: var(--ink-3); }
+
+/* the session rail */
+.sessions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.sess { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-2); width: 100%; padding: var(--sp-5); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.sess:hover { background: var(--panel-2); }
+.sess[aria-current="true"] { background: var(--ui-sel); }
+.sess:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.sess .o-dot { margin-top: 5px; }
+.sess-title { font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sess-who { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); font-size: var(--fs-meta); color: var(--ink-3); }
+.sess-cost { grid-column: 3; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-3); text-align: right; }
+.nr { font-style: italic; color: var(--ink-4); }
+
+/* a pane: mods as tabs (decision 0124 §4) */
+.pane { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.pane > .o-tabs { flex: none; align-items: center; padding: 0 var(--sp-4); }
+.where { margin-left: auto; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-4); white-space: nowrap; }
+.pane-body { flex: 1; min-height: 0; overflow: auto; }
+
+/* a mod's surface */
+.mod { display: flex; flex-direction: column; min-height: 100%; }
+.mod-sum { display: flex; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink-2); }
+.mod-rows { list-style: none; margin: 0; padding: 0; }
+.mod-rows > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-2); align-items: center; padding: var(--sp-5) var(--sp-6); border-bottom: 1px solid var(--hair); }
+.mod-rows > li.fresh { animation: genui-arrive 2.4s var(--ease); }
+.mod-rows .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-rows .sub { grid-column: 2; font-size: var(--fs-meta); color: var(--ink-3); }
+.mod-rows .acts { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: var(--sp-3); align-items: center; }
+.num { font: var(--fs-meta) / normal var(--font-mono); color: var(--ink-3); white-space: nowrap; }
+.mod-foot { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); font-size: var(--fs-meta); color: var(--ink-3); }
+.mod-foot input { flex: 1; }
+.src { margin-top: auto; padding: var(--sp-4) var(--sp-6); border-top: 1px dashed var(--hair-2); font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-4); }
+:host([variant="compact"]) .acts .o-btn--ghost { display: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* the band's body, the composer and the status bar */
+.steps { display: flex; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; min-width: 0; overflow: hidden; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 var(--sp-10); }
+.wrap.last { padding-bottom: var(--sp-10); }
+.o-band + .o-composer, .wrap > .o-composer { border-top-left-radius: 0; border-top-right-radius: 0; }
+
+/* the New session dialog, drawn inside the frame rather than over the whole page */
+.o-scrim { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; background: var(--scrim); z-index: 30; }
+.o-msg--system .o-msg__body { flex-wrap: wrap; justify-content: center; }
+.steps-line { display: flex; flex-wrap: wrap; gap: var(--sp-3); font-size: var(--fs-meta); color: var(--ink-3); }
+.choices { display: flex; flex-direction: column; gap: var(--sp-4); }
+.choices .o-choice { width: 100%; text-align: left; }
+
+@keyframes genui-arrive { from { background: var(--live-fill); } to { background: transparent; } }
+@keyframes o-blink { 50% { opacity: .25; } }
+
+/* a mod's full content */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--hair); }
+.stats > div { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-5) var(--sp-6); border-right: 1px solid var(--hair); }
+.stats > div:last-child { border-right: 0; }
+.stats b { font-size: var(--fs-md); font-weight: var(--fw-strong); color: var(--ink); }
+.stats span { font-size: var(--fs-badge); color: var(--ink-3); }
+.bad { color: var(--sem-del); }
+.ok { color: var(--sem-add); }
+.chips { display: flex; gap: var(--sp-3); }
+.o-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); background: var(--ui-sel); }
+.note { display: grid; gap: var(--sp-5); padding: var(--sp-6); border-bottom: 1px solid var(--hair); }
+.note-part ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-8); color: var(--ink-2); }
+.group { padding: var(--sp-5) var(--sp-6) var(--sp-2); font-size: var(--fs-badge); letter-spacing: 1px; text-transform: uppercase; color: var(--ink-3); }
+:host([variant="compact"]) .stats { grid-template-columns: repeat(2, 1fr); }
+
+/* an example's focus: the place it lives in, ringed */
+.ring, :host(.ring) { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill); border-radius: var(--r-md); }
+.o-attached.ring, .pane.ring { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
+.popover { position: absolute; right: var(--sp-6); bottom: calc(var(--statusbar-h) + var(--sp-3)); width: 340px; z-index: 20; padding: 0; overflow: hidden; }
+.statuswrap { position: relative; }
+.bandrow { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; color: inherit; }
+.bandrow:hover { background: var(--panel-2); }
+.bandrow:focus-visible, .chip:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.chip { border: 0; background: transparent; padding: 0 var(--sp-2); cursor: pointer; color: inherit; }
+
+/* the ADE frame (<genui-ade>): the design system's .o-app, with the rail beside the top bar */
+.ade-frame { position: relative; border: 1px solid var(--hair); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); grid-template-columns: var(--sidebar-w) minmax(0, 1fr) 360px; grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto; grid-template-areas: "side top right" "side main right" "status status status"; }
+.ade-frame > genui-rail { display: flex; grid-area: side; }
+.ade-frame > genui-topbar { grid-area: top; }
+.ade-frame > genui-pane.o-right { display: block; grid-area: right; overflow: hidden; }
+.ade-frame > genui-status { grid-area: status; }
+.ade-frame > .o-main { flex-direction: row; overflow: hidden; }
+.ade-frame .col { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.ade-frame .col > genui-thread { flex: 1; min-height: 0; }
+.ade-frame genui-pane[side="left"] { flex: none; width: 300px; border-right: 1px solid var(--hair); background: var(--panel); }

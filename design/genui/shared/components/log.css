@@ -1,0 +1,8 @@
+/* <genui-log>: layout only. */
+.log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.log li { display: grid; grid-template-columns: 92px auto minmax(0, 1fr) 36px; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }
+.log li:first-child { animation: genui-arrive 1.6s var(--ease); }
+.dir { font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-3); white-space: nowrap; }
+.txt { font: var(--fs-badge) / 1.4 var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.at { font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-4); text-align: right; }
+.empty { margin: 0; color: var(--ink-3); font-size: var(--fs-meta); line-height: 1.5; }

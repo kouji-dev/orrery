@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>genui · Mods and agents, running</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../system/tokens.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../system/layout.css">
+<link rel="stylesheet" href="../system/components.css">
+<link rel="stylesheet" href="../harness/tui-sheet.css">
+<script src="../harness/tui-sheet.js"></script>
+<script src="../harness/tui-sheet-next.js"></script>
+<script src="../base.js"></script>
+<script src="shared/store.js"></script>
+<script src="shared/files.js"></script>
+<script src="shared/components.js"></script>
+<script>
+// Opened from disk, the browser refuses the parts this page fetches, and it would stay empty: say how to open it.
+if (location.protocol === 'file:') addEventListener('load', () => {
+  const at = document.querySelector('genui-studio');
+  const note = document.createElement('div');
+  note.className = 'o-banner o-banner--error';
+  note.textContent = 'This page needs a server: opened as a file, the browser blocks the parts it loads. In the repo, run pnpm design, then open http://localhost:4400/genui/index.dc.html';
+  if (at) at.before(note); else document.body.prepend(note);
+});
+</script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.wrap{max-width:1392px;margin:0 auto;padding:22px 0 40px}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.head h1{flex:none;white-space:nowrap;margin:0;font:600 20px/1.2 var(--font-brand);color:var(--ink)}
+.head p{margin:0;color:var(--ink-3);font-size:13px}
+.head .o-badge{margin-left:auto}
+</style>
+</helmet>
+<div class="wrap">
+<div class="head"><h1>Mods and agents, running</h1><p>Every mod and agent, running in the ADE, the harness and the phone. Pick one to ring its place and see its file and what it sends; click inside, the feeds update live.</p><span class="o-badge o-badge--attn">designed · not built · plans 50 and 51</span></div>
+<genui-studio></genui-studio>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1720}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

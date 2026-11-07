@@ -966,3 +966,19 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 }
 /* the streaks go dark enough to fail dark ink; 30% white is the least that keeps 4.5:1 under the text */
 .o-fill-shader::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: rgb(255 255 255 / 0.3); pointer-events: none; }
+
+/* ── Band rows (decision 0087): rows above the composer. Each row names who placed it in a fixed left column, then one
+   row of body, then its age right-aligned. Several mods in the band stack in install order (decision 0124 §4). ── */
+.o-band { display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--hair); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0; overflow: hidden; }
+.o-band__row { display: flex; align-items: center; gap: var(--sp-5); min-width: 0; height: 32px; padding: 0 var(--sp-6); font-size: var(--fs-meta); color: var(--ink-2); white-space: nowrap; }
+.o-band__row + .o-band__row { border-top: 1px solid var(--hair); }
+.o-band__owner { flex: none; }
+.o-band__body { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-4); overflow: hidden; }
+.o-band__age { flex: none; margin-left: auto; color: var(--ink-4); font-size: var(--fs-badge); font-variant-numeric: tabular-nums; }
+
+/* ── An attached line (decision 0124 §3): a mod's line under a host part, a tool row or an answer. The part above is
+   drawn as always and nothing replaces it; the line names its mod with an accent badge. ── */
+.o-attached { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; padding: var(--sp-3) var(--sp-6); border-top: 1px dashed var(--hair-2); background: var(--panel-2); color: var(--ink-2); font: var(--fs-meta) / normal var(--font-mono); white-space: nowrap; overflow: hidden; }
+.o-attached::before { content: "↳"; color: var(--ink-4); }
+.o-attached > .o-badge { font-family: var(--font-ui); }
+.o-msg > .o-attached { border: 1px dashed var(--hair-2); border-radius: var(--r-sm); }

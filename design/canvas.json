@@ -1887,6 +1887,14 @@
       "h": 800,
       "page": "logos",
       "title": "Logo 30 · App icon · the Monogram on its plate, Windows and macOS"
+    },
+    "genui/index.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1720,
+      "page": "genui",
+      "title": "genui · Mods and agents, running"
     }
   },
   "createdOnFiles": {
@@ -2349,7 +2357,8 @@
     "Motion-03-Rings.dc.html",
     "Motion-04-Parallel.dc.html",
     "Motion-05-Stencil.dc.html",
-    "CloudLanding-07-Hero-iso.dc.html"
+    "CloudLanding-07-Hero-iso.dc.html",
+    "genui/index.dc.html"
   ],
   "pages": [
     {
@@ -2407,6 +2416,10 @@
     {
       "id": "logos",
       "name": "Brand · Logo explorations"
+    },
+    {
+      "id": "genui",
+      "name": "genui · mods and agents through ACP, running (plans 50, 51)"
     }
   ],
   "title": "Orrery Design System"

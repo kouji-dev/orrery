@@ -1,0 +1,25 @@
+/* <genui-studio>: layout only; every look comes from the design system's .o-* classes. */
+.studio { display: flex; flex-direction: column; gap: var(--sp-8); }
+.pick { display: grid; grid-template-columns: 2.2fr 1fr 0.8fr; gap: var(--sp-8); }
+.grp { display: flex; flex-direction: column; gap: var(--sp-4); }
+.lbl { font-size: var(--fs-badge); letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-3); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.pick-item { cursor: pointer; gap: var(--sp-3); }
+.pick-item[aria-selected="true"] { border-color: var(--accent); background: var(--ui-sel); color: var(--ink); }
+.pick-item .where { font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-4); }
+.about { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
+.about h2 { margin: 0; font: var(--fw-strong) var(--fs-xl) / 1.2 var(--font-disp); color: var(--ink); }
+.about p { flex-basis: 100%; margin: 0; max-width: 980px; color: var(--ink-2); line-height: 1.55; }
+.clients { align-items: center; margin-bottom: calc(-1 * var(--sp-6)); }
+.cols { display: flex; gap: var(--sp-3); margin-left: var(--sp-8); }
+.col { cursor: pointer; }
+.col[aria-pressed="true"] { border-color: var(--accent); background: var(--ui-sel); color: var(--ink); }
+.clients > .where { margin-left: auto; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-4); }
+.screen { min-height: 420px; }
+.tui { display: flex; justify-content: center; }
+.phones { display: flex; justify-content: center; gap: var(--sp-10); }
+.below { display: grid; grid-template-columns: 1.15fr 1fr; gap: var(--sp-8); align-items: start; }
+.below .o-card { padding: var(--sp-6) var(--sp-7); }
+.below h3 { margin: 0 0 var(--sp-5); font-size: var(--fs-sm); color: var(--ink); }
+.fname { margin: var(--sp-4) 0 var(--sp-2); font: var(--fs-badge) / normal var(--font-mono); color: var(--accent-ink); }
+.file pre { margin: 0; max-height: 380px; overflow: auto; padding: var(--sp-5) var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--well); font: 12px / 1.55 var(--font-mono); color: var(--ink-2); white-space: pre; }
