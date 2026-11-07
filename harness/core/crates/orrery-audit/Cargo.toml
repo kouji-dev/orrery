@@ -1,6 +1,6 @@
 [package]
 name = "orrery-audit"
-version = "0.3.5"
+version = "0.3.6"
 description = "The append-only structured stream: three tracing layers, redaction in schema, file and OTLP sinks."
 edition.workspace = true
 rust-version.workspace = true

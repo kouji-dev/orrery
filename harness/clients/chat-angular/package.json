@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/chat",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "The Orrery chat as Angular + kouji-ui components: one library the ADE and the web app (and the phone, as the web app) embed. Draws a session through @getorrery/client over any transport.",
   "type": "module",
   "main": "src/public-api.ts",
