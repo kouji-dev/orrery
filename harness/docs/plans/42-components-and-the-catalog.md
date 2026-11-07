@@ -7,6 +7,8 @@ catalog lacks builds their own client from our ratatui or Ink library.
 **Covers.** Decisions [0091](../decisions/0091-ui-ground-rules.md)–[0094](../decisions/0094-the-catalog-orrery-1.md).
 Builds on plan 41: placements, the fallback order, the text form, `ui.show`, owner labels,
 `resident`. Builds on AG-UI shared state (`STATE_SNAPSHOT`, `STATE_DELTA`).
+**Format replaced.** [Plan 50](50-a2ui-surfaces-and-mods.md) (proposed) replaces `orrery/1` and its bindings with
+A2UI v1.0 in our own catalog. The drawing code built here stays.
 
 ## Impact check
 

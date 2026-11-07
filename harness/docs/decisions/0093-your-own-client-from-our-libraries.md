@@ -1,6 +1,6 @@
 # 0093 · Your own client, built from our ratatui and Ink libraries
 
-**Status.** accepted · 2026-10-31 (the user, in session)
+**Status.** accepted · 2026-10-31 (the user, in session); §3 amendment proposed by [0123](0123-our-catalog-in-a2ui-format.md) (a component type of your own lives in a catalog of your own)
 **Date.** 2026-10-31
 **Amends.** nothing. It builds on decisions [0037](0037-a-client-is-an-extension.md) (a client
 is an extension), [0039](0039-extensions-provide-elements.md) (extensions provide elements; a

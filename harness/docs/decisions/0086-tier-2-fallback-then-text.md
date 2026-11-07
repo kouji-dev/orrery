@@ -1,6 +1,6 @@
 # 0086 · Tier 2 fallback: native, then the sender's fallback, then text
 
-**Status.** accepted · 2026-10-31 (the user, in session)
+**Status.** accepted · 2026-10-31 (the user, in session); §2 amendment proposed by [0122](0122-a2ui-is-the-ui-format.md) (the fallback rides in A2UI's component metadata)
 **Date.** 2026-10-31
 **Amends.** `architecture.md` §6.2 ("a mandatory core-only fallback", "must be informative");
 decision [0039](0039-extensions-provide-elements.md) §2 (the host sends the fallback); settles

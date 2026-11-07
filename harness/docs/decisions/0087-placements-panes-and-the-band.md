@@ -1,6 +1,6 @@
 # 0087 · Placements: panes and the band; the chrome is configurable, not replaceable
 
-**Status.** accepted · 2026-10-31 (the user, in session)
+**Status.** accepted · 2026-10-31 (the user, in session); §1 and §4 amendments proposed by [0124](0124-mods-a-surface-is-one-json-file.md) (`after.tool` and `after.message`; a pane's mods as tabs)
 **Date.** 2026-10-31
 **Amends.** invariant 12 (`vision.md` §4); decision [0002](0002-declarative-ui-tree.md) §5 (the
 layout's fixed regions); `architecture.md` §6.1 (surfaces seal at `turn.settled`), §6.7

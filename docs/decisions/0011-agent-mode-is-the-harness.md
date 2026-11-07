@@ -1,6 +1,6 @@
 # 0011 · Agent mode is the Orrery Harness; IDE mode is any CLI
 
-**Status.** accepted
+**Status.** accepted; amendment of §1, §3 and the ACP note proposed by [0035](0035-agent-mode-draws-acp-agents.md)
 **Date.** 2026-10-14
 **Amends.** [plan 05](../plans/05-ade.md) ("its terminals stay for external agents" now means *in IDE mode*; the deck's
 "every agent on one rail" now means *every harness session*); the owner's answers in

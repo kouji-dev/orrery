@@ -1,6 +1,6 @@
 # 0090 · Three new core kinds: chart, raster and image
 
-**Status.** accepted · 2026-10-31 (the user, in session)
+**Status.** accepted · 2026-10-31 (the user, in session); names amendment proposed by [0123](0123-our-catalog-in-a2ui-format.md) (`Chart`, `Raster`, `Image`)
 **Date.** 2026-10-31
 **Amends.** decision [0002](0002-declarative-ui-tree.md) §2 (the core vocabulary grows only by
 decision)
