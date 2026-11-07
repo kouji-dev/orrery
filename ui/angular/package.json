@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/ui",
-  "version": "0.3.4",
+  "version": "0.3.6",
   "description": "The shared Angular components of every Orrery front end (decision 0010): icon, status, containers, file tree, diff, code and the changes panel. Built on kouji-ui; draws the .o-* classes of @getorrery/styles.",
   "type": "module",
   "main": "src/public-api.ts",

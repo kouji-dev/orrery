@@ -1041,3 +1041,21 @@ kj-tree-select { display: block; min-width: 0; }
 /* Stop in red ink (App-00 composer, PhoneApp-00 working bar); consent answers 29 px (App-00) */
 .o-stop > .kj-button, .o-stop > .kj-button:hover:not([aria-disabled="true"]) { --kj-button-fg: var(--sem-del); }
 .o-consent--flat .kj-button { --kj-button-height: 29px; --kj-button-padding-x: var(--sp-5); --kj-button-gap: 7px; }
+
+/* ─── the ADE's tray menu (ADE-09): the list item is the row, with no button under it ─── */
+.o-tray-list { --kj-list-row-min-h: var(--ctl-h); --kj-list-row-padding-x: 0; --kj-list-row-padding-y: 0; min-height: 0; }
+.o-tray-list kj-list-item { display: flex; align-items: center; flex: none; gap: var(--sp-4); height: var(--ctl-h); padding: 0 var(--sp-4); border-radius: var(--r-sm); color: var(--ink); white-space: nowrap; cursor: pointer; outline: none; }
+.o-tray-list kj-list-item > orr-icon { flex: none; color: var(--ink-3); }
+.o-tray-list kj-list-item:not(.o-fill-shader):is(:hover, :focus, :focus-within) { background: var(--elev-hover); }
+.o-tray-list kj-list-item:hover > orr-icon { color: var(--ink); }
+.o-tray-list kj-list-item[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; background: transparent; }
+.o-tray-list kj-list-item[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--ui-ink); }
+.o-tray-row > kj-button { flex: none; }
+/* The pane header's run button (.pn-run): 26 × 24. */
+.o-tray-run .kj-button { width: round(calc(26px * var(--density)), 1px); height: round(calc(24px * var(--density)), 1px); padding: 0; }
+
+/* ─── the ADE's diff header: the path truncates first and the arrows never collapse; then Annotate drops its label and the chip goes ─── */
+@container (max-width: 560px) {
+  .o-diff-annotate__label, .o-diff-lang { display: none; }
+  .o-diff-annotate .kj-button { --kj-button-justify: center; --kj-button-padding-x: var(--sp-3); }
+}

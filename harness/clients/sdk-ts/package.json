@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/client",
-  "version": "0.3.4",
+  "version": "0.3.6",
   "description": "The TypeScript Orrery client SDK: an AG-UI session over a pluggable transport (HTTP+SSE, WebSocket) and a SurfaceStore. Pure data, no drawing. Browser-safe; Node-only parts in @getorrery/client/node.",
   "type": "module",
   "main": "src/index.ts",

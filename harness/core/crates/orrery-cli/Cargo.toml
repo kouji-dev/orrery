@@ -1,6 +1,6 @@
 [package]
 name = "orrery-cli"
-version = "0.3.4"
+version = "0.3.6"
 description = "The orrery command tree. Links no renderer: the facade registers them."
 edition.workspace = true
 rust-version.workspace = true
@@ -87,7 +87,7 @@ orrery-runner = { path = "../orrery-runner" }
 base64 = { workspace = true }
 # The extension cache's key, by what is installed (platform decision 0015 §3).
 blake3 = { workspace = true }
-orrery-agui = { version = "0.3.4", path = "../orrery-agui" }
+orrery-agui = { version = "0.3.6", path = "../orrery-agui" }
 # `orrery ui preview` (plan 42): the binder the host and every client use.
 orrery-bind = { path = "../orrery-bind" }
 orrery-ext-api = { workspace = true }

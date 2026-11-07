@@ -149,7 +149,7 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 | | Today | New |
 |---|---|---|
 | Windows-only ADE release | 34 min, $0.33 | PC, $0 |
-| Harness release | 26–41 min, about $1.35 | 110 min measured one step at a time (0.3.4). About 75 min expected side by side, the release public after about 60: not measured until the next release |
+| Harness release | 26–41 min, about $1.35 | 110 min one step at a time (0.3.4). 70 min side by side (0.3.5), public after 64: tests 10, dry runs 11 then Windows 43, Linux 30, Mac 12, crates.io 4, npm 1 |
 | ADE Mac release | Part of each tag | When asked for, about $1.20–2.20 |
 | $12 a month covers | 3–4 pairs | About 4–6 pairs with Mac, or 20 harness releases alone, with Windows free |
 
@@ -172,7 +172,7 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 ### 4 · The harness script
 - [x] `pnpm release:harness:local <kind> [--dry-run] [--resume <tag>] [--no-tests] [--jobs N]`.
 - [x] Steps side by side by what they depend on, Mac before the push.
-- [ ] That order proven by a real release, with its times written above.
+- [x] That order proven by a real release, with its times written above. *(`harness-v0.3.5`, 2026-11-07.)*
 - [x] Same pins, flags and smoke tests as CI: toolchain, `--remap-path-prefix`, `SOURCE_DATE_EPOCH`, arm64 under QEMU.
 - [x] The test gate passing, in the real release.
 

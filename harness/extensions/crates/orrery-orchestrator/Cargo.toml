@@ -17,8 +17,8 @@ repository.workspace = true
 # `RoleAgentDef` and `bind_scope` moved into `orrery-proto` for exactly this.
 [dependencies]
 orrery-proto = { workspace = true }
-orrery-ext-api = { version = "0.3.4", path = "../../../core/crates/orrery-ext-api" }
-orrery-session = { version = "0.3.4", path = "../../../core/crates/orrery-session" }
+orrery-ext-api = { version = "0.3.6", path = "../../../core/crates/orrery-ext-api" }
+orrery-session = { version = "0.3.6", path = "../../../core/crates/orrery-session" }
 # The bin: the engine as its own process (plan 39 P8).
 orrery-ext-sdk = { workspace = true }
 serde = { workspace = true }
