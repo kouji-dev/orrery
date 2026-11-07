@@ -47,13 +47,13 @@ fn the_main_agent_splits_work_and_hears_back() {
     assert!(text.contains("spawned sub-1, sub-2"), "{text}");
     // A sub-agent's stream is not the main agent's message: its passes are
     // not narrated into the run (decision 0008).
-    // The main agent speaks three times: after the spawn, and once per
-    // report as each queued report becomes a task. The two sub-agents'
-    // own answers would make it five.
+    // The main agent speaks after the spawn, then once per report, or once
+    // for both when they finish together and arrive in one turn. The two
+    // sub-agents' own answers would make it four or five.
     let starts = text.matches("TEXT_MESSAGE_START").count();
-    assert_eq!(
-        starts, 3,
-        "only the main agent's passes are messages: {text}"
+    assert!(
+        (2..=3).contains(&starts),
+        "only the main agent's passes are messages ({starts}): {text}"
     );
 }
 
