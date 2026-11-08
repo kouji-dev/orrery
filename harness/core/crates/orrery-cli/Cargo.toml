@@ -42,7 +42,7 @@ doc = false
 # and the dev build both have it; being joined is what turns it on at run time.
 # A build without it (`--no-default-features`) replicates nothing.
 default = ["cloud"]
-cloud = ["orrery-harness/sqlite", "dep:reqwest", "dep:sha2"]
+cloud = ["orrery-harness/sqlite", "dep:reqwest"]
 # `node.sessions = "k8s"`: one pod per session on a cluster (platform
 # decision 0015). The release build and the node image carry it; a build
 # without it refuses the key, naming this flag.
@@ -81,7 +81,7 @@ orrery-relay = { path = "../orrery-relay" }
 # The Cloud outbox's HTTPS client (platform decision 0013): the `cloud`
 # feature's. The outbox itself comes through `orrery-harness` (`session_sqlite`).
 reqwest = { workspace = true, features = ["json"], optional = true }
-sha2 = { workspace = true, optional = true }
+sha2 = { workspace = true }
 # The session runner: containers per session, live changes (platform plan 07).
 orrery-runner = { path = "../orrery-runner" }
 base64 = { workspace = true }
@@ -107,7 +107,8 @@ tokio = { workspace = true, features = ["signal", "net"] }
 # `[skills.<name>]` settings are read back out of the resolved layers as TOML
 # values and deserialised into `SkillSettings`. One dependency, one direction.
 toml = { workspace = true }
-tokio-util = { workspace = true }
+tokio-util = { workspace = true, features = ["compat"] }
+agent-client-protocol = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 

@@ -440,6 +440,34 @@ pub struct Listing {
     pub truncated: bool,
 }
 
+/// An action whose rule an extension asks about without doing it
+/// ([`BrokerFacade::check`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckAction {
+    /// Reading this file.
+    Read(PathBuf),
+    /// Writing (or deleting, or moving) this file.
+    Write(PathBuf),
+    /// Running this command line.
+    Spawn(String),
+    /// Reaching this host.
+    Net(String),
+}
+
+/// What the rules say of a [`CheckAction`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckVerdict {
+    /// A rule allows it.
+    Allow,
+    /// A rule asks the person first.
+    Ask,
+    /// A rule refuses it, and why.
+    Deny {
+        /// The reason the rule gives.
+        reason: String,
+    },
+}
+
 /// Everything an extension may reach, and nothing else.
 ///
 /// Every method defaults to [`BrokerError::Unsupported`], so a broker that
@@ -475,6 +503,20 @@ pub trait BrokerFacade: Send + Sync {
     async fn spawn(&self, req: SpawnRequest) -> BrokerResult<SpawnOutput> {
         let _ = req;
         Err(BrokerError::Unsupported { what: "spawning" })
+    }
+
+    /// What the rules say of `action`, for this extension, without doing it
+    /// and without granting anything: how an agent's own permission request
+    /// is answered by the person's rules before the person is asked (plan 51
+    /// B4). The action itself, when it comes, is checked again.
+    ///
+    /// Added under `orrery-ext/1` with a default body, which is not a breaking
+    /// change (plan 06, open question 3).
+    async fn check(&self, action: CheckAction) -> BrokerResult<CheckVerdict> {
+        let _ = action;
+        Err(BrokerError::Unsupported {
+            what: "checking an action against the rules",
+        })
     }
 
     /// Make one HTTP request.

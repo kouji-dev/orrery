@@ -225,3 +225,83 @@ fn stop_is_a_value() {
         );
     }
 }
+
+/// One pass can be a whole turn (an ACP agent, decision 0126 §8): the wall
+/// clock stops it while it streams, not only before the next pass, and what
+/// it said first is kept.
+#[tokio::test]
+async fn the_wall_clock_stops_a_pass_that_is_still_streaming() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let long = write_stream(
+        dir.path(),
+        "long-pass.jsonl",
+        &[
+            r#"{"t":"started","id":"msg_long"}"#,
+            r#"{"t":"text-delta","text":"working on it"}"#,
+            r#"{"delay_ms":10000,"t":"text-delta","text":" and done"}"#,
+            r#"{"t":"done","stop":"end-turn"}"#,
+        ],
+    );
+    let kernel = kernel(
+        &rig,
+        Passes::repeating(long),
+        Budget {
+            wall_clock_ms: 300,
+            ..Budget::default()
+        },
+    );
+    let started = std::time::Instant::now();
+    match run(&rig, &kernel).await {
+        TurnOutcome::StoppedByBudget { kind, .. } => assert_eq!(kind, BudgetKind::WallClock),
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "stopped inside the pass, not after it: {:?}",
+        started.elapsed()
+    );
+    assert!(rig.transcript().await.contains(&"assistant".to_owned()));
+}
+
+/// A cost reported while the pass goes on stops it at the next thing it
+/// streams; a last report over the ceiling still lets the answer finish.
+#[tokio::test]
+async fn a_spend_reported_inside_a_pass_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let cap = Budget {
+        max_micro_usd: Some(1_000),
+        ..Budget::default()
+    };
+    let midway = write_stream(
+        dir.path(),
+        "midway.jsonl",
+        &[
+            r#"{"t":"started","id":"msg_mid"}"#,
+            r#"{"t":"usage","usage":{"input_tokens":0,"output_tokens":0,"cache_hits":0,"micro_usd":5000}}"#,
+            r#"{"t":"text-delta","text":"more work"}"#,
+            r#"{"t":"done","stop":"end-turn"}"#,
+        ],
+    );
+    let rig = Rig::open().await;
+    match run(&rig, &kernel(&rig, Passes::repeating(midway), cap)).await {
+        TurnOutcome::StoppedByBudget { kind, .. } => assert_eq!(kind, BudgetKind::Usd),
+        other => panic!("{other:?}"),
+    }
+
+    let at_the_end = write_stream(
+        dir.path(),
+        "at-the-end.jsonl",
+        &[
+            r#"{"t":"started","id":"msg_end"}"#,
+            r#"{"t":"text-delta","text":"the answer"}"#,
+            r#"{"t":"usage","usage":{"input_tokens":0,"output_tokens":0,"cache_hits":0,"micro_usd":5000}}"#,
+            r#"{"t":"done","stop":"end-turn"}"#,
+        ],
+    );
+    let rig = Rig::open().await;
+    match run(&rig, &kernel(&rig, Passes::repeating(at_the_end), cap)).await {
+        TurnOutcome::Completed { .. } => {}
+        other => panic!("a last report finishes the answer: {other:?}"),
+    }
+}

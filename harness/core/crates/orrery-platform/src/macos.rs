@@ -34,6 +34,18 @@ impl Shell for MacOs {
     fn tool_note() -> String {
         "This machine is macos and the command runs in /bin/sh (`sh -c`).".to_owned()
     }
+    fn in_new_window(line: &str) -> (String, Vec<String>) {
+        let script = line.replace('\\', "\\\\").replace('"', "\\\"");
+        (
+            "osascript".to_owned(),
+            vec![
+                "-e".to_owned(),
+                format!("tell application \"Terminal\" to do script \"{script}\""),
+                "-e".to_owned(),
+                "tell application \"Terminal\" to activate".to_owned(),
+            ],
+        )
+    }
 }
 
 impl Service for MacOs {

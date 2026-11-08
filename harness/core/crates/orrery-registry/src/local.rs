@@ -331,6 +331,19 @@ pub fn kinds_of(m: &ExtensionManifest) -> Vec<String> {
         ("commands", !p.commands.is_empty()),
         ("ui", ui),
         ("agents", !p.agents.is_empty()),
+        // An ACP agent (decision 0126 §1): a provider whose package runs the
+        // `acp` extension's program.
+        // shortcut: recognised by the program it runs; a manifest field once a second program serves agents.
+        (
+            "agent",
+            !p.providers.is_empty()
+                && m.process.as_ref().is_some_and(|proc| {
+                    proc.command
+                        .trim_start_matches("./")
+                        .trim_start_matches(".\\")
+                        .starts_with("orrery-ext-acp")
+                }),
+        ),
     ]
     .into_iter()
     .filter(|(_, on)| *on)
@@ -428,6 +441,37 @@ pub fn newer_files(from: &Path, installed: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_acp_agent_package_is_of_kind_agent() {
+        let manifest = |command: &str| {
+            ExtensionManifest::from_toml_str(
+                &format!(
+                    "api = \"orrery-ext/1\"
+runtime = \"process\"
+[extension]
+id = \"pi-acp\"
+version = \"0.1.0\"
+[provides]
+providers = [\"pi-acp\"]
+[process]
+command = \"{command}\"
+channel = \"pipe\"
+"
+                ),
+                "orrery.toml",
+            )
+            .expect("parses")
+        };
+        assert_eq!(
+            kinds_of(&manifest("./orrery-ext-acp")),
+            ["provider", "agent"]
+        );
+        assert_eq!(
+            kinds_of(&manifest("./orrery-ext-provider-openai")),
+            ["provider"]
+        );
+    }
     use super::*;
 
     fn ext(root: &Path, id: &str, version: &str, program: Option<&str>) -> PathBuf {

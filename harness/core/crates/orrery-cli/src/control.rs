@@ -240,6 +240,28 @@ impl KernelControl {
     /// `/skill:<name> [args]` (decision 0117 §4): the skill's text and the
     /// arguments, as the next message, under the line that asked for it. A
     /// person's route: it reaches a skill hidden from the model.
+    /// An ACP agent's own command (decision 0126 §4): the line goes to the
+    /// agent as typed, which is how ACP runs one.
+    fn agent_command(&self, name: &str, args: Option<&serde_json::Value>) -> bool {
+        if !self.publisher.is_agent_command(name) {
+            return false;
+        }
+        let typed = args
+            .and_then(|a| {
+                a.as_str()
+                    .map(str::to_owned)
+                    .or_else(|| a.get("arg").and_then(|v| v.as_str()).map(str::to_owned))
+            })
+            .unwrap_or_default();
+        let line = format!("/{} {typed}", name.trim_start_matches('/'))
+            .trim_end()
+            .to_owned();
+        if let Some(control) = self.me.get().and_then(std::sync::Weak::upgrade) {
+            control.start_input(UserInput::text(line.clone()), Some(line));
+        }
+        true
+    }
+
     fn skill_command(&self, name: &str, args: Option<&serde_json::Value>) -> bool {
         let Some(skill) = name.strip_prefix("skill:") else {
             return false;
@@ -325,6 +347,9 @@ impl KernelControl {
             return;
         }
         if self.mcp_prompt(name.trim_start_matches('/'), args.as_ref()) {
+            return;
+        }
+        if self.agent_command(name, args.as_ref()) {
             return;
         }
         if self.skill_command(name.trim_start_matches('/'), args.as_ref()) {
@@ -884,35 +909,16 @@ impl KernelControl {
             Some(w) => w.clone(),
             None => std::env::current_dir().map_err(|e| format!("no workspace: {e}"))?,
         };
-        let off = match self.config.as_ref().map(ConfigSource::resolve) {
-            Some(Ok(resolved)) => resolved
-                .manifest
-                .disabled
-                .iter()
-                .filter_map(|d| {
-                    let file = resolved
-                        .values
-                        .winner(&format!("extensions.{}.enabled", d.name))?
-                        .origin
-                        .file
-                        .clone();
-                    Some((d.name.to_string(), file))
-                })
-                .collect(),
+        let resolved = match self.config.as_ref().map(ConfigSource::resolve) {
+            Some(Ok(resolved)) => Some(resolved),
             Some(Err(e)) => return Err(format!("{e}: `orrery config doctor` names the fix")),
-            None => Vec::new(),
+            None => None,
         };
-        Ok(crate::ext_view::act::Env {
-            layout: orrery_registry::Layout::new(user_dir.clone(), workspace),
-            // shortcut: staged under the user directory, not `--state-dir`, as the list's cache is; pass the session's state directory when it carries one.
-            state: user_dir,
-            sources: self
-                .flows
-                .as_ref()
-                .map(|f| f.extension_sources())
-                .unwrap_or_default(),
-            off,
-        })
+        Ok(crate::ext_view::act::Env::of(
+            user_dir,
+            workspace,
+            resolved.as_ref(),
+        ))
     }
 
     /// Stopping a row calls `tasks.stop` as the person, through every check
@@ -1438,6 +1444,19 @@ enum TasksAction {
     Open,
     Close,
     Stop(String),
+}
+
+/// Whether `name` opens a screen of the host's own (`/tasks`, `/extensions`,
+/// `/ps`) for a client that draws: a client with no such screen (an editor
+/// over ACP) has nothing to show for it.
+#[must_use]
+pub(crate) fn opens_a_screen(name: &str) -> bool {
+    let first = name
+        .trim_start_matches('/')
+        .split_whitespace()
+        .next()
+        .unwrap_or_default();
+    first == "tasks" || crate::ext_view::is_command(first) || crate::ext_view::is_ps(first)
 }
 
 impl TasksAction {

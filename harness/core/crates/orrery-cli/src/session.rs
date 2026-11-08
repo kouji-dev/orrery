@@ -161,6 +161,11 @@ pub struct Publisher {
     /// The state root as the `data` frames left it, `{"data": {owner: {id:
     /// data}}}`; no `data` key while no component has any.
     data: std::sync::Mutex<serde_json::Value>,
+    /// The commands the input offers, as the flows last listed them.
+    commands: std::sync::Mutex<Vec<orrery_proto::CommandSpec>>,
+    /// An ACP agent's own commands (decision 0126 §4): offered beside them,
+    /// and sent to the agent as typed.
+    agent_commands: std::sync::Mutex<Vec<orrery_proto::CommandSpec>>,
 }
 
 /// Puts an `ask` in front of whoever is attached, and waits (plan 37,
@@ -203,7 +208,8 @@ impl HubPrompter {
             // Somebody subscribed: a client that declared its draws is on the
             // board (able or not); one that declared nothing is not, and
             // cannot answer (decision 0041 §2).
-            "serve" | "node" if self.publisher.hub().client_count() > 0 => {
+            // `orrery acp`: the editor is attached over the session's pipe.
+            "serve" | "node" | "acp" if self.publisher.hub().client_count() > 0 => {
                 let board = self.publisher.answerers();
                 if board.verdict().is_none() && board.attached() > 0 {
                     None
@@ -219,7 +225,7 @@ impl HubPrompter {
             // devices, and whoever attaches next answers it (the replay
             // carries the open prompt). The policy's deadline still decides.
             "node" => None,
-            "serve" => Some(
+            "serve" | "acp" => Some(
                 "denied: no attached client can answer consent (nothing is attached to this kernel; `orrery attach`, or start with --consent always)"
                     .to_owned(),
             ),
@@ -411,6 +417,8 @@ impl Publisher {
             views: std::sync::OnceLock::new(),
             structures: std::sync::Mutex::default(),
             data: std::sync::Mutex::new(serde_json::json!({})),
+            commands: std::sync::Mutex::default(),
+            agent_commands: std::sync::Mutex::default(),
         }
     }
 
@@ -589,7 +597,45 @@ impl Publisher {
     /// The commands the input offers, when they change (an extension came
     /// or went mid-session).
     pub fn ui_commands(&self, commands: Vec<orrery_proto::CommandSpec>) {
-        self.ui(|view| view.commands(commands));
+        *self.commands.lock().expect("commands") = commands;
+        self.publish_commands();
+    }
+
+    /// The commands the agent in use offers now (decision 0126 §4). One of
+    /// Orrery's own of the same name wins.
+    pub fn agent_commands(&self, commands: &[orrery_provider::AgentCommand]) {
+        *self.agent_commands.lock().expect("agent commands") = commands
+            .iter()
+            .map(|c| orrery_proto::CommandSpec {
+                name: format!("/{}", c.name),
+                args: c.hint.clone().unwrap_or_default(),
+                summary: c.description.clone(),
+            })
+            .collect();
+        self.publish_commands();
+    }
+
+    /// Whether `/name` is the agent's and not Orrery's: sent to it as typed.
+    #[must_use]
+    pub fn is_agent_command(&self, name: &str) -> bool {
+        let slash = format!("/{}", name.trim_start_matches('/'));
+        !self.commands.lock().expect("commands").iter().any(|c| c.name == slash)
+            && self
+                .agent_commands
+                .lock()
+                .expect("agent commands")
+                .iter()
+                .any(|c| c.name == slash)
+    }
+
+    fn publish_commands(&self) {
+        let mut all = self.commands.lock().expect("commands").clone();
+        for c in self.agent_commands.lock().expect("agent commands").iter() {
+            if !all.iter().any(|have| have.name == c.name) {
+                all.push(c.clone());
+            }
+        }
+        self.ui(|view| view.commands(all));
     }
 
     /// The input box, back to taking a message — for the view on screen
@@ -835,8 +881,51 @@ impl Publisher {
         let _ = self.resolve.set(resolver);
     }
 
+    /// An agent of kind `agent` ran one of its own tools (decision 0126 §4):
+    /// a tool row under the agent's name, marked `external`. Never run here.
+    pub fn agent_call(&self, call: orrery_proto::CallId, agent: &str, title: &str) {
+        let Ok(ext) = orrery_proto::ExtId::new(agent)
+            .or_else(|_| orrery_proto::ExtId::new("agent"))
+        else {
+            return;
+        };
+        self.thinking_done();
+        self.publish(Event::ToolStarted {
+            seq: self.next(),
+            call,
+            r#ref: orrery_proto::ToolRef {
+                ext,
+                name: title.to_owned(),
+            },
+        });
+        self.external(call, agent);
+        self.ui_status(
+            orrery_proto::AgentState::Executing,
+            &format!("{agent}  {title}"),
+            Some("esc to interrupt"),
+        );
+    }
+
     /// The model asked for a tool.
     ///
+    /// That step ended. The mark goes on again: a settled row's note is
+    /// worked out from its result.
+    pub fn agent_call_done(&self, call: orrery_proto::CallId, agent: &str, outcome: Outcome) {
+        self.tool_settled(call, outcome);
+        self.external(call, agent);
+    }
+
+    /// A word, not a colour: the row is the agent's, outside Orrery's policy
+    /// and budgets (decision 0126 §8).
+    fn external(&self, call: orrery_proto::CallId, agent: &str) {
+        self.tool_note(
+            call,
+            "external",
+            &format!("external · {agent}'s own tool, outside Orrery's policy"),
+            "external",
+        );
+    }
+
     /// Models call tools by the short name they were offered — `read`,
     /// `echo` — so the name is resolved the way the kernel will resolve it.
     /// This used to require `<ext>.<name>` and **return** on anything else,
@@ -1947,6 +2036,9 @@ impl Provider for Narrating {
         }
         // Each pass is its own message.
         publisher.close_message();
+        let agent = self.inner.id().to_owned();
+        // An agent's plan is one task list per pass, replaced as it moves.
+        let plan = SurfaceId::new();
         // A leading `<think>` block is reasoning, not answer (decision 0005);
         // split here so the answer published is the answer the kernel keeps.
         orrery_kernel::split_inline_thinking(self.inner.stream(req, cancel))
@@ -1962,6 +2054,36 @@ impl Provider for Narrating {
                             call,
                             json_fragment,
                         } => publisher.tool_args(*call, json_fragment),
+                        ModelEvent::AgentCall { call, title, .. } => {
+                            publisher.agent_call(*call, &agent, title);
+                        }
+                        ModelEvent::AgentCommands { commands } => {
+                            publisher.agent_commands(commands);
+                        }
+                        ModelEvent::AgentPlan { items } => {
+                            let mut list = Surface::new(SurfaceKind::Task {
+                                items: items.clone(),
+                            });
+                            list.id = Some(plan);
+                            publisher.surface(list);
+                        }
+                        ModelEvent::AgentCallDone { call, ok, output } => {
+                            publisher.agent_call_done(
+                                *call,
+                                &agent,
+                                if *ok {
+                                    Outcome::Ok {
+                                        surface: None,
+                                        value: Some(serde_json::Value::String(output.clone())),
+                                    }
+                                } else {
+                                    Outcome::Failed {
+                                        code: "agent".to_owned(),
+                                        message: output.clone(),
+                                    }
+                                },
+                            );
+                        }
                         _ => {}
                     }
                 }

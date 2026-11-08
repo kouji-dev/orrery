@@ -134,6 +134,43 @@ pub struct Env {
 }
 
 impl Env {
+    /// Where an act writes for `workspace`, as the TUI's `/extensions` and an
+    /// editor's (`orrery acp`) both act: the user layer, `[registry]
+    /// extensionSources` and what is turned off where, from `resolved`.
+    #[must_use]
+    pub fn of(
+        user_dir: PathBuf,
+        workspace: PathBuf,
+        resolved: Option<&orrery_config::ResolvedConfig>,
+    ) -> Env {
+        let off = resolved
+            .map(|r| {
+                r.manifest
+                    .disabled
+                    .iter()
+                    .filter_map(|d| {
+                        let file = r
+                            .values
+                            .winner(&format!("extensions.{}.enabled", d.name))?
+                            .origin
+                            .file
+                            .clone();
+                        Some((d.name.to_string(), file))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Env {
+            layout: Layout::new(user_dir.clone(), workspace),
+            // shortcut: staged under the user directory, not `--state-dir`, as the list's cache is; pass the session's state directory when it carries one.
+            state: user_dir,
+            sources: resolved
+                .and_then(|r| r.extension_sources().ok().flatten())
+                .unwrap_or_default(),
+            off,
+        }
+    }
+
     fn user_config(&self) -> PathBuf {
         self.layout
             .layer_root(Target::User)

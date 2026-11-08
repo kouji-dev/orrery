@@ -1360,6 +1360,11 @@ impl Kernel {
                         usage: *budget.spent(),
                     });
                 }
+                Err(PassFailure::Budget { kind, partial }) => {
+                    self.append_partial(lease, &partial).await?;
+                    budget.charge(&partial.usage);
+                    return Ok(self.stopped(state.turn, kind, budget));
+                }
                 Err(PassFailure::Provider { error, attempts }) => {
                     self.audit.append(AuditEvent::Content {
                         action: "provider.failed".to_owned(),
@@ -2724,6 +2729,12 @@ impl Kernel {
                     Usage::default(),
                 ));
             }
+            Err(PassFailure::Budget { kind, partial }) => {
+                return Err((
+                    format!("a ceiling ({kind:?}) stopped the brief before it was written"),
+                    partial.usage,
+                ));
+            }
             Err(PassFailure::Provider { error, attempts }) => {
                 let why = format!("{error} (after {attempts} attempt(s))");
                 self.audit.append(AuditEvent::Brief {
@@ -2804,7 +2815,7 @@ impl Kernel {
                 });
             }
             match self
-                .one_attempt(request.clone(), pass, attempts, cancel)
+                .one_attempt(request.clone(), pass, attempts, budget, cancel)
                 .await
             {
                 Ok(mut result) => {
@@ -2812,6 +2823,7 @@ impl Kernel {
                     return Ok(result);
                 }
                 Err(cancelled @ PassFailure::Cancelled { .. }) => return Err(cancelled),
+                Err(stopped @ PassFailure::Budget { .. }) => return Err(stopped),
                 Err(PassFailure::Provider { error, .. }) => {
                     let retryable = error.is_retryable() && self.config.retry.may_retry(attempts);
                     self.audit.append(AuditEvent::Content {
@@ -2860,6 +2872,7 @@ impl Kernel {
         request: ModelRequest,
         pass: PassId,
         attempt: u32,
+        budget: &TurnBudget,
         cancel: &TurnCancel,
     ) -> Result<PassResult, PassFailure> {
         // A `<think>` block at the start of the text is reasoning, whoever
@@ -2878,6 +2891,21 @@ impl Kernel {
             attempts: attempt,
             cleared: None,
         };
+        // The wall clock bounds the pass, not only the gap between passes.
+        let deadline = budget
+            .remaining_ms()
+            .map(|left| tokio::time::Instant::now() + std::time::Duration::from_millis(left));
+        let clock = async move {
+            match deadline {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(clock);
+        // A spend reported over the ceiling stops the pass at the next thing
+        // it streams, or after a short grace; a model whose last report
+        // crosses it (usage, then done) still finishes.
+        let mut over: Option<(BudgetKind, tokio::time::Instant)> = None;
 
         loop {
             let next = tokio::select! {
@@ -2888,6 +2916,29 @@ impl Kernel {
                     // being rendered. What was said before that is kept.
                     drop(stream);
                     return Err(PassFailure::Cancelled {
+                        partial: Box::new(result),
+                    });
+                }
+                () = &mut clock => {
+                    // The provider is told to stop (an agent hears
+                    // `session/cancel`), then the stream goes.
+                    cancel.token().cancel();
+                    drop(stream);
+                    return Err(PassFailure::Budget {
+                        kind: BudgetKind::WallClock,
+                        partial: Box::new(result),
+                    });
+                }
+                () = async {
+                    match over {
+                        Some((_, until)) => tokio::time::sleep_until(until).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    cancel.token().cancel();
+                    drop(stream);
+                    return Err(PassFailure::Budget {
+                        kind: over.map_or(BudgetKind::Usd, |(kind, _)| kind),
                         partial: Box::new(result),
                     });
                 }
@@ -2919,10 +2970,27 @@ impl Kernel {
                     }
                 }
             }
+            if let Some((kind, _)) = over
+                && !matches!(event, ModelEvent::Done { .. } | ModelEvent::Usage { .. })
+            {
+                cancel.token().cancel();
+                drop(stream);
+                return Err(PassFailure::Budget {
+                    kind,
+                    partial: Box::new(result),
+                });
+            }
             match event {
                 ModelEvent::TextDelta { text } => result.text.push_str(&text),
                 ModelEvent::ThinkingDelta { text } => result.thinking.push_str(&text),
-                ModelEvent::Usage { usage } => result.usage += usage,
+                ModelEvent::Usage { usage } => {
+                    result.usage += usage;
+                    over = over.or_else(|| {
+                        self.over_budget(budget, &result.usage).map(|kind| {
+                            (kind, tokio::time::Instant::now() + OVER_BUDGET_GRACE)
+                        })
+                    });
+                }
                 ModelEvent::Cleared { tool_uses, tokens } => {
                     result.cleared = Some((tool_uses, tokens));
                 }
@@ -3146,6 +3214,24 @@ impl Kernel {
             pass,
             agent: &input.scope,
             budget_spent: budget.spent(),
+        }
+    }
+
+    /// Whether the turn's spend so far and this pass's reach a ceiling:
+    /// tokens, or money once the pass is priced.
+    fn over_budget(&self, budget: &TurnBudget, pass: &Usage) -> Option<BudgetKind> {
+        let (limit, spent) = (budget.limit(), budget.spent());
+        if limit.max_tokens > 0 && spent.total_tokens() + pass.total_tokens() >= limit.max_tokens {
+            return Some(BudgetKind::Tokens);
+        }
+        let priced = pass
+            .micro_usd
+            .or_else(|| self.prices.read().micro_usd(&self.model(), pass))?;
+        match limit.max_micro_usd {
+            Some(cap) if cap > 0 && spent.micro_usd.unwrap_or(0) + priced >= cap => {
+                Some(BudgetKind::Usd)
+            }
+            _ => None,
         }
     }
 
@@ -3873,11 +3959,22 @@ enum PassFailure {
     Cancelled {
         partial: Box<PassResult>,
     },
+    /// A ceiling was reached while the pass streamed (invariant 6): the wall
+    /// clock, or the spend it reported. One pass can be a whole turn (an ACP
+    /// agent, decision 0126 §8), so the check cannot wait for the next pass.
+    Budget {
+        kind: BudgetKind,
+        partial: Box<PassResult>,
+    },
     Provider {
         error: ProviderError,
         attempts: u32,
     },
 }
+
+/// How long a pass that reported a spend over the ceiling has to end on its
+/// own before it is stopped.
+const OVER_BUDGET_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A pass that produced nothing at all, for a cancellation that arrived before
 /// the stream opened.

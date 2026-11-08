@@ -62,6 +62,41 @@ pub enum ModelEvent {
         /// How many input tokens that freed.
         tokens: u64,
     },
+    /// A step an agent took with its own tools: a provider of kind `agent`
+    /// (decision 0126 §4). Drawn as a tool row marked as the agent's; Orrery
+    /// never runs it, and the kernel's tool loop never sees it.
+    AgentCall {
+        /// The row's handle.
+        call: CallId,
+        /// What it did, in the agent's words: `Read src/lib.rs`.
+        title: String,
+        /// ACP's kind: `read`, `edit`, `execute`, `other`, …
+        #[serde(default)]
+        kind: String,
+    },
+    /// That step ended.
+    AgentCallDone {
+        /// Which row.
+        call: CallId,
+        /// It worked.
+        ok: bool,
+        /// What came back, as text.
+        #[serde(default)]
+        output: String,
+    },
+    /// The plan an agent of kind `agent` works to (ACP's `plan`), whole:
+    /// drawn as a task list that changes in place.
+    AgentPlan {
+        /// Its entries, in order.
+        items: Vec<orrery_proto::TaskItem>,
+    },
+    /// The commands an agent of kind `agent` offers now (ACP's
+    /// `available_commands_update`): listed in the person's `/`, and sent to
+    /// the agent as typed.
+    AgentCommands {
+        /// All of them; an empty list clears them.
+        commands: Vec<AgentCommand>,
+    },
     /// The response is over.
     Done {
         /// Why it stopped.
@@ -88,4 +123,17 @@ pub enum StopReason {
     StopSequence,
     /// The model declined.
     Refusal,
+}
+
+/// One command an agent offers (decision 0126 §4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentCommand {
+    /// Its name, without the `/`.
+    pub name: String,
+    /// One line on what it does.
+    #[serde(default)]
+    pub description: String,
+    /// What to type after it, when it takes anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }

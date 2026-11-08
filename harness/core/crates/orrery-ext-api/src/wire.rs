@@ -125,6 +125,9 @@ pub const BROKER_READ: &str = "broker/read";
 pub const BROKER_WRITE: &str = "broker/write";
 /// Guest → host: run a program.
 pub const BROKER_SPAWN: &str = "broker/spawn";
+/// Guest → host: what the rules say of an action, without doing it,
+/// [`CheckParams`]. Answers a [`CheckReply`].
+pub const BROKER_CHECK: &str = "broker/check";
 /// Guest → host: make one HTTP request.
 pub const BROKER_FETCH: &str = "broker/fetch";
 /// Guest → host: read a named credential.
@@ -1572,6 +1575,83 @@ pub struct WriteParams {
 
 fn yes() -> bool {
     true
+}
+
+/// What `broker/check` is given: the aspect (`read`, `write`, `spawn`,
+/// `net`) and what it acts on (a path, a command line, a host).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CheckParams {
+    /// `read`, `write`, `spawn` or `net`.
+    pub aspect: String,
+    /// The path, command line or host.
+    pub target: String,
+}
+
+/// What `broker/check` answers.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CheckReply {
+    /// `allow`, `ask` or `deny`.
+    pub verdict: String,
+    /// Why, for a `deny`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl CheckParams {
+    /// The wire form of `action`.
+    #[must_use]
+    pub fn of(action: &crate::broker::CheckAction) -> Self {
+        use crate::broker::CheckAction as A;
+        let (aspect, target) = match action {
+            A::Read(p) => ("read", p.display().to_string()),
+            A::Write(p) => ("write", p.display().to_string()),
+            A::Spawn(line) => ("spawn", line.clone()),
+            A::Net(host) => ("net", host.clone()),
+        };
+        Self {
+            aspect: aspect.to_owned(),
+            target,
+        }
+    }
+
+    /// The action it names, if the aspect is one of the four.
+    #[must_use]
+    pub fn action(&self) -> Option<crate::broker::CheckAction> {
+        use crate::broker::CheckAction as A;
+        Some(match self.aspect.as_str() {
+            "read" => A::Read(self.target.clone().into()),
+            "write" => A::Write(self.target.clone().into()),
+            "spawn" => A::Spawn(self.target.clone()),
+            "net" => A::Net(self.target.clone()),
+            _ => return None,
+        })
+    }
+}
+
+impl CheckReply {
+    /// The wire form of `verdict`.
+    #[must_use]
+    pub fn of(verdict: &crate::broker::CheckVerdict) -> Self {
+        use crate::broker::CheckVerdict as V;
+        match verdict {
+            V::Allow => Self { verdict: "allow".to_owned(), reason: None },
+            V::Ask => Self { verdict: "ask".to_owned(), reason: None },
+            V::Deny { reason } => Self { verdict: "deny".to_owned(), reason: Some(reason.clone()) },
+        }
+    }
+
+    /// The verdict it carries; anything unknown is `ask`, the careful one.
+    #[must_use]
+    pub fn verdict(&self) -> crate::broker::CheckVerdict {
+        use crate::broker::CheckVerdict as V;
+        match self.verdict.as_str() {
+            "allow" => V::Allow,
+            "deny" => V::Deny {
+                reason: self.reason.clone().unwrap_or_default(),
+            },
+            _ => V::Ask,
+        }
+    }
 }
 
 /// What `broker/spawn` is given.

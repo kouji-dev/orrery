@@ -1,0 +1,21 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+# The program every ACP agent runs through (decision 0126 §2). On its own it
+# contributes nothing: `orrery install acp:<id>` writes a package per agent,
+# with a copy of this program and the agent's `agent.json`, and that package
+# is the provider `<id>`.
+[extension]
+id = "acp"
+version = "0.0.0"
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-acp"
+channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "ACP agents"
+description = "Run agents such as Claude Code, Codex, Gemini CLI and Pi inside Orrery's chat."

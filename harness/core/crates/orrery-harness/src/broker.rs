@@ -37,7 +37,8 @@ use futures_util::StreamExt as _;
 use orrery_broker::{Broker, LocalBroker, SpawnSpec};
 use orrery_ext_api::creds::CredStore;
 use orrery_ext_api::{
-    BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CredUse, FetchStream,
+    BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CheckAction, CheckVerdict,
+    CredUse, FetchStream,
     ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SpawnOutput,
     SpawnRequest, WriteRequest,
 };
@@ -599,6 +600,32 @@ impl BrokerFacade for PolicyBroker {
             return Err(cancelled());
         }
         handle.commit().await.map_err(io)
+    }
+
+    /// The rules' answer for this extension, from the same check a real call
+    /// gets, settled by nobody: an `ask` stays `ask`, and the token an `allow`
+    /// carries is dropped unredeemed. No rule at all is `ask`, not the deny a
+    /// real call gets: the person decides what no rule names.
+    async fn check(&self, action: CheckAction) -> BrokerResult<CheckVerdict> {
+        let call = match action {
+            CheckAction::Read(path) => PendingCall::read(self.resolve(&path).display().to_string()),
+            CheckAction::Write(path) => {
+                PendingCall::write(self.resolve(&path).display().to_string())
+            }
+            CheckAction::Spawn(line) => PendingCall::spawn(line),
+            CheckAction::Net(host) => PendingCall::net(host),
+        };
+        let call = match self.call {
+            Some(id) => call.in_call(id),
+            None => call,
+        };
+        Ok(match self.engine.check(&call, &self.subject, &self.scope) {
+            Decision::Allow { .. } => CheckVerdict::Allow,
+            Decision::Deny { rule, reason } if rule != orrery_policy::no_rule() => {
+                CheckVerdict::Deny { reason }
+            }
+            _ => CheckVerdict::Ask,
+        })
     }
 
     async fn spawn(&self, req: SpawnRequest) -> BrokerResult<SpawnOutput> {

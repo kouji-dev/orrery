@@ -1,6 +1,9 @@
 //! One module per subcommand, as `17-cli.md` lays them out. Each lands with
 //! its own plan; until then it exits 2 naming that plan.
 
+pub mod acp;
+pub mod acp_commands;
+pub mod acp_install;
 pub mod attach;
 pub mod client;
 // Cloud mode: the `cloud` feature (harness decision 0059).
@@ -421,6 +424,7 @@ pub fn setup(cli: &Cli) -> Setup {
         holder: match &cli.command {
             None => "interactive".to_owned(),
             Some(crate::args::Command::Serve { .. }) => "serve".to_owned(),
+            Some(crate::args::Command::Acp) => "acp".to_owned(),
             Some(crate::args::Command::Node { .. }) => "node".to_owned(),
             Some(_) => "run".to_owned(),
         },

@@ -259,6 +259,9 @@ pub enum Command {
         #[arg(long, value_name = "ADDR")]
         listen: Option<String>,
     },
+    /// Serve the Agent Client Protocol on stdin and stdout, for an editor
+    /// (Zed, JetBrains). The editor starts it; you do not.
+    Acp,
     /// Attach a renderer to a running kernel.
     ///
     /// At a terminal, with nothing to submit, it is the whole TUI on that
@@ -699,7 +702,7 @@ pub enum ExtCommand {
         #[arg(long)]
         updates: bool,
         /// Only this kind: client, provider, session-store, tools, commands,
-        /// ui or agents.
+        /// ui, agents or agent (an ACP agent).
         #[arg(long, value_name = "KIND")]
         kind: Option<String>,
         /// Only extensions with this keyword.

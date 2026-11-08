@@ -442,3 +442,48 @@ async fn a_cancelled_call_does_not_walk() {
         "{answer:?}"
     );
 }
+
+/// Plan 51 B4: `check` says what the rules would answer, without acting:
+/// an allow, an `ask` rule, a deny rule, and no rule at all (asked, not the
+/// deny a real call gets).
+#[tokio::test]
+async fn check_answers_from_the_rules_without_acting() {
+    use orrery_ext_api::{BrokerFacade as _, CheckAction, CheckVerdict};
+
+    let dir = tempfile::tempdir().expect("a temporary workspace");
+    let rules = "[permissions]\nallow = [\"read(./**)\"]\nask = [\"write(./docs/**)\"]\ndeny = [\"spawn(rm *)\"]\n";
+    let rules = PolicyBuilder::new(dir.path())
+        .layer_toml(rules, "orrery.toml", Layer::Project, true)
+        .expect("the rules parse")
+        .build()
+        .expect("the rules compile");
+    let engine = Arc::new(PolicyEngine::new(rules));
+    let local = Arc::new(LocalBroker::new(engine.ledger().clone()));
+    let scope = AgentScope {
+        agent: "main".to_owned(),
+        branch: BranchId::new(),
+        tools: vec!["*".to_owned()],
+        grant: Grant::nothing(),
+    };
+    let facade = PolicyBroker::new(
+        engine,
+        local,
+        dir.path(),
+        Subject::Agent,
+        scope,
+        ToolBudget::new(30_000, 1 << 20),
+    );
+    let check = |action| {
+        let facade = Arc::clone(&facade);
+        async move { facade.check(action).await.expect("a check answers") }
+    };
+    assert_eq!(check(CheckAction::Read("a.txt".into())).await, CheckVerdict::Allow);
+    assert_eq!(check(CheckAction::Write("docs/notes.md".into())).await, CheckVerdict::Ask);
+    assert!(matches!(
+        check(CheckAction::Spawn("rm -rf target".to_owned())).await,
+        CheckVerdict::Deny { .. }
+    ));
+    assert_eq!(check(CheckAction::Spawn("make".to_owned())).await, CheckVerdict::Ask);
+    // Nothing was done: no file, no process.
+    assert!(!dir.path().join("docs").exists());
+}

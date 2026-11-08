@@ -117,6 +117,7 @@ fn main() {
         None => cmd::interactive::dispatch(&cli),
         Some(Command::Run { prompt, attach }) => cmd::run::dispatch(&cli, prompt, attach),
         Some(Command::Serve { listen }) => cmd::serve::dispatch(&cli, listen.as_deref()),
+        Some(Command::Acp) => cmd::acp::dispatch(&cli),
         Some(Command::Attach {
             endpoint,
             token,

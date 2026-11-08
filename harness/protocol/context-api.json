@@ -43,6 +43,7 @@
     { "name": "broker.list", "extension": true, "client": false, "host": false, "does": "list what is under a directory, as its grant allows" },
     { "name": "broker.read", "extension": true, "client": false, "host": false, "does": "read a bounded slice of a file" },
     { "name": "broker.write", "extension": true, "client": false, "host": false, "does": "write a file" },
+    { "name": "broker.check", "extension": true, "client": false, "host": false, "does": "what the rules say of a read, write, spawn or net action, without doing it or granting anything" },
     { "name": "broker.spawn", "extension": true, "client": false, "host": false, "does": "run a program" },
     { "name": "broker.fetch", "extension": true, "client": false, "host": false, "does": "make one HTTP request" },
     { "name": "broker.fetchStream", "extension": true, "client": false, "host": false, "does": "make one HTTP request the host signs and stream its body as `net.chunk`, then `net.end`" },

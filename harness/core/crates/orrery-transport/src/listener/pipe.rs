@@ -420,6 +420,17 @@ impl<S: AsyncRead> PipeFrames<S> {
     pub async fn next_frame(&mut self) -> Option<Frame> {
         next_frame_of(&mut self.reader, self.codec).await
     }
+
+    /// The next frame or reply, or `None` when the connection closes: for a
+    /// client that needs what its requests answered (`turn.submit`'s turn).
+    pub async fn next_message(&mut self) -> Option<Inbound> {
+        loop {
+            let body = read_body(&mut self.reader).await.ok()?;
+            if let Ok(message) = self.codec.decode::<Inbound>(&body) {
+                return Some(message);
+            }
+        }
+    }
 }
 
 /// The next frame on a pipe, stepping over replies (decision 0045).

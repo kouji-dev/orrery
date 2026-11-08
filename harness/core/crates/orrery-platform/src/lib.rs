@@ -129,6 +129,31 @@ pub trait Shell {
     fn exe_extensions() -> Vec<String> {
         vec![String::new()]
     }
+    /// One argument, quoted for this platform's shell line ([`Shell::LINE`]).
+    fn quote_arg(arg: &str) -> String {
+        if !arg.is_empty()
+            && arg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./:=@%+,".contains(c))
+        {
+            return arg.to_owned();
+        }
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+    /// The `(program, args)` that runs shell `line` in a new terminal window
+    /// the person can type into, which stays open: a sign-in. Hand the args
+    /// over with [`Shell::line_args`].
+    fn in_new_window(line: &str) -> (String, Vec<String>) {
+        (
+            "x-terminal-emulator".to_owned(),
+            vec![
+                "-e".to_owned(),
+                "/bin/sh".to_owned(),
+                "-c".to_owned(),
+                format!("{line}; exec /bin/sh"),
+            ],
+        )
+    }
     /// The `(program, leading args)` that can actually start `path`.
     /// `powershell` names PowerShell, asked for only when one is needed.
     fn launch_prefix(path: &Path, powershell: &dyn Fn() -> String) -> (String, Vec<String>) {
@@ -395,6 +420,33 @@ mod tests {
         assert!(!MacOs::needs_shell(Path::new("/usr/bin/claude.cmd")));
         assert_eq!(Windows::PRINT_CWD, "cd");
         assert_eq!(Linux::PRINT_CWD, "pwd");
+    }
+
+    #[test]
+    fn a_sign_in_line_is_quoted_and_opened_in_a_window_of_its_own() {
+        use crate::linux::Linux;
+        use crate::macos::MacOs;
+        use crate::windows::Windows;
+        assert_eq!(Linux::quote_arg("--login"), "--login");
+        assert_eq!(Linux::quote_arg("it's"), r"'it'\''s'");
+        assert_eq!(Windows::quote_arg("a b"), "^\"a b^\"");
+        assert_eq!(Windows::quote_arg("x&y"), "^\"x^&y^\"");
+        let (program, args) = Windows::in_new_window("claude /login");
+        assert_eq!(program, "cmd");
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("start \"\" cmd /K claude /login")
+        );
+        let (program, args) = MacOs::in_new_window("gemini \"auth\"");
+        assert_eq!(program, "osascript");
+        assert!(
+            args[1].contains(r#"do script "gemini \"auth\"""#),
+            "{args:?}"
+        );
+        assert_eq!(
+            Linux::in_new_window("pi login").1[3],
+            "pi login; exec /bin/sh"
+        );
     }
 
     #[test]

@@ -17,7 +17,7 @@ Secrets are written `"$VAR"` (the file holds only the variable's name) or, in th
 | `model` | The model a turn runs, over the setup's own `model`. |
 | `systemPrompt` | The base text of the system prompt, in place of Orrery's. Instructions and skills still follow it. Also under `[profile.<name>]`. Read at the start and at each compaction. |
 | `systemPromptAppend` | Text added after the base. Also under `[profile.<name>]`. |
-| `consent` | `once`, `always` or `never`. See [consent](../use/permissions.md#consent). |
+| `consent` | `once`, `always` or `never`. See [consent](../use/permissions.md#consent). An editor's Mode picker writes it ([Orrery in Zed and JetBrains](../use/editors.md#the-mode-picker-asking-or-not)). |
 | `driver` · `router` | A loop driver and a delegation router an extension registered, by name. A name nothing registered fails at start. |
 | `context` | The context builder an extension registered, by name, in place of the harness's assembly ([Context, compaction and memory](../extend/context-and-memory.md)). |
 | `compactor` | The compactor an extension registered, by name. Unset, compaction uses the `summariser` role. |
@@ -127,7 +127,7 @@ Limits for one run of the main agent. Unset means no limit.
 | `budget.maxTurns` | Model passes. |
 | `budget.maxUsd` | Dollars. `maxMicroUsd` is the exact form. |
 | `budget.maxTokens` | Tokens. |
-| `budget.wallClockMs` | Wall clock. |
+| `budget.wallClockMs` | Wall clock. Stops a model pass that is still streaming too. |
 | `budget.toolTimeoutMs` | One tool call's wall clock. 300000 (5 minutes) by default. |
 
 ## `[limits]`

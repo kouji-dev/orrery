@@ -72,6 +72,8 @@ toolTimeoutMs = 600000   # one tool call's wall clock; 5 minutes by default
 
 A budget stop exits with code 3 and says which limit was reached. A cost cap does nothing on a model with no price. A sub-agent is always capped: 16 turns by default.
 
+The wall clock and the money and token caps also stop a model pass that is still streaming, not only the next one: a pass can be a whole turn (an [ACP agent](other-agents.md)). What it said first is kept. A cost reported over the cap stops the pass at the next thing it streams, or 2 seconds later; a model whose last report crosses the cap still finishes its answer.
+
 ## The node keeps sessions running
 
 `orrery node up` starts one long-running process per machine that holds many sessions. Sessions survive `node down`, an upgrade or a crash: the next `node up` lists them as `hibernated`, and the first attach or message resumes them. See [`serve` and `attach`](../automate/serve-attach.md).

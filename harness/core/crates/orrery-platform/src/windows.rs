@@ -122,6 +122,50 @@ impl Shell for Windows {
             .to_owned()
     }
 
+    /// Quoted for the C runtime, then every character `cmd` would act on
+    /// escaped.
+    fn quote_arg(arg: &str) -> String {
+        let mut quoted = String::from('"');
+        let mut slashes = 0usize;
+        for c in arg.chars() {
+            if c == '\\' {
+                slashes += 1;
+                continue;
+            }
+            if c == '"' {
+                quoted.push_str(&"\\".repeat(slashes * 2 + 1));
+            } else {
+                quoted.push_str(&"\\".repeat(slashes));
+            }
+            slashes = 0;
+            quoted.push(c);
+        }
+        quoted.push_str(&"\\".repeat(slashes * 2));
+        quoted.push('"');
+        quoted
+            .chars()
+            .flat_map(|c| {
+                if "()%!^\"<>&|".contains(c) {
+                    vec!['^', c]
+                } else {
+                    vec![c]
+                }
+            })
+            .collect()
+    }
+
+    /// `start` opens a console of its own; `cmd /K` keeps it open after.
+    fn in_new_window(line: &str) -> (String, Vec<String>) {
+        (
+            "cmd".to_owned(),
+            vec![
+                "/D".to_owned(),
+                "/C".to_owned(),
+                format!("start \"\" cmd /K {line}"),
+            ],
+        )
+    }
+
     fn needs_shell(path: &Path) -> bool {
         path.extension()
             .and_then(|e| e.to_str())

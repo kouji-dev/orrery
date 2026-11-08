@@ -39,6 +39,7 @@ A call is `area.verb` in the list and `area/verb` on the wire. The SDKs use the 
 | `person.ask` | `ctx.person.ask(question, choices or { kind })` | `ask(question, AskKind)` |
 | `config.get` | `ctx.config.get(key)` | `orrery_ext_sdk::config_get(key)` |
 | `agents.*` | `ctx.agents.spawn`, `join`, `children`, `inspect`, `message`, `stop` | `ctx.agents_handle()` |
+| `broker.check` | not in TypeScript yet | `broker.check(CheckAction::Spawn(line))` → `Allow`, `Ask` or `Deny { reason }` |
 
 The Rust column is the method on the host handle, `orrery_ext_sdk::host()`; its traits are in `orrery_ext_api::facades`. A name the list has and a binding lacks fails the binding's test, so an SDK cannot quietly fall behind.
 
@@ -47,6 +48,15 @@ The Rust column is the method on the host handle, `orrery_ext_sdk::host()`; its 
 Every call the host makes to an extension says where it runs: the session, the branch, the turn, and the agent (`main` or a spawned agent's id). In TypeScript that is `ctx.at`; it is `null` when an older host sent none.
 
 An extension built against an older SDK keeps working on a newer host: a host call it does not answer gets the host's default, not a crash.
+
+## Asking the rules without acting
+
+`broker.check` says what the person's `[permissions]` rules would answer for a read, a write, a command line or a host, for this extension, without doing it and without granting anything. The ACP extension uses it to answer another agent's own permission requests from the rules before it asks the person.
+
+- The real action, when it comes, is checked again: an `allow` is not a grant.
+- An `ask` rule answers `Ask`: nothing asks the person from a check.
+- An action no rule names answers `Ask`, where the action itself would be refused.
+- A broker that does not offer it answers `Unsupported`; treat that as `Ask`.
 
 ## Errors
 

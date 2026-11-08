@@ -1,0 +1,35 @@
+[package]
+publish = false
+name = "orrery-ext-acp"
+version = "0.0.0"
+description = "Run agents that speak the Agent Client Protocol, such as Claude Code, Codex, Gemini CLI and Pi, inside Orrery's chat."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+orrery-provider = { version = "0.3.6", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.3.6", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.3.6", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-sdk = { workspace = true }
+orrery-platform = { workspace = true }
+async-trait = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+agent-client-protocol = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true, features = ["compat"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tempfile = { workspace = true }
+
+# The scripted ACP agent the tests (and `orrery install acp:fixture` from a
+# local registry) start. `cargo test` builds examples, so a test finds it
+# beside its own binary.
+[[example]]
+name = "fixture_agent"

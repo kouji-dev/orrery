@@ -193,13 +193,14 @@ fn browse(cli: &Cli, pick: &Pick) -> ! {
             "commands",
             "ui",
             "agents",
+            "agent",
         ]
         .contains(&k)
     {
         fail(
             Exit::Usage,
             format!(
-                "no kind `{k}`: use client, provider, session-store, tools, commands, ui or agents"
+                "no kind `{k}`: use client, provider, session-store, tools, commands, ui, agents or agent"
             ),
         );
     }

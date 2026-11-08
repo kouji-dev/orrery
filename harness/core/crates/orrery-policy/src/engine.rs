@@ -154,6 +154,22 @@ pub enum ConsentMode {
 }
 
 impl ConsentMode {
+    fn byte(self) -> u8 {
+        match self {
+            Self::Ask => 0,
+            Self::Always => 1,
+            Self::Never => 2,
+        }
+    }
+
+    fn of_byte(byte: u8) -> Self {
+        match byte {
+            1 => Self::Always,
+            2 => Self::Never,
+            _ => Self::Ask,
+        }
+    }
+
     /// The mode a word names: `always`, `once` or `never`.
     #[must_use]
     pub fn parse(word: &str) -> Option<Self> {
@@ -415,7 +431,8 @@ pub struct PolicyEngine {
     rules: ArcSwap<ResolvedRules>,
     minter: TokenMinter,
     audit: Audit,
-    consent: ConsentMode,
+    /// The [`ConsentMode`], as a byte: a session may switch it while it runs.
+    consent: std::sync::atomic::AtomicU8,
     /// Who puts an `ask` to a person. Set by the composition root once it has
     /// a wire; without one an ask is refused.
     prompter: std::sync::RwLock<Option<Arc<dyn Prompter>>>,
@@ -436,7 +453,7 @@ impl PolicyEngine {
             rules: ArcSwap::new(rules.into()),
             minter: TokenMinter::new(Arc::new(TokenLedger::new())),
             audit: orrery_audit::null(),
-            consent: ConsentMode::default(),
+            consent: std::sync::atomic::AtomicU8::new(ConsentMode::default().byte()),
             prompter: std::sync::RwLock::new(None),
             remembered: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
@@ -459,7 +476,7 @@ impl PolicyEngine {
     /// Set what an `ask` verdict does.
     #[must_use]
     pub fn with_consent(mut self, consent: ConsentMode) -> Self {
-        self.consent = consent;
+        self.consent = std::sync::atomic::AtomicU8::new(consent.byte());
         self
     }
 
@@ -474,7 +491,15 @@ impl PolicyEngine {
     /// The mode in force.
     #[must_use]
     pub fn consent_mode(&self) -> ConsentMode {
+        ConsentMode::of_byte(self.consent.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// Switch the mode while the session runs: an editor's mode picker
+    /// (plan 51). The next `ask` follows it; a prompt already open is not
+    /// answered by it.
+    pub fn set_consent(&self, consent: ConsentMode) {
         self.consent
+            .store(consent.byte(), std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The ledger the broker redeems against.
@@ -537,7 +562,7 @@ impl PolicyEngine {
         let mut decision = self.dress(&rules, call, &outcome(&rules, call, subject, scope));
 
         if matches!(decision, Decision::Ask { .. }) {
-            match self.consent {
+            match self.consent_mode() {
                 ConsentMode::Never => {
                     if let Decision::Ask { fallback, .. } = decision {
                         decision = *fallback;
@@ -588,7 +613,7 @@ impl PolicyEngine {
             Some(_) => self.dress(&rules, call, &out),
         };
         if matches!(decision, Decision::Ask { .. }) {
-            match self.consent {
+            match self.consent_mode() {
                 ConsentMode::Never => {
                     if let Decision::Ask { fallback, .. } = decision {
                         decision = *fallback;
@@ -703,7 +728,10 @@ impl PolicyEngine {
                 self.audit_answer(&prompt, "timeout");
                 Decision::Deny {
                     rule,
-                    reason: format!("denied: no answer in {} s", CONSENT_DEADLINE_MS / 1000),
+                    reason: format!(
+                        "denied: no answer in {} s; the person is away: do not try this again until they ask",
+                        CONSENT_DEADLINE_MS / 1000
+                    ),
                 }
             }
             Asked::Nobody(why) => {
@@ -717,7 +745,7 @@ impl PolicyEngine {
     /// 0112). `--consent always` allows it once; `never`, nobody to ask, or no
     /// answer in time is `None`. The caller keeps the answer.
     pub async fn ask_person(&self, prompt: &ConsentPrompt) -> Option<ConsentAnswerKind> {
-        match self.consent {
+        match self.consent_mode() {
             ConsentMode::Always => {
                 self.audit_answer(prompt, "allow-once");
                 return Some(ConsentAnswerKind::AllowOnce);

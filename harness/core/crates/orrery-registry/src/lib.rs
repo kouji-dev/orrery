@@ -82,7 +82,7 @@ pub mod source;
 pub mod verify;
 pub mod zipname;
 
-pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz, unpack_zip};
+pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tar, unpack_tgz, unpack_zip};
 pub use author::{
     Signed, entry_from_fetch, generate_seed, new_index, sign_index, signature_path, write_signed,
 };

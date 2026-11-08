@@ -144,7 +144,30 @@ impl PackageFetcher for HttpFetcher<'_> {
 ///
 /// A sentence saying what is wrong with the archive.
 pub fn unpack_tgz(bytes: &[u8], into: &Path) -> Result<(), String> {
-    let tar = gunzip(bytes)?;
+    untar(&gunzip(bytes)?, into, true)
+}
+
+/// Unpack a tar archive, gzipped or not, into `into` with its paths kept:
+/// an agent's build (`./goose`, `bin/agent`), where the paths are what the
+/// registry's `cmd` names. Entries as [`unpack_tgz`] reads them; an entry
+/// whose mode has an execute bit is made executable.
+///
+/// # Errors
+///
+/// A sentence saying what is wrong with the archive.
+pub fn unpack_tar(bytes: &[u8], into: &Path) -> Result<(), String> {
+    let gzipped = bytes.starts_with(&[0x1f, 0x8b]);
+    let tar = if gzipped {
+        gunzip(bytes)?
+    } else {
+        bytes.to_vec()
+    };
+    untar(&tar, into, false)
+}
+
+/// The entries of `tar` into `into`; `strip_top` drops each path's first
+/// part (the archive's own top directory).
+fn untar(tar: &[u8], into: &Path, strip_top: bool) -> Result<(), String> {
     let mut at = 0usize;
     let mut long_name: Option<String> = None;
     while at + 512 <= tar.len() {
@@ -180,8 +203,10 @@ pub fn unpack_tgz(bytes: &[u8], into: &Path) -> Result<(), String> {
                 });
                 let rel = Path::new(&name);
                 let mut parts = rel.components();
-                // The archive's own top directory.
-                parts.next();
+                // The archive's own top directory, or `./`.
+                if strip_top || name.starts_with("./") {
+                    parts.next();
+                }
                 let rest = parts.as_path();
                 if rest.as_os_str().is_empty() {
                     continue;
@@ -197,6 +222,9 @@ pub fn unpack_tgz(bytes: &[u8], into: &Path) -> Result<(), String> {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
                 std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+                if octal(&header[100..108]).is_some_and(|mode| mode & 0o111 != 0) {
+                    let _ = Os::set_executable(&path);
+                }
             }
             _ => long_name = None,
         }
@@ -385,6 +413,21 @@ mod tests {
             b"x = 1\n"
         );
         assert_eq!(std::fs::read(dir.path().join("src/a.js")).unwrap(), b"hi");
+    }
+
+    #[test]
+    fn an_agents_build_keeps_its_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = tgz(&[("./goose", b"bin"), ("lib/x.so", b"lib")]);
+        super::unpack_tar(&bytes, dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("goose")).unwrap(), b"bin");
+        assert_eq!(std::fs::read(dir.path().join("lib/x.so")).unwrap(), b"lib");
+        let bad = tgz(&[("../evil", b"x")]);
+        assert!(
+            super::unpack_tar(&bad, dir.path())
+                .unwrap_err()
+                .contains("leaves the package")
+        );
     }
 
     #[test]

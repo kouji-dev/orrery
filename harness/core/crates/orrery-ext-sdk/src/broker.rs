@@ -237,6 +237,16 @@ impl BrokerFacade for RpcBroker {
         Ok(())
     }
 
+    async fn check(
+        &self,
+        action: orrery_ext_api::CheckAction,
+    ) -> BrokerResult<orrery_ext_api::CheckVerdict> {
+        let reply: wire::CheckReply = self
+            .ask(wire::BROKER_CHECK, json!(wire::CheckParams::of(&action)))
+            .await?;
+        Ok(reply.verdict())
+    }
+
     async fn spawn(&self, req: SpawnRequest) -> BrokerResult<SpawnOutput> {
         let params = wire::SpawnParams {
             program: req.program,

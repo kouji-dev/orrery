@@ -74,7 +74,8 @@ pub mod wire;
 pub mod workflow;
 
 pub use broker::{
-    BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CredUse, DeniesEverything,
+    BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CheckAction, CheckVerdict,
+    CredUse, DeniesEverything,
     FetchStream, Granted, ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk,
     ReadRequest, SharedBroker, SpawnOutput, SpawnRequest, WriteRequest, shell_program,
 };

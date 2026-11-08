@@ -34,7 +34,7 @@ pub use auth::{AuthCtx, AuthMethod, AuthState, ProviderAuth};
 pub use choice::EitherAuth;
 pub use counter::{HeuristicCounter, TokenCounter};
 pub use error::ProviderError;
-pub use event::{ModelEvent, StopReason};
+pub use event::{AgentCommand, ModelEvent, StopReason};
 pub use orrery_proto::{AuthVar, ToolDescriptor};
 pub use provider::{Capabilities, ContextOps, ModelInfo, ModelList, Provider};
 pub use request::{ClearResults, ModelRequest};

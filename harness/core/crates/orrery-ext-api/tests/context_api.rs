@@ -201,6 +201,7 @@ const NOT_HERE: &[&str] = &[
     "broker.read",
     "broker.write",
     "broker.spawn",
+    "broker.check",
     "broker.fetch",
     "broker.fetchStream",
     "broker.credential",

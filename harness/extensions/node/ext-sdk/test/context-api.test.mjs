@@ -64,6 +64,7 @@ const expectedMissing = new Set([
   "agents.list", // Rust has it for the agent tree; Node lists only its own (`children`)
   "agents.limit",
   "broker.hasCredential",
+  "broker.check", // asked by the ACP extension, Rust-only so far
   "judge.complete", // graders are Rust-only so far
   "provider.event", // providers are Rust-only so far
   "workflow.step", // workflow engines are Rust-only so far

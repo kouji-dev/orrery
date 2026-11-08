@@ -42,7 +42,9 @@ homepage = "https://getorrery.dev"
 [workspace.dependencies]
 # --- reused from the ADE's tree, same versions, one resolution -------------
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `preserve_order` everywhere: the ACP crates force it, so every build orders keys alike.
+serde_json = { version = "1", features = ["preserve_order"] }
+agent-client-protocol = "=5.0.0"
 thiserror = "2.0.18"
 rusqlite = { version = "0.40.0", features = ["bundled"] }
 uuid = { version = "1.23.2", features = ["v4", "v7", "serde"] }

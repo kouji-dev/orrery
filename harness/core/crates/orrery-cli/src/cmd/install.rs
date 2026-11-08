@@ -80,6 +80,11 @@ pub fn install(
     force: bool,
     index: Option<&Path>,
 ) -> ! {
+    // An agent from the ACP registry (decision 0126 §1): its package is
+    // written, then installed below like any folder.
+    if let Some(id) = source.strip_prefix("acp:") {
+        crate::cmd::acp_install::install(cli, id, to, yes, force, index);
+    }
     let source = Source::from_str(source).unwrap_or_else(|e| fail(Exit::Usage, e));
     // A bare name that is turned off comes back on by the key `remove` writes,
     // not by a fetch: an installed or shipped extension is one, not a download.
@@ -566,7 +571,7 @@ fn record_refusal(state: &Path, source: &Source, why: &RegistryError) {
 /// One of Orrery's own: shipped with it, the relay (hidden, decision 0104 §4), or
 /// Claude Code, which is not in `OURS` so that it still needs a person's yes (0121).
 pub(crate) fn is_builtin(id: &str) -> bool {
-    matches!(id, "relay" | "claude-code") || orrery_config::layer::is_ours(id)
+    matches!(id, "relay" | "claude-code" | "acp") || orrery_config::layer::is_ours(id)
 }
 
 /// Extensions the binary cannot run a session without. Removing one is refused,

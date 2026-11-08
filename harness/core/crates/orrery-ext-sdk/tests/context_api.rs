@@ -37,6 +37,7 @@ const BINDING: &[(&str, &str)] = &[
     ("broker.read", "wire::BROKER_READ"),
     ("broker.write", "wire::BROKER_WRITE"),
     ("broker.spawn", "wire::BROKER_SPAWN"),
+    ("broker.check", "wire::BROKER_CHECK"),
     ("broker.fetch", "wire::BROKER_FETCH"),
     ("broker.fetchStream", "wire::BROKER_FETCH_STREAM"),
     ("broker.credential", "wire::BROKER_CREDENTIAL"),

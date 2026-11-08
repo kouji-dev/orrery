@@ -177,6 +177,12 @@ impl BrokerFacade for Routed {
     async fn has_credential(&self, name: &str) -> orrery_ext_api::BrokerResult<bool> {
         self.broker().has_credential(name).await
     }
+    async fn check(
+        &self,
+        action: orrery_ext_api::CheckAction,
+    ) -> orrery_ext_api::BrokerResult<orrery_ext_api::CheckVerdict> {
+        self.broker().check(action).await
+    }
     async fn approve_endpoint(
         &self,
         origin: &str,
@@ -989,6 +995,18 @@ impl Handler for BrokerBridge {
                 request.atomic = p.atomic;
                 self.broker.write(request).await.map_err(to_rpc)?;
                 Ok(Value::Null)
+            }
+            protocol::BROKER_CHECK => {
+                let p: protocol::CheckParams = serde_json::from_value(params).map_err(bad_params)?;
+                let action = p.action().ok_or_else(|| {
+                    RpcError::invalid_params(format!(
+                        "`{}` is not an aspect broker/check knows: read, write, spawn or net",
+                        p.aspect
+                    ))
+                })?;
+                let verdict = self.broker.check(action).await.map_err(to_rpc)?;
+                Ok(serde_json::to_value(protocol::CheckReply::of(&verdict))
+                    .expect("a check reply always serialises"))
             }
             protocol::BROKER_SPAWN => {
                 let p: protocol::SpawnParams =

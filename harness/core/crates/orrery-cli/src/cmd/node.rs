@@ -430,6 +430,9 @@ impl Hosting {
                 return Ok(());
             }
         };
+        // The extensions installed now: one installed since this process
+        // started (an editor's Extensions menu, `orrery install`) is there.
+        setup.extensions = orrery_harness::extension_sources(&resolved);
         // What this session's project gives the model: its instructions and skills.
         setup.top = orrery_harness::config::top_settings(&resolved, workspace);
         setup.skills = super::skills::discover_in(&resolved).skills.all().to_vec();
