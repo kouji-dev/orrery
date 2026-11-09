@@ -56,7 +56,7 @@ async function fakeHttp(refuse?: string): Promise<Fake> {
         return;
       }
       hellos.push(Object.fromEntries(url.searchParams));
-      res.writeHead(200, { "content-type": "text/event-stream", "x-orrery-conn": "7" });
+      res.writeHead(200, { "content-type": "text/event-stream", "x-orrery-conn": "7.5eed" });
       res.flushHeaders();
       const since = Number(url.searchParams.get("since") ?? 0);
       for (const f of RING.filter((f) => f.seq > since)) res.write(`data: ${JSON.stringify(f)}\n\n`);
@@ -321,7 +321,7 @@ describe("AguiSession over a WebSocket", () => {
     expect(session.conn).toBe(7);
     await session.submit("hello");
     await session.intent("q-1", "a");
-    expect(controlConns).toEqual([undefined, "7", "7"]);
+    expect(controlConns).toEqual([undefined, "7.5eed", "7.5eed"]);
   });
 
   it("over HTTP keeps the turn id the control answer carries", async () => {

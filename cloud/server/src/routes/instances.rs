@@ -272,6 +272,13 @@ pub async fn create(
             "add a card first: Settings → Billing → Add a card (POST /api/v1/billing/card)",
         ));
     }
+    if super::billing::past_due(&state, &p.account_id).await? {
+        return Err(ApiError::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "past_due",
+            "the last invoice was not paid: update the card in Settings → Billing, then create the instance again",
+        ));
+    }
     let id = new_id();
     let now = state.now();
     let account_id = p.account_id.clone();
@@ -411,7 +418,9 @@ async fn end_billing(state: &AppState, instance_id: &str) {
     for (id, external) in items {
         if let Some(ext) = external {
             if let Err(e) = state.svc.billing.end_item(&ext).await {
-                tracing::error!(%ext, error = %e, "billing: could not end the item; ending it locally, reconcile by hand");
+                // Left open: marked ended, it would bill on with nobody looking.
+                tracing::error!(%ext, error = %e, "billing: could not end the item; kept open, the reconcile loop tries again");
+                continue;
             }
         }
         let _ = state
@@ -1068,6 +1077,10 @@ pub async fn destroy(
 /// re-arms the job (seconds; past `create`'s billing step by far).
 const RESUME_AFTER: i64 = 300;
 
+/// How long an instance may stay `installing`, from its creation, before the
+/// reconcile loop fails it.
+pub const INSTALL_DEADLINE: i64 = 1800;
+
 /// What one reconcile round did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Reconciled {
@@ -1078,6 +1091,8 @@ pub struct Reconciled {
     /// Labelled resources with no instance row: kept and logged, never
     /// deleted (after a restore they are live customers' servers).
     pub unknown: usize,
+    /// Instances failed for staying in `installing` past [`INSTALL_DEADLINE`].
+    pub failed_installs: usize,
 }
 
 /// The reconcile loop (plan 13; the `reconcile` job, every five minutes):
@@ -1117,6 +1132,44 @@ pub async fn reconcile(state: &AppState) -> Result<Reconciled, String> {
     };
     if out.resumed > 0 {
         tracing::info!(instances = out.resumed, "reconcile: provisions resumed");
+    }
+    // A server that never finished installing bills for nothing: it fails,
+    // which deletes it and ends its billing.
+    let stuck: Vec<String> = state
+        .db
+        .call(move |c| {
+            Ok(c.prepare(
+                "SELECT id FROM instances WHERE state = 'installing' AND created_at < ?1",
+            )?
+            .query_map([now - INSTALL_DEADLINE], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
+        })
+        .await
+        .map_err(|e| e.message)?;
+    for id in &stuck {
+        fail(
+            state,
+            id,
+            "it did not finish installing within 30 minutes; create it again",
+        )
+        .await;
+    }
+    out.failed_installs = stuck.len();
+    // Billing a cancel did not reach: tried again until Stripe confirms.
+    let open: Vec<String> = state
+        .db
+        .call(move |c| {
+            Ok(c.prepare(
+                "SELECT DISTINCT b.instance_id FROM billing_items b JOIN instances i ON i.id = b.instance_id
+                 WHERE b.ended_at IS NULL AND i.state IN ('destroyed', 'failed')",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
+        })
+        .await
+        .map_err(|e| e.message)?;
+    for id in &open {
+        end_billing(state, id).await;
     }
     let Some(prov) = state.svc.provider.clone() else {
         return Ok(out);

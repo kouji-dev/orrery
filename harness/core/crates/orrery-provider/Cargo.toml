@@ -19,5 +19,4 @@ tokio-util = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
-futures-util = { workspace = true }
 tokio = { workspace = true }

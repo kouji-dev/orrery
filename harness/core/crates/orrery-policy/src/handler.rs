@@ -162,10 +162,10 @@ pub async fn review_narrowing(
 }
 
 fn log(audit: &Audit, call: &PendingCall, subject: &Subject, message: &str) {
-    tracing::warn!(target: "orrery.audit.policy", %subject, call = %call.match_text(), message);
+    tracing::warn!(target: "orrery.audit.policy", %subject, call = %call.audit_text(), message);
     audit.append(orrery_audit::AuditEvent::CapabilityDecision {
         subject: subject.clone(),
-        request: call.match_text(),
+        request: call.audit_text(),
         verdict: orrery_audit::Verdict::Deny,
         rule: None,
         rule_text: None,

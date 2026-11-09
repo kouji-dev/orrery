@@ -23,7 +23,6 @@ ratatui = { workspace = true }
 crossterm = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
-thiserror = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
 # The `orrery-ratatui` executable (plan 39 P6): it dials the host's channel and

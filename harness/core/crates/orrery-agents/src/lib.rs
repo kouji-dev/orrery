@@ -37,7 +37,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use orrery_kernel::{Hold, Inbox, Kernel, TurnInput};
+use orrery_kernel::{Hold, Inbox, Kernel, Ledger, TurnInput};
 use orrery_proto::{
     AgentInfo, AgentScope, AgentStatus, Availability, BranchId, Budget, GrantSpec, InputSource,
     MessageMode, RunStop, SendTarget, SessionId, Subject, UserInput,
@@ -406,8 +406,9 @@ struct Node {
     scope: AgentScope,
     limits: AgentLimits,
     budget: Budget,
-    /// Tokens promised to children, out of `budget.max_tokens`.
-    reserved: u64,
+    /// Its own ledger, when capped, after every capped ancestor's: what each
+    /// pass it makes is charged to (decisions 0011 §1, 0029 §2).
+    ledgers: Vec<Arc<Ledger>>,
     status: AgentStatus,
     availability: Availability,
     /// The inbox of its run in flight, if one is.
@@ -476,7 +477,6 @@ struct RunState {
     /// Each sub-agent's resolved cap and where it came from (decision 0029).
     caps: HashMap<String, budget::Cap>,
     /// Micro-USD promised to children, by parent, out of its cost cap.
-    usd_reserved: HashMap<String, u64>,
     /// Spawns past their checks and not yet in the tree, by id: their
     /// parent. They count against every limit (decision 0034 §1).
     spawning: HashMap<String, String>,
@@ -690,10 +690,16 @@ impl Agents {
             match guard.as_mut() {
                 Some(run) if run.session == session && !run.stopping => {
                     run.main_cancel = cancel.clone();
-                    run.waking = false;
+                    // A run a report woke goes on charging the ledger its
+                    // tree shares; anyone else's starts main's budget again
+                    // (it is per run).
+                    let woken = std::mem::take(&mut run.waking);
                     let pending = std::mem::take(&mut run.main_pending);
                     let heads = std::mem::take(&mut run.main_heads);
                     if let Some(main) = run.nodes.get_mut(MAIN) {
+                        if !woken {
+                            main.ledgers = chain(&[], &main.budget);
+                        }
                         main.scope = scope.clone();
                         main.inbox = Some(Arc::clone(&inbox));
                         main.cancel = cancel.clone();
@@ -735,7 +741,7 @@ impl Agents {
                 scope,
                 limits: self.ceiling,
                 budget: self.kernel.config().budget,
-                reserved: 0,
+                ledgers: chain(&[], &self.kernel.config().budget),
                 status: AgentStatus::Busy {
                     task: String::new(),
                 },
@@ -775,7 +781,6 @@ impl Agents {
             attached: std::collections::HashSet::new(),
             reports: HashMap::new(),
             caps: HashMap::new(),
-            usd_reserved: HashMap::new(),
             spawning: HashMap::new(),
         });
         self.bump(MAIN);
@@ -1069,7 +1074,7 @@ impl Agents {
                     run.owners.insert(a.id.clone(), owner.clone());
                 }
                 parent.children.push(a.id.clone());
-                parent.reserved = parent.reserved.saturating_add(a.budget.max_tokens);
+                let ledgers = chain(&parent.ledgers, &a.budget);
                 let cancel = parent.cancel.child_token();
                 let status = match a.status.as_str() {
                     "stopped" => AgentStatus::Stopped {
@@ -1114,7 +1119,7 @@ impl Agents {
                         },
                         limits: a.limits,
                         budget: a.budget,
-                        reserved: 0,
+                        ledgers,
                         status,
                         availability: a.availability,
                         inbox: None,
@@ -1309,7 +1314,7 @@ impl Agents {
                     spec.config_cap,
                 ),
                 p.budget.max_turns,
-                usd_left(run, parent, &p.budget),
+                usd_left(run, parent),
             )
             .map_err(|(asked, limit)| SpawnError::LimitExceeded {
                 key: "budget.maxUsd".to_owned(),
@@ -1438,7 +1443,7 @@ impl Agents {
             return Err(SpawnError::NoSuchAgent(parent.to_owned()));
         };
         p.children.push(id.to_owned());
-        p.reserved = p.reserved.saturating_add(budget.max_tokens);
+        let ledgers = chain(&p.ledgers, &budget);
         let depth = p.depth + 1;
         // Cancelling the run it was spawned in cancels it (invariant
         // 13); that run ending does not (decision 0032 §1).
@@ -1454,7 +1459,7 @@ impl Agents {
                 },
                 limits,
                 budget,
-                reserved: 0,
+                ledgers,
                 status: if briefed {
                     AgentStatus::Busy {
                         task: BRIEFING.to_owned(),
@@ -1553,19 +1558,27 @@ impl Agents {
             };
             // Every level known now: the brief's may set the cap.
             if brief_cap != orrery_ext_api::offer::SpawnCap::default() {
-                unreserve_cap(run, &parent, &id);
                 let before = run
                     .nodes
                     .get(&id)
                     .map_or_else(Budget::default, |n| n.budget);
                 let budget = reserve_cap(run, &parent, &id, &spec, brief_cap, before);
+                let ledgers = run
+                    .nodes
+                    .get(&parent)
+                    .map(|p| chain(&p.ledgers, &budget))
+                    .unwrap_or_default();
                 if let Some(n) = run.nodes.get_mut(&id) {
                     n.budget = budget;
+                    n.ledgers = ledgers;
                 }
             }
             let Some(node) = run.nodes.get_mut(&id) else {
                 return;
             };
+            for l in &node.ledgers {
+                l.charge(&spent);
+            }
             // What the brief cost comes out of the agent's own share, which
             // is its producer's (decision 0026): the call that spawned it
             // has returned long before.
@@ -1683,6 +1696,10 @@ impl Agents {
             if only_if_idle && (run.stopping || !run.nodes.get(id).is_some_and(idle)) {
                 return false;
             }
+            // Spent out: woken, it would start over on a whole new budget.
+            if run.nodes.get(id).is_some_and(|n| n.watch.spent_out) {
+                return false;
+            }
             let slots = Arc::clone(&run.slots);
             let session = run.session;
             let parent_inbox = run
@@ -1778,6 +1795,13 @@ impl Agents {
         system_prompt: Option<String>,
     ) {
         let branch = scope.branch;
+        let ledgers = self
+            .run
+            .lock()
+            .as_ref()
+            .and_then(|r| r.nodes.get(&id))
+            .map(|n| n.ledgers.clone())
+            .unwrap_or_default();
         // A slot, or the run's end: whichever first. Waiting costs nothing.
         // A stop that came first wins: a run stopped while its brief was
         // written never starts (decision 0034 §2).
@@ -1804,18 +1828,21 @@ impl Agents {
                         };
                         // Its effort rides every model request it sends,
                         // never its task's text (decision 0075).
-                        orrery_kernel::with_effort(
-                            effort,
-                            self.kernel.run_as_agent(
-                                lease,
-                                first,
-                                Arc::clone(&inbox),
-                                cancel.clone(),
-                                Some(budget),
-                                model,
-                                // Core's exit section, always last (decision
-                                // 0029 §3): an extension cannot remove it.
-                                Some(budget::with_exit_section(system_prompt.as_deref())),
+                        orrery_kernel::with_ledgers(
+                            ledgers,
+                            orrery_kernel::with_effort(
+                                effort,
+                                self.kernel.run_as_agent(
+                                    lease,
+                                    first,
+                                    Arc::clone(&inbox),
+                                    cancel.clone(),
+                                    Some(budget),
+                                    model,
+                                    // Core's exit section, always last (decision
+                                    // 0029 §3): an extension cannot remove it.
+                                    Some(budget::with_exit_section(system_prompt.as_deref())),
+                                ),
                             ),
                         )
                         .await
@@ -1869,6 +1896,18 @@ impl Agents {
             node.inbox = None;
             let result = node.result.take();
             let mut outcome = report::ended(id, stop, result, &node.watch, &node.budget, look);
+            // What the run spent comes off what the agent has, so a run that
+            // wakes it later goes on from there, not from a whole budget.
+            node.budget = charged(node.budget, &stop.usage());
+            if matches!(
+                stop,
+                RunStop::BudgetExhausted {
+                    budget: orrery_proto::BudgetKind::Tokens | orrery_proto::BudgetKind::Usd,
+                    ..
+                }
+            ) {
+                node.watch.spent_out = true;
+            }
             outcome.processes = left;
             outcome.note.clone_from(&node.watch.note);
             // Decision 0029: a budget stop names the level that set the cap.
@@ -2164,6 +2203,19 @@ impl Agents {
                     mode = MessageMode::Queue;
                 }
                 _ => {}
+            }
+            if node.watch.spent_out && node.inbox.is_none() {
+                drop(guard);
+                self.record(AgentEvent::Message {
+                    from: from.to_owned(),
+                    to: target.clone(),
+                    mode,
+                    result: "rejected".to_owned(),
+                    text: text.to_owned(),
+                });
+                return Err(MessageError::Rejected(format!(
+                    "`{target}` spent its budget and stopped: start a new agent for this, with the budget it needs"
+                )));
             }
             // Its brief is being written (decision 0034 §1): nothing runs
             // to steer, so the message waits for its first run.
@@ -2710,6 +2762,18 @@ impl Agents {
             .and_then(|r| r.claims.get(resource).cloned())
     }
 
+    /// The ledgers main's run charges, shared with every agent under it
+    /// ([`Agents::begin_run`] starts a new one unless a report woke main).
+    #[must_use]
+    pub fn main_ledgers(&self) -> Vec<Arc<Ledger>> {
+        self.run
+            .lock()
+            .as_ref()
+            .and_then(|r| r.nodes.get(MAIN))
+            .map(|m| m.ledgers.clone())
+            .unwrap_or_default()
+    }
+
     /// Cancel an agent and its whole subtree.
     pub fn cancel(&self, id: &str) -> bool {
         self.cancel_by(id, None)
@@ -2849,13 +2913,20 @@ fn info_all(run: &RunState) -> Vec<AgentInfo> {
     run.order.iter().filter_map(|id| info_of(run, id)).collect()
 }
 
-/// What a parent with a cost cap has left to give its children, in
-/// micro-USD; `None` when it has no cost cap (decision 0029).
-fn usd_left(run: &RunState, parent: &str, budget: &Budget) -> Option<u64> {
-    budget
-        .max_micro_usd
-        .filter(|c| *c > 0)
-        .map(|c| c.saturating_sub(run.usd_reserved.get(parent).copied().unwrap_or(0)))
+/// `up`, then a ledger of `budget`'s own when it is capped.
+fn chain(up: &[Arc<Ledger>], budget: &Budget) -> Vec<Arc<Ledger>> {
+    up.iter().cloned().chain(Ledger::of(budget)).collect()
+}
+
+/// What `parent` and every capped agent above it have left, in micro-USD:
+/// the least of them; `None` when none caps money (decision 0029).
+fn usd_left(run: &RunState, parent: &str) -> Option<u64> {
+    run.nodes
+        .get(parent)?
+        .ledgers
+        .iter()
+        .filter_map(|l| l.micro_usd_left())
+        .min()
 }
 
 /// Resolve `id`'s cap from every level (decision 0029 §2), narrowed to
@@ -2873,37 +2944,18 @@ fn reserve_cap(
         return budget;
     };
     let resolved = budget::resolve(spec.call_cap, brief, spec.config_cap);
-    let cap = budget::narrow(
-        resolved,
-        parent_budget.max_turns,
-        usd_left(run, parent, &parent_budget),
-    )
-    // Spent by a sibling meanwhile: the least a metered cap can be.
-    .unwrap_or(budget::Cap {
-        max_micro_usd: Some(1),
-        usd_from: Some(budget::Level::Parent),
-        ..resolved
-    });
-    if parent_budget.max_micro_usd.is_some_and(|c| c > 0) {
-        *run.usd_reserved.entry(parent.to_owned()).or_default() += cap.max_micro_usd.unwrap_or(0);
-    }
+    let cap = budget::narrow(resolved, parent_budget.max_turns, usd_left(run, parent))
+        // Spent by a sibling meanwhile: the least a metered cap can be.
+        .unwrap_or(budget::Cap {
+            max_micro_usd: Some(1),
+            usd_from: Some(budget::Level::Parent),
+            ..resolved
+        });
     run.caps.insert(id.to_owned(), cap);
     Budget {
         max_turns: cap.max_turns,
         max_micro_usd: cap.max_micro_usd,
         ..budget
-    }
-}
-
-/// Give back what [`reserve_cap`] promised `id` out of its parent's money.
-fn unreserve_cap(run: &mut RunState, parent: &str, id: &str) {
-    let promised = run
-        .caps
-        .remove(id)
-        .and_then(|c| c.max_micro_usd)
-        .unwrap_or(0);
-    if let Some(r) = run.usd_reserved.get_mut(parent) {
-        *r = r.saturating_sub(promised);
     }
 }
 
@@ -2939,14 +2991,12 @@ pub fn cap_of(agents: &Agents, id: &str) -> Option<budget::Cap> {
         .and_then(|r| r.caps.get(id).copied())
 }
 
-/// A child's budget: asked for, taken out of its parent's remaining share.
+/// A child's budget: asked for, never more than what its parent and every
+/// capped agent above it have left. What it spends comes off theirs too.
 fn child_budget(parent: &Node, asked: Option<Budget>) -> Result<Budget, SpawnError> {
     let p = parent.budget;
-    let remaining = if p.max_tokens == 0 {
-        0
-    } else {
-        p.max_tokens.saturating_sub(parent.reserved)
-    };
+    let left = parent.ledgers.iter().filter_map(|l| l.tokens_left()).min();
+    let remaining = left.unwrap_or(0);
     let mut b = asked.unwrap_or(p);
     // Each ceiling narrows: a limited parent cannot have an unlimited child.
     let narrow = |mine: u64, theirs: u64| -> u64 {
@@ -2959,7 +3009,7 @@ fn child_budget(parent: &Node, asked: Option<Budget>) -> Result<Budget, SpawnErr
     b.max_turns =
         u32::try_from(narrow(u64::from(b.max_turns), u64::from(p.max_turns))).unwrap_or(u32::MAX);
     b.wall_clock_ms = narrow(b.wall_clock_ms, p.wall_clock_ms);
-    if p.max_tokens > 0 {
+    if left.is_some() {
         if remaining == 0 {
             return Err(SpawnError::LimitExceeded {
                 key: "budget.maxTokens".to_owned(),
@@ -3116,7 +3166,7 @@ mod tests {
 
     #[test]
     fn a_child_budget_comes_out_of_the_parents_share() {
-        let node = |max_tokens, reserved| Node {
+        let node = |max_tokens, spent: u64| Node {
             parent: None,
             depth: 0,
             scope: AgentScope {
@@ -3132,7 +3182,22 @@ mod tests {
                 wall_clock_ms: 0,
                 max_micro_usd: None,
             },
-            reserved,
+            ledgers: {
+                let l = chain(
+                    &[],
+                    &Budget {
+                        max_tokens,
+                        ..Budget::default()
+                    },
+                );
+                for l in &l {
+                    l.charge(&orrery_proto::Usage {
+                        input_tokens: spent,
+                        ..orrery_proto::Usage::default()
+                    });
+                }
+                l
+            },
             status: AgentStatus::Idle,
             availability: Availability::Open,
             inbox: None,

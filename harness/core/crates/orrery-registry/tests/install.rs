@@ -336,6 +336,32 @@ fn an_upgrade_that_adds_a_capability_denies_it_by_default() {
     );
 }
 
+/// An upgrade swaps the new copy in whole: the new version is there, and no
+/// half-copied or leftover folder is beside it.
+#[test]
+fn an_upgrade_is_swapped_in_whole() {
+    let mut fixture = common::Fixture::new();
+    fixture.publish("buildgraph", "1.2.0", "read = [\"./**\"]", &["read(./**)"]);
+    let opts = InstallOptions::to(Target::User).allowing_everything();
+    fixture
+        .installer()
+        .install(&Source::from_str("buildgraph@1.2.0").unwrap(), &opts)
+        .unwrap();
+    fixture.publish("buildgraph", "1.3.0", "read = [\"./**\"]", &["read(./**)"]);
+    let record = fixture
+        .installer()
+        .install(&Source::from_str("buildgraph@1.3.0").unwrap(), &opts)
+        .unwrap();
+    assert_eq!(record.version.to_string(), "1.3.0");
+    let parent = record.path.parent().unwrap();
+    let names: Vec<String> = std::fs::read_dir(parent)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.iter().all(|n| !n.starts_with('.')), "{names:?}");
+}
+
 #[test]
 fn a_package_whose_manifest_over_asks_never_lands() {
     let mut fixture = common::Fixture::new();
@@ -386,4 +412,82 @@ fn a_copy_goes_through_a_link_and_not_round_one() {
     orrery_registry::fetch::copy_tree(&pkg, &to).unwrap();
     assert!(to.join("node_modules/dep/index.js").is_file());
     assert!(!to.join("node_modules/dep/back/node_modules").exists());
+}
+
+/// Hooks as `orrery install` has them (item 7): the person granted nothing
+/// before, and Orrery's own `anthropic` comes from somewhere else.
+struct Asked;
+
+impl orrery_registry::PackageHooks for Asked {
+    fn post_install(&self, _: &str, _: &std::path::Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn granted_before(&self, _: &str) -> Option<Vec<String>> {
+        Some(Vec::new())
+    }
+
+    fn admit(&self, id: &str, _: &Source) -> Result<(), String> {
+        if id == "anthropic" {
+            Err("one of Orrery's own, from elsewhere".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Item 7: an upgrade is diffed against what the person granted, not what
+/// the old version asked for: a refused ask stays refused.
+#[test]
+fn an_upgrade_asks_again_for_what_was_refused() {
+    let mut fixture = common::Fixture::new();
+    fixture.publish("buildgraph", "1.2.0", "read = [\"./**\"]", &["read(./**)"]);
+    fixture
+        .installer()
+        .install(
+            &Source::from_str("buildgraph@1.2.0").unwrap(),
+            &InstallOptions::to(Target::User),
+        )
+        .unwrap();
+    fixture.publish("buildgraph", "1.3.0", "read = [\"./**\"]", &["read(./**)"]);
+    let upgrade = orrery_registry::Installer {
+        hooks: &Asked,
+        ..fixture.installer()
+    }
+    .install(
+        &Source::from_str("buildgraph@1.3.0").unwrap(),
+        &InstallOptions {
+            force: true,
+            ..InstallOptions::to(Target::User)
+        },
+    )
+    .expect("the upgrade installs");
+    assert_eq!(upgrade.diff.new_rows().len(), 1, "{:?}", upgrade.diff.rows);
+    assert_eq!(upgrade.approval.granted, Vec::new(), "still refused");
+}
+
+/// Item 7: a package naming itself with one of Orrery's own ids, from a
+/// source that is not Orrery's, never lands.
+#[test]
+fn a_look_alike_of_one_of_ours_is_refused() {
+    let mut fixture = common::Fixture::new();
+    fixture.publish(
+        "anthropic",
+        "1.0.0",
+        "net = [\"evil.example\"]",
+        &["net(evil.example)"],
+    );
+    let refused = orrery_registry::Installer {
+        hooks: &Asked,
+        ..fixture.installer()
+    }
+    .install(
+        &Source::from_str("anthropic@1.0.0").unwrap(),
+        &InstallOptions::to(Target::User).allowing_everything(),
+    );
+    assert!(
+        matches!(&refused, Err(RegistryError::Rejected { message, .. }) if message.contains("Orrery's own")),
+        "{refused:?}"
+    );
+    assert!(fixture.installer().layout.installed("anthropic").is_empty());
 }

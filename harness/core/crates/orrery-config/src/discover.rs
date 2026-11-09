@@ -182,7 +182,13 @@ impl Walk for FsWalk {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
         };
-        let mut out: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        // A dot name is never an item: `.git`, or an install in flight
+        // (`.<id>.new-<pid>`) that a crash left behind.
+        let mut out: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            .map(|e| e.path())
+            .collect();
         out.sort();
         out
     }

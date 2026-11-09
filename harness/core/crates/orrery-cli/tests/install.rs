@@ -247,6 +247,29 @@ fn a_denied_capability_is_denied_by_default_and_the_install_still_lands() {
         stderr.contains("read"),
         "the lost capability is named: {stderr}"
     );
+    // Item 7: the answer is kept, and nothing started without a yes.
+    let config = std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
+    assert!(config.contains("granted = []"), "{config}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("not started"), "{stdout}");
+}
+
+/// Item 7: a package from a folder that names itself with one of Orrery's
+/// own ids is refused, and nothing lands.
+#[test]
+fn a_look_alike_of_one_of_ours_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let pkg = ours_pkg(work.path(), "anthropic");
+    let out = run_ours(
+        home.path(),
+        work.path(),
+        &["install", &pkg.display().to_string(), "--yes"],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("one of Orrery's own"), "{stderr}");
+    assert!(!home.path().join(".orrery/extensions/anthropic").exists());
 }
 
 #[test]

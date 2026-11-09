@@ -606,19 +606,53 @@ async fn events(
             Ok::<_, std::convert::Infallible>(sse_frame(&frame))
         });
     let mut response = Sse::new(stream).into_response();
-    if let Ok(value) = axum::http::HeaderValue::from_str(&conn.to_string()) {
+    if let Ok(value) = axum::http::HeaderValue::from_str(&conn_token(conn.0)) {
         response.headers_mut().insert(CONN_HEADER, value);
     }
     response
 }
 
+/// The key this process signs connection ids with, so `x-orrery-conn` cannot
+/// be guessed from the next number.
+static CONN_KEY: std::sync::LazyLock<ring::hmac::Key> = std::sync::LazyLock::new(|| {
+    let rng = ring::rand::SystemRandom::new();
+    ring::hmac::Key::generate(ring::hmac::HMAC_SHA256, &rng).expect("the system has randomness")
+});
+
+/// `<n>.<mac>`: the connection's number and this process's mark on it.
+fn conn_token(n: u64) -> String {
+    let tag = ring::hmac::sign(&CONN_KEY, &n.to_be_bytes());
+    let hex: String = tag.as_ref()[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("{n}.{hex}")
+}
+
+/// The number in a `conn_token`, when the mark on it is this process's.
+fn conn_of(token: &str) -> Option<u64> {
+    let (n, _) = token.trim().split_once('.')?;
+    let n = n.parse::<u64>().ok()?;
+    let (want, got) = (conn_token(n), token.trim());
+    // Compared whole, without stopping at the first difference.
+    (want.len() == got.len()
+        && want
+            .bytes()
+            .zip(got.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0)
+        .then_some(n)
+}
+
 /// Who a `POST /control` is from: the subscription its `x-orrery-conn`
-/// names, else [`orrery_proto::Sender::anonymous`] (it draws nothing).
+/// names, else [`orrery_proto::Sender::anonymous`] (it draws nothing). A
+/// bare number, or one with another mark, is anonymous: any client could
+/// otherwise act as the one before it.
 fn sender_of_request(sessions: &Sessions, headers: &HeaderMap) -> orrery_proto::Sender {
     headers
         .get(CONN_HEADER)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<u64>().ok())
+        .and_then(conn_of)
         .and_then(|n| sessions.sender(orrery_proto::ConnId(n)))
         .unwrap_or_else(orrery_proto::Sender::anonymous)
 }

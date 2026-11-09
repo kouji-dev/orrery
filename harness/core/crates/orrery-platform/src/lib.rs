@@ -72,6 +72,9 @@ pub trait Target {
 pub trait Paths {
     /// Where the filesystem folds case, so a rule must fold it too.
     const CASE_INSENSITIVE: bool;
+    /// Where `\\server\share`, `\\.\pipe\x` and `\\?\UNC\…` name another machine
+    /// or a device rather than a local file. Elsewhere `//x` is a local path.
+    const NETWORK_PATHS: bool = false;
     /// The home folder. `HOME` wins everywhere, so a test or a dev home can move it.
     #[must_use]
     fn home() -> Option<PathBuf> {
@@ -104,6 +107,10 @@ pub trait Env {
     /// What an extension's process may inherit from the host (decision 0066 §5).
     /// The OS needs these to run anything; nothing else crosses.
     const GUEST_VARS: &'static [&'static str];
+    /// A variable that stops a bare program name resolving to a file in the
+    /// current folder before `PATH` (a repo's own `node.exe` starting in
+    /// Node's place), where the OS looks there first.
+    const NO_CURRENT_DIR_LOOKUP: Option<(&'static str, &'static str)> = None;
 }
 
 /// How a command line is run.

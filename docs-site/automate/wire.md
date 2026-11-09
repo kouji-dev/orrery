@@ -36,7 +36,7 @@ While a run is in flight, `POST /run` answers `409`: input sent then would join 
 curl -N -X POST http://127.0.0.1:<port>/run -H "content-type: application/json"   -d '{"threadId":"<session>","runId":"r1","messages":[{"id":"u1","role":"user","content":"hello"}],"tools":[],"context":[],"state":{},"forwardedProps":{}}'
 ```
 
-**Auth.** A request from loopback needs no token. Any other needs `Authorization: Bearer <token>` (or `?token=`, or `token` in the `Hello` over a WebSocket), from `orrery node token`.
+**Auth.** A request from loopback needs no token. Any other needs `Authorization: Bearer <token>` (or `?token=`, or `token` in the `Hello` over a WebSocket), from `orrery node token`. A `serve` started before this machine has a node key takes loopback only: `--listen 0.0.0.0:7420` alone opens nothing to the network. Run `orrery node token --name <client>` once, then restart `serve`.
 
 ## Requests
 
@@ -110,7 +110,7 @@ Beyond AG-UI's standard events, Orrery sends `CUSTOM` events named `orrery.*`, s
 
 ## Declaring what a client draws
 
-A client that connects over HTTP has no manifest. It declares itself: `GET /events?client=<name>&draws=<id>,<id>,...`. A client missing a required element is refused, naming it. One that declares nothing can watch but cannot answer consent. See [Clients](../extend/clients.md).
+A client that connects over HTTP has no manifest. It declares itself: `GET /events?client=<name>&draws=<id>,<id>,...`. A client missing a required element is refused, naming it. One that declares nothing can watch but cannot answer consent. See [Clients](../extend/clients.md). The `GET /events` answer carries `x-orrery-conn: <n>.<mark>`; send that whole value back on each `POST /control` to act as that client. A control without it, or with the number alone, is anonymous: it cannot answer a question or consent.
 
 ## The schema
 

@@ -232,6 +232,9 @@ fn untar(tar: &[u8], into: &Path, strip_top: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// The most an extension zip may unpack to, all entries together.
+pub const ZIP_TOTAL_MAX: usize = 1 << 30;
+
 /// Unpack an extension zip (decision 0104 §1) into `into`, entries at the root.
 ///
 /// Stored and deflated entries only (what `cargo xtask package-extensions` and
@@ -265,6 +268,10 @@ pub fn unpack_zip(bytes: &[u8], into: &Path) -> Result<(), String> {
         .ok_or("not a zip archive (no end of central directory)")?;
     let count = u16_at(eocd + 10)?;
     let mut at = u32_at(eocd + 16)?;
+    // All of it, unpacked: a small zip whose entries all point at one big
+    // stream would otherwise fill the disk.
+    let mut total = 0usize;
+    let mut offsets = std::collections::HashSet::new();
     for _ in 0..count {
         if u32_at(at)? != 0x0201_4b50 {
             return Err("a damaged zip central directory".to_owned());
@@ -290,6 +297,16 @@ pub fn unpack_zip(bytes: &[u8], into: &Path) -> Result<(), String> {
         let rel = Path::new(&name);
         if name.starts_with('/') || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
             return Err(format!("`{name}` leaves the package"));
+        }
+        if !offsets.insert(local) {
+            return Err(format!("`{name}` shares its data with another entry"));
+        }
+        total = total.saturating_add(size);
+        if total > ZIP_TOTAL_MAX {
+            return Err(format!(
+                "the package unpacks to more than {} MiB; a package is not a disk image",
+                ZIP_TOTAL_MAX >> 20
+            ));
         }
         if u32_at(local)? != 0x0403_4b50 {
             return Err(format!("`{name}`: a damaged zip entry"));
@@ -413,6 +430,51 @@ mod tests {
             b"x = 1\n"
         );
         assert_eq!(std::fs::read(dir.path().join("src/a.js")).unwrap(), b"hi");
+    }
+
+    /// A stored zip whose central directory lists `names`, every one pointing
+    /// at the same single local entry.
+    fn zip_sharing_one_entry(names: &[&str], data: &[u8]) -> Vec<u8> {
+        let le16 = |n: usize| (n as u16).to_le_bytes();
+        let le32 = |n: usize| (n as u32).to_le_bytes();
+        let mut out = Vec::new();
+        out.extend(le32(0x0403_4b50));
+        out.extend([0u8; 14]);
+        out.extend(le32(data.len()));
+        out.extend(le32(data.len()));
+        out.extend(le16(1));
+        out.extend(le16(0));
+        out.push(b'a');
+        out.extend(data);
+        let dir = out.len();
+        for name in names {
+            out.extend(le32(0x0201_4b50));
+            out.extend([0u8; 16]);
+            out.extend(le32(data.len()));
+            out.extend(le32(data.len()));
+            out.extend(le16(name.len()));
+            out.extend([0u8; 12]);
+            out.extend(le32(0));
+            out.extend(name.as_bytes());
+        }
+        let size = out.len() - dir;
+        out.extend(le32(0x0605_4b50));
+        out.extend([0u8; 6]);
+        out.extend(le16(names.len()));
+        out.extend(le32(size));
+        out.extend(le32(dir));
+        out.extend(le16(0));
+        out
+    }
+
+    #[test]
+    fn entries_that_share_one_stream_refuse_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip = zip_sharing_one_entry(&["a", "b"], b"hello");
+        let why = super::unpack_zip(&zip, dir.path()).unwrap_err();
+        assert!(why.contains("shares its data"), "{why}");
+        let one = zip_sharing_one_entry(&["a"], b"hello");
+        super::unpack_zip(&one, dir.path()).expect("one entry unpacks");
     }
 
     #[test]

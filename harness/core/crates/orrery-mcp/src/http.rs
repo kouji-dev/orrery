@@ -260,11 +260,51 @@ pub struct HttpSession {
     closed: AtomicBool,
 }
 
+/// The most one SSE event may hold before the stream is given up on.
+const SSE_EVENT_MAX: usize = 16 << 20;
+
+/// Append `bytes` to `buffer` as UTF-8, holding back in `split` a character
+/// the chunk cut in two, so it is decoded whole with the next chunk.
+fn push_utf8(buffer: &mut String, split: &mut Vec<u8>, bytes: &[u8]) {
+    split.extend_from_slice(bytes);
+    let mut at = 0;
+    loop {
+        match std::str::from_utf8(&split[at..]) {
+            Ok(text) => {
+                buffer.push_str(text);
+                split.clear();
+                return;
+            }
+            Err(e) => {
+                let good = at + e.valid_up_to();
+                buffer.push_str(std::str::from_utf8(&split[at..good]).unwrap_or_default());
+                match e.error_len() {
+                    // Cut at the end: wait for the rest.
+                    None => {
+                        split.drain(..good);
+                        return;
+                    }
+                    Some(bad) => {
+                        buffer.push(char::REPLACEMENT_CHARACTER);
+                        at = good + bad;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `url` as an error may show it: without its query, which can hold a key
+/// (`?api_key=…`) that would otherwise reach the model in a tool failure.
+pub(crate) fn shown(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
 impl std::fmt::Debug for HttpSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HttpSession")
             .field("server", &self.server)
-            .field("url", &self.spec.url)
+            .field("url", &shown(&self.spec.url))
             .field("sse", &self.sse.lock().is_some())
             .finish_non_exhaustive()
     }
@@ -452,7 +492,7 @@ impl HttpSession {
         if response.status >= 400 {
             return Err(McpError::transport(
                 &self.server,
-                format!("HTTP {} from {}", response.status, self.spec.url),
+                format!("HTTP {} from {}", response.status, shown(&self.spec.url)),
             ));
         }
         if let Some(sid) = header(&response.headers, "mcp-session-id") {
@@ -569,7 +609,8 @@ impl HttpSession {
                 &self.server,
                 format!(
                     "HTTP {} from {}: neither streamable HTTP nor SSE answered",
-                    stream.status, self.spec.url
+                    stream.status,
+                    shown(&self.spec.url)
                 ),
             ));
         }
@@ -693,13 +734,20 @@ impl Reader {
         let mut endpoint_tx = Some(endpoint_tx);
         let mut endpoint = String::new();
         let mut buffer = String::new();
+        let mut split = Vec::new();
         loop {
             let chunk = tokio::select! {
                 () = stop.cancelled() => break,
                 chunk = body.next() => chunk,
             };
             let Some(Ok(bytes)) = chunk else { break };
-            buffer.push_str(&String::from_utf8_lossy(&bytes));
+            push_utf8(&mut buffer, &mut split, &bytes);
+            // One event with no end in sight: a server that never sends the
+            // blank line would grow this without limit.
+            if buffer.len() > SSE_EVENT_MAX {
+                tracing::warn!(target: "orrery.mcp", server = %self.replies.server, "an SSE event over {SSE_EVENT_MAX} bytes; the stream is closed");
+                break;
+            }
             for event in drain_events(&mut buffer) {
                 if event.event == "endpoint" {
                     endpoint = resolve_endpoint(&self.base, event.data.trim());
@@ -731,6 +779,33 @@ impl Reader {
         // Every waiter learns the stream is gone: dropping its sender closes it.
         self.alive.store(false, Ordering::SeqCst);
         self.pending.lock().clear();
+    }
+}
+
+#[cfg(test)]
+mod utf8_tests {
+    #[test]
+    fn a_character_cut_between_chunks_is_decoded_whole() {
+        let (mut text, mut split) = (String::new(), Vec::new());
+        let bytes = "é·✓".as_bytes();
+        for b in bytes {
+            super::push_utf8(&mut text, &mut split, &[*b]);
+        }
+        assert_eq!(text, "é·✓");
+        super::push_utf8(&mut text, &mut split, &[0xff, b'a']);
+        assert_eq!(text, "é·✓\u{FFFD}a");
+    }
+}
+
+#[cfg(test)]
+mod shown_tests {
+    #[test]
+    fn a_key_in_the_query_is_not_shown() {
+        assert_eq!(
+            super::shown("https://x.dev/mcp?api_key=sk-1"),
+            "https://x.dev/mcp"
+        );
+        assert_eq!(super::shown("https://x.dev/mcp"), "https://x.dev/mcp");
     }
 }
 

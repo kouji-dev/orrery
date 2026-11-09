@@ -208,7 +208,8 @@ pub fn read(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceError> {
     }
     let meta =
         std::fs::metadata(&canon).map_err(|e| WorkspaceError::Io(format!("`{path}`: {e}")))?;
-    if meta.is_dir() {
+    // Only a regular file: opening a FIFO or a device would wait forever.
+    if !meta.is_file() {
         return Err(WorkspaceError::NotAFile(path.to_owned()));
     }
     if meta.len() > READ_CAP_BYTES {
@@ -337,11 +338,13 @@ fn run(root: &Path, args: &[&str], limit: Duration) -> Result<Ran, WorkspaceErro
         .spawn()
         .map_err(|e| WorkspaceError::GitMissing(e.to_string()))?;
     let pump = |mut r: Box<dyn std::io::Read + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             let _ = r.read_to_end(&mut buf);
-            String::from_utf8_lossy(&buf).into_owned()
-        })
+            let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+        });
+        rx
     };
     let out = child.stdout.take().map(|s| pump(Box::new(s)));
     let err = child.stderr.take().map(|s| pump(Box::new(s)));
@@ -359,8 +362,11 @@ fn run(root: &Path, args: &[&str], limit: Duration) -> Result<Ran, WorkspaceErro
             Err(e) => return Err(WorkspaceError::Io(format!("git: {e}"))),
         }
     };
-    let take = |h: Option<std::thread::JoinHandle<String>>| {
-        h.and_then(|h| h.join().ok()).unwrap_or_default()
+    // Bounded: a hook or an `ssh` that git started can hold the pipes open
+    // after git itself is gone, and a plain join would wait for it forever.
+    let take = |h: Option<std::sync::mpsc::Receiver<String>>| {
+        h.and_then(|h| h.recv_timeout(Duration::from_secs(2)).ok())
+            .unwrap_or_default()
     };
     Ok(Ran {
         ok: status.is_some_and(|s| s.success()),

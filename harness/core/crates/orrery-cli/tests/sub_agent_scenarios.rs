@@ -819,3 +819,62 @@ fn serve_the_person_talks_stops_one_and_steers_another() {
         "the steer is in sub-1's thread: {sub1}"
     );
 }
+
+/// Esc with main idle (item 56): the sub-agents its last run started are
+/// still working, and a `turn.cancel` naming that run stops them all.
+#[test]
+fn esc_with_main_idle_stops_its_working_sub_agents() {
+    const PASS_MS: u64 = 8000;
+    let home = home_with("");
+    let dir = common::workspace();
+    let passes = [spawning(dir.path(), &THREE), saying(dir.path(), PASS_MS)];
+    let refs: Vec<&str> = passes.iter().map(String::as_str).collect();
+    let served = serve(home.path(), dir.path(), &refs);
+    let ws = dir.path().display().to_string();
+    let (seen, watching, _) = watch(home.path(), &ws, &served.pipe);
+    let control = |mut body: Value| {
+        body["id"] = json!(orrery_proto::ReqId::new().to_string());
+        body["session"] = json!(served.session);
+        post_control(&served.http, &body)
+    };
+    let first = control(
+        json!({ "t": "run.send", "input": { "text": "Run three sub-agents" }, "target": "steer" }),
+    );
+    assert!(first.contains("\"started\""), "{first}");
+    until(
+        &seen,
+        Duration::from_secs(30),
+        "main's run ends while they work",
+        |s| s.contains("RUN_FINISHED"),
+    );
+    let run = text_of(&seen)
+        .lines()
+        .map(frame)
+        .find(|f| f["type"] == "RUN_FINISHED")
+        .and_then(|f| f["runId"].as_str().map(str::to_owned))
+        .expect("the run's id");
+    let stopped_at = Instant::now();
+    let cancel = control(json!({ "t": "turn.cancel", "turn": run }));
+    assert!(cancel.contains("200 OK"), "{cancel}");
+    until(
+        &seen,
+        Duration::from_secs(30),
+        "every sub-agent stopped",
+        |s| {
+            THREE.iter().enumerate().all(|(i, _)| {
+                s.lines().any(|l| {
+                    l.contains("orrery.task")
+                        && l.contains(&format!("\"agent\":\"sub-{}\"", i + 1))
+                        && l.contains("\"state\":\"stopped\"")
+                })
+            })
+        },
+    );
+    assert!(
+        stopped_at.elapsed() < Duration::from_millis(PASS_MS / 2),
+        "stopped by the cancel, not run out: {:?}",
+        stopped_at.elapsed()
+    );
+    watching.store(false, std::sync::atomic::Ordering::SeqCst);
+    drop(served);
+}

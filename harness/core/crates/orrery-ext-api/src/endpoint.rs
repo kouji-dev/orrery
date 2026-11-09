@@ -179,19 +179,28 @@ fn pairs(
 
 /// `url`'s origin as it is compared and stored: `scheme://host[:port]`, lower
 /// case. `None` for anything without a scheme and a host.
+///
+/// Parsed as the HTTP client parses it, so `http://evil.com\@localhost/` is
+/// `evil.com`, where the request would really go. A default port is left out.
 #[must_use]
 pub fn origin_of(url: &str) -> Option<String> {
-    let (scheme, rest) = url.trim().split_once("://")?;
-    let host = rest.split(['/', '?', '#']).next()?;
-    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    if scheme.is_empty() || host.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "{}://{}",
-        scheme.to_ascii_lowercase(),
-        host.to_ascii_lowercase()
-    ))
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    parsed.host_str().filter(|h| !h.is_empty())?;
+    Some(parsed.origin().ascii_serialization())
+}
+
+/// `url`'s host, lower case, as the HTTP client will connect to it. `None`
+/// when it does not parse or has no host.
+#[must_use]
+pub fn host_of(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    let host = parsed.host_str()?;
+    // `[::1]` as `::1`, as a `net(domain: ...)` rule writes it.
+    Some(
+        host.trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_ascii_lowercase(),
+    )
 }
 
 /// Whether `origin` is this machine: a key sent there stays here, so it asks
@@ -295,6 +304,21 @@ mod tests {
             extra.append_query("https://h/v1/models?limit=1000"),
             "https://h/v1/models?limit=1000&api-version=2025-01-01"
         );
+    }
+
+    /// The host checked is the host the client connects to.
+    #[test]
+    fn a_backslash_before_an_at_sign_is_read_as_the_client_reads_it() {
+        let tricky = "http://evil.com\\@localhost/";
+        assert_eq!(origin_of(tricky).as_deref(), Some("http://evil.com"));
+        assert_eq!(host_of(tricky).as_deref(), Some("evil.com"));
+        assert_eq!(
+            host_of("http://user@LOCALHOST:9/x").as_deref(),
+            Some("localhost")
+        );
+        assert_eq!(host_of("http://[::1]:9/").as_deref(), Some("::1"));
+        assert_eq!(host_of("not a url"), None);
+        assert!(!is_this_machine(&origin_of(tricky).unwrap()));
     }
 
     #[test]

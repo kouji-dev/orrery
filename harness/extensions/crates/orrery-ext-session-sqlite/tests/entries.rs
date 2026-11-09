@@ -98,3 +98,38 @@ async fn a_live_writer_is_never_displaced_and_a_dead_one_is() {
         .unwrap();
     store.release(session).await.unwrap();
 }
+
+/// A laptop that slept stops its heartbeat; the holder is still alive, so
+/// `orrery --continue` must not take its session from under it.
+#[tokio::test]
+async fn a_quiet_heartbeat_does_not_free_a_live_holders_claim() {
+    let (dir, store) = open();
+    let session = store.create("/w", "default").await.unwrap();
+    let mut child = if cfg!(windows) {
+        std::process::Command::new("cmd")
+            .args(["/C", "ping -n 30 127.0.0.1 > NUL"])
+            .spawn()
+            .unwrap()
+    } else {
+        std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap()
+    };
+    store.claim(session, holder(child.id())).await.unwrap();
+    // An hour of silence, as after a sleep.
+    rusqlite::Connection::open(dir.path().join("sessions.db"))
+        .unwrap()
+        .execute(
+            "UPDATE writers SET heartbeat_at = heartbeat_at - 3600000",
+            [],
+        )
+        .unwrap();
+    let held = store.claim(session, holder(std::process::id())).await;
+    child.kill().unwrap();
+    let _ = child.wait();
+    assert!(
+        matches!(held, Err(SessionError::WriterHeld { .. })),
+        "{held:?}"
+    );
+}

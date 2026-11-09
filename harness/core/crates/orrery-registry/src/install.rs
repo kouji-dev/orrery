@@ -383,18 +383,38 @@ impl Installer<'_> {
                 message,
             })?;
 
-        // 4. The grant diff, against whatever the installed version had.
         let ext = manifest.name.clone();
+        self.hooks
+            .admit(ext.as_str(), source)
+            .map_err(|message| RegistryError::Rejected {
+                id: ext.to_string(),
+                message,
+            })?;
+
+        // 4. The grant diff, against what the person granted the installed
+        //    version (or, with nothing recorded, what it asked for).
         let wants = manifest.capabilities();
         let existing = self.installed_manifest(options.target, ext.as_str());
         let diff = match &existing {
-            Some(previous) => GrantDiff::upgrade(
-                ext.clone(),
-                previous.version.clone(),
-                manifest.version.clone(),
-                &wants,
-                &previous.capabilities(),
-            ),
+            Some(previous) => {
+                let before = self.hooks.granted_before(ext.as_str());
+                let already: Vec<_> = previous
+                    .capabilities()
+                    .into_iter()
+                    .filter(|c| {
+                        before
+                            .as_ref()
+                            .is_none_or(|g| g.contains(&crate::index::render_requirement(c)))
+                    })
+                    .collect();
+                GrantDiff::upgrade(
+                    ext.clone(),
+                    previous.version.clone(),
+                    manifest.version.clone(),
+                    &wants,
+                    &already,
+                )
+            }
             None => GrantDiff::fresh(ext.clone(), manifest.version.clone(), &wants),
         };
         let answers: Vec<(String, Decision)> = if options.allow_all {
@@ -403,21 +423,45 @@ impl Installer<'_> {
                 .map(|r| (r.field(), Decision::Allow))
                 .collect()
         } else {
-            options.answers.clone()
+            self.hooks
+                .consent(&diff)
+                .unwrap_or_else(|| options.answers.clone())
         };
         let approval = diff.apply(&answers);
 
         // 5. Place it.
         on_step(InstallStep::Installing);
         let dest = self.layout.dir_for(options.target, ext.as_str());
-        if dest.symlink_metadata().is_ok() {
-            if !options.force && existing.is_none() {
-                return Err(RegistryError::AlreadyInstalled { path: dest });
-            }
-            remove_path(&dest)?;
+        let present = dest.symlink_metadata().is_ok();
+        if present && !options.force && existing.is_none() {
+            return Err(RegistryError::AlreadyInstalled { path: dest });
         }
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|e| RegistryError::io(parent, &e))?;
+        }
+        if !options.link {
+            // Copied beside the old one and swapped in last: a crash midway
+            // leaves the old copy working, never a half-copied one.
+            let new = beside(&dest, "new");
+            let _ = remove_path(&new);
+            if let Err(e) = copy_tree(&staged.dir, &new) {
+                let _ = remove_path(&new);
+                return Err(e);
+            }
+            if present {
+                let old = beside(&dest, "old");
+                let _ = remove_path(&old);
+                std::fs::rename(&dest, &old).map_err(|e| RegistryError::io(&dest, &e))?;
+                if let Err(e) = std::fs::rename(&new, &dest) {
+                    let _ = std::fs::rename(&old, &dest);
+                    return Err(RegistryError::io(&dest, &e));
+                }
+                let _ = remove_path(&old);
+            } else {
+                std::fs::rename(&new, &dest).map_err(|e| RegistryError::io(&dest, &e))?;
+            }
+        } else if present {
+            remove_path(&dest)?;
         }
         if options.link {
             let Source::Path { path } = source else {
@@ -427,8 +471,6 @@ impl Installer<'_> {
                 });
             };
             symlink_dir(&absolute(path), &dest)?;
-        } else {
-            copy_tree(&staged.dir, &dest)?;
         }
 
         // 6. Only now may anything the package brought be run.
@@ -971,4 +1013,12 @@ pub fn default_git_runner() -> impl GitRunner {
 #[must_use]
 pub fn is_remote(index_url: &str) -> bool {
     index_url.contains("://")
+}
+
+/// A sibling of `dest` for an install in flight: `.<name>.<what>-<pid>`.
+fn beside(dest: &Path, what: &str) -> PathBuf {
+    let name = dest
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    dest.with_file_name(format!(".{name}.{what}-{}", std::process::id()))
 }

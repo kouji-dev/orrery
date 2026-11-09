@@ -446,7 +446,13 @@ Keep, above all: {focus}"
         ));
     }
     let mut messages = cut_for_summary(&plan.messages);
-    messages.push(Message::text(MessageRole::User, ask));
+    match messages.last_mut() {
+        Some(last) if last.role == MessageRole::User => {
+            last.content
+                .push(orrery_proto::ContentBlock::Text { text: ask });
+        }
+        _ => messages.push(Message::text(MessageRole::User, ask)),
+    }
     let mut request = orrery_provider::ModelRequest::new(
         model,
         std::sync::Arc::from(messages),
@@ -462,32 +468,48 @@ const SUMMARY_RESULT_CHARS: usize = 2_000;
 
 /// What the summariser is sent: long results cut, and every message one a
 /// provider takes in any position.
+///
+/// Tool calls and results are written out as text. The summary request
+/// declares no tools, and a provider refuses tool blocks without them
+/// (Anthropic does). Messages of one role in a row are merged, so the turns
+/// still alternate once the results are text.
 fn cut_for_summary(messages: &[Message]) -> Vec<Message> {
-    use orrery_proto::{ContentBlock, Outcome};
-    messages
-        .iter()
-        .map(|m| {
-            let mut m = m.clone();
-            if m.role == MessageRole::System {
-                m.role = MessageRole::User;
-            }
-            for block in &mut m.content {
-                let ContentBlock::ToolResult { outcome, .. } = block else {
-                    continue;
-                };
-                if outcome.model_len() as usize <= SUMMARY_RESULT_CHARS {
-                    continue;
+    use orrery_proto::ContentBlock;
+    let mut out: Vec<Message> = Vec::new();
+    for m in messages {
+        let role = if m.role == MessageRole::System {
+            MessageRole::User
+        } else {
+            m.role
+        };
+        let content: Vec<ContentBlock> = m
+            .content
+            .iter()
+            .map(|block| match block {
+                ContentBlock::ToolUse { name, input, .. } => ContentBlock::Text {
+                    text: format!("[called {name} with {input}]"),
+                },
+                ContentBlock::ToolResult { outcome, .. } => {
+                    let text = crate::output::model_text(outcome);
+                    let cut: String = text.chars().take(SUMMARY_RESULT_CHARS).collect();
+                    let more = if text.chars().count() > SUMMARY_RESULT_CHARS {
+                        "… [cut]"
+                    } else {
+                        ""
+                    };
+                    ContentBlock::Text {
+                        text: format!("[result: {cut}{more}]"),
+                    }
                 }
-                let text = crate::output::model_text(outcome);
-                let cut: String = text.chars().take(SUMMARY_RESULT_CHARS).collect();
-                *outcome = Outcome::Ok {
-                    surface: None,
-                    value: Some(serde_json::Value::String(format!("{cut}… [cut]"))),
-                };
-            }
-            m
-        })
-        .collect()
+                other => other.clone(),
+            })
+            .collect();
+        match out.last_mut() {
+            Some(last) if last.role == role => last.content.extend(content),
+            _ => out.push(Message { role, content }),
+        }
+    }
+    out
 }
 
 #[async_trait]
@@ -554,6 +576,52 @@ mod summary_tests {
         }
     }
 
+    /// The summary request declares no tools, so it carries no tool blocks:
+    /// calls and results are text, and the roles still alternate.
+    #[test]
+    fn the_summariser_sees_tool_blocks_as_text() {
+        use orrery_proto::{CallId, ContentBlock, Outcome};
+        let call = CallId::new();
+        let mut p = plan(None, None);
+        p.messages = vec![
+            Message::text(MessageRole::User, "read it"),
+            Message {
+                role: MessageRole::Assistant,
+                content: vec![ContentBlock::ToolUse {
+                    call,
+                    name: "builtin.read".into(),
+                    input: serde_json::json!({ "path": "a" }),
+                }],
+            },
+            Message {
+                role: MessageRole::User,
+                content: vec![ContentBlock::ToolResult {
+                    call,
+                    outcome: Outcome::Ok {
+                        surface: None,
+                        value: Some(serde_json::Value::String("x".repeat(5_000))),
+                    },
+                }],
+            },
+        ];
+        let r = summary_request("small", "S", 512, &p);
+        let roles: Vec<_> = r.messages.iter().map(|m| m.role).collect();
+        assert_eq!(
+            roles,
+            [MessageRole::User, MessageRole::Assistant, MessageRole::User]
+        );
+        for m in r.messages.iter() {
+            for b in &m.content {
+                assert!(matches!(b, ContentBlock::Text { .. }), "{b:?}");
+            }
+        }
+        let shown = format!("{:?}", r.messages[2].content[0]);
+        assert!(
+            shown.contains("[result: ") && shown.contains("[cut]"),
+            "{shown}"
+        );
+    }
+
     /// The summariser's prompt replaces the base prompt; instructions follow it.
     #[test]
     fn summariser_prompt_replaces_the_base_prompt() {
@@ -573,10 +641,10 @@ Drop the logs."
         );
         assert_eq!(r.model, "small");
         assert!(r.tools.is_empty());
-        assert_eq!(r.messages.len(), 2);
-        let ask = &r.messages[1];
+        assert_eq!(r.messages.len(), 1, "the ask joins the last user message");
+        let ask = &r.messages[0];
         assert!(
-            matches!(&ask.content[0], orrery_proto::ContentBlock::Text { text } if text.contains("the open bug"))
+            matches!(&ask.content[1], orrery_proto::ContentBlock::Text { text } if text.contains("the open bug"))
         );
 
         let bare = summary_request("small", "You summarise.", 512, &plan(None, None));

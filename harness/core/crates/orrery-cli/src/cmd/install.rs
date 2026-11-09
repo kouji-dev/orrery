@@ -159,12 +159,16 @@ pub fn install(
         allow_all: yes,
     };
 
+    // Item 7: at a terminal each ask is put to the person before anything
+    // is placed; without one (CI), every ask is denied unless `--yes`.
+    let ask = !yes && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let installed = installing(
         cli,
         managed.as_ref(),
         index_doc.as_ref(),
         index_url,
         &keyring,
+        ask,
         |installer| installer.install(&source, &options),
     );
     let record = match installed {
@@ -185,7 +189,9 @@ pub fn install(
         Err(e) => fail(Exit::Usage, e),
     };
 
-    print_diff(&record.diff, yes);
+    if !ask {
+        print_diff(&record.diff, yes);
+    }
     record_in_config(&record, &layout);
     // What was installed, what version, and where it landed — in that order,
     // with the name and the path in their own colours. It was one sentence with
@@ -222,7 +228,14 @@ pub fn install(
         };
         println!("{} {}", style::quiet(what), style::id(sha));
     }
-    if let Err(why) = capture_offers(&record.path) {
+    // Its program runs with your rights: started now only on a yes (a
+    // terminal's answers, or `--yes`); otherwise its first session starts it.
+    if !(ask || yes) {
+        println!(
+            "{}",
+            style::quiet("not started: its first session starts it (`--yes` starts it now)")
+        );
+    } else if let Err(why) = capture_offers(&record.path) {
         Report::warning(format!("could not learn what {} offers", record.ext))
             .note(why)
             .note("the package is installed; its first session starts it to find out")
@@ -248,26 +261,39 @@ pub fn install(
 
 /// Run `f` with an installer over this machine's fetchers: GitHub, npm and
 /// crates.io (or their mirrors), git, and the client probe.
+#[allow(clippy::too_many_arguments)]
 fn installing<R>(
     cli: &Cli,
     managed: Option<&ManagedRegistry>,
     index: Option<&Index>,
     index_url: String,
     keyring: &Keyring,
+    ask: bool,
     f: impl FnOnce(&Installer<'_>) -> R,
 ) -> R {
+    let layout = layout(cli);
+    let hooks = ClientProbe {
+        user_config: layout
+            .layer_root(Target::User)
+            .join(orrery_config::CONFIG_FILE),
+        sources: extension_sources(cli).unwrap_or_default(),
+        origin: None,
+        ask,
+    };
     installing_at(
-        layout(cli),
+        layout,
         &state_dir(cli),
         managed,
         index,
         index_url,
         keyring,
+        &hooks,
         f,
     )
 }
 
 /// [`installing`] without a command line: into `layout`, staging under `state`.
+#[allow(clippy::too_many_arguments)]
 fn installing_at<R>(
     layout: Layout,
     state: &Path,
@@ -275,9 +301,9 @@ fn installing_at<R>(
     index: Option<&Index>,
     index_url: String,
     keyring: &Keyring,
+    hooks: &ClientProbe,
     f: impl FnOnce(&Installer<'_>) -> R,
 ) -> R {
-    let hooks = ClientProbe;
     let git = SystemGit;
     let mut github = orrery_registry::GitHub::new(&Https);
     // Test seam: a fixture GitHub (a local server, or a folder laid out like the
@@ -301,7 +327,7 @@ fn installing_at<R>(
         fetcher: &fetcher,
         git: &git,
         github: Some(&github),
-        hooks: &hooks,
+        hooks,
         cache: state.join("registry/cache"),
         quarantine: state.join("registry/quarantine"),
     };
@@ -358,9 +384,15 @@ fn install_own(
         force: false,
         allow_all,
     };
-    let record = installing(cli, managed.as_ref(), None, String::new(), &keyring, |i| {
-        i.install_reporting(&source, &options, on_step)
-    })?;
+    let record = installing(
+        cli,
+        managed.as_ref(),
+        None,
+        String::new(),
+        &keyring,
+        false,
+        |i| i.install_reporting(&source, &options, on_step),
+    )?;
     record_in_config(&record, &layout(cli));
     Ok(record)
 }
@@ -379,6 +411,7 @@ pub(crate) fn install_fetched(
     state: &Path,
     dir: &Path,
     source: &Source,
+    sources: &[PathBuf],
 ) -> Result<orrery_registry::InstallRecord, RegistryError> {
     let managed = try_managed_registry()?;
     let keyring = match managed.as_ref().and_then(|m| m.key.as_deref()) {
@@ -396,6 +429,14 @@ pub(crate) fn install_fetched(
     let fetched = Source::Path {
         path: dir.to_path_buf(),
     };
+    let hooks = ClientProbe {
+        user_config: layout
+            .layer_root(Target::User)
+            .join(orrery_config::CONFIG_FILE),
+        sources: sources.to_vec(),
+        origin: Some(source.clone()),
+        ask: false,
+    };
     let mut record = installing_at(
         layout.clone(),
         state,
@@ -403,6 +444,7 @@ pub(crate) fn install_fetched(
         None,
         String::new(),
         &keyring,
+        &hooks,
         |i| i.install(&fetched, &options),
     )?;
     record.source = source.clone();
@@ -458,6 +500,16 @@ fn record_in_config(record: &orrery_registry::InstallRecord, layout: &Layout) {
             &format!("extensions.{id}.version"),
             &quoted(record.version.to_string()),
         )?;
+        // What the person said yes to (item 7): a load grants this and no more.
+        let granted = toml::Value::Array(
+            record
+                .approval
+                .granted
+                .iter()
+                .map(|c| toml::Value::String(orrery_registry::index::render_requirement(c)))
+                .collect(),
+        );
+        user.set_key(&format!("extensions.{id}.granted"), &granted.to_string())?;
         user.save()
     });
     if let Err(e) = written {
@@ -512,11 +564,89 @@ fn capture_offers(dir: &Path) -> Result<(), String> {
 /// What an install may run once a package is verified and placed: nothing
 /// from `post_install` (a download is not a `cargo install`), and the fixtures
 /// of a client that ships some, in probe mode (plan 36 gap 2).
-struct ClientProbe;
+struct ClientProbe {
+    /// The user layer's `config.toml`: what was granted before.
+    user_config: PathBuf,
+    /// `[registry] extensionSources`: where Orrery's own may come from
+    /// besides its releases (decision 0106).
+    sources: Vec<PathBuf>,
+    /// The source the person chose, when the installer is handed a copy.
+    origin: Option<Source>,
+    /// Put each ask to the person at the terminal.
+    ask: bool,
+}
+
+/// Whether `source` is one Orrery's own extensions may come from: its
+/// releases, a folder under `[registry] extensionSources`, or a signed index.
+fn from_orrery(source: &Source, sources: &[PathBuf]) -> bool {
+    match source {
+        Source::GitHub { owner, repo, .. } => {
+            (owner.as_str(), repo.as_str()) == orrery_registry::github::RELEASES
+        }
+        Source::Path { path } => sources
+            .iter()
+            .any(|dir| orrery_config::layer::encloses(dir, path)),
+        Source::Registry { .. } => true,
+        _ => false,
+    }
+}
 
 impl PackageHooks for ClientProbe {
     fn post_install(&self, _id: &str, _dir: &Path) -> Result<(), String> {
         Ok(())
+    }
+
+    fn granted_before(&self, id: &str) -> Option<Vec<String>> {
+        let raw = orrery_config::UserConfig::open(&self.user_config)
+            .ok()?
+            .get_key(&format!("extensions.{id}.granted"))?;
+        let value: toml::Value = toml::from_str(&format!("v = {raw}")).ok()?;
+        value
+            .get("v")?
+            .as_array()?
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    }
+
+    fn consent(&self, diff: &GrantDiff) -> Option<Vec<(String, Decision)>> {
+        if !self.ask {
+            return None;
+        }
+        let mut err = std::io::stderr();
+        let _ = writeln!(err, "{}", style::strong(&diff.title()));
+        let mut answers = Vec::new();
+        for row in &diff.rows {
+            let field = row.field();
+            if row.state == orrery_registry::RowState::AlreadyAllowed {
+                let _ = writeln!(err, "  {field}   (already allowed)");
+                answers.push((field, Decision::Allow));
+                continue;
+            }
+            let mark = if row.state == orrery_registry::RowState::New {
+                "+ "
+            } else {
+                "  "
+            };
+            let _ = write!(err, "{mark}{field}   allow? [y/N] ");
+            let _ = err.flush();
+            let mut line = String::new();
+            let yes = std::io::stdin().read_line(&mut line).is_ok()
+                && matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes");
+            answers.push((field, if yes { Decision::Allow } else { Decision::Deny }));
+        }
+        Some(answers)
+    }
+
+    fn admit(&self, id: &str, source: &Source) -> Result<(), String> {
+        let source = self.origin.as_ref().unwrap_or(source);
+        if !orrery_config::layer::is_ours(id) || from_orrery(source, &self.sources) {
+            return Ok(());
+        }
+        Err(format!(
+            "`{id}` is the id of one of Orrery's own extensions, but this copy comes from {}: Orrery's own install only from its releases or a folder in `[registry] extensionSources`. Run `orrery install {id}` for Orrery's, or give this package an id of its own in its orrery.toml",
+            source.label()
+        ))
     }
 
     fn probe_clients(

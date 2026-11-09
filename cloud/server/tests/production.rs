@@ -3638,3 +3638,69 @@ async fn retention_and_the_default_profile_sync_and_nothing_else_of_cloud_does()
     );
     assert_eq!(toml["profiles"]["default"].as_str(), Some("work"));
 }
+
+/// An unpaid invoice stops new servers, with the fix in the refusal.
+#[tokio::test]
+async fn past_due_refuses_a_new_instance() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "late@example.com").await;
+    app.state
+        .db
+        .call(|c| {
+            let acct: String = c.query_row("SELECT id FROM accounts LIMIT 1", [], |r| r.get(0))?;
+            c.execute(
+                "INSERT INTO billing_customers (account_id, customer_id, status) VALUES (?1, 'cus_x', 'past_due')
+                 ON CONFLICT (account_id) DO UPDATE SET status = 'past_due'",
+                [&acct],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let r = post(&app, "/api/v1/instances", Some(&web), json!({ "name": "box", "size": "cx22" })).await;
+    assert_eq!(r.status, StatusCode::PAYMENT_REQUIRED, "{}", r.text);
+    assert_eq!(r.body["error"], "past_due");
+    assert!(r.text.contains("Settings → Billing"), "{}", r.text);
+}
+
+/// A billing line a cancel did not reach stays open, and the reconcile loop
+/// ends it once Stripe answers.
+#[tokio::test]
+async fn reconcile_ends_billing_a_cancel_left_open() {
+    let app = TestApp::new();
+    let _ = sign_in(&app, "gone@example.com").await;
+    app.state
+        .db
+        .call(|c| {
+            let acct: String = c.query_row("SELECT id FROM accounts LIMIT 1", [], |r| r.get(0))?;
+            c.execute(
+                "INSERT INTO instances (id, account_id, name, size, region, provider, state, provider_cents, fee_cents, currency, created_at)
+                 VALUES ('i1', ?1, 'old', 'cx22', 'fsn1', 'mock', 'destroyed', 0, 0, 'EUR', 0)",
+                [&acct],
+            )?;
+            c.execute(
+                "INSERT INTO billing_items (id, account_id, instance_id, description, amount_cents, currency, external_id, started_at)
+                 VALUES ('b1', ?1, 'i1', 'old', 100, 'EUR', 'si_open', 0)",
+                [&acct],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    app.billing.items.lock().unwrap().push(orrery_cloud::integrations::MockItem {
+        id: "si_open".into(),
+        customer: "cus".into(),
+        size: "cx22".into(),
+        amount_cents: 100,
+        ended: false,
+    });
+    orrery_cloud::routes::instances::reconcile(&app.state).await.unwrap();
+    assert!(app.billing.items.lock().unwrap()[0].ended, "Stripe was told");
+    let ended: Option<i64> = app
+        .state
+        .db
+        .call(|c| Ok(c.query_row("SELECT ended_at FROM billing_items WHERE id = 'b1'", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert!(ended.is_some(), "and the line is closed");
+}

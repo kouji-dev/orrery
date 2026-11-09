@@ -107,6 +107,22 @@ impl PendingCall {
     }
 }
 
+impl PendingCall {
+    /// What the audit keeps of this call. A command line can carry a secret
+    /// (`curl -H "Authorization: Bearer …"`), so for `spawn` it keeps the
+    /// program and a digest of the whole line: `spawn(curl … blake3:…)`.
+    /// The digest still tells two runs of one line apart.
+    #[must_use]
+    pub fn audit_text(&self) -> String {
+        if self.aspect != Aspect::Spawn {
+            return self.match_text();
+        }
+        let program = self.target.split_whitespace().next().unwrap_or_default();
+        let digest = orrery_audit::Digest::of_bytes(self.target.as_bytes());
+        format!("spawn({program} … {digest})")
+    }
+}
+
 impl std::fmt::Display for PendingCall {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.match_text())

@@ -532,19 +532,18 @@ pub fn grant_store_for(
     grant: &str,
     vars: &[orrery_proto::AuthVar],
 ) -> Arc<dyn orrery_ext_api::creds::CredStore> {
-    use orrery_ext_api::creds::{EnvCredStore, LayeredCredStore};
+    use orrery_ext_api::creds::EnvCredStore;
     let mut env = EnvCredStore::derived();
     if !grant.is_empty() && !vars.is_empty() {
         env = env.with(grant, vars.iter().copied());
     }
-    Arc::new(LayeredCredStore::new(
-        Arc::new(crate::creds::UserGrants::for_state_dir(state_dir)),
+    Arc::new(crate::creds::ShellBehindSignIn {
+        stored: Arc::new(crate::creds::UserGrants::for_state_dir(state_dir)),
         // Read-only, and deliberately kept: a contributor with a key in their
-        // shell, and a downstream CI that hands secrets in as variables.
-        // `LayeredCredStore` writes to the primary only, so a login can never
-        // land here.
-        Arc::new(env),
-    ))
+        // shell, and a downstream CI that hands secrets in as variables. A
+        // login only ever lands in `stored`.
+        shell: Arc::new(env),
+    })
 }
 
 /// A host for one extension's declared runtime.

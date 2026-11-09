@@ -301,17 +301,44 @@ async fn a_capped_parent_narrows_its_children() {
         (Some(600_000), Some(Level::Call))
     );
 
+    // Nothing is held back for `a`: what `b` may spend is what the tree has
+    // left, and both spend from main's one ledger.
     let b = r.agents.spawn(MAIN, spec("b")).await.unwrap();
     let cap = orrery_agents::cap_of(&r.agents, &b).unwrap();
     assert_eq!(
         (cap.max_micro_usd, cap.usd_from),
-        (Some(400_000), Some(Level::Parent)),
+        (Some(1_000_000), Some(Level::Parent)),
         "what is left"
     );
+}
 
-    match r.agents.spawn(MAIN, spec("c")).await {
-        Err(SpawnError::LimitExceeded { key, limit: 0, .. }) => assert_eq!(key, "budget.maxUsd"),
-        other => panic!("nothing left to share: {other:?}"),
+/// Item 53: a tree is one budget. What a child spends
+/// comes off its capped parent's, so a later child gets only what is left.
+#[tokio::test]
+async fn a_childs_spending_comes_off_its_parents_budget() {
+    let main = Budget {
+        max_tokens: 10_000,
+        ..Budget::default()
+    };
+    let r = run(main, &brief_saying(NO_BUDGET_LINE), "text-turn.jsonl").await;
+    let _hold = r.inbox.hold("keep the run");
+    let a = r.agents.spawn(MAIN, spec("a")).await.unwrap();
+    ended(&r.agents, &a).await;
+    let left = r.agents.main_ledgers()[0].tokens_left();
+    // The run's 823 tokens (`spec` writes no brief).
+    assert_eq!(left, Some(10_000 - 823));
+    let asked = SpawnSpec {
+        budget: Some(Budget {
+            max_tokens: 9_500,
+            ..Budget::default()
+        }),
+        ..spec("b")
+    };
+    match r.agents.spawn(MAIN, asked).await {
+        Err(SpawnError::LimitExceeded { key, limit, .. }) => {
+            assert_eq!((key.as_str(), limit), ("budget.maxTokens", 10_000 - 823));
+        }
+        other => panic!("more than main has left: {other:?}"),
     }
 }
 

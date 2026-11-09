@@ -580,12 +580,14 @@ impl RpcHost {
                         message: format!("{e}; stderr: {}", guest.stderr_tail()),
                     })?;
                 let watching = Arc::downgrade(&bridge);
+                let guarding = Arc::downgrade(&registrations);
                 Ok(Running {
                     conn: Arc::new(guest.peer.clone()),
                     guest: Some(guest),
                     load,
                     holds: Some(Arc::new(move || {
                         watching.upgrade().is_some_and(|b| b.holds_open())
+                            || guarding.upgrade().is_some_and(|r| r.guards())
                     })),
                     ended: Some(Box::new(move || registrations.clear())),
                 })

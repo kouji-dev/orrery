@@ -39,7 +39,7 @@ pub mod think;
 pub mod top;
 pub mod turn;
 
-pub use budget::{Price, PriceTable, TurnBudget};
+pub use budget::{Ledger, Price, PriceTable, TurnBudget, with_ledgers};
 pub use context::{
     CompactError, CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor,
     NoMemory, SUMMARISER_PROMPT, Section, SummaryCompactor,

@@ -13,6 +13,10 @@ use crate::frame::Outcome;
 ///
 /// No serde: a verdict is returned across a function call, never across the
 /// wire. Only `Debug`, for test output and tracing.
+// `Handled` carries an `Outcome`, whose JSON values grew with the workspace's
+// ordered maps (`preserve_order`). A verdict is returned, never stored, and
+// boxing it would break this published type for nothing.
+#[allow(clippy::large_enum_variant)]
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum Verdict<P> {

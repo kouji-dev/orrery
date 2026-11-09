@@ -1,0 +1,106 @@
+//! `[permissions."agent:<name>"]` and `[permissions."ext:<id>"]` narrow what the
+//! broker lets that caller touch, not only what `explain` says.
+
+use std::sync::Arc;
+
+use orrery_ext_api::{BrokerError, BrokerFacade, WriteRequest};
+use orrery_harness::{Origin, PolicyBroker, ResolvedConfig};
+use orrery_policy::ResolvedRules;
+use orrery_proto::{CallId, ExtId, Layer, Subject};
+use tokio_util::sync::CancellationToken;
+
+const RULES: &str = r#"
+[permissions]
+allow = ["tool(*)", "read(./**)", "write(./**)"]
+
+[permissions."agent:critic"]
+deny = ["write(**)"]
+
+[permissions."ext:notes"]
+deny = ["write(./private/**)"]
+"#;
+
+fn broker(dir: &std::path::Path, origin: Origin) -> Arc<PolicyBroker> {
+    let stream = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../clients/conformance/streams/text-turn.jsonl");
+    let mut config = ResolvedConfig::fixture(dir, vec![stream]);
+    let rules = orrery_policy::PolicyBuilder::new(&config.workspace)
+        .layer_toml(
+            RULES,
+            config.workspace.join("orrery.toml"),
+            Layer::Project,
+            true,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    config.policy = Some(Arc::<ResolvedRules>::new(rules));
+    let harness = orrery_harness::Harness::build(config).expect("harness builds");
+    let engine = harness.engine().clone();
+    let facade = PolicyBroker::new(
+        engine.clone(),
+        Arc::new(orrery_broker::LocalBroker::new(engine.ledger().clone())),
+        dir,
+        Subject::Agent,
+        harness.scope().clone(),
+        orrery_harness::default_tool_budget(),
+    );
+    let call = CallId::new();
+    facade.origins().note_origin(call, origin);
+    facade.for_call(call, CancellationToken::new())
+}
+
+fn write(broker: &PolicyBroker, path: &str) -> Result<(), BrokerError> {
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(broker.write(WriteRequest::new(path, "hi")))
+        .map(|_| ())
+}
+
+#[test]
+fn a_read_only_sub_agent_cannot_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = broker(
+        dir.path(),
+        Origin {
+            subject: Subject::SubAgent("critic".into()),
+            scope: None,
+            ext: None,
+        },
+    );
+    assert!(matches!(write(&b, "a.md"), Err(BrokerError::Denied { .. })));
+    assert!(!dir.path().join("a.md").exists());
+}
+
+#[test]
+fn the_main_agent_still_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = broker(
+        dir.path(),
+        Origin {
+            subject: Subject::Agent,
+            scope: None,
+            ext: None,
+        },
+    );
+    write(&b, "a.md").expect("the main agent may write");
+}
+
+#[test]
+fn an_extension_deny_narrows_its_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("private")).unwrap();
+    let b = broker(
+        dir.path(),
+        Origin {
+            subject: Subject::Agent,
+            scope: None,
+            ext: Some(ExtId::new("notes").unwrap()),
+        },
+    );
+    assert!(matches!(
+        write(&b, "private/x.md"),
+        Err(BrokerError::Denied { .. })
+    ));
+    write(&b, "public.md").expect("outside the deny, the extension writes");
+}

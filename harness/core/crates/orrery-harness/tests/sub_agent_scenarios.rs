@@ -86,6 +86,8 @@ enum Say {
     Empty,
     /// The provider refuses the request.
     Fail(&'static str),
+    /// One tool call that costs a dollar.
+    Spend(&'static str, Value),
 }
 
 struct Reply {
@@ -264,6 +266,14 @@ fn events(say: Say, n: usize) -> Vec<Result<ModelEvent, ProviderError>> {
             ev(json!({ "t": "done", "stop": "end-turn" })),
         ],
         Say::Fail(why) => vec![Err(ProviderError::BadRequest(why.to_owned()))],
+        Say::Spend(tool, input) => {
+            let mut out = events(Say::Call(tool, input), n);
+            out.insert(
+                1,
+                ev(json!({ "t": "usage", "usage": { "input_tokens": 10, "output_tokens": 10, "cache_hits": 0, "micro_usd": 1_000_000 } })),
+            );
+            out
+        }
     }
 }
 
@@ -1003,4 +1013,38 @@ fn a_process_left_running_is_in_the_report() {
             .get(&task.id)
             .is_some_and(|t| t.state != TaskState::Running)
     });
+}
+
+/// A sub-agent stopped by its money cap is not woken by a message: woken, it
+/// would start over on a whole new budget, again and again.
+#[test]
+fn an_agent_that_spent_its_budget_is_not_woken_again() {
+    let s = scene(
+        |a| match &a.who {
+            Who::Main if a.after_tool => text(STARTED),
+            Who::Main => call(
+                "spawn_agents",
+                json!({ "tasks": ["Spend it."], "max_usd": 0.5 }),
+            ),
+            Who::Brief(task) => text(&format!("Brief: {task}")),
+            Who::Child(_) => say(Say::Spend("list_agents", json!({}))),
+        },
+        |_| {},
+    );
+    completed(&run(&s.h, "Go."));
+    until("the agent stops on its cap", || {
+        s.h.agents()
+            .get("sub-1")
+            .is_some_and(|a| !matches!(a.status, orrery_proto::AgentStatus::Busy { .. }))
+    });
+    let sent = s.h.agents().send(
+        "main",
+        "sub-1",
+        "Try again.",
+        orrery_proto::MessageMode::Queue,
+    );
+    assert!(
+        matches!(&sent, Err(orrery_agents::MessageError::Rejected(why)) if why.contains("spent its budget")),
+        "{sent:?}"
+    );
 }

@@ -2499,24 +2499,38 @@ async fn body_limit_413_names_the_setting_and_routes_have_their_own() {
     )
     .await;
     assert_too_large(&r, 4096, "CLOUD_MAX_CONFIG_BODY");
-    // ...and so does logs ingest.
-    let r = post(
+    // ...and so does logs ingest. Declared, so refused before anything else.
+    let declared = |uri: &str, body: Value| {
+        let text = body.to_string();
+        Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::AUTHORIZATION, "Bearer ocn_nobody")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::CONTENT_LENGTH, text.len())
+            .body(Body::from(text))
+            .unwrap()
+    };
+    let r = send(
         &app,
-        "/api/v1/node/commands/c1/ack",
-        Some("ocn_nobody"),
-        json!({ "logs": "x".repeat(200) }),
+        declared("/api/v1/node/commands/c1/ack", json!({ "logs": "x".repeat(200) })),
     )
     .await;
     assert_too_large(&r, 128, "CLOUD_MAX_LOGS_BODY");
     // ...and a session push its own (a turn's inline attachments, G33).
-    let r = post(
+    let r = send(
         &app,
-        "/api/v1/node/sessions/s1/entries",
-        Some("ocn_nobody"),
-        json!({ "entries": "x".repeat(200) }),
+        declared("/api/v1/node/sessions/s1/entries", json!({ "entries": "x".repeat(200) })),
     )
     .await;
     assert_ne!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.text);
+    let r = send(
+        &app,
+        declared("/api/v1/node/sessions/s1/entries", json!({ "entries": "x".repeat(400) })),
+    )
+    .await;
+    assert_too_large(&r, 256, "CLOUD_MAX_SESSION_BODY");
+    // Streamed, with no sign-in: refused as unknown before a byte is held.
     let r = post(
         &app,
         "/api/v1/node/sessions/s1/entries",
@@ -2524,7 +2538,7 @@ async fn body_limit_413_names_the_setting_and_routes_have_their_own() {
         json!({ "entries": "x".repeat(400) }),
     )
     .await;
-    assert_too_large(&r, 256, "CLOUD_MAX_SESSION_BODY");
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text);
 
     // Under the limit, the route answers as before.
     let r = post(
@@ -2937,8 +2951,12 @@ async fn account_close_destroys_instances_billing_tokens_and_rows() {
     assert_eq!(m.body["machines"], json!([]), "{}", m.text);
 }
 
-/// The mock provider, except that it cannot delete a server.
-struct NoDelete(std::sync::Arc<MockProvider>);
+/// The mock provider, except that it cannot delete a server while the flag
+/// is set.
+struct NoDelete(
+    std::sync::Arc<MockProvider>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+);
 
 #[async_trait::async_trait]
 impl CloudProvider for NoDelete {
@@ -2960,8 +2978,11 @@ impl CloudProvider for NoDelete {
     async fn reboot(&self, id: &str) -> Result<(), String> {
         self.0.reboot(id).await
     }
-    async fn destroy(&self, _: &str) -> Result<(), String> {
-        Err("hetzner 503: service unavailable".into())
+    async fn destroy(&self, id: &str) -> Result<(), String> {
+        if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("hetzner 503: service unavailable".into());
+        }
+        self.0.destroy(id).await
     }
     async fn create_firewall(&self, req: CreateFirewall) -> Result<String, String> {
         self.0.create_firewall(req).await
@@ -2975,26 +2996,31 @@ impl CloudProvider for NoDelete {
 }
 
 #[tokio::test]
-async fn account_close_reports_what_the_provider_could_not_delete() {
+async fn account_close_keeps_the_account_until_the_provider_deletes() {
     let mock = std::sync::Arc::new(MockProvider::default());
-    let m2 = mock.clone();
+    let refuse = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (m2, r2) = (mock.clone(), refuse.clone());
     let app = TestApp::with(
         |_| {},
-        move |s| s.provider = Some(std::sync::Arc::new(NoDelete(m2))),
+        move |s| s.provider = Some(std::sync::Arc::new(NoDelete(m2, r2))),
     );
     let web = sign_in(&app, "ada@example.com").await;
-    let (iid, _) = ready_instance(&app, &mock, &web, "cloud-ada").await;
+    let _ = ready_instance(&app, &mock, &web, "cloud-ada").await;
     let r = close_by_cookie(&app, &web, "ada@example.com", true).await;
-    // The account still closes; the server that stayed is named, with the provider's words.
+    // Item 16: the account stays, the server that stayed is named with the
+    // provider's words, and the person can sign in and try again.
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY, "{}", r.text);
+    assert_eq!(r.body["error"], "close_incomplete", "{}", r.text);
+    let msg = r.body["message"].as_str().unwrap();
+    assert!(msg.contains("instance cloud-ada") && msg.contains("503"), "{msg}");
+    assert_eq!(get(&app, "/api/v1/me", Some(&web)).await.status, StatusCode::OK);
+
+    refuse.store(false, std::sync::atomic::Ordering::SeqCst);
+    let r = close_by_cookie(&app, &web, "ada@example.com", true).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.body["destroyed"]["instances_destroyed"], 0);
-    assert_eq!(r.body["destroyed"]["subscriptions_cancelled"], 1);
-    let f = &r.body["failures"][0];
-    assert_eq!(f["what"], "instance");
-    assert_eq!(f["id"], iid.as_str());
-    assert_eq!(f["name"], "cloud-ada");
-    assert_eq!(f["server_id"], "1000");
-    assert!(f["error"].as_str().unwrap().contains("503"));
+    // The subscription went the first time: the retry does only the server.
+    assert_eq!(r.body["destroyed"]["instances_destroyed"], 1);
+    assert_eq!(r.body["destroyed"]["subscriptions_cancelled"], 0);
     assert_eq!(
         get(&app, "/api/v1/me", Some(&web)).await.status,
         StatusCode::UNAUTHORIZED

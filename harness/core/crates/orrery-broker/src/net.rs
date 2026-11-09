@@ -55,20 +55,12 @@ impl NetRequest {
     }
 
     /// The host, for the token's scope check.
+    ///
+    /// Read as the HTTP client reads it, so the host checked is the host
+    /// reached. Empty when the URL does not parse: no rule names that.
     #[must_use]
     pub fn host(&self) -> String {
-        let url = self.url();
-        let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
-        rest.split(['/', '?', '#'])
-            .next()
-            .unwrap_or(rest)
-            .split('@')
-            .next_back()
-            .unwrap_or(rest)
-            .split(':')
-            .next()
-            .unwrap_or(rest)
-            .to_owned()
+        orrery_ext_api::endpoint::host_of(&self.url()).unwrap_or_default()
     }
 
     pub(crate) fn parts(&self) -> (String, String, BTreeMap<String, String>, Vec<u8>) {

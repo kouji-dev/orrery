@@ -2307,3 +2307,64 @@ async fn an_extensions_prompt_compacts_at_the_next_pass_and_reaches_the_top() {
         system(&last)
     );
 }
+
+/// A tool that fails with an enormous message.
+struct FailsLoudly;
+
+#[async_trait]
+impl ToolHost for FailsLoudly {
+    async fn call(
+        &self,
+        _ref: &ToolRef,
+        _input: serde_json::Value,
+        _ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
+        Ok(Outcome::Failed {
+            code: "mcp".to_owned(),
+            message: "e".repeat(400_000),
+        })
+    }
+}
+
+/// A failure is held to the same cap as a result: it would otherwise ride
+/// along on every later pass.
+#[tokio::test]
+async fn a_huge_failure_is_capped_too() {
+    let rig = Rig::open().await;
+    let script = Script::new();
+    let b = built(
+        &rig,
+        vec![
+            script.call("builtin.read", r#"{"path":"f"}"#),
+            script.text(),
+        ],
+        16_000,
+        Arc::new(FailsLoudly),
+        ContextOps::default(),
+        KernelConfig::default(),
+    );
+    let outcome = turn(&rig, &b.kernel, "read").await;
+    assert!(
+        matches!(outcome, TurnOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+    let seen = b.seen.lock();
+    let failed = seen[1]
+        .messages
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .find_map(|c| match c {
+            ContentBlock::ToolResult {
+                outcome: Outcome::Failed { message, .. },
+                ..
+            } => Some(message.clone()),
+            _ => None,
+        })
+        .expect("the failure");
+    assert!(failed.len() < 20_000, "{}", failed.len());
+    assert!(
+        failed.contains("[cut:"),
+        "{:.80}",
+        &failed[failed.len() - 80..]
+    );
+}

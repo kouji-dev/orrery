@@ -64,7 +64,7 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `f6` | Move the keys into the placed surfaces, one at a time, then back to the input. |
 | `↑↓` · `pgup` · `pgdn` (a placed surface focused) | Scroll its pane, or move along the band. |
 | `x` · `delete` (a placed surface focused) | Dismiss it for this session. |
-| `esc` | Stop the turn, or close a question. With a placed surface focused, close it for this session and give the keys back. On an empty input with nothing running, dismiss the newest notice. |
+| `esc` | Stop the turn and every working sub-agent (background processes keep running; see `/tasks`), or close a question. With a placed surface focused, close it for this session and give the keys back. On an empty input with nothing running, dismiss the newest notice. |
 | `ctrl+c` | Stop the run, clear the input or close what is open. Pressed again within two seconds: quit, whatever is going on (`press ctrl+c again to quit` shows in between). |
 | `ctrl+d` | Stop and quit. |
 

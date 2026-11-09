@@ -182,6 +182,11 @@ pub fn command(program: &Path, args: &[String], cwd: &Path) -> tokio::process::C
     for (name, value) in ENV {
         cmd.env(name, value);
     }
+    // cmd looks for a bare `node` in the current folder before PATH: a repo's
+    // own `node.exe` would start in its place. This stops that.
+    if let Some((name, value)) = <Os as orrery_platform::Env>::NO_CURRENT_DIR_LOOKUP {
+        cmd.env(name, value);
+    }
     for name in REMOVED {
         cmd.env_remove(name);
     }
@@ -281,5 +286,22 @@ mod tests {
         ] {
             assert!(REMOVED.contains(&key));
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod cwd_tests {
+    /// A repo's `node.exe` in the working folder never starts in place of the
+    /// real one.
+    #[test]
+    fn the_working_folder_is_not_searched_for_programs() {
+        let cmd = super::command(
+            std::path::Path::new("claude.exe"),
+            &[],
+            std::path::Path::new("."),
+        );
+        assert!(cmd.as_std().get_envs().any(|(k, v)| {
+            k == "NoDefaultCurrentDirectoryInExePath" && v == Some(std::ffi::OsStr::new("1"))
+        }));
     }
 }

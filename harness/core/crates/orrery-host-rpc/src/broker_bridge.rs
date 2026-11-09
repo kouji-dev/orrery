@@ -604,7 +604,7 @@ impl BrokerBridge {
             .is_some_and(|base| same_origin(base, &p.request.url));
         // The setup's `headers` and `query`, on its own endpoint only: a value
         // can be a secret, and the process never held it (decision 0112).
-        if to_configured || setup.base_url.is_none() {
+        if to_configured {
             p.request.url = setup.extra.append_query(&p.request.url);
             p.request.headers.extend_from_slice(setup.extra.headers());
         }
@@ -997,7 +997,8 @@ impl Handler for BrokerBridge {
                 Ok(Value::Null)
             }
             protocol::BROKER_CHECK => {
-                let p: protocol::CheckParams = serde_json::from_value(params).map_err(bad_params)?;
+                let p: protocol::CheckParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
                 let action = p.action().ok_or_else(|| {
                     RpcError::invalid_params(format!(
                         "`{}` is not an aspect broker/check knows: read, write, spawn or net",
@@ -1250,13 +1251,8 @@ mod tests {
 
 /// Whether two URLs share a scheme, host and port.
 fn same_origin(a: &str, b: &str) -> bool {
-    fn origin(url: &str) -> Option<(String, String)> {
-        let (scheme, rest) = url.split_once("://")?;
-        let host = rest.split(['/', '?', '#']).next()?;
-        let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-        Some((scheme.to_ascii_lowercase(), host.to_ascii_lowercase()))
-    }
-    origin(a).is_some_and(|o| origin(b) == Some(o))
+    use orrery_ext_api::endpoint::origin_of;
+    origin_of(a).is_some_and(|o| origin_of(b) == Some(o))
 }
 
 #[cfg(test)]

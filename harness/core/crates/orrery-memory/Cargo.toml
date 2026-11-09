@@ -18,11 +18,9 @@ repository.workspace = true
 orrery-proto = { workspace = true }
 orrery-session = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
 parking_lot = { workspace = true }
-tracing = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
@@ -30,7 +28,6 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 # `deny = ["mem.write(global)"]` as written, not of a stub. A dev-dependency, so
 # the published crate still carries nothing unpublished.
 orrery-policy = { path = "../orrery-policy" }
-orrery-audit = { path = "../orrery-audit" }
 # `clamp::order_is_prefix_then_memory` asserts against the real `ContextDraft`
 # from plan 05 rather than a copy of its field order.
 orrery-kernel = { path = "../orrery-kernel" }

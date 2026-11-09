@@ -19,6 +19,8 @@ toml_edit = { workspace = true }
 indexmap = { workspace = true }
 thiserror = { workspace = true }
 dunce = { workspace = true }
+# One writer at a time for files every running `orrery` shares (`atomic`).
+fd-lock = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

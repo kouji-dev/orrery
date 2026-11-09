@@ -83,9 +83,10 @@ pub trait Authenticator: Send + Sync + std::fmt::Debug {
 
 /// Apply the rule (module docs) to one connection.
 ///
-/// `auth` is `None` for a listener that checks nothing (a test, or a
-/// single-session listener built without a key). `local` is whether the peer
-/// is on this machine.
+/// `auth` is `None` for a listener built without a key (a test, or `serve`
+/// before the node has one): it takes this machine's clients only, so
+/// `--listen 0.0.0.0` never opens a session to the network. `local` is
+/// whether the peer is on this machine.
 ///
 /// # Errors
 ///
@@ -95,7 +96,15 @@ pub fn admit(
     token: Option<&str>,
     local: bool,
 ) -> Result<(), String> {
-    let Some(auth) = auth else { return Ok(()) };
+    let Some(auth) = auth else {
+        return if local {
+            Ok(())
+        } else {
+            Err(format!(
+                "refused: this listener has no node key, so it takes clients from its own machine only; to take this one, {HOW_TO_GET_ONE}, and restart it"
+            ))
+        };
+    };
     match token.filter(|t| !t.is_empty()) {
         Some(token) => auth.verify(token).map(|_| ()).map_err(|why| {
             format!("refused: the token was not accepted ({why}); {HOW_TO_GET_ONE}")
@@ -418,8 +427,13 @@ mod tests {
         assert!(why.contains("orrery node token"), "{why}");
         assert!(admit(Some(&v), Some(&key.issue("c", 1)), false).is_ok());
         assert!(
-            admit(None, None, false).is_ok(),
-            "a listener with no key checks nothing"
+            admit(None, None, true).is_ok(),
+            "a listener with no key takes this machine's clients"
+        );
+        let why = admit(None, Some("anything"), false).unwrap_err();
+        assert!(
+            why.contains("no node key") && why.contains("orrery node token"),
+            "a listener with no key refuses the network, with the fix: {why}"
         );
     }
 

@@ -167,6 +167,32 @@ pub trait PackageHooks: Send + Sync {
         let _ = (manifest, dir);
         Ok(std::collections::BTreeMap::new())
     }
+
+    /// What the person granted `id` before, as row texts
+    /// (`[extensions.<id>] granted`); `None` when nothing was recorded, and
+    /// what the installed version asked for counts as granted.
+    fn granted_before(&self, id: &str) -> Option<Vec<String>> {
+        let _ = id;
+        None
+    }
+
+    /// Ask the person about `diff` (item 7), when there is someone to ask.
+    /// `None` keeps the answers the install was given.
+    fn consent(&self, diff: &crate::GrantDiff) -> Option<Vec<(String, crate::Decision)>> {
+        let _ = diff;
+        None
+    }
+
+    /// Refuse a package that names itself `id` from `source`: one of
+    /// Orrery's own ids from anywhere but Orrery's sources.
+    ///
+    /// # Errors
+    ///
+    /// The sentence saying why, with the fix.
+    fn admit(&self, id: &str, source: &crate::Source) -> Result<(), String> {
+        let _ = (id, source);
+        Ok(())
+    }
 }
 
 /// The default: packages do not get to run anything.

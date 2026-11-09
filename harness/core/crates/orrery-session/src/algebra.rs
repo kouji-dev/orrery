@@ -114,7 +114,7 @@ pub fn materialise(
         }
     }
     head.extend(tail);
-    let turns = head;
+    let turns = in_pairs(head);
 
     let rendered: Vec<Message> = turns.iter().map(|r| render(r)).collect();
 
@@ -159,6 +159,37 @@ pub fn materialise(
         elided,
         watermark,
     }
+}
+
+/// `rows` with each tool result moved up to sit right after its call, behind
+/// the call's other results. A result saved late (a session repaired on resume
+/// after more turns were written) otherwise follows a later message, and the
+/// provider refuses the request. Rows already in order are left as they are.
+#[must_use]
+pub fn in_pairs(rows: Vec<&TurnRow>) -> Vec<&TurnRow> {
+    let mut out: Vec<&TurnRow> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let TurnKind::ToolResult { call, .. } = &row.kind else {
+            out.push(row);
+            continue;
+        };
+        let asked = out.iter().rposition(|r| match &r.kind {
+            TurnKind::Assistant { content, .. } => content
+                .iter()
+                .any(|b| matches!(b, ContentBlock::ToolUse { call: c, .. } if c == call)),
+            _ => false,
+        });
+        let Some(asked) = asked else {
+            out.push(row);
+            continue;
+        };
+        let mut at = asked + 1;
+        while at < out.len() && matches!(out[at].kind, TurnKind::ToolResult { .. }) {
+            at += 1;
+        }
+        out.insert(at, row);
+    }
+    out
 }
 
 /// One row, one message. Kept one-to-one so that eliding a turn elides exactly

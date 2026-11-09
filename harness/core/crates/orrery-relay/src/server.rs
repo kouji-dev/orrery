@@ -146,6 +146,65 @@ pub const MAX_ADDRS: usize = 50_000;
 /// How many messages may wait for one client before it is dropped.
 pub const CLIENT_BACKLOG: usize = 4096;
 
+/// How many bytes may wait for one client before it is dropped: 4096 large
+/// messages would otherwise hold gigabytes for one slow reader.
+pub const CLIENT_BACKLOG_BYTES: usize = 64 << 20;
+
+/// How long one message to a client may take to go out before the client is
+/// dropped as stuck.
+pub const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The sending half of a client's backlog, bounded in messages and bytes.
+#[derive(Clone)]
+struct ClientTx {
+    tx: mpsc::Sender<Option<String>>,
+    queued: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// The receiving half: what is taken off stops counting.
+struct ClientRx {
+    rx: mpsc::Receiver<Option<String>>,
+    queued: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+fn client_channel() -> (ClientTx, ClientRx) {
+    let (tx, rx) = mpsc::channel(CLIENT_BACKLOG);
+    let queued = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    (
+        ClientTx {
+            tx,
+            queued: Arc::clone(&queued),
+        },
+        ClientRx { rx, queued },
+    )
+}
+
+impl ClientTx {
+    /// `Err` when the client is gone or already has too much waiting.
+    fn try_send(&self, message: Option<String>) -> Result<(), ()> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let n = message.as_ref().map_or(0, String::len);
+        if self.queued.fetch_add(n, SeqCst) + n > CLIENT_BACKLOG_BYTES && n > 0 {
+            self.queued.fetch_sub(n, SeqCst);
+            return Err(());
+        }
+        self.tx.try_send(message).map_err(|_| {
+            self.queued.fetch_sub(n, SeqCst);
+        })
+    }
+}
+
+impl ClientRx {
+    async fn recv(&mut self) -> Option<Option<String>> {
+        let message = self.rx.recv().await;
+        if let Some(Some(text)) = &message {
+            self.queued
+                .fetch_sub(text.len(), std::sync::atomic::Ordering::SeqCst);
+        }
+        message
+    }
+}
+
 /// How many messages may wait for one node before the client sending is dropped.
 pub const NODE_BACKLOG: usize = 8192;
 
@@ -558,7 +617,7 @@ impl RelayConfig {
 
 /// One client attached through a node's socket.
 struct Attached {
-    tx: mpsc::Sender<Option<String>>,
+    tx: ClientTx,
     /// The session its path named (`""` for the node's default).
     session: String,
 }
@@ -598,7 +657,7 @@ impl NodeConn {
             .is_some_and(|text| self.tx.try_send(text).is_ok())
     }
 
-    fn client(&self, ch: u64) -> Option<mpsc::Sender<Option<String>>> {
+    fn client(&self, ch: u64) -> Option<ClientTx> {
         self.clients
             .lock()
             .expect("clients")
@@ -1703,6 +1762,12 @@ fn stamp(hello: &mut serde_json::Value, who: &crate::cloud::Verified) -> bool {
     if let Some(user) = &who.user_id {
         o.insert("user".into(), serde_json::json!(user));
     }
+    // A ticket for one session opens that session, whatever the `Hello`
+    // names: and with a session named, the node never serves this connection
+    // its node-level requests.
+    if let Some(session) = &who.session_id {
+        o.insert("session".into(), serde_json::json!(session));
+    }
     true
 }
 
@@ -1966,9 +2031,9 @@ impl Relay {
         machine: &str,
         session: Option<String>,
         hello: String,
-    ) -> Result<(u64, mpsc::Receiver<Option<String>>), String> {
+    ) -> Result<(u64, ClientRx), String> {
         let ch = self.next();
-        let (to_client, from_node) = mpsc::channel::<Option<String>>(CLIENT_BACKLOG);
+        let (to_client, from_node) = client_channel();
         {
             let mut clients = node.clients.lock().expect("clients");
             let key = session.clone().unwrap_or_default();
@@ -2003,7 +2068,7 @@ async fn carry_here(
     machine: &str,
     node: &NodeConn,
     ch: u64,
-    from: mpsc::Receiver<Option<String>>,
+    from: ClientRx,
 ) {
     let send = |body| node.send(&ToNode::Data { ch, body });
     let done = || {
@@ -2021,7 +2086,7 @@ async fn carry(
     (mut sink, mut stream): (ClientSink, ClientStream),
     kick: &Kick,
     machine: &str,
-    mut from: mpsc::Receiver<Option<String>>,
+    mut from: ClientRx,
     send: impl Fn(String) -> bool,
     done: impl FnOnce(),
 ) {
@@ -2061,7 +2126,11 @@ async fn carry(
                 }
             },
             message = from.recv() => match message {
-                Some(Some(text)) => if sink.send(Message::Text(text)).await.is_err() { break },
+                // A client that does not take a message in time is stuck.
+                Some(Some(text)) => if !matches!(
+                    tokio::time::timeout(SEND_TIMEOUT, sink.send(Message::Text(text))).await,
+                    Ok(Ok(()))
+                ) { break },
                 // The node closed this channel, or went away (with the
                 // reason a replica carrying it gave, if it gave one).
                 Some(None) | None => {
@@ -2100,7 +2169,7 @@ async fn to_peer(
     account: &str,
     hello: String,
     kick: Arc<Kick>,
-) -> Result<(mpsc::Sender<String>, mpsc::Receiver<Option<String>>), String> {
+) -> Result<(mpsc::Sender<String>, ClientRx), String> {
     use tokio_tungstenite::tungstenite::Message as Peer;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
     use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -2138,7 +2207,7 @@ async fn to_peer(
         .await
         .map_err(|e| e.to_string())?;
     let (to_peer, mut outgoing) = mpsc::channel::<String>(NODE_BACKLOG);
-    let (to_client, from_peer) = mpsc::channel::<Option<String>>(CLIENT_BACKLOG);
+    let (to_client, from_peer) = client_channel();
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -2373,6 +2442,26 @@ async fn revoke(
 
 #[cfg(test)]
 mod tests {
+
+    /// A slow client is dropped once its backlog holds too many bytes, long
+    /// before 4096 large messages pile up; what it reads stops counting.
+    #[tokio::test]
+    async fn a_client_backlog_is_bounded_in_bytes() {
+        let (tx, mut rx) = client_channel();
+        let big = "x".repeat(CLIENT_BACKLOG_BYTES / 2);
+        assert!(tx.try_send(Some(big.clone())).is_ok());
+        assert!(tx.try_send(Some(big.clone())).is_ok());
+        assert!(
+            tx.try_send(Some("y".into())).is_err(),
+            "over the byte bound"
+        );
+        assert!(tx.try_send(None).is_ok(), "a close always fits");
+        assert!(rx.recv().await.is_some());
+        assert!(
+            tx.try_send(Some("y".into())).is_ok(),
+            "room again once read"
+        );
+    }
     use super::*;
 
     #[test]
@@ -2438,6 +2527,29 @@ mod tests {
         assert!(
             hello.get("user").is_none(),
             "a client never names its own user"
+        );
+    }
+
+    /// A ticket for S1 lands on S1 even when its `Hello` names S2.
+    #[test]
+    fn a_session_ticket_opens_its_own_session_only() {
+        let bound = Verified {
+            account_id: "a".into(),
+            user_id: None,
+            scope: "client".into(),
+            machine_id: Some("m".into()),
+            public_key: None,
+            session_id: Some("s1".into()),
+            expires_at: None,
+        };
+        let mut hello = serde_json::json!({ "session": "s2" });
+        assert!(stamp(&mut hello, &bound));
+        assert_eq!(hello["session"], "s1");
+        let mut none = serde_json::json!({});
+        stamp(&mut none, &bound);
+        assert_eq!(
+            none["session"], "s1",
+            "no session named: still its own, never node-level"
         );
     }
 

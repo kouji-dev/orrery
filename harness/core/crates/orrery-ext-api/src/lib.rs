@@ -75,9 +75,9 @@ pub mod workflow;
 
 pub use broker::{
     BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CheckAction, CheckVerdict,
-    CredUse, DeniesEverything,
-    FetchStream, Granted, ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk,
-    ReadRequest, SharedBroker, SpawnOutput, SpawnRequest, WriteRequest, shell_program,
+    CredUse, DeniesEverything, FetchStream, Granted, ListEntry, ListRequest, Listing, NetRequest,
+    NetResponse, ReadChunk, ReadRequest, SharedBroker, SpawnOutput, SpawnRequest, WriteRequest,
+    shell_program,
 };
 pub use context::{ContextEdit, ContextPass, ContextSectionDecl, ContextView, EntryId, EntryRef};
 pub use creds::{BrokerCredStore, CredStore, EnvCredStore, MemoryCredStore};

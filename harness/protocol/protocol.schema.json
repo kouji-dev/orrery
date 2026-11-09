@@ -3846,9 +3846,9 @@
             "usage": {
               "description": "What it cost.",
               "default": {
-                "cache_hits": 0,
                 "input_tokens": 0,
-                "output_tokens": 0
+                "output_tokens": 0,
+                "cache_hits": 0
               },
               "allOf": [
                 {

@@ -35,7 +35,7 @@ image    = "docs/card.png"
 | `api` | Yes | The extension API major, `"orrery-ext/1"`. A newer major is refused with "needs Orrery newer than X" and how to update; an older one with the fix. It is never a parse error. See [Newer manifests](#newer-manifests-and-unknown-fields). |
 | `name` | Yes | The extension id: the namespace of every tool it provides. |
 | `version` | Yes | Its own semver version. |
-| `runtime` | Yes | `native`, `wasm`, `node`, `python`, `process` or `none`. `none` starts no process: see [Declared extensions](#declared-extensions-runtime-none). Another name is looked up among the runtimes an extension registered. |
+| `runtime` | Yes | `native`, `wasm` (not runnable yet: skipped with "no host"), `node`, `python`, `process` or `none`. `none` starts no process: see [Declared extensions](#declared-extensions-runtime-none). Another name is looked up among the runtimes an extension registered. |
 | `hidden` | No | `true` keeps it out of every list: `/extensions`, `orrery ext browse`, the gallery, the ADE and suggestions. It is installed only by naming it (`orrery install relay`). Default `false`. Unlisted, not secret. |
 | `resident` | No | `true` keeps its process running for the whole session, so it is never parked. Default `false`. `[extensions.<id>] resident` in config overrides it. Costs one process while the session lasts ([Show things: placements](placements.md#limits)). |
 

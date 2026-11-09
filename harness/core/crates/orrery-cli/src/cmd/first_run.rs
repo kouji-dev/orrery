@@ -205,7 +205,10 @@ fn out_of_date(
             }
             let file = dir.path().join(orrery_registry::install::MANIFEST_FILE);
             let manifest = orrery_ext_api::ExtensionManifest::from_path(file).ok()?;
-            (manifest.version.to_string() != env!("CARGO_PKG_VERSION")).then_some(id)
+            // Only an older copy: two Orrery versions side by side would
+            // otherwise keep replacing each other's.
+            let me = semver::Version::parse(env!("CARGO_PKG_VERSION")).ok()?;
+            (manifest.version < me).then_some(id)
         })
         .collect();
     stale.sort();

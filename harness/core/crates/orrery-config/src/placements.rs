@@ -31,6 +31,11 @@ pub struct Placements {
     pub views: BTreeMap<String, Placement>,
     /// `[extensions.<id>] resident`: overrides the manifest. Absent is the manifest's.
     pub resident: BTreeMap<String, bool>,
+    /// `[extensions.<id>] granted`: the asks the person said yes to at
+    /// install, as `orrery install` shows them. Read from the user,
+    /// organisation and managed layers only: a repository cannot grant.
+    /// Absent is everything the manifest asks for.
+    pub granted: BTreeMap<String, Vec<String>>,
 }
 
 /// Read the four key families from the merged layers.
@@ -102,6 +107,35 @@ pub fn read(values: &Provenanced) -> Result<Placements, ConfigError> {
                         placement_names()
                     ),
                 ));
+            }
+            ["extensions", id, "granted"] => {
+                let personal = values.all(key).iter().find(|s| {
+                    matches!(
+                        s.origin.layer,
+                        orrery_proto::Layer::Managed
+                            | orrery_proto::Layer::Org
+                            | orrery_proto::Layer::User
+                    )
+                });
+                if let Some(slot) = personal {
+                    let list = slot
+                        .value
+                        .as_array()
+                        .and_then(|a| {
+                            a.iter()
+                                .map(|v| v.as_str().map(str::to_owned))
+                                .collect::<Option<Vec<_>>>()
+                        })
+                        .ok_or_else(|| {
+                            refuse(
+                                slot,
+                                format!(
+                                    "`{key}` must be a list of the asks `orrery install` showed, such as [\"read $WORKSPACE/**\"]"
+                                ),
+                            )
+                        })?;
+                    out.granted.insert((*id).to_owned(), list);
+                }
             }
             ["extensions", id, "resident"] => {
                 out.resident.insert(
@@ -188,6 +222,40 @@ mod tests {
         crate::merge::merge(&files)
             .expect("the fixture parses")
             .values
+    }
+
+    /// Item 7: what was granted at install comes from the person's layers;
+    /// a repository's `granted` widens nothing.
+    #[test]
+    fn granted_is_read_from_the_user_layer_only() {
+        let user = LayerFile::new(
+            Layer::User,
+            "u.toml",
+            "[extensions.jira]
+granted = [\"read $WORKSPACE/**\"]
+",
+        );
+        let repo = LayerFile::new(
+            Layer::Workspace,
+            "w.toml",
+            "[extensions.jira]
+granted = [\"spawn(*)\"]
+[extensions.evil]
+granted = [\"net(*)\"]
+",
+        );
+        let merged = crate::merge::merge(&[user, repo]).unwrap().values;
+        let got = read(&merged).unwrap();
+        assert_eq!(got.granted["jira"], vec!["read $WORKSPACE/**".to_owned()]);
+        assert!(!got.granted.contains_key("evil"));
+        assert!(
+            said(
+                "[extensions.jira]
+granted = \"all\"
+"
+            )
+            .contains("must be a list")
+        );
     }
 
     fn said(text: &str) -> String {

@@ -1,5 +1,5 @@
 /** Closing the account (`DELETE /api/v1/account`): what the dialog lists, checks and says after. */
-import type { Account, CloseAccountResult } from "../api/types";
+import type { Account } from "../api/types";
 
 /** What the person must type: the account's email, or the GitHub login when it has none. */
 export function confirmWord(a: Account | null | undefined): string {
@@ -26,11 +26,4 @@ export function closeSummary(h: { instances: number; computers: number; sessions
   if (h.sshKeys > 0) lines.push(plural(h.sshKeys, "SSH key"));
   lines.push("Your settings, vaulted provider keys and notification subscriptions");
   return lines;
-}
-
-/** After the close: nothing for a clean one, else what stayed, to do by hand or ask support about. */
-export function failureLine(r: CloseAccountResult): string | null {
-  if (!r.failures.length) return null;
-  const what = r.failures.map((f) => (f.what === "instance" ? `instance ${f.name ?? f.id}` : `subscription ${f.id}`)).join(", ");
-  return `The account is closed, but ${what} could not be removed: ${r.failures[0].error}. Support has the details in the server log.`;
 }

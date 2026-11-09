@@ -103,6 +103,9 @@ pub trait Interceptor<P: Phase>: Send + Sync {
 }
 
 /// How a whole chain ended.
+// As `Verdict`: `Handled` carries an `Outcome`, which grew with the workspace's
+// ordered JSON maps (`preserve_order`); returned, never stored.
+#[allow(clippy::large_enum_variant)]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChainOutcome {

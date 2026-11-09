@@ -75,6 +75,7 @@ In `/extensions` and `orrery ext browse` an installed agent has the kind `agent`
 - **The agent's own tools are outside Orrery's policy and budgets.** It runs them with your rights. Only what it hands to Orrery is policed.
 - **Only what ACP carries.** A vendor's extras need a native extension (Claude Code has one: the `claude-code` provider).
 - **Cost is unknown** for an agent that does not report it, so `--budget` cannot stop it; the wall clock still does.
+- **A turn the agent fails is not tried again.** It may already have changed files or run commands before it failed, so Orrery says what it answered and stops; look, then send again.
 - **Sign-in is the agent's own.** With a person to ask, Orrery offers to sign in (above); with nobody (`orrery run -p`, `serve` with no client), the turn fails with the agent's sign-in command. A terminal sign-in on Linux needs `x-terminal-emulator`; without it, run the command yourself.
 - **A terminal's output comes whole, when the command ends:** `terminal/output` before then is empty, and the command's own environment variables are not passed (the broker takes none). `terminal/kill` stops Orrery waiting for it; the command itself runs on until it ends or the call's wall clock (`[budget] wallClockMs`) stops it.
 - **Rules answer only what the request names.** A request with no command, path or url is asked of you; an allow from the rules is checked again when the agent then hands the action over.

@@ -77,7 +77,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter "./harness/extensions/examples/node-*..."
-      - run: cargo test -p orrery-harness --test parity
+      - run: cargo test -p orrery-harness --test parity --features wasm-extensions
       # One of the two steps in this repo allowed a network read (the other is
       # the publish dry run below): the vendored AG-UI enum is checked against what
       # upstream actually publishes. `--fetch` is passed here and nowhere else,

@@ -29,7 +29,7 @@ repository.workspace = true
 # Plan 39 P9 (decision 0066 §1, §10): the default links no extension but the
 # session store. Every extension feature below implies `in-process-extensions`,
 # so turning one on is asking for the test seam, never for the shipped build.
-default = ["sqlite", "rpc-extensions", "wasm-extensions"]
+default = ["sqlite", "rpc-extensions"]
 # Test seam — the shipped binary links none, decision 0066 §1. Compiles
 # `register_native`, the `native` runtime (`NativeRegistry`, `NativeHost`) and
 # `fixture.rs`; this crate's own tests turn it on (the self dev-dependency
@@ -89,9 +89,9 @@ agents-default = ["in-process-extensions", "dep:orrery-ext-agents-default"]
 # Their launchers are core's (`orrery-host-rpc::first_party`, decision 0066 §3).
 rpc-extensions = ["dep:orrery-host-rpc"]
 # The wasm runtime: the one runtime with a real sandbox, and the only reason
-# `orrery-wit`'s arena encoding is in the binary at all. On by default so the
-# engine a `runtime = "wasm"` manifest needs is present rather than a rebuild
-# away.
+# `orrery-wit`'s arena encoding is in the binary at all. **Off by default**:
+# with no adapter (below) it cannot run an extension, and on it put wasmtime in
+# every binary for nothing.
 #
 # **Known gap, named rather than hidden:** `orrery-host-wasm` does not implement
 # `orrery_host::ExtensionHost` yet, so `features::host_for` has no arm for it and
@@ -144,6 +144,8 @@ fd-lock = { workspace = true }
 # By path, not `workspace = true`: these are `publish = false`, so they are not
 # among the version+path pairs the root declares for the published half.
 orrery-config = { path = "../orrery-config" }
+# Walking the effective config for the `"$VAR"` names children must not inherit.
+toml = { workspace = true }
 # The supply-chain half of plan 15. Named here because the LOAD path is what
 # phase 8's criterion is about - "unpinned extensions refuse to load" - and the
 # load path is built in this crate. `orrery-cli` reads the same answer through

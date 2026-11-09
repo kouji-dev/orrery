@@ -921,9 +921,14 @@ pub async fn close(
     let mut failures: Vec<Value> = Vec::new();
     // Billing first: a subscription left running charges for nothing.
     let mut cancelled = 0;
+    let mut ended: Vec<String> = Vec::new();
+    let mut gone: Vec<String> = Vec::new();
     for sub in &h.subscriptions {
         match state.svc.billing.end_item(sub).await {
-            Ok(()) => cancelled += 1,
+            Ok(()) => {
+                cancelled += 1;
+                ended.push(sub.clone());
+            }
             Err(e) => {
                 tracing::error!(account = %p.account_id, subscription = %sub, error = %e,
                     "account closure: could not cancel the subscription; cancel it by hand");
@@ -946,7 +951,10 @@ pub async fn close(
                 .await;
                 for (t, (iid, name, _)) in done.iter().zip(&h.servers) {
                     match &t.result {
-                        Ok(()) => destroyed += 1,
+                        Ok(()) => {
+                            destroyed += 1;
+                            gone.push(iid.clone());
+                        }
                         Err(e) => failures.push(json!({
                             "what": "instance", "id": iid, "name": name, "server_id": t.server_id, "error": e,
                         })),
@@ -966,7 +974,57 @@ pub async fn close(
         }
     }
 
+    // Item 16: what went is written down, so a retry does only what is left.
     let now = state.now();
+    let acct = p.account_id.clone();
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            for sub in &ended {
+                tx.execute(
+                    "UPDATE billing_items SET ended_at = ?1 WHERE account_id = ?2 AND external_id = ?3 AND ended_at IS NULL",
+                    params![now, acct, sub],
+                )?;
+            }
+            for iid in &gone {
+                tx.execute(
+                    "UPDATE instances SET state = 'destroyed', destroyed_at = ?1, join_token_hash = NULL, machine_id = NULL
+                     WHERE id = ?2 AND account_id = ?3",
+                    params![now, iid, acct],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+    // Anything left: the account stays (still `closing`, so nothing new is
+    // created) and the person closes it again; nothing is billed or kept
+    // running behind a deleted account.
+    if !failures.is_empty() {
+        let what = failures
+            .iter()
+            .map(|f| match f["what"].as_str() {
+                Some("instance") => format!(
+                    "instance {}",
+                    f["name"].as_str().or(f["id"].as_str()).unwrap_or("?")
+                ),
+                _ => format!("subscription {}", f["id"].as_str().unwrap_or("?")),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let why = failures[0]["error"].as_str().unwrap_or("unknown").to_owned();
+        tracing::warn!(target: "audit", account = %p.account_id, failures = failures.len(),
+            "account close incomplete; the account stays");
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "close_incomplete",
+            format!(
+                "the account is still open: {what} could not be removed ({why}). Everything else that could go has gone; close the account again to retry, or contact support."
+            ),
+        ));
+    }
+
     let (acct, email) = (p.account_id.clone(), h.email.clone());
     state
         .db

@@ -38,9 +38,8 @@ use orrery_broker::{Broker, LocalBroker, SpawnSpec};
 use orrery_ext_api::creds::CredStore;
 use orrery_ext_api::{
     BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CheckAction, CheckVerdict,
-    CredUse, FetchStream,
-    ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SpawnOutput,
-    SpawnRequest, WriteRequest,
+    CredUse, FetchStream, ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk,
+    ReadRequest, SpawnOutput, SpawnRequest, WriteRequest,
 };
 use orrery_kernel::CallRevoker;
 use orrery_policy::{CapabilityToken, Decision, PendingCall, PolicyEngine, TokenLedger, Verdict};
@@ -60,7 +59,28 @@ const WRITE_CHUNK: usize = 64 * 1024;
 /// most recent calls matter, because an ask is put while its call runs.
 #[derive(Debug, Default)]
 pub struct CallOrigins {
-    recent: parking_lot::Mutex<std::collections::VecDeque<(CallId, Subject)>>,
+    recent: parking_lot::Mutex<std::collections::VecDeque<(CallId, Origin)>>,
+}
+
+/// Who made one call: the subject, its scope, and the extension whose tool ran.
+#[derive(Clone, Debug)]
+pub struct Origin {
+    /// The caller.
+    pub subject: Subject,
+    /// The caller's scope, when the gate saw it.
+    pub scope: Option<AgentScope>,
+    /// The extension the called tool belongs to.
+    pub ext: Option<orrery_proto::ExtId>,
+}
+
+/// Whom one call is checked as (see `PolicyBroker::caller`).
+struct Caller {
+    subject: Subject,
+    scope: AgentScope,
+    /// Who the person is told is asking, when it is not the broker's own.
+    asked_by: Option<Subject>,
+    /// An `ext:<id>` deny that matched the called tool's extension.
+    denied: Option<BrokerError>,
 }
 
 impl CallOrigins {
@@ -68,22 +88,40 @@ impl CallOrigins {
 
     /// Remember who made a call.
     pub fn note(&self, call: CallId, subject: &Subject) {
+        self.note_origin(
+            call,
+            Origin {
+                subject: subject.clone(),
+                scope: None,
+                ext: None,
+            },
+        );
+    }
+
+    /// Remember who made a call, with their scope and the tool's extension.
+    pub fn note_origin(&self, call: CallId, origin: Origin) {
         let mut recent = self.recent.lock();
         if recent.len() >= Self::KEPT {
             recent.pop_front();
         }
-        recent.push_back((call, subject.clone()));
+        recent.push_back((call, origin));
     }
 
     /// Who made a call, if it is still remembered.
     #[must_use]
     pub fn of(&self, call: CallId) -> Option<Subject> {
+        self.origin(call).map(|o| o.subject)
+    }
+
+    /// The whole origin of a call, if it is still remembered.
+    #[must_use]
+    pub fn origin(&self, call: CallId) -> Option<Origin> {
         self.recent
             .lock()
             .iter()
             .rev()
             .find(|(c, _)| *c == call)
-            .map(|(_, s)| s.clone())
+            .map(|(_, o)| o.clone())
     }
 }
 
@@ -239,13 +277,26 @@ impl PolicyBroker {
                 )));
             }
         }
-        let renewed = orrery_oauth::renewed(
+        let renewed = match orrery_oauth::renewed(
             &record,
             answer.status,
             &String::from_utf8_lossy(&body),
             now_ms(),
-        )
-        .map_err(io)?;
+        ) {
+            Ok(renewed) => renewed,
+            Err(e) => {
+                // Another `orrery` may have renewed first and spent this
+                // refresh token: its answer is in the store.
+                if let Ok(now) =
+                    serde_json::from_str::<orrery_oauth::TokenRecord>(&stored(&*store, name).await?)
+                    && now.access != record.access
+                    && !orrery_oauth::due(&now, now_ms())
+                {
+                    return Ok(now.access);
+                }
+                return Err(io(e));
+            }
+        };
         store.put(name, &renewed.to_json().map_err(io)?).await?;
         Ok(renewed.access)
     }
@@ -299,29 +350,87 @@ impl PolicyBroker {
         }
     }
 
+    /// Whom `call` is checked as, for a real call and a [`check`] alike.
+    ///
+    /// [`check`]: BrokerFacade::check
+    fn caller(&self, call: &PendingCall) -> Caller {
+        let origin = self.call.and_then(|id| self.origins.origin(id));
+        // A sub-agent's tool asking for its effect is asked *as that
+        // sub-agent*, so the person reads who wants it.
+        let asked_by = origin
+            .as_ref()
+            .map(|o| o.subject.clone())
+            .filter(|who| *who != self.subject);
+        // And checked as that sub-agent, under its own rules and scope: a
+        // read-only `agent:critic` must not write through the shared broker.
+        let (subject, scope) = match &origin {
+            Some(Origin {
+                subject: who @ Subject::SubAgent(_),
+                scope,
+                ..
+            }) => (
+                who.clone(),
+                scope.clone().unwrap_or_else(|| self.scope.clone()),
+            ),
+            _ => (self.subject.clone(), self.scope.clone()),
+        };
+        // An `ext:<id>` deny narrows what that extension's tool may touch,
+        // whoever called it. Only an explicit deny: an extension's declared
+        // grants are not rules, so "no rule allows it" proves nothing here.
+        let denied = origin.and_then(|o| o.ext).and_then(|ext| {
+            let explained = self.engine.explain(call, &Subject::Ext(ext));
+            let reason = explained.reason;
+            explained
+                .rule
+                .filter(|r| r.matched && r.list == orrery_policy::RuleList::Deny)
+                .map(|rule| BrokerError::Denied {
+                    rule: rule.id,
+                    reason,
+                })
+        });
+        Caller {
+            subject,
+            scope,
+            asked_by,
+            denied,
+        }
+    }
+
+    /// A refusal no rule made that the person still cannot overrule: a network
+    /// or device path, or a call outside the caller's scope that a rule would
+    /// otherwise allow. Only the closed default is theirs to answer.
+    fn refused_without_rule(&self, call: &PendingCall, subject: &Subject) -> bool {
+        (orrery_policy::r#match::is_path_aspect(call.aspect)
+            && orrery_policy::r#match::is_network_or_device(&call.target))
+            || self
+                .engine
+                .explain(call, subject)
+                .rule
+                .is_some_and(|r| r.matched)
+    }
+
     /// Ask the engine, and keep the token it mints.
     async fn allow(&self, call: PendingCall) -> BrokerResult<CapabilityToken> {
         let call = match self.call {
             Some(id) => call.in_call(id),
             None => call,
         };
-        // A sub-agent's tool asking for its effect is asked *as that
-        // sub-agent*, so the person reads who wants it.
-        let asked_by = self
-            .call
-            .and_then(|id| self.origins.of(id))
-            .filter(|who| *who != self.subject);
+        let caller = self.caller(&call);
+        if let Some(denied) = caller.denied {
+            return Err(denied);
+        }
         let granted = match call.aspect {
             orrery_proto::Aspect::Net => self.granted.net,
             orrery_proto::Aspect::Creds => self.granted.creds,
             _ => false,
         };
         let decision = if granted {
-            self.engine.check_granted(&call, &self.subject, &self.scope)
+            self.engine
+                .check_granted(&call, &caller.subject, &caller.scope)
         } else {
-            self.engine.check(&call, &self.subject, &self.scope)
+            self.engine.check(&call, &caller.subject, &caller.scope)
         };
-        match self.engine.settle_as(decision, asked_by).await {
+        match self.engine.settle_as(decision, caller.asked_by).await {
             Decision::Allow { token, .. } => Ok(token),
             Decision::Deny { rule, reason } => Err(BrokerError::Denied { rule, reason }),
             // An `ask` that reaches here has nobody to answer it: the kernel
@@ -619,13 +728,21 @@ impl BrokerFacade for PolicyBroker {
             Some(id) => call.in_call(id),
             None => call,
         };
-        Ok(match self.engine.check(&call, &self.subject, &self.scope) {
+        let caller = self.caller(&call);
+        if let Some(BrokerError::Denied { reason, .. }) = caller.denied {
+            return Ok(CheckVerdict::Deny { reason });
+        }
+        let verdict = match self.engine.check(&call, &caller.subject, &caller.scope) {
             Decision::Allow { .. } => CheckVerdict::Allow,
-            Decision::Deny { rule, reason } if rule != orrery_policy::no_rule() => {
+            Decision::Deny { rule, reason }
+                if rule != orrery_policy::no_rule()
+                    || self.refused_without_rule(&call, &caller.subject) =>
+            {
                 CheckVerdict::Deny { reason }
             }
             _ => CheckVerdict::Ask,
-        })
+        };
+        Ok(verdict)
     }
 
     async fn spawn(&self, req: SpawnRequest) -> BrokerResult<SpawnOutput> {

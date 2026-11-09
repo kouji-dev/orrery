@@ -219,6 +219,17 @@ impl Registrations {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// Whether it holds something that guards calls: a policy, an
+    /// interceptor or an interceptor rule. Parked, the extension would take
+    /// it with it, and every call would go through unguarded.
+    #[must_use]
+    pub fn guards(&self) -> bool {
+        self.0
+            .lock()
+            .keys()
+            .any(|(kind, _)| matches!(kind.as_str(), "policy" | "interceptor" | "intercept-rule"))
+    }
 }
 
 /// Interceptors and intercept rules need `intercept` under `[requires]`

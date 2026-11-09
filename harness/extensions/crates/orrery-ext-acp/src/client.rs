@@ -272,6 +272,18 @@ impl Conn {
             self.said()
         ))
     }
+
+    /// The agent answered the prompt with an error. It may already have acted
+    /// (written a file, run a command), so the turn is not tried again: a
+    /// retry would act again, and be charged again.
+    fn prompt_failed(&self, error: &AcpError) -> ProviderError {
+        ProviderError::Refusal(format!(
+            "{} stopped the turn: {} ({})",
+            self.title,
+            error.message,
+            self.said()
+        ))
+    }
 }
 
 /// Run the SDK's connection over `transport` on a task of its own, and hand
@@ -1014,7 +1026,7 @@ pub async fn turn(
     for event in turn.close() {
         let _ = send(event).await;
     }
-    let result = ended.map_err(|error| conn.failed("session/prompt", &error))?;
+    let result = ended.map_err(|error| conn.prompt_failed(&error))?;
     let reason = result.stop_reason;
     conn.remember_models(&spec.id);
     park(&spec.id, messages, conn);

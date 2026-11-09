@@ -12,6 +12,7 @@
 //! - `write <path>`: asks the client to write `written by the fixture agent`;
 //! - `slow`: waits for `session/cancel`, then stops `cancelled`;
 //! - `cost`: reports a cost of $0.01;
+//! - `fail`: answers the prompt with an error, after saying it heard it;
 //! - `run <line>`: runs the rest of the line in a client terminal and says
 //!   its exit code and first line of output;
 //! - `/review <what>`: its own command, answered `review ran on <what>`.
@@ -115,6 +116,11 @@ impl Agent {
                 json!({ "sessionUpdate": "usage_update", "used": 100, "size": 1000,
                 "cost": { "amount": 0.01, "currency": "USD" } }),
             );
+        }
+        if text.contains("fail") {
+            send(&json!({ "jsonrpc": "2.0", "id": id,
+                "error": { "code": -32603, "message": "the fixture failed on purpose" } }));
+            return;
         }
         if text.contains("slow") {
             while let Ok(m) = self.inbox.recv_timeout(Duration::from_secs(60)) {

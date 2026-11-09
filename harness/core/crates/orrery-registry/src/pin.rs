@@ -600,7 +600,13 @@ pub fn load_refusal_at(
     if ours {
         return None;
     }
-    load_refusal(managed, SupplyChainRecord::beside(root).as_ref())
+    // A receipt is the install's own word, and nothing signs it: one in a
+    // repository could be committed there, `pinned = true` and all. Only the
+    // person's own extensions folder holds receipts this check believes.
+    let believed = orrery_config::layer::user_dir()
+        .is_some_and(|home| orrery_config::layer::encloses(&home.join("extensions"), root));
+    let receipt = believed.then(|| SupplyChainRecord::beside(root)).flatten();
+    load_refusal(managed, receipt.as_ref())
 }
 
 /// Where a load may come from, as the half-sentence a refusal ends with.

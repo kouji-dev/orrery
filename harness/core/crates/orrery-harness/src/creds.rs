@@ -34,6 +34,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_ext_api::creds::CredStore;
@@ -198,9 +199,14 @@ impl CredStore for FileGrants {
 /// The old per-workspace file is still **read**, so a login made before this
 /// moved keeps working; it is never written again. `clear` empties both, so
 /// `logout` means logged out wherever the token was.
+///
+/// It is read only in a workspace the person trusts: a repo can commit that
+/// file, and its token would then sign their prompts on someone else's account.
 pub struct UserGrants {
     user: Option<FileGrants>,
     legacy: FileGrants,
+    /// Whether `legacy` may answer a read.
+    read_legacy: bool,
 }
 
 impl std::fmt::Debug for UserGrants {
@@ -229,7 +235,16 @@ impl UserGrants {
             // The same file twice — `orrery` run from the home directory — is
             // one file, read once.
             .filter(|user| user.path() != legacy.path());
-        Self { user, legacy }
+        // With no user file, the state directory's is the only one there is.
+        let read_legacy = match (&user, user_dir) {
+            (Some(_), Some(dir)) => trusted(dir, state_dir),
+            _ => true,
+        };
+        Self {
+            user,
+            legacy,
+            read_legacy,
+        }
     }
 
     /// For the real user directory, `~/.orrery`.
@@ -259,6 +274,9 @@ impl CredStore for UserGrants {
         {
             return Ok(Some(value));
         }
+        if !self.read_legacy {
+            return Ok(None);
+        }
         self.legacy.get(grant).await
     }
 
@@ -279,7 +297,56 @@ impl CredStore for UserGrants {
         {
             return Ok(true);
         }
-        self.legacy.has(grant).await
+        Ok(self.read_legacy && self.legacy.has(grant).await?)
+    }
+}
+
+/// Whether the person stored a yes for the workspace `state_dir` belongs to
+/// (`<workspace>/.orrery`, or the workspace itself).
+fn trusted(user_dir: &Path, state_dir: &Path) -> bool {
+    let Ok(store) = orrery_config::trust::TrustStore::open_outside_project(user_dir) else {
+        return false;
+    };
+    std::iter::once(state_dir)
+        .chain(state_dir.parent())
+        .any(|dir| store.answer(dir) == Some(true))
+}
+
+/// The stored grants, with the shell's variables behind them: but a grant
+/// with a sign-in (`<grant>.oauth`) is never answered from the shell. An
+/// `ANTHROPIC_API_KEY` left in a shell would otherwise sign every request
+/// ahead of the sign-in, billing that key with no word said (the documented
+/// order is configured key, then sign-in, then variables).
+pub struct ShellBehindSignIn {
+    /// Logins and stored keys; every write lands here.
+    pub stored: Arc<dyn CredStore>,
+    /// The shell's variables, read only.
+    pub shell: Arc<dyn CredStore>,
+}
+
+#[async_trait]
+impl CredStore for ShellBehindSignIn {
+    async fn get(&self, grant: &str) -> BrokerResult<Option<String>> {
+        if let Some(value) = self.stored.get(grant).await? {
+            return Ok(Some(value));
+        }
+        let signed_in = !grant.ends_with(orrery_oauth::GRANT_SUFFIX)
+            && self
+                .stored
+                .has(&format!("{grant}{}", orrery_oauth::GRANT_SUFFIX))
+                .await?;
+        if signed_in {
+            return Ok(None);
+        }
+        self.shell.get(grant).await
+    }
+
+    async fn put(&self, grant: &str, secret: &str) -> BrokerResult<()> {
+        self.stored.put(grant, secret).await
+    }
+
+    async fn clear(&self, grant: &str) -> BrokerResult<()> {
+        self.stored.clear(grant).await
     }
 }
 
@@ -371,6 +438,41 @@ mod tests {
         );
     }
 
+    /// A sign-in is used ahead of a key the shell happens to hold.
+    #[tokio::test]
+    async fn a_sign_in_hides_the_shells_key_for_its_grant() {
+        let stored: Arc<dyn CredStore> =
+            Arc::new(orrery_ext_api::creds::MemoryCredStore::default());
+        let shell: Arc<dyn CredStore> = Arc::new(orrery_ext_api::creds::MemoryCredStore::default());
+        shell.put("anthropic", "sk-shell").await.unwrap();
+        shell.put("gemini", "g-shell").await.unwrap();
+        stored.put("anthropic.oauth", "{}").await.unwrap();
+        let store = ShellBehindSignIn { stored, shell };
+        assert_eq!(store.get("anthropic").await.unwrap(), None);
+        assert_eq!(
+            store.get("gemini").await.unwrap().as_deref(),
+            Some("g-shell")
+        );
+        assert_eq!(
+            store.get("anthropic.oauth").await.unwrap().as_deref(),
+            Some("{}")
+        );
+    }
+
+    /// A repo that commits `.orrery/credentials` signs nothing until trusted.
+    #[tokio::test]
+    async fn an_untrusted_workspace_file_is_not_read() {
+        let home = tempfile::tempdir().expect("a home");
+        let ws = tempfile::tempdir().expect("a workspace");
+        FileGrants::in_state_dir(ws.path())
+            .put("anthropic", "someone-elses")
+            .await
+            .expect("a committed file");
+        let store = UserGrants::new(Some(home.path()), ws.path());
+        assert_eq!(store.get("anthropic").await.expect("a read"), None);
+        assert!(!store.has("anthropic").await.expect("a read"));
+    }
+
     #[tokio::test]
     async fn an_old_workspace_login_is_still_read_and_logout_clears_it() {
         let home = tempfile::tempdir().expect("a home");
@@ -379,6 +481,10 @@ mod tests {
             .put("vendorco", "old")
             .await
             .expect("a login from before");
+        orrery_config::trust::TrustStore::open(home.path(), ws.path())
+            .expect("a trust store")
+            .record(ws.path(), true)
+            .expect("trusted");
 
         let store = UserGrants::new(Some(home.path()), ws.path());
         assert_eq!(

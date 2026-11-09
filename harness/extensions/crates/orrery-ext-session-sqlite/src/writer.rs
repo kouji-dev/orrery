@@ -541,9 +541,6 @@ fn record(
     Ok(u64::try_from(next).unwrap_or(0))
 }
 
-/// How long a holder may be silent before its claim is taken over.
-const STALE_MS: i64 = 30_000;
-
 /// Whether the process that claimed at `claimed_ms` still runs: a process with
 /// that pid, started before the claim. A container's store outlives its pid
 /// namespace (decision 0064), so a pid alone may name a newer process.
@@ -558,8 +555,8 @@ fn alive(pid: u32, claimed_ms: i64) -> bool {
         .is_some_and(|p| i64::try_from(p.start_time()).is_ok_and(|s| s * 1000 <= claimed_ms + 1000))
 }
 
-/// Take a session's writer row: free, ours, stale, or held by a dead process.
-/// Never taken from a live holder.
+/// Take a session's writer row: free, ours, or held by a dead process.
+/// Never taken from a live holder, even one whose heartbeat went quiet.
 fn claim(
     conn: &mut Connection,
     session: SessionId,
@@ -573,10 +570,11 @@ fn claim(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .ok();
-    if let Some((pid, kind, beat, claimed)) = held {
+    if let Some((pid, kind, _beat, claimed)) = held {
         let pid = u32::try_from(pid).unwrap_or(0);
-        let stale = now_ms() - beat > STALE_MS;
-        if pid != holder.pid && !stale && alive(pid, claimed) {
+        // A live holder keeps it whatever its heartbeat says: a laptop that
+        // slept stops beating, and two writers on one session corrupt it.
+        if pid != holder.pid && alive(pid, claimed) {
             return Err(SessionError::WriterHeld { session, pid, kind });
         }
     }

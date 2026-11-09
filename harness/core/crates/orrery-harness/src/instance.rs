@@ -144,10 +144,10 @@ impl Instance {
             if !def.vars.is_empty() {
                 env = env.with(def.grant.clone(), def.vars.iter().copied());
             }
-            Arc::new(orrery_ext_api::creds::LayeredCredStore::new(
-                grants,
-                Arc::new(env),
-            ))
+            Arc::new(crate::creds::ShellBehindSignIn {
+                stored: grants,
+                shell: Arc::new(env),
+            })
         } else {
             Arc::new(Renamed {
                 from: def.grant.clone(),

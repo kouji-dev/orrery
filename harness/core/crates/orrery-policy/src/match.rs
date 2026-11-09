@@ -24,7 +24,7 @@ use regex::Regex;
 
 use crate::call::PendingCall;
 use crate::error::PolicyError;
-use crate::rule::{Rule, Selector, SelectorKind};
+use crate::rule::{Rule, RuleList, Selector, SelectorKind};
 
 /// True where the filesystem folds case, so a rule must fold it too.
 #[must_use]
@@ -125,9 +125,31 @@ impl Compiled {
         if let Some(regex) = &self.regex {
             return regex.is_match(&call.match_text());
         }
+        if call.aspect == Aspect::Spawn {
+            if let Some(parts) = chained(&call.target) {
+                // An allow has to cover the whole line, and only `spawn(*)`
+                // does; a deny or an ask catches the line or any one part.
+                return match self.rule.list {
+                    RuleList::Allow => {
+                        matches!(self.primary, Matcher::Any)
+                            && self.specifier.is_none()
+                            && self.params.is_empty()
+                    }
+                    _ => {
+                        self.matches_target(call, &call.target)
+                            || parts.iter().any(|p| self.matches_target(call, p))
+                    }
+                };
+            }
+        }
+        self.matches_target(call, &call.target)
+    }
+
+    /// The main pattern, the specifier and the params, against one target.
+    fn matches_target(&self, call: &PendingCall, target: &str) -> bool {
         let target = match self.rule.kind {
-            SelectorKind::Path => normalise_path(&call.target, &self.root),
-            _ => fold(&call.target),
+            SelectorKind::Path => normalise_path(target, &self.root),
+            _ => fold(target),
         };
         if !self.primary.is_match(&target) {
             return false;
@@ -150,6 +172,27 @@ impl Compiled {
         }
         true
     }
+}
+
+/// The parts of a command line that does more than run one command: chained
+/// (`;`, `&`, `&&`, `|`, `||`, a newline), or with a substitution or a
+/// redirect. `None` for a plain command. Quotes are not read, so
+/// `git commit -m "a; b"` counts as chained: it is asked about, never let
+/// through.
+#[must_use]
+pub fn chained(line: &str) -> Option<Vec<&str>> {
+    const CHAIN: [char; 5] = [';', '&', '|', '\n', '\r'];
+    let parts: Vec<&str> = line
+        .split(CHAIN)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let plain = parts.len() <= 1
+        && !line.contains(CHAIN)
+        && !line.contains(['`', '>'])
+        && !line.contains("$(")
+        && !line.contains("<(");
+    (!plain).then_some(parts)
 }
 
 fn compile(
@@ -224,6 +267,11 @@ pub fn normalise_pattern(pattern: &str, root: &Path) -> String {
 /// deepest existing ancestor.
 #[must_use]
 pub fn normalise_path(target: &str, root: &Path) -> String {
+    // Never resolved: resolving reaches the network (and sends the login
+    // hash) before any rule is read. The engine refuses these anyway.
+    if is_network_or_device(target) {
+        return fold(&to_slash(&lexical(Path::new(&target.replace('\\', "/")))));
+    }
     let raw = target.replace('\\', "/");
     let joined = if is_absolute_ish(&raw) {
         PathBuf::from(&raw)
@@ -290,6 +338,28 @@ fn is_absolute_ish(raw: &str) -> bool {
             .as_bytes()
             .get(1)
             .is_some_and(|b| *b == b':' && raw.as_bytes()[0].is_ascii_alphabetic())
+}
+
+/// A Windows network or device path: `\\server\share`, `\\.\pipe\x`,
+/// `\\?\UNC\...`. None is a local file, and touching one can connect out.
+/// `\\?\C:\...` is a local long path and is not one of them. Always `false`
+/// elsewhere, where `//x` is a local path.
+#[must_use]
+pub fn is_network_or_device(target: &str) -> bool {
+    if !Os::NETWORK_PATHS {
+        return false;
+    }
+    let raw = target.replace('\\', "/");
+    let Some(rest) = raw.strip_prefix("//") else {
+        return false;
+    };
+    match rest.strip_prefix("?/") {
+        Some(verbatim) => {
+            let b = verbatim.as_bytes();
+            !(b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+        }
+        None => true,
+    }
 }
 
 /// Which aspects are about a path, and therefore normalise.

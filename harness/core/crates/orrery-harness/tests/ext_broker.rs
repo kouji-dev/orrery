@@ -477,13 +477,31 @@ async fn check_answers_from_the_rules_without_acting() {
         let facade = Arc::clone(&facade);
         async move { facade.check(action).await.expect("a check answers") }
     };
-    assert_eq!(check(CheckAction::Read("a.txt".into())).await, CheckVerdict::Allow);
-    assert_eq!(check(CheckAction::Write("docs/notes.md".into())).await, CheckVerdict::Ask);
+    assert_eq!(
+        check(CheckAction::Read("a.txt".into())).await,
+        CheckVerdict::Allow
+    );
+    assert_eq!(
+        check(CheckAction::Write("docs/notes.md".into())).await,
+        CheckVerdict::Ask
+    );
     assert!(matches!(
         check(CheckAction::Spawn("rm -rf target".to_owned())).await,
         CheckVerdict::Deny { .. }
     ));
-    assert_eq!(check(CheckAction::Spawn("make".to_owned())).await, CheckVerdict::Ask);
+    assert_eq!(
+        check(CheckAction::Spawn("make".to_owned())).await,
+        CheckVerdict::Ask
+    );
+    // A network path is refused whatever the person would say: Orrery reads
+    // and writes this machine's files only. No rule made that refusal, and it
+    // is still not a question.
+    if cfg!(windows) {
+        assert!(matches!(
+            check(CheckAction::Read(r"\\server\share\a.txt".into())).await,
+            CheckVerdict::Deny { .. }
+        ));
+    }
     // Nothing was done: no file, no process.
     assert!(!dir.path().join("docs").exists());
 }

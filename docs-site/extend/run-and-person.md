@@ -137,7 +137,7 @@ The agent has the same two calls as the core tools `ui.show` and `ui.hide`, and 
 - **An extension never draws.** The client in use draws what it sends, with that client's own elements. There is one client per screen; an extension is never a second one.
 - **A segment outlives its writer.** It stays until the extension clears it, also after the extension is parked or has crashed, when nothing updates it any more. Clear it before you stop.
 - **A placed surface is session content, not a notice.** It stays until its owner replaces or hides it, or the extension is unloaded. A placement that a `ui(<placement>)` rule denies is refused, naming the rule. An `ask` rule is refused too: a placement cannot wait for an answer, so use `allow` or `deny`.
-- **An idle extension is parked.** After 10 minutes with no call in flight, no open stream and no event subscription or watch, its process is stopped, and the next call starts it again. An extension that keeps a segment current should subscribe to the events it reflects, or set a timer: a timer wakes a parked extension.
+- **An idle extension is parked.** After 10 minutes with no call in flight, no open stream, no event subscription or watch, and no policy, interceptor or interceptor rule it registered, its process is stopped, and the next call starts it again. An extension that keeps a segment current should subscribe to the events it reflects, or set a timer: a timer wakes a parked extension.
 
 ## Keys
 

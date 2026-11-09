@@ -8,6 +8,9 @@
 
 use std::sync::Arc;
 
+/// How many pages a `*/list` follows before it gives up on the server.
+pub const MAX_PAGES: usize = 1000;
+
 use orrery_jsonrpc::{Peer, RpcError};
 
 use crate::http::HttpSession;
@@ -381,7 +384,7 @@ impl McpClient {
             .await
     }
 
-    /// A paginated `*/list`, followed to the last page.
+    /// A paginated `*/list`, followed to the last page, at most [`MAX_PAGES`].
     async fn list_all<T: serde::de::DeserializeOwned>(
         &self,
         method: &str,
@@ -389,7 +392,7 @@ impl McpClient {
     ) -> Result<Vec<T>, McpError> {
         let mut out = Vec::new();
         let mut cursor: Option<String> = None;
-        loop {
+        for _ in 0..MAX_PAGES {
             let params = match &cursor {
                 Some(c) => serde_json::json!({ "cursor": c }),
                 None => serde_json::json!({}),
@@ -409,6 +412,11 @@ impl McpClient {
                 return Ok(out);
             }
         }
+        Err(McpError::malformed(
+            &self.server,
+            method,
+            format!("more than {MAX_PAGES} pages: the server's `nextCursor` never ends"),
+        ))
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, McpError> {

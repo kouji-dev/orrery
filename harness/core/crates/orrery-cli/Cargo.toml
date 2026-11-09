@@ -62,6 +62,8 @@ orrery-provider = { workspace = true }
 orrery-proto = { workspace = true }
 orrery-session = { workspace = true }
 orrery-config = { path = "../orrery-config" }
+# Comparing an installed extension with this build, to update only an older one.
+semver = { workspace = true }
 orrery-broker = { workspace = true }
 orrery-eval = { path = "../orrery-eval" }
 orrery-mcp = { path = "../orrery-mcp" }
@@ -103,7 +105,8 @@ sysinfo = { workspace = true }
 thiserror = { workspace = true }
 # `signal`: a quit by the terminal closing or `serve` being stopped ends the
 # run `closed`, not killed (decision 0028).
-tokio = { workspace = true, features = ["signal", "net"] }
+# `io-std`: `orrery acp` speaks ACP on stdin and stdout.
+tokio = { workspace = true, features = ["signal", "net", "io-std"] }
 # `[skills.<name>]` settings are read back out of the resolved layers as TOML
 # values and deserialised into `SkillSettings`. One dependency, one direction.
 toml = { workspace = true }

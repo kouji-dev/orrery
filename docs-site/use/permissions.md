@@ -27,13 +27,16 @@ A rule names an aspect and a scope:
 |---|---|
 | `read(./src/**)` | Reading paths under `src/` in the workspace. |
 | `write(./docs/**)` | Writing paths under `docs/`. |
-| `spawn(cmd: git)` | Starting `git`. |
+| `spawn(git *)` or `spawn(cmd: git *)` | Starting `git` with any arguments. For `bash`, the line it runs. |
 | `net(domain: docs.rs)` | Network requests to `docs.rs`. |
 | `creds(*)` | Reading any credential. |
 | `tool(builtin.bash)` | Calling one tool by name. |
+| `tool(builtin.bash: rm *)` | Calling a tool whose `command` input matches. |
 | `ui(pane.right)` | Putting a surface in the right pane. Also `ui(band)`, `ui(inline)`, `ui(footer)`, `ui(pane.left)`, `ui(hidden)`, or `ui(*)` for all. |
 
 **Placements.** A `ui(...)` rule decides where an agent or an extension may put a surface. With no rule, a placement is allowed. An unknown placement name fails at start and lists the valid ones. An `ask` rule on a placement is refused when the call is made, because a placement cannot wait for an answer: use `allow` or `deny`. See [Show things: placements](../extend/placements.md).
+
+**Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), not the shell around it. A line that chains or redirects (`;`, `&`, `&&`, `|`, a newline, `>`, a backtick, `$(`) is checked part by part: a `deny` or `ask` that matches any part applies, and only `spawn(*)` can allow it.
 
 **The floor.** With no rules at all, the agent may read, write and spawn inside the workspace and call every registered tool: `tool(*)`, `read(./**)`, `write(./**)`, `spawn(*)`. A path outside the workspace root does not match `./**`, so it is refused.
 
@@ -51,6 +54,20 @@ pr      = "ask"     # tool(git.pr)
 ```
 
 Each takes `allow`, `ask` or `deny`. They mix with the lists.
+
+### One sub-agent or extension
+
+Rules under `[permissions."agent:<name>"]` or `[permissions."ext:<id>"]` narrow that caller. They apply to its tool calls and to every file, command and network request those tools make.
+
+```toml
+[permissions."agent:critic"]
+deny = ["write(**)"]          # the critic reads, never writes
+
+[permissions."ext:notes"]
+deny = ["write(./private/**)"]
+```
+
+A sub-agent's file has its own `allow` too, never wider than the agent's. For an extension's tools, only its `deny` rules narrow what they touch; what it may reach beyond that is what it was granted at install.
 
 ## Ask why
 
@@ -106,3 +123,12 @@ orrery ledger --stream load               # what loaded, degraded or was refused
 ```
 
 A run whose last tool call was denied exits with code 4.
+
+## Limits
+
+- Quotes are not read when a shell line is split: `git commit -m "a; b"` counts as chained, so a narrow `allow` such as `spawn(git *)` does not cover it and you are asked.
+- A rule matches the text of a command, not what it does: `spawn(rm *)` does not stop `/bin/rm x`, `sh -c "rm x"` or a script that deletes files. What a process can touch is enforced by the broker and the token, not by the pattern.
+- `tool(<id>: <pattern>)` reads only a tool's `command` input. A tool without one never matches a rule with a pattern after the `:`.
+- An `ext:<id>` `allow` or `ask` does not change what that extension's tools may touch; only its `deny` does. The caller's own rules still apply on top.
+- On Windows, a network or device path (`\\server\share\file`, `\\.\pipe\name`) is refused for `read` and `write` whatever the rules say, before it is looked up. Copy the file into the workspace first.
+- The record keeps a command's program and a digest of its whole line (`spawn(curl … blake3:…)`), never the line itself, which can hold a secret. `orrery permissions explain` shows the line you give it.

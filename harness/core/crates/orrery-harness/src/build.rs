@@ -516,6 +516,7 @@ impl ResolvedConfig {
             &profile,
             orrery_kernel::KernelConfig::default(),
         );
+        orrery_broker::hide_from_children(referenced_vars(&resolved.values.effective()));
         Self {
             state_dir: workspace.join(".orrery"),
             workspace,
@@ -918,7 +919,13 @@ pub(crate) async fn load_providers(
         ) else {
             continue;
         };
-        let granted = extension_grant(&engine, &manifest, &scope, source.layer);
+        let granted = extension_grant(
+            &engine,
+            &manifest,
+            &scope,
+            source.layer,
+            config.placements.granted.get(ext.as_str()),
+        );
         if let LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } = table
             .load(host.clone(), Arc::new(manifest), source.layer, granted)
             .await
@@ -1091,6 +1098,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         offer_gate: None,
         screen: crate::facades::Screen::default(),
         resident: config.placements.resident.clone(),
+        granted: config.placements.granted.clone(),
         connector: None,
         mcp_net: None,
         state_dir: config.state_dir.clone(),
@@ -1134,7 +1142,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             // extension (translation #14), so it is asked the same question a
             // third-party one is: an operator who denies `spawn` denies it to the
             // builtin tools as well, and `builtin.bash` is then never offered.
-            let granted = extension_grant(&engine, &manifest, &scope, Layer::Project);
+            let granted = extension_grant(&engine, &manifest, &scope, Layer::Project, None);
             let outcome = table
                 .load(host.clone(), manifest, Layer::Project, granted)
                 .await;
@@ -1690,6 +1698,8 @@ pub(crate) struct Tools {
     /// `[extensions.<id>] resident`, handed to every process host before it
     /// loads anything (decision 0089 §1).
     resident: std::collections::BTreeMap<String, bool>,
+    /// `[extensions.<id>] granted`: what each was granted at install.
+    granted: std::collections::BTreeMap<String, Vec<String>>,
     /// `[mcp] connector`, in place of core's.
     connector: Option<Arc<dyn orrery_mcp::McpConnector>>,
     /// How servers reached by `url` reach the network.
@@ -1898,7 +1908,13 @@ impl Tools {
             );
             return None;
         };
-        let grant = extension_grant(&self.engine, &manifest, &self.scope, source.layer);
+        let grant = extension_grant(
+            &self.engine,
+            &manifest,
+            &self.scope,
+            source.layer,
+            self.granted.get(ext.as_str()),
+        );
         Some(Prepared {
             host,
             manifest,
@@ -2227,7 +2243,17 @@ fn extension_grant(
     manifest: &ExtensionManifest,
     scope: &AgentScope,
     layer: Layer,
+    granted: Option<&Vec<String>>,
 ) -> Grant {
+    // What the person said yes to at install (item 7): nothing more, so an
+    // update that asks for more gets it only once someone is asked.
+    let asks: Vec<_> = manifest
+        .capabilities()
+        .into_iter()
+        .filter(|c| {
+            granted.is_none_or(|g| g.contains(&orrery_registry::index::render_requirement(c)))
+        })
+        .collect();
     // One of ours (decision 0069 §5): its declared `net` and `creds` are
     // granted, a deny still wins (decision 0068 §2).
     let grant_for = if orrery_config::layer::trusted_as_ours(layer, manifest.name.as_str()) {
@@ -2235,13 +2261,7 @@ fn extension_grant(
     } else {
         orrery_broker::grant_for
     };
-    grant_for(
-        engine,
-        &manifest.name,
-        &manifest.capabilities(),
-        Consent::Always,
-        scope,
-    )
+    grant_for(engine, &manifest.name, &asks, Consent::Always, scope)
 }
 
 /// Put a load in the audit's `load` stream, not only in the in-memory ledger.
@@ -2724,9 +2744,14 @@ impl orrery_tools::PolicyCheck for NarrowingGate {
         input: &serde_json::Value,
         ctx: &orrery_tools::CallCtx,
     ) -> orrery_tools::PolicyDecision {
-        if matches!(ctx.subject, Subject::SubAgent(_)) {
-            self.origins.note(ctx.call, &ctx.subject);
-        }
+        self.origins.note_origin(
+            ctx.call,
+            crate::broker::Origin {
+                subject: ctx.subject.clone(),
+                scope: Some(ctx.scope.clone()),
+                ext: Some(r#ref.ext.clone()),
+            },
+        );
         let decided =
             orrery_tools::PolicyCheck::check_settled(self.engine.as_ref(), r#ref, input, ctx).await;
         if !matches!(decided, orrery_tools::PolicyDecision::Allow) {
@@ -3061,5 +3086,33 @@ mod named_models_tests {
             )
         );
         assert_eq!(named.len(), 1, "{named:?}");
+    }
+}
+
+/// Every `VAR` a config value names as `"$VAR"`: the variables keys are read
+/// from, which a spawned command must not inherit.
+fn referenced_vars(value: &toml::Value) -> Vec<String> {
+    match value {
+        toml::Value::String(s) => orrery_config::profile::reference(s)
+            .filter(|v| !v.is_empty())
+            .map(|v| vec![v.to_owned()])
+            .unwrap_or_default(),
+        toml::Value::Array(items) => items.iter().flat_map(referenced_vars).collect(),
+        toml::Value::Table(t) => t.values().flat_map(referenced_vars).collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod referenced_vars_tests {
+    #[test]
+    fn every_dollar_reference_is_found_and_nothing_else() {
+        let v: toml::Value = toml::from_str(
+            "[providers.x]\napiKey = \"$X_KEY\"\nheaders = { Authorization = \"${AUTH}\" }\nmodel = \"m\"\n[a]\nlist = [\"$IN_LIST\", \"plain\"]\n",
+        )
+        .unwrap();
+        let mut got = super::referenced_vars(&v);
+        got.sort();
+        assert_eq!(got, ["AUTH", "IN_LIST", "X_KEY"]);
     }
 }

@@ -41,6 +41,7 @@ impl HttpTransport {
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT)
             .read_timeout(IDLE)
+            .redirect(same_origin_redirects())
             .build()
             .map_err(|e| failed(&e))?;
         Ok(Self { client })
@@ -80,13 +81,40 @@ impl HttpTransport {
     }
 }
 
+/// Follow a redirect only within the origin that was checked: a key header
+/// such as `x-api-key` is not one reqwest drops, so a hop to another host
+/// would carry it there unchecked. Another origin's `Location` comes back
+/// to the caller as the 3xx it is.
+fn same_origin_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let first = attempt.previous().first().map(reqwest::Url::origin);
+        if attempt.previous().len() >= 10 {
+            attempt.error("more than 10 redirects")
+        } else if first == Some(attempt.url().origin()) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
 fn failed(e: &reqwest::Error) -> BrokerError {
-    let url = e.url().map_or_else(String::new, ToString::to_string);
-    // `without_url` would drop the url from the message; the url is not secret
-    // (the credential is in a header, which reqwest never prints).
+    // The query can hold a `"$VAR"` a provider's setup put there, so neither
+    // the path nor the message carries it.
+    let (path, message) = match e.url() {
+        Some(url) => {
+            let mut bare = url.clone();
+            bare.set_query(None);
+            (
+                bare.to_string(),
+                e.to_string().replace(url.as_str(), bare.as_str()),
+            )
+        }
+        None => (String::new(), e.to_string()),
+    };
     BrokerError::Io {
-        path: url.into(),
-        source: std::io::Error::other(e.to_string()),
+        path: path.into(),
+        source: std::io::Error::other(message),
     }
 }
 

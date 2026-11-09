@@ -547,6 +547,8 @@ fn the_editor_picks_the_model() {
     let id = prompt(&mut editor, &session, "hello");
     let (seen, done) = editor.until(id, |_| None);
     assert!(done.get("error").is_none(), "{done}");
+    // The other model's stream stops at its output limit: said in ACP's words.
+    assert_eq!(done["result"]["stopReason"], "max_tokens", "{done}");
     assert!(
         texts(&seen, "agent_message_chunk").contains("Then it asks the provider"),
         "the next message went to the other model: {seen:#?}"

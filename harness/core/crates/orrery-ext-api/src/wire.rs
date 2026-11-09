@@ -1634,9 +1634,18 @@ impl CheckReply {
     pub fn of(verdict: &crate::broker::CheckVerdict) -> Self {
         use crate::broker::CheckVerdict as V;
         match verdict {
-            V::Allow => Self { verdict: "allow".to_owned(), reason: None },
-            V::Ask => Self { verdict: "ask".to_owned(), reason: None },
-            V::Deny { reason } => Self { verdict: "deny".to_owned(), reason: Some(reason.clone()) },
+            V::Allow => Self {
+                verdict: "allow".to_owned(),
+                reason: None,
+            },
+            V::Ask => Self {
+                verdict: "ask".to_owned(),
+                reason: None,
+            },
+            V::Deny { reason } => Self {
+                verdict: "deny".to_owned(),
+                reason: Some(reason.clone()),
+            },
         }
     }
 

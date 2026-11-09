@@ -452,9 +452,13 @@ fn effect_out(effect: &crate::app::Effect) {
     let mut out = std::io::stdout();
     let seq = match effect {
         crate::app::Effect::Copy(text) => format!("\x1b]52;c;{}\x07", base64(text.as_bytes())),
-        crate::app::Effect::Title(t) => format!("\x1b]0;{t}\x07"),
+        // Control characters are cleaned out: a BEL or an ESC inside a title
+        // would end the sequence early and run what follows as orders.
+        crate::app::Effect::Title(t) => format!("\x1b]0;{}\x07", crate::paint::clean(t)),
         crate::app::Effect::Bell => "\x07".to_owned(),
-        crate::app::Effect::Notify(body) => format!("\x1b]9;{body}\x07"),
+        crate::app::Effect::Notify(body) => {
+            format!("\x1b]9;{}\x07", crate::paint::clean(body))
+        }
     };
     let _ = out.write_all(seq.as_bytes());
     let _ = out.flush();

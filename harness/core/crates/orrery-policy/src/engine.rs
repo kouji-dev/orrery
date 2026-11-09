@@ -936,7 +936,7 @@ impl PolicyEngine {
         let rule = rules.rule(decision.rule());
         self.audit.append(AuditEvent::CapabilityDecision {
             subject: subject.clone(),
-            request: call.match_text(),
+            request: call.audit_text(),
             verdict: match decision.verdict() {
                 Verdict::Allow => orrery_audit::Verdict::Allow,
                 Verdict::Ask => orrery_audit::Verdict::Ask,
@@ -997,6 +997,19 @@ fn outcome<'r>(
     subject: &Subject,
     scope: Option<&AgentScope>,
 ) -> Outcome<'r> {
+    if crate::r#match::is_path_aspect(call.aspect)
+        && crate::r#match::is_network_or_device(&call.target)
+    {
+        return Outcome {
+            refusal: Some(format!(
+                "`{}` is a network or device path: Orrery reads and writes files on this machine only; copy the file into the workspace first",
+                call.match_text()
+            )),
+            subject: subject.clone(),
+            rule: None,
+            verdict: Verdict::Deny,
+        };
+    }
     let mut best: Option<Outcome<'r>> = None;
     for subject in subjects_for(rules, subject) {
         let next = match rules.first_match(call, &subject) {

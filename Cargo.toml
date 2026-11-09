@@ -64,6 +64,8 @@ miniz_oxide = "0.8"
 # reqwest mirrors tauri-plugin-updater's TLS setup exactly (rustls + ring, no
 # provider from reqwest itself) so no second crypto stack lands in the tree.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# The URL parser reqwest connects with, so a host check reads a URL as it does.
+url = "2.5"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The node's Ed25519 key and the client tokens it signs (platform plan 01).
 # Already in the tree under rustls: no second crypto stack.
@@ -124,7 +126,6 @@ crossterm = "0.28"
 # dev
 insta = "1"
 proptest = "1"
-tokio-test = "0.4"
 
 # --- harness crates, by path + version (both halves) ----------------------
 orrery-platform = { version = "0.3.6", path = "harness/core/crates/orrery-platform" }

@@ -78,6 +78,8 @@ First match wins:
 2. a sign-in stored in `~/.orrery/credentials` (OAuth);
 3. the variables the provider declares, such as `GEMINI_API_KEY` (only for the provider's own table, not a named setup).
 
+A variable is not read for a provider you are signed in to: `ANTHROPIC_API_KEY` left in your shell does not take over from `/providers anthropic`. Set `apiKey = "$ANTHROPIC_API_KEY"` in the table, or `auth = "api-key"`, to use the key anyway.
+
 ```bash
 orrery providers status          # exits 0 when every setup is ready, 5 when one needs a key
 orrery providers remove groq     # the table, and any stored sign-in
@@ -157,7 +159,10 @@ query = { "api-version" = "2025-01-01" }
 - **Literal values belong in your user config.** A literal `apiKey`, `headers` or `query` value is accepted only in the user layer. In a workspace file it is refused, and `config explain` masks these values.
 - **Your key waits for your answer.** The first request to a `baseUrl` on another host asks whether your key may go there. Without an answer it is refused and nothing is sent: see [Endpoints a key may go to](../work-safely/trust.md#endpoints-a-key-may-go-to).
 - **Only the key asks.** A `"$VAR"` in `headers` or `query` goes to that endpoint with no question when the setup has no key, so check the `baseUrl` of a setup you did not write.
-- **On the endpoint only.** `headers` and `query` go to the configured `baseUrl` (or, with none, the provider's own requests), and never to another URL the provider calls.
+- **On the endpoint only.** `headers` and `query` go only to the configured `baseUrl`, and never to another URL the provider calls. A setup with no `baseUrl` sends them nowhere.
+- **Redirects stay on the endpoint.** A redirect to the same scheme, host and port is followed; one to anywhere else comes back as the redirect, and your key does not go with it.
+- **Commands never see these variables.** A variable named as `"$VAR"` anywhere in config is removed from the environment of every command the agent runs, so `env` in `bash` cannot print it. A tool that needs one (`gh` with `GITHUB_TOKEN`) must get it another way.
+- **Errors leave the query out.** A failed request names the URL without its query, so a `"$VAR"` in `query` is not shown.
 - **The fine-grained tool-streaming beta is no longer sent.** Tools stream their input without it, as `eager_input_streaming` on each tool. An endpoint that needs that beta has to accept tools without it.
 - **Thinking shapes only what you asked for.** `compat."thinking.type"` never turns thinking on; with no `reasoning` or `effort`, nothing is sent.
 - `options.inference_geo` takes any value and is sent as written; `options.speed` takes only `fast`.
@@ -184,7 +189,7 @@ model = "sonnet"                  # an alias Claude Code offers: /model lists th
 # allowUsageCredits = true        # default false: see below
 ```
 
-**Usage credits.** A response marked as drawing on usage credits fails the turn and says so, before any further model call. `orrery config set providers.claude-code.allowUsageCredits true` allows it. That one response is already charged: the signal comes with it.
+**Usage credits.** A response marked as drawing on usage credits fails the turn and says so, before any further model call. `orrery config set providers.claude-code.allowUsageCredits true` allows it. That one response is already charged: the signal comes with it. Once seen, every later request in that session is refused the same way, whether or not it reuses the same `claude` process.
 
 **When it stops working**, the message says what to do:
 
@@ -208,6 +213,7 @@ model = "sonnet"                  # an alias Claude Code offers: /model lists th
 - **Memory:** about 210 MB for each live process, measured on Windows. At most three stay open; idle ones close after five minutes.
 - **Startup:** about 3 s to the first request of a fresh process. Opening `/model` starts one too, and makes no model call.
 - **Long waits.** Orrery parks an extension after 10 idle minutes, which ends its processes, so a long approval or tool run costs a replay.
+- **The prompt is written to a temp folder** (`orrery-claude-code-*`) for `claude` to read. Quitting while a process is still open leaves it there; the next start removes folders older than a day.
 - **Only the login comes across.** Your Claude Code settings, hooks, MCP servers and skills do not apply. `CLAUDE_CONFIG_DIR`, proxy and custom-certificate variables do not reach the extension, so those setups fail.
 - **`ANTHROPIC_API_KEY` in your shell is not a login.** It is removed from both the status check and the live process, so with no login of Claude Code's own the route says not logged in.
 - **Not contained by the broker.** The live process is a child of the extension, outside per-call broker checks. The extension holds no credential, but `claude` has the network. Denying `spawn` to `ext:claude-code` stops the route.

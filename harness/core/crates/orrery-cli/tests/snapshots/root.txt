@@ -5,6 +5,7 @@ Usage: orrery [OPTIONS] [COMMAND]
 Commands:
   run          Run one turn, print the final text, and exit
   serve        Start a kernel, print its endpoint, and keep running without a client
+  acp          Serve the Agent Client Protocol on stdin and stdout, for an editor (Zed, JetBrains). The editor starts it; you do not
   attach       Attach a renderer to a running kernel
   login        Sign in to Orrery Cloud with a device code, to reach your other machines through the relay (`orrery attach <machine>/<session>`)
   logout       Forget this terminal's Orrery Cloud sign-in

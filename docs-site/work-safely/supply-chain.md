@@ -26,11 +26,11 @@ An extension has no capability except through a token the policy engine issues f
 
 | Runtime | What actually contains it |
 |---|---|
-| `wasm` | A real sandbox. No file access except through the host, which the policy engine answers. |
+| `wasm` | Not runnable yet: no Orrery build can load one, and it is skipped with "no host". Planned as a real sandbox. |
 | `node` · `python` · `process` | Capabilities are withheld, not sandboxed. The extension runs as a child process with no handles, but a determined one can reach around the SDK: a native addon, a subprocess of its own. |
 | `native` | Compiled into the harness. No boundary. |
 
-If you are choosing a runtime because you do not trust the code, choose `wasm`.
+No runtime that runs today sandboxes the code. If you do not trust it, do not install it: read the code and the grants it asks for first.
 
 ## Pinned and unpinned
 
@@ -48,7 +48,7 @@ Orrery's list (`https://raw.githubusercontent.com/kouji-dev/orrery-releases/main
 
 **A pin does not cover an extension's transitive dependencies.** A signed index pins the extension's own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.
 
-The `wasm` runtime closes it, because the dependency runs inside the same sandbox. `node`, `python`, `process` and `native` do not.
+No runtime that runs today closes it: `node`, `python`, `process` and `native` all run a dependency with the extension's own reach. A `wasm` runtime would, once it can run.
 
 ## For an organisation
 
@@ -62,7 +62,7 @@ key      = "<public key, hex>"
 unpinned = "refuse"     # refuse | warn | allow
 ```
 
-- `refuse`: anything not in the index is refused at install and skipped at load, with the reason and the index in the ledger.
+- `refuse`: anything not in the index is refused at install and skipped at load, with the reason and the index in the ledger. Only an extension in `~/.orrery/extensions` can pass at load: a repository's own `.orrery/extensions` is skipped, whatever receipt it carries, since nothing signs a receipt.
 - `warn`: installs, with a loud ledger entry.
 - `allow`: the default.
 

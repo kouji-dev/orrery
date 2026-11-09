@@ -402,7 +402,7 @@ impl ToolHost for McpHost {
         &self,
         r#ref: &ToolRef,
         input: Value,
-        _ctx: &CallCtx,
+        ctx: &CallCtx,
     ) -> Result<Outcome, ToolError> {
         let Some(server) = server_of(r#ref) else {
             return Ok(Outcome::Unloaded {
@@ -429,7 +429,27 @@ impl ToolHost for McpHost {
             }
         }
 
-        match self.connector.call(server, &r#ref.name, input).await {
+        // Held to the call's wall clock: a server that never answers would
+        // otherwise hold the turn until Esc, and `run -p` forever.
+        let limit = std::time::Duration::from_millis(ctx.budget().wall_clock_ms);
+        let called = match tokio::time::timeout(
+            limit,
+            self.connector.call(server, &r#ref.name, input),
+        )
+        .await
+        {
+            Ok(called) => called,
+            Err(_) => {
+                return Ok(Outcome::Failed {
+                    code: "mcp-timeout".to_owned(),
+                    message: format!(
+                        "`{server}` did not answer within {} s; try again, or check the server",
+                        limit.as_secs()
+                    ),
+                });
+            }
+        };
+        match called {
             Ok(result) if result.is_error => Ok(Outcome::Failed {
                 code: "mcp-tool-error".to_owned(),
                 message: result.text(),
@@ -438,10 +458,9 @@ impl ToolHost for McpHost {
                 surface: None,
                 value: Some(result.raw),
             }),
-            Err(McpError::Rpc {
-                source: orrery_jsonrpc::RpcError::Closed,
-                ..
-            }) => {
+            Err(McpError::Rpc { source, .. })
+                if matches!(*source, orrery_jsonrpc::RpcError::Closed) =>
+            {
                 self.connector
                     .degraded(server, "the connection closed mid-call");
                 Ok(Outcome::Unloaded {

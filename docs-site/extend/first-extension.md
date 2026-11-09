@@ -159,8 +159,6 @@ A `contextBuilder` may answer the top of the prompt, and a `compactor` the top a
 
 Only the `runtime` line and the binding change:
 
-- **Rust, sandboxed:** `runtime = "wasm"` with the `orrery-guest` crate.
-- **Any language with WebAssembly:** `runtime = "wasm"` with `wit-bindgen` and the published `.wit`.
 - **Any program:** `runtime = "process"` and a `[process]` table naming the command.
 - **Rust, as a process:** `runtime = "process"` with the `orrery-ext-sdk` crate and `fn main() { orrery_ext_sdk::serve(MyExtension::default()) }`. The same calls under Rust names: `ctx.agents_handle()` for spawn, join and the rest, `ctx.ask_person(question, choices)`, and `orrery_ext_sdk::config()` / `config_get(key)` for the configuration.
 

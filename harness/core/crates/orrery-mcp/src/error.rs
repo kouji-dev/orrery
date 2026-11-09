@@ -17,9 +17,9 @@ pub enum McpError {
     Rpc {
         /// Which server.
         server: String,
-        /// What it said.
+        /// What it said. Boxed: its JSON `data` makes it the largest error here.
         #[source]
-        source: RpcError,
+        source: Box<RpcError>,
     },
     /// The server speaks a protocol revision this client does not.
     ///
@@ -100,7 +100,7 @@ impl McpError {
     pub fn rpc(server: impl Into<String>, source: RpcError) -> Self {
         McpError::Rpc {
             server: server.into(),
-            source,
+            source: Box::new(source),
         }
     }
 

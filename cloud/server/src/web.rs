@@ -618,19 +618,21 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     }
 
     let mut req = req;
+    let mut limit = None;
     if api {
         let limits = state.limiter.limits();
         if let Some(resp) = rate_limit(&state, &limits, &req, &path) {
             return resp;
         }
         let (max, knob) = body_limit(&limits, req.method(), &path);
-        req = match limit_body(req, max, knob).await {
+        req = match limit_body(req, max, knob) {
             Ok(req) => req,
             Err(resp) => {
                 state.metrics.refused("too_large", knob);
                 return resp;
             }
         };
+        limit = Some((max, knob));
     }
 
     let session = cookie_value(req.headers(), SESSION_COOKIE).filter(|s| !s.is_empty());
@@ -674,6 +676,19 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     }
 
     let mut resp = next.run(req).await;
+    // A chunked body that went over its cap while the handler read it: the
+    // same refusal as a declared one, not the framework's plain text.
+    if let Some((max, knob)) = limit
+        && resp.status() == StatusCode::PAYLOAD_TOO_LARGE
+        && !resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("application/json"))
+    {
+        state.metrics.refused("too_large", knob);
+        resp = too_large(max, knob);
+    }
 
     // Keep the CSRF cookie in step with the session cookie.
     match session_set(&resp) {
@@ -819,9 +834,11 @@ fn too_large(max: usize, knob: &str) -> Response {
     .into_response()
 }
 
-/// Refuse a body over `max` before any handler reads it: by `Content-Length`
-/// when it is sent, else by reading at most `max` bytes (a chunked body).
-async fn limit_body(req: Request, max: usize, knob: &str) -> Result<Request, Response> {
+/// Refuse a body over `max`: by `Content-Length` before any handler runs,
+/// else (a chunked body) as the handler reads it. Nothing is buffered here,
+/// so a caller who has not signed in cannot make the server hold `max` bytes.
+#[allow(clippy::result_large_err)] // the refusal is the response itself, sent at once
+fn limit_body(req: Request, max: usize, knob: &str) -> Result<Request, Response> {
     let declared = req
         .headers()
         .get(header::CONTENT_LENGTH)
@@ -834,27 +851,11 @@ async fn limit_body(req: Request, max: usize, knob: &str) -> Result<Request, Res
         // Hyper holds a body to its Content-Length: no more can arrive.
         return Ok(req);
     }
-    let (parts, mut body) = req.into_parts();
-    let mut buf = Vec::new();
-    while let Some(frame) =
-        std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await
-    {
-        let Ok(frame) = frame else {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "bad_request",
-                "the request body could not be read",
-            )
-            .into_response());
-        };
-        if let Ok(data) = frame.into_data() {
-            if buf.len() + data.len() > max {
-                return Err(too_large(max, knob));
-            }
-            buf.extend_from_slice(&data);
-        }
-    }
-    Ok(Request::from_parts(parts, Body::from(buf)))
+    let (parts, body) = req.into_parts();
+    Ok(Request::from_parts(
+        parts,
+        Body::new(http_body_util::Limited::new(body, max)),
+    ))
 }
 
 fn append_cookie(resp: &mut Response, cookie: &str) {

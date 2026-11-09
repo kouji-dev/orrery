@@ -749,6 +749,12 @@ fn too_long(message: &str) -> Option<ProviderError> {
     {
         return None;
     }
+    // "max_tokens: 64000 > 8192, which is the maximum allowed number of output
+    // tokens": the output ceiling asked for is over the model's, which
+    // compacting the context does not fix.
+    if lower.contains("output tokens") {
+        return None;
+    }
     let numbers: Vec<u64> = message
         .split(|c: char| !c.is_ascii_digit())
         .filter(|s| !s.is_empty())

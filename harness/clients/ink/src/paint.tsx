@@ -322,6 +322,17 @@ function sgr(l: Look): string {
 }
 
 /** Rows painted as ANSI text: for what is printed to the normal screen (the exit summary). */
+/**
+ * `text` as a cell may show it, as the ratatui client's `paint::clean`: a
+ * control character would reach the terminal as an order (an escape can move
+ * the cursor, set the clipboard, redraw the consent prompt), so it shows as
+ * `�`; a tab is a space.
+ */
+export function clean(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\t/g, " ").replace(/[\u0000-\u001f\u007f-\u009f]/g, "�");
+}
+
 export function paint(rows: Line[], kind: ThemeKind): string {
   return rows
     .map((l) =>
@@ -329,7 +340,7 @@ export function paint(rows: Line[], kind: ThemeKind): string {
         .map((s) => {
           if (s.k !== "t" || s.text === "") return s.k === "blank" ? " ".repeat(s.w) : s.k === "px" ? "  " : s.k === "spin" ? "✻" : "";
           const on = sgr(styleOf(kind, s.cls));
-          return on === "" ? s.text : `${on}${s.text}\x1b[0m`;
+          return on === "" ? clean(s.text) : `${on}${clean(s.text)}\x1b[0m`;
         })
         .join("")
         .replace(/\s+$/, ""),
@@ -406,7 +417,7 @@ export function Row({ line, w, kind, now, anims }: { line: Line; w: number; kind
         if (s.cls.startsWith(PIXEL)) {
           const m = parseMarker(s.cls)!;
           kids.push(...cells(markCells(anims, k, m.anim, m.state, now, m.row, Array.from(s.text).length, m.rows), i));
-        } else if (s.text !== "") kids.push(<Text key={i} {...styleOf(k, s.cls, now)}>{s.text}</Text>);
+        } else if (s.text !== "") kids.push(<Text key={i} {...styleOf(k, s.cls, now)}>{clean(s.text)}</Text>);
         break;
       case "spin": {
         const f = SPIN[(Math.floor(now / 140) + spinAt) % SPIN.length]!;

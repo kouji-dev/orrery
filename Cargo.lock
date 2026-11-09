@@ -4243,7 +4243,6 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -4311,13 +4310,11 @@ dependencies = [
  "orrery-proto",
  "orrery-tools",
  "parking_lot",
- "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -4375,6 +4372,7 @@ dependencies = [
  "orrery-transport",
  "reqwest 0.13.4",
  "ring",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4436,7 +4434,6 @@ dependencies = [
  "orrery-client-host",
  "orrery-ported",
  "orrery-proto",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -4464,7 +4461,6 @@ dependencies = [
  "schemars 0.8.22",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
  "tokio",
 ]
 
@@ -4483,6 +4479,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hkdf",
  "hmac 0.12.1",
+ "http-body-util",
  "lettre",
  "orrery-relay",
  "p256",
@@ -4511,6 +4508,7 @@ name = "orrery-config"
 version = "0.3.6"
 dependencies = [
  "dunce",
+ "fd-lock",
  "indexmap 2.14.0",
  "orrery-platform",
  "orrery-policy",
@@ -4530,7 +4528,6 @@ dependencies = [
  "async-trait",
  "futures-core",
  "futures-util",
- "orrery-audit",
  "orrery-ext-api",
  "orrery-grader",
  "orrery-memory",
@@ -4618,6 +4615,7 @@ dependencies = [
  "tokio-util",
  "toml 0.8.2",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -4651,7 +4649,6 @@ dependencies = [
  "orrery-session",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "tokio-util",
 ]
@@ -4689,7 +4686,6 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
  "tokio",
  "tokio-util",
  "uuid",
@@ -4813,7 +4809,6 @@ dependencies = [
  "orrery-proto",
  "orrery-provider",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -4894,11 +4889,9 @@ dependencies = [
  "orrery-ext-sdk",
  "orrery-platform",
  "orrery-proto",
- "serde",
  "serde_json",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -5003,6 +4996,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
+ "toml 0.8.2",
  "tracing",
  "workspace-census",
 ]
@@ -5064,17 +5058,13 @@ name = "orrery-host-wasm"
 version = "0.0.0"
 dependencies = [
  "async-trait",
- "orrery-audit",
  "orrery-broker",
- "orrery-policy",
  "orrery-proto",
  "orrery-tools",
  "orrery-wit",
  "serde_json",
- "tempfile",
  "thiserror 2.0.18",
  "tokio",
- "tokio-util",
  "tracing",
  "wasmtime",
  "wasmtime-wasi",
@@ -5147,17 +5137,14 @@ name = "orrery-memory"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "orrery-audit",
  "orrery-kernel",
  "orrery-policy",
  "orrery-proto",
  "orrery-session",
  "parking_lot",
  "serde",
- "serde_json",
  "thiserror 2.0.18",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -5213,7 +5200,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml 0.8.2",
- "tracing",
 ]
 
 [[package]]
@@ -5222,7 +5208,6 @@ version = "0.3.6"
 dependencies = [
  "interprocess",
  "libc",
- "tempfile",
  "tokio",
  "windows-sys 0.59.0",
 ]
@@ -5293,7 +5278,6 @@ version = "0.3.6"
 dependencies = [
  "async-trait",
  "futures-core",
- "futures-util",
  "orrery-proto",
  "proptest",
  "serde",
@@ -5321,7 +5305,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "toml 0.8.2",
- "tracing",
 ]
 
 [[package]]
@@ -5446,7 +5429,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
- "toml 0.8.2",
  "tracing",
  "uuid",
 ]

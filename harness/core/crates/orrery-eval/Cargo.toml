@@ -16,7 +16,6 @@ orrery-provider = { workspace = true }
 orrery-session = { workspace = true }
 orrery-memory = { workspace = true }
 orrery-grader = { workspace = true }
-orrery-audit = { workspace = true }
 orrery-policy = { workspace = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }

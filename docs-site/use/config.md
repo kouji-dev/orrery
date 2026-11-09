@@ -80,3 +80,4 @@ See [Config keys](../reference/config-keys.md).
 
 - **The workspace is the project root:** `--workspace <path>`, or the first folder holding `.git` walking up from where you started, stopping before your home folder, or the folder you started in. A `.orrery/config.toml` between the root and the working folder is a project layer. See [Project instructions](instructions.md#the-project-root).
 - **`AGENTS.md` is not configuration.** It is what the model reads: [Project instructions](instructions.md).
+- **A save keeps the file as you set it up.** A command that writes `config.toml` replaces it whole, keeps its permissions (a `chmod 600` file stays `600`), and writes through a symlink to the file it points at. Comments and order are kept; a second `orrery` saving at the same moment can still overwrite the first's change.

@@ -360,7 +360,6 @@ async fn pump(
     let mut buffer: Vec<u8> = Vec::new();
     let mut failed: Vec<u8> = Vec::new();
     let mut mapper = Mapper::default();
-    let mut done = false;
     loop {
         let next = tokio::select! {
             e = events.next() => e,
@@ -404,7 +403,6 @@ async fn pump(
             match mapper.line(&value) {
                 Ok(events) => {
                     for event in events {
-                        done |= matches!(event, ModelEvent::Done { .. });
                         if tx.send(Ok(event)).await.is_err() {
                             return;
                         }
@@ -429,16 +427,9 @@ async fn pump(
             orrery_openai_wire::classify(status, None, &message)
         };
         let _ = tx.send(Err(error)).await;
-        return;
     }
-    // A stream that ended without `done` still ended.
-    if !done {
-        let _ = tx
-            .send(Ok(ModelEvent::Done {
-                stop: StopReason::EndTurn,
-            }))
-            .await;
-    }
+    // A stream that ended without `done` was cut: no `Done` is made up for
+    // it, so the kernel retries rather than keep half an answer as finished.
 }
 
 impl Provider for OllamaProvider {

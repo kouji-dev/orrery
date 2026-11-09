@@ -333,6 +333,9 @@ pub struct PassResult {
     pub attempts: u32,
     /// What the provider cleared itself: results, tokens.
     pub cleared: Option<(u64, u64)>,
+    /// Calls in `calls` whose arguments did not parse, and why. Each gets a
+    /// failed result instead of running, so the model sends it again.
+    pub broken: Vec<(CallId, String)>,
 }
 
 impl PassResult {
@@ -1111,6 +1114,7 @@ impl Kernel {
             tool_calls: 0,
             tail: None,
             input_seq,
+            overflowed: false,
         };
 
         let outcome = self
@@ -1351,6 +1355,8 @@ impl Kernel {
             let result = match self.stream_pass(request, pass, budget, &pass_cancel).await {
                 Ok(result) => result,
                 Err(PassFailure::Cancelled { partial }) => {
+                    // Billed: stopping the stream does not refund what it used.
+                    self.charge(budget, &partial.usage);
                     // The partial text is still worth keeping: it is what the
                     // person saw on their screen.
                     self.append_partial(lease, &partial).await?;
@@ -1362,10 +1368,27 @@ impl Kernel {
                 }
                 Err(PassFailure::Budget { kind, partial }) => {
                     self.append_partial(lease, &partial).await?;
-                    budget.charge(&partial.usage);
+                    self.charge(budget, &partial.usage);
                     return Ok(self.stopped(state.turn, kind, budget));
                 }
-                Err(PassFailure::Provider { error, attempts }) => {
+                // The counter guessed short. The model's own count recalibrates
+                // the window, and the next build compacts to fit, once a turn.
+                Err(PassFailure::Provider {
+                    error: ProviderError::ContextTooLong { tokens, .. },
+                    usage,
+                    ..
+                }) if !state.overflowed => {
+                    self.charge(budget, &usage);
+                    state.overflowed = true;
+                    self.overflowed(lease.branch(), tokens);
+                    continue;
+                }
+                Err(PassFailure::Provider {
+                    error,
+                    attempts,
+                    usage,
+                }) => {
+                    self.charge(budget, &usage);
                     self.audit.append(AuditEvent::Content {
                         action: "provider.failed".to_owned(),
                         content: orrery_audit::ContentRef::new(
@@ -1453,6 +1476,14 @@ impl Kernel {
                 continue;
             }
             if result.calls.is_empty() {
+                if let Some((code, message)) = cut_short(result.stop) {
+                    return Ok(TurnOutcome::Failed {
+                        turn: state.turn,
+                        code: code.to_owned(),
+                        message: message.to_owned(),
+                        usage: *budget.spent(),
+                    });
+                }
                 return Ok(TurnOutcome::Completed {
                     turn: state.turn,
                     usage: *budget.spent(),
@@ -1460,8 +1491,23 @@ impl Kernel {
                 });
             }
 
-            for call in &result.calls {
+            for (at, call) in result.calls.iter().enumerate() {
                 state.tool_calls = state.tool_calls.saturating_add(1);
+                if let Some((_, why)) = result.broken.iter().find(|(c, _)| *c == call.call) {
+                    self.append_result(
+                        lease,
+                        call.call,
+                        unresolved(&call.name),
+                        Outcome::Failed {
+                            code: "bad-arguments".to_owned(),
+                            message: format!(
+                                "this call's arguments were not valid JSON ({why}), so it did not run; send the whole call again"
+                            ),
+                        },
+                    )
+                    .await?;
+                    continue;
+                }
                 if let Some(stop) = self
                     .run_one_call(
                         lease,
@@ -1475,6 +1521,21 @@ impl Kernel {
                     )
                     .await?
                 {
+                    // Every call the model asked for gets a result, or the
+                    // provider refuses each later request in this session.
+                    let reason = match &stop {
+                        TurnOutcome::Cancelled { reason, .. } => *reason,
+                        _ => CancelReason::Budget,
+                    };
+                    for left in &result.calls[at + 1..] {
+                        self.append_result(
+                            lease,
+                            left.call,
+                            unresolved(&left.name),
+                            Outcome::Cancelled { reason },
+                        )
+                        .await?;
+                    }
                     return Ok(stop);
                 }
             }
@@ -2176,6 +2237,20 @@ impl Kernel {
             .saturating_sub(context.server_cleared_tokens)
     }
 
+    /// The provider refused a request of `tokens`: the counter's last guess
+    /// was that far short, so the window is measured with that ratio now.
+    fn overflowed(&self, branch: BranchId, tokens: u64) {
+        let mut contexts = self.contexts.lock();
+        let context = contexts.entry(branch).or_default();
+        if context.last_estimate > 0 && tokens > 0 {
+            let ratio = tokens as f64 / context.last_estimate as f64;
+            // A little over, so the compacted request lands under the limit.
+            context.token_ratio = (ratio * 1.1).max(context.token_ratio).clamp(1.0, 8.0);
+        } else {
+            context.token_ratio = (context.token_ratio * 1.5).clamp(1.0, 8.0);
+        }
+    }
+
     /// The model counted the prompt, after what the server cleared from it:
     /// remember how far the counter was off.
     fn calibrate(&self, branch: BranchId, usage: &orrery_proto::Usage, cleared: Option<u64>) {
@@ -2307,6 +2382,9 @@ impl Kernel {
             .upto
             .and_then(|id| rows.iter().find(|r| r.id == id))
             .map_or(limit, |r| r.seq.min(limit));
+        // Never between a call and its result: a result left after the
+        // summary answers a call nobody can see, and the provider refuses.
+        let upto = past_results(&rows, upto);
         if upto.0 == 0 {
             return Ok(CompactAnswer::Nothing);
         }
@@ -2723,10 +2801,10 @@ impl Kernel {
             .await
         {
             Ok(result) => result,
-            Err(PassFailure::Cancelled { .. }) => {
+            Err(PassFailure::Cancelled { partial }) => {
                 return Err((
                     "stopped before the brief was written".to_owned(),
-                    Usage::default(),
+                    partial.usage,
                 ));
             }
             Err(PassFailure::Budget { kind, partial }) => {
@@ -2735,7 +2813,11 @@ impl Kernel {
                     partial.usage,
                 ));
             }
-            Err(PassFailure::Provider { error, attempts }) => {
+            Err(PassFailure::Provider {
+                error,
+                attempts,
+                usage,
+            }) => {
                 let why = format!("{error} (after {attempts} attempt(s))");
                 self.audit.append(AuditEvent::Brief {
                     agent: for_agent.to_owned(),
@@ -2747,7 +2829,7 @@ impl Kernel {
                     thinking_tokens: 0,
                     thinking_chars: 0,
                 });
-                return Err((why, Usage::default()));
+                return Err((why, usage));
             }
         };
         let micro_usd = result
@@ -2807,11 +2889,16 @@ impl Kernel {
         cancel: &TurnCancel,
     ) -> Result<PassResult, PassFailure> {
         let mut attempts = 0u32;
+        // What the attempts that failed cost: a stream can report usage and
+        // then break, and that is charged as much as the one that worked.
+        let mut spent = Usage::default();
         loop {
             attempts += 1;
             if cancel.is_cancelled() {
+                let mut partial = empty_pass(pass, attempts);
+                partial.usage = spent;
                 return Err(PassFailure::Cancelled {
-                    partial: Box::new(empty_pass(pass, attempts)),
+                    partial: Box::new(partial),
                 });
             }
             match self
@@ -2820,11 +2907,19 @@ impl Kernel {
             {
                 Ok(mut result) => {
                     result.attempts = attempts;
+                    result.usage += spent;
                     return Ok(result);
                 }
-                Err(cancelled @ PassFailure::Cancelled { .. }) => return Err(cancelled),
-                Err(stopped @ PassFailure::Budget { .. }) => return Err(stopped),
-                Err(PassFailure::Provider { error, .. }) => {
+                Err(PassFailure::Cancelled { mut partial }) => {
+                    partial.usage += spent;
+                    return Err(PassFailure::Cancelled { partial });
+                }
+                Err(PassFailure::Budget { kind, mut partial }) => {
+                    partial.usage += spent;
+                    return Err(PassFailure::Budget { kind, partial });
+                }
+                Err(PassFailure::Provider { error, usage, .. }) => {
+                    spent += usage;
                     let retryable = error.is_retryable() && self.config.retry.may_retry(attempts);
                     self.audit.append(AuditEvent::Content {
                         action: "provider.attempt".to_owned(),
@@ -2838,7 +2933,11 @@ impl Kernel {
                         ),
                     });
                     if !retryable {
-                        return Err(PassFailure::Provider { error, attempts });
+                        return Err(PassFailure::Provider {
+                            error,
+                            attempts,
+                            usage: spent,
+                        });
                     }
                     // The wait is charged to the turn's wall clock: it is
                     // measured from one `Instant` and sleeping does not stop it.
@@ -2846,18 +2945,28 @@ impl Kernel {
                     // A wait past the longest one worth sitting out (a quota
                     // that resets in an hour) stops now and says when.
                     if self.config.retry.too_long(wait) {
-                        return Err(PassFailure::Provider { error, attempts });
+                        return Err(PassFailure::Provider {
+                            error,
+                            attempts,
+                            usage: spent,
+                        });
                     }
                     if let Some(left) = budget.remaining_ms() {
                         if wait.as_millis() as u64 >= left {
-                            return Err(PassFailure::Provider { error, attempts });
+                            return Err(PassFailure::Provider {
+                                error,
+                                attempts,
+                                usage: spent,
+                            });
                         }
                     }
                     tokio::select! {
                         () = tokio::time::sleep(wait) => {}
                         () = cancel.token().cancelled() => {
+                            let mut partial = empty_pass(pass, attempts);
+                            partial.usage = spent;
                             return Err(PassFailure::Cancelled {
-                                partial: Box::new(empty_pass(pass, attempts)),
+                                partial: Box::new(partial),
                             });
                         }
                     }
@@ -2890,6 +2999,7 @@ impl Kernel {
             stop: None,
             attempts: attempt,
             cleared: None,
+            broken: Vec::new(),
         };
         // The wall clock bounds the pass, not only the gap between passes.
         let deadline = budget
@@ -2944,19 +3054,46 @@ impl Kernel {
                 }
                 item = stream.next() => item,
             };
-            let Some(item) = next else { break };
+            let Some(item) = next else {
+                // A stream that closes without saying why it stopped was cut:
+                // half an answer is not a finished one, so it is retried.
+                return Err(PassFailure::Provider {
+                    error: orrery_provider::ProviderError::Connection(
+                        "the stream ended before the model said it had finished".to_owned(),
+                    ),
+                    attempts: attempt,
+                    usage: result.usage,
+                });
+            };
             let event = match item {
                 Ok(event) => event,
                 Err(error) => {
                     return Err(PassFailure::Provider {
                         error,
                         attempts: attempt,
+                        usage: result.usage,
                     });
                 }
             };
             if let Some(completed) = accumulator.feed(&event) {
                 match completed {
                     Ok(call) => result.calls.push(call),
+                    // Kept as a call, answered with a failure: dropped, a
+                    // `write` cut by the output limit never happens and the
+                    // turn reads as done.
+                    Err(orrery_provider::AccumulateError::MalformedJson {
+                        call,
+                        name,
+                        message,
+                        ..
+                    }) => {
+                        result.broken.push((call, message));
+                        result.calls.push(CompletedToolCall {
+                            call,
+                            name,
+                            input: serde_json::json!({}),
+                        });
+                    }
                     Err(e) => {
                         // A model that emitted invalid JSON is a model that can
                         // be told so on the next pass; it is not a broken
@@ -2986,9 +3123,8 @@ impl Kernel {
                 ModelEvent::Usage { usage } => {
                     result.usage += usage;
                     over = over.or_else(|| {
-                        self.over_budget(budget, &result.usage).map(|kind| {
-                            (kind, tokio::time::Instant::now() + OVER_BUDGET_GRACE)
-                        })
+                        self.over_budget(budget, &result.usage)
+                            .map(|kind| (kind, tokio::time::Instant::now() + OVER_BUDGET_GRACE))
                     });
                 }
                 ModelEvent::Cleared { tool_uses, tokens } => {
@@ -3068,13 +3204,33 @@ impl Kernel {
         Ok(())
     }
 
+    /// Charge what a pass that did not finish spent, priced as one that did.
+    fn charge(&self, budget: &mut TurnBudget, usage: &Usage) {
+        if *usage == Usage::default() {
+            return;
+        }
+        let micro_usd = usage
+            .micro_usd
+            .or_else(|| self.prices.read().micro_usd(&self.model(), usage));
+        budget.charge(&Usage {
+            micro_usd,
+            ..*usage
+        });
+    }
+
     /// Keep whatever the model managed to say before it was stopped.
     async fn append_partial(
         &self,
         lease: &BranchLease,
         partial: &PassResult,
     ) -> Result<(), KernelError> {
-        let content = partial.content();
+        // Calls stay out: a call saved without its result makes every later
+        // request one the provider refuses.
+        let content: Vec<ContentBlock> = partial
+            .content()
+            .into_iter()
+            .filter(|block| !matches!(block, ContentBlock::ToolUse { .. }))
+            .collect();
         if content.is_empty() {
             return Ok(());
         }
@@ -3218,7 +3374,8 @@ impl Kernel {
     }
 
     /// Whether the turn's spend so far and this pass's reach a ceiling:
-    /// tokens, or money once the pass is priced.
+    /// tokens, or money once the pass is priced; the turn's own, or one it
+    /// shares with the agents above it.
     fn over_budget(&self, budget: &TurnBudget, pass: &Usage) -> Option<BudgetKind> {
         let (limit, spent) = (budget.limit(), budget.spent());
         if limit.max_tokens > 0 && spent.total_tokens() + pass.total_tokens() >= limit.max_tokens {
@@ -3226,12 +3383,17 @@ impl Kernel {
         }
         let priced = pass
             .micro_usd
-            .or_else(|| self.prices.read().micro_usd(&self.model(), pass))?;
-        match limit.max_micro_usd {
-            Some(cap) if cap > 0 && spent.micro_usd.unwrap_or(0) + priced >= cap => {
+            .or_else(|| self.prices.read().micro_usd(&self.model(), pass));
+        match (limit.max_micro_usd, priced) {
+            (Some(cap), Some(priced))
+                if cap > 0 && spent.micro_usd.unwrap_or(0) + priced >= cap =>
+            {
                 Some(BudgetKind::Usd)
             }
-            _ => None,
+            _ => budget.shared_reached(&Usage {
+                micro_usd: priced,
+                ..*pass
+            }),
         }
     }
 
@@ -3525,6 +3687,18 @@ impl Kernel {
     async fn capped(&self, session: SessionId, call: CallId, outcome: Outcome) -> Outcome {
         let cap = self.output_cap();
         let tokens = outcome.model_len().div_ceil(4);
+        // A failure is capped too: an `isError` result of 64 MB would be
+        // re-sent on every pass for the rest of the session.
+        if let Outcome::Failed { code, message } = &outcome
+            && tokens > cap
+        {
+            let keep = usize::try_from(cap.saturating_mul(4)).unwrap_or(usize::MAX);
+            let cut: String = message.chars().take(keep).collect();
+            return Outcome::Failed {
+                code: code.clone(),
+                message: format!("{cut}… [cut: the failure ran to about {tokens} tokens]"),
+            };
+        }
         if tokens <= cap
             || !matches!(outcome, Outcome::Ok { .. } | Outcome::Truncated { .. })
             || crate::output::holds_image(&outcome)
@@ -3950,15 +4124,16 @@ struct TurnState {
     tail: Option<Vec<Message>>,
     /// Where this turn's input is.
     input_seq: Seq,
+    /// The provider already said once this turn that the request was too
+    /// long, and the window was recalibrated for it.
+    overflowed: bool,
 }
 
 /// Why a pass did not produce a result.
 enum PassFailure {
     /// Stopped. Carries whatever the model managed to say first, because that
     /// is what the person was already looking at when they stopped it.
-    Cancelled {
-        partial: Box<PassResult>,
-    },
+    Cancelled { partial: Box<PassResult> },
     /// A ceiling was reached while the pass streamed (invariant 6): the wall
     /// clock, or the spend it reported. One pass can be a whole turn (an ACP
     /// agent, decision 0126 §8), so the check cannot wait for the next pass.
@@ -3969,6 +4144,8 @@ enum PassFailure {
     Provider {
         error: ProviderError,
         attempts: u32,
+        /// What every attempt cost before it failed: billed all the same.
+        usage: Usage,
     },
 }
 
@@ -3988,6 +4165,23 @@ fn empty_pass(pass: PassId, attempts: u32) -> PassResult {
         stop: None,
         attempts,
         cleared: None,
+        broken: Vec::new(),
+    }
+}
+
+/// A turn that ended without finishing its answer: the model hit its output
+/// limit, or declined. Said, never passed off as done.
+fn cut_short(stop: Option<StopReason>) -> Option<(&'static str, &'static str)> {
+    match stop {
+        Some(StopReason::MaxTokens) => Some((
+            "max-tokens",
+            "the answer was cut off at the model's output limit; ask it to continue, or for a shorter answer",
+        )),
+        Some(StopReason::Refusal) => Some((
+            "refusal",
+            "the model declined to answer; rephrase the request, or try another model",
+        )),
+        _ => None,
     }
 }
 
@@ -4045,6 +4239,28 @@ fn schema_tokens(
 }
 
 /// Whether anything up to `upto` is not already in a summary.
+/// `upto`, moved forward past every tool result whose call is at or before it.
+fn past_results(rows: &[orrery_session::TurnRow], upto: Seq) -> Seq {
+    let calls: std::collections::HashSet<CallId> = rows
+        .iter()
+        .filter(|r| r.seq <= upto)
+        .filter_map(|r| match &r.kind {
+            TurnKind::Assistant { content, .. } => Some(content.iter().filter_map(|b| match b {
+                ContentBlock::ToolUse { call, .. } => Some(*call),
+                _ => None,
+            })),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    rows.iter()
+        .filter(|r| r.seq > upto)
+        .filter(|r| matches!(&r.kind, TurnKind::ToolResult { call, .. } if calls.contains(call)))
+        .map(|r| r.seq)
+        .max()
+        .map_or(upto, |last| last.max(upto))
+}
+
 fn has_turns(rows: &[orrery_session::TurnRow], upto: Seq) -> bool {
     let mark = rows
         .iter()
@@ -4139,14 +4355,16 @@ fn row_of_each<'r>(
     rows: &'r [orrery_session::TurnRow],
     seen: &orrery_session::Materialised,
 ) -> Vec<Option<&'r orrery_session::TurnRow>> {
-    let tail: Vec<&orrery_session::TurnRow> = rows
-        .iter()
-        .filter(|r| {
-            seen.watermark.is_none_or(|w| r.seq > w)
-                && !matches!(r.kind, TurnKind::Summary { .. })
-                && !seen.elided.contains(&r.id)
-        })
-        .collect();
+    // In the order `materialise` put them, a late tool result beside its call.
+    let tail: Vec<&orrery_session::TurnRow> = orrery_session::in_pairs(
+        rows.iter()
+            .filter(|r| {
+                seen.watermark.is_none_or(|w| r.seq > w)
+                    && !matches!(r.kind, TurnKind::Summary { .. })
+                    && !seen.elided.contains(&r.id)
+            })
+            .collect(),
+    );
     let n = tail.len().min(seen.messages.len());
     let mut out = vec![None; seen.messages.len() - n];
     out.extend(tail[tail.len() - n..].iter().map(|r| Some(*r)));
@@ -4176,5 +4394,70 @@ mod tool_budget_tests {
     fn a_tool_call_waits_five_minutes_by_default() {
         assert_eq!(DEFAULT_TOOL_TIMEOUT_MS, 300_000);
         assert_eq!(KernelConfig::default().tool_budget.wall_clock_ms, 300_000);
+    }
+}
+
+#[cfg(test)]
+mod compact_upto_tests {
+    use super::*;
+
+    fn row(seq: u64, kind: TurnKind) -> orrery_session::TurnRow {
+        orrery_session::TurnRow {
+            id: TurnId::new(),
+            branch: BranchId::new(),
+            seq: Seq(seq),
+            kind,
+            created_at: 0,
+        }
+    }
+
+    /// `upto` naming a row with a call moves past that call's results.
+    #[test]
+    fn a_compaction_never_splits_a_call_from_its_result() {
+        let (a, b) = (CallId::new(), CallId::new());
+        let result = |call| TurnKind::ToolResult {
+            call,
+            r#ref: unresolved("read"),
+            outcome: Outcome::Ok {
+                surface: None,
+                value: None,
+            },
+        };
+        let rows = vec![
+            row(
+                1,
+                TurnKind::Assistant {
+                    by: orrery_proto::Origin::Main,
+                    content: vec![
+                        ContentBlock::ToolUse {
+                            call: a,
+                            name: "read".into(),
+                            input: serde_json::json!({}),
+                        },
+                        ContentBlock::ToolUse {
+                            call: b,
+                            name: "read".into(),
+                            input: serde_json::json!({}),
+                        },
+                    ],
+                    usage: Usage::default(),
+                },
+            ),
+            row(2, result(a)),
+            row(3, result(b)),
+            row(
+                4,
+                TurnKind::Assistant {
+                    by: orrery_proto::Origin::Main,
+                    content: vec![ContentBlock::Text {
+                        text: "done".into(),
+                    }],
+                    usage: Usage::default(),
+                },
+            ),
+        ];
+        assert_eq!(past_results(&rows, Seq(1)), Seq(3));
+        assert_eq!(past_results(&rows, Seq(2)), Seq(3));
+        assert_eq!(past_results(&rows, Seq(4)), Seq(4));
     }
 }

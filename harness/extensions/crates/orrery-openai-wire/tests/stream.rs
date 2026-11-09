@@ -311,3 +311,79 @@ fn the_endpoint_is_built_from_the_base_url() {
     assert!(!p.capabilities().cache);
     assert_eq!(p.capabilities().max_context, 8_192);
 }
+
+/// Usage on its own chunk after the finish chunk (`include_usage`) still
+/// arrives before `Done`, which is where a consumer stops reading. A server
+/// that sends a running total on every chunk is counted once.
+#[tokio::test]
+async fn usage_after_the_finish_chunk_comes_before_done() {
+    let sse = concat!(
+        "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\n",
+        "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: {\"id\":\"c\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":7}}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let events: Vec<ModelEvent> = drain(Arc::new(RecordedTransport::ok(sse.as_bytes().to_vec())))
+        .await
+        .into_iter()
+        .map(|e| e.expect("no error"))
+        .collect();
+    let usages: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            ModelEvent::Usage { usage } => Some((usage.input_tokens, usage.output_tokens)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(usages, [(10, 7)], "the last report, once: {events:?}");
+    let done = events
+        .iter()
+        .position(|e| matches!(e, ModelEvent::Done { .. }));
+    let usage = events
+        .iter()
+        .position(|e| matches!(e, ModelEvent::Usage { .. }));
+    assert!(usage < done, "usage before Done: {events:?}");
+    assert!(matches!(
+        events.last(),
+        Some(ModelEvent::Done {
+            stop: StopReason::EndTurn
+        })
+    ));
+}
+
+/// A qualified MCP tool name goes out in a form the API takes and comes back
+/// as itself.
+#[tokio::test]
+async fn a_dotted_tool_name_round_trips() {
+    let sse = concat!(
+        "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"x\",\"function\":{\"name\":\"mcp_a_search\",\"arguments\":\"{}\"}}]}}]}\n\n",
+        "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let mut req = request();
+    req.tools = std::sync::Arc::from([orrery_proto::ToolDescriptor {
+        name: "mcp.a.search".into(),
+        description: String::new(),
+        input_schema: serde_json::json!({ "type": "object" }),
+        atomic: false,
+    }]);
+    let body = orrery_openai_wire::request::build_body(
+        &req,
+        &default_capabilities(),
+        orrery_openai_wire::request::OutputLimit::default(),
+    )
+    .unwrap();
+    assert_eq!(body["tools"][0]["function"]["name"], "mcp_a_search");
+    let events: Vec<ModelEvent> =
+        provider(Arc::new(RecordedTransport::ok(sse.as_bytes().to_vec())))
+            .stream(req, CancellationToken::new())
+            .map(|e| e.expect("no error"))
+            .collect()
+            .await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ModelEvent::ToolUseStart { name, .. } if name == "mcp.a.search")),
+        "{events:?}"
+    );
+}

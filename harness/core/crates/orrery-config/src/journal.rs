@@ -108,7 +108,7 @@ pub fn retain(config_file: &Path, keep: impl Fn(&Entry) -> bool) {
 
 fn write(path: &Path, journal: &Journal) {
     if let Ok(text) = serde_json::to_string_pretty(journal) {
-        let _ = std::fs::write(path, text);
+        let _ = crate::atomic::write(path, text);
     }
 }
 
@@ -119,6 +119,13 @@ pub(crate) fn note(config_file: &Path, by: &str, before: &Table, after: &Table) 
     if !path.exists() {
         return;
     }
+    // Read, changed and written under one lock: two writers at once would
+    // each drop the other's entry.
+    let _ = crate::atomic::locked(&path, || note_locked(config_file, by, before, after));
+}
+
+fn note_locked(config_file: &Path, by: &str, before: &Table, after: &Table) {
+    let path = file_for(config_file);
     let (mut was, mut now) = (Vec::new(), Vec::new());
     leaves(before, &mut Vec::new(), &mut was);
     leaves(after, &mut Vec::new(), &mut now);

@@ -159,8 +159,10 @@ impl Live {
         let failed = |e: std::io::Error| {
             ProviderError::Connection(format!("could not start `{}`: {e}", program.display()))
         };
+        static SWEPT: std::sync::Once = std::sync::Once::new();
+        SWEPT.call_once(|| sweep(&std::env::temp_dir(), STALE_AFTER));
         let files = tempfile::Builder::new()
-            .prefix("orrery-claude-code-")
+            .prefix(FILES_PREFIX)
             .tempdir()
             .map_err(failed)?;
         let system_file = files.path().join("system.md");
@@ -431,6 +433,26 @@ struct Parked {
 static POOL: LazyLock<Mutex<Vec<Parked>>> = LazyLock::new(Mutex::default);
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
+/// Keys a process was seen drawing on usage credits under, so a request that
+/// cannot reuse that process does not start a fresh one and keep spending.
+static CREDITED: LazyLock<Mutex<std::collections::HashSet<u64>>> = LazyLock::new(Mutex::default);
+
+/// Remember that `key`'s requests drew on usage credits.
+pub fn mark_credits(key: u64) {
+    CREDITED.lock().expect("credits lock").insert(key);
+}
+
+/// Whether a request under `key` already drew on usage credits: a process
+/// still parked says so, or one before it did.
+pub fn on_credits_for(key: u64) -> bool {
+    CREDITED.lock().expect("credits lock").contains(&key)
+        || POOL
+            .lock()
+            .expect("pool lock")
+            .iter()
+            .any(|p| p.key == key && p.live.on_credits())
+}
+
 /// The live process for which `messages` is the exact next step.
 pub fn take(key: u64, messages: &[Message], map: &ToolMap) -> Option<(Live, Next)> {
     let mut pool = POOL.lock().expect("pool lock");
@@ -467,9 +489,66 @@ pub fn park(key: u64, expect: Expect, live: Live) {
     });
 }
 
+/// The folders a `Live` keeps its system prompt and settings in.
+const FILES_PREFIX: &str = "orrery-claude-code-";
+
+/// A folder this old is one a process that ended left behind: the pool of
+/// parked processes is a static, and a static is not dropped at exit.
+const STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// Remove the prompt folders under `temp` older than `after`. Best effort.
+fn sweep(temp: &Path, after: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(temp) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= after);
+        if old
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(FILES_PREFIX)
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    #[test]
+    fn leftover_prompt_folders_are_removed_and_nothing_else() {
+        let temp = tempfile::tempdir().unwrap();
+        let ours = temp.path().join(format!("{}abc", super::FILES_PREFIX));
+        let theirs = temp.path().join("someone-elses");
+        std::fs::create_dir_all(&ours).unwrap();
+        std::fs::write(ours.join("system.md"), "secret prompt").unwrap();
+        std::fs::create_dir_all(&theirs).unwrap();
+        super::sweep(temp.path(), std::time::Duration::ZERO);
+        assert!(!ours.exists());
+        assert!(theirs.exists());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Once a key drew on credits, a request that cannot reuse its process is
+    /// told so rather than starting a fresh one.
+    #[test]
+    fn a_key_that_drew_on_credits_is_remembered() {
+        let key = 0x0c0f_fee0;
+        assert!(!on_credits_for(key));
+        mark_credits(key);
+        assert!(on_credits_for(key));
+        assert!(!on_credits_for(key + 1));
+    }
 
     #[test]
     fn a_model_entry_reads_defensively_and_default_is_not_a_model() {

@@ -811,6 +811,10 @@ impl Hub {
                 }
             }
         }
+        // A client that fell behind is let go: its stream ends once it has
+        // read what was queued, so it re-attaches from `since` instead of
+        // waiting, frozen, for frames that will never come.
+        clients.retain(|c| !c.lagged.load(Ordering::SeqCst));
     }
 }
 

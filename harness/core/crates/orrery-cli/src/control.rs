@@ -603,10 +603,27 @@ impl KernelControl {
             .is_ok_and(|prompt| self.hub.answer(prompt, answer))
     }
 
-    /// Stop everything in flight: every turn, and the flow if one is up.
+    /// Stop everything in flight: every turn, every working sub-agent (from
+    /// earlier runs too), and the flow if one is up. Background processes
+    /// keep running; `/tasks` stops each one.
     pub fn cancel_all(&self) {
-        for cancel in self.running.lock().expect("running turns").values() {
-            cancel.cancel();
+        let turns: Vec<TurnId> = self
+            .running
+            .lock()
+            .expect("running turns")
+            .keys()
+            .copied()
+            .collect();
+        for turn in &turns {
+            self.cancel_run(*turn);
+        }
+        if turns.is_empty() && self.harness.agents_working() > 0 {
+            let key = self
+                .current
+                .lock()
+                .expect("current run")
+                .unwrap_or_default();
+            self.close_agents_then(key, None);
         }
         if let Some(flows) = &self.flows {
             if flows.busy() {
@@ -960,13 +977,34 @@ impl KernelControl {
             .get(&turn)
             .cloned();
         if let Some(cancel) = cancel {
-            let working = self.harness.agents_working();
-            if working == 0 {
+            if self.harness.agents_working() == 0 {
                 cancel.cancel();
-                return;
+            } else {
+                self.close_agents_then(turn, Some(cancel));
             }
-            // Agents are working: their extensions are asked to close them
-            // first, and the dock says a second Esc forces it.
+            return;
+        }
+        if let Some(flows) = &self.flows
+            && flows.busy()
+        {
+            // An attached task's run ends `cancelled`: the person chose to
+            // stop it, and resume leaves it stopped (decision 0028).
+            self.harness.cancel_attached();
+            flows.cancel();
+            return;
+        }
+        // Nothing runs: Esc still stops sub-agents left working by earlier
+        // runs. Background processes keep running; `/tasks` stops each.
+        if self.harness.agents_working() > 0 {
+            self.close_agents_then(turn, None);
+        }
+    }
+
+    /// Ask every working agent's extension to close it, then cancel `then`.
+    /// The dock says a second Esc (keyed by `turn`) forces it.
+    fn close_agents_then(&self, turn: TurnId, then: Option<CancellationToken>) {
+        let working = self.harness.agents_working();
+        {
             let force = CancellationToken::new();
             self.closing
                 .lock()
@@ -984,18 +1022,11 @@ impl KernelControl {
             self.handle.spawn(async move {
                 harness.close_agents("cancelled", force).await;
                 publisher.ui_agents_note(None);
-                cancel.cancel();
+                if let Some(cancel) = then {
+                    cancel.cancel();
+                }
                 closing.lock().expect("closing").remove(&turn);
             });
-            return;
-        }
-        if let Some(flows) = &self.flows
-            && flows.busy()
-        {
-            // An attached task's run ends `cancelled`: the person chose to
-            // stop it, and resume leaves it stopped (decision 0028).
-            self.harness.cancel_attached();
-            flows.cancel();
         }
     }
 

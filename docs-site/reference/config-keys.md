@@ -210,6 +210,7 @@ Declaring the table loads the extension; its keys are settings that extension re
 | `extensions.<id>.maxUsd` | Dollars the extension may spend when no run pays. See [Limits](#limits). |
 | `extensions.<id>.deferred` | `true` makes its tools always searchable, and `false` always declared. Unset, they are declared until they pass `tools.deferAt`. See [Which tools the model sees](../extend/tool-offer.md). |
 | `extensions.<id>.source` · `extensions.<id>.version` | Where an extension was installed from and which version: written by `orrery install`. |
+| `extensions.<id>.granted` | The asks you said yes to at install, as `orrery install` shows them (`["read $WORKSPACE/**"]`): a load grants these and no more. Written by `orrery install`; read from the user, organisation and managed layers only. Unset, everything the manifest asks for. See [Grants](../extend/install.md#grants). |
 | `extensions.<id>.resident` | `true` keeps the extension's process running for the whole session; `false` lets it park after a quiet spell. Default: the manifest's `resident` (false unless it says otherwise). Must be `true` or `false`. |
 
 **Limits of `resident`:**
@@ -257,8 +258,8 @@ Usually in the managed layer.
 |---|---|
 | `registry.index` | The index bare names resolve against: a path or an `https://` URL. Ending in `.json`, a list like Orrery's (unsigned, names a source); otherwise a signed `index.toml`. Default: Orrery's list, `https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json`. |
 | `registry.key` | The public key a signed index is signed with, as hex. Required for a signed index; not used for a list. |
-| `registry.extensionSources` | Folders Orrery's own extensions come from instead of the release on GitHub, searched in order: each holds `<id>/orrery.toml` folders (what `cargo xtask dev-extensions --shipped --no-install` stages). The first run, `orrery install <id>`, updates and the list's built-in entries use them; third parties' entries still come from the list. A dev build's scripts set it ([Install and manage](../extend/install.md#local-extensions)). Unset: GitHub. |
-| `registry.autoUpdate` | `true` (default): a start updates Orrery's own extensions from its releases to this Orrery's version, granting nothing new. `false` leaves them as they are. Also `orrery config set registry.autoUpdate false`. |
+| `registry.extensionSources` | Folders Orrery's own extensions come from instead of the release on GitHub, searched in order: each holds `<id>/orrery.toml` folders (what `cargo xtask dev-extensions --shipped --no-install` stages). The first run, `orrery install <id>`, updates and the list's built-in entries use them; third parties' entries still come from the list. A dev build's scripts set it ([Install and manage](../extend/install.md#local-extensions)). Unset: GitHub. Read from your user, organisation or managed config only; a repository's is ignored. |
+| `registry.autoUpdate` | `true` (default): a start updates Orrery's own extensions from its releases to this Orrery's version, granting nothing new. `false` leaves them as they are. Also `orrery config set registry.autoUpdate false`. A repository's value is ignored. |
 | `registry.public` | `false` (managed) forbids Orrery's list. |
 | `registry.unpinned` | `allow` (default), `warn` or `refuse` for extensions not in the index. |
 
@@ -298,7 +299,7 @@ For the node and the sessions it runs.
 
 | Key | Meaning |
 |---|---|
-| `node.sessions` | `"container"` runs each session in its own container. |
+| `node.sessions` | `"container"` runs each session in its own container, on its own copy of the repo (never hard-linked to yours). A commit or push from the person runs in that container, and waits until it is awake. |
 | `node.allowed_origins` | Browser origins the node's HTTP listener accepts. |
 | `node.idle_minutes` | Then a container session hibernates. |
 | `node.keep_workspace` | Keep a session's clone after `sessions.end`. |

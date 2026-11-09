@@ -293,3 +293,124 @@ async fn cancelled_before_it_begins() {
         "the submitted turn is still recorded: it happened"
     );
 }
+
+/// Esc during the first of three calls: every call still gets a result, or the
+/// provider refuses each later request in the session.
+#[tokio::test]
+async fn every_call_gets_a_result_when_stopped_mid_round() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let call = |n: u8| {
+        let id = format!("0192f3a0-0000-7000-8000-00000000000{n}");
+        [
+            format!(r#"{{"t":"tool-use-start","call":"{id}","name":"builtin.read"}}"#),
+            format!(r#"{{"t":"tool-use-delta","call":"{id}","json_fragment":"{{}}"}}"#),
+            format!(r#"{{"t":"tool-use-end","call":"{id}"}}"#),
+        ]
+    };
+    let mut lines = vec![r#"{"t":"started","id":"m"}"#.to_owned()];
+    for n in 1..=3 {
+        lines.extend(call(n));
+    }
+    lines.push(r#"{"t":"done","stop":"tool-use"}"#.to_owned());
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        Passes::repeating(write_stream(dir.path(), "three.jsonl", &lines)),
+        Arc::new(registry(TestHost::hanging())),
+        KernelConfig::default(),
+    );
+
+    let cancel = CancellationToken::new();
+    let token = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        token.cancel();
+    });
+    let outcome = kernel
+        .run_turn(
+            rig.lease().await,
+            TurnInput::new(rig.session, UserInput::text("go"), rig.scope()),
+            cancel,
+        )
+        .await
+        .expect("the harness carried the turn");
+    assert!(
+        matches!(outcome, TurnOutcome::Cancelled { .. }),
+        "{outcome:?}"
+    );
+
+    let rows = rig.rows().await;
+    let results: Vec<&Outcome> = rows
+        .iter()
+        .filter_map(|r| match &r.kind {
+            orrery_session::TurnKind::ToolResult { outcome, .. } => Some(outcome),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 3, "one result per call: {rows:?}");
+    assert!(results.iter().all(|o| matches!(
+        o,
+        Outcome::Cancelled {
+            reason: CancelReason::User
+        }
+    )));
+}
+
+/// Esc mid-stream keeps the text the person saw, but no call: a call saved
+/// without its result breaks the session.
+#[tokio::test]
+async fn a_stopped_stream_saves_no_call() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        Passes::repeating(write_stream(
+            dir.path(),
+            "stalls.jsonl",
+            &[
+                r#"{"t":"started","id":"m"}"#,
+                r#"{"t":"text-delta","text":"Reading."}"#,
+                r#"{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000001","name":"builtin.read"}"#,
+                r#"{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000001","json_fragment":"{}"}"#,
+                r#"{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000001"}"#,
+                r#"{"delay_ms":3600000,"t":"done","stop":"tool-use"}"#,
+            ],
+        )),
+        Arc::new(registry(TestHost::echoing())),
+        KernelConfig::default(),
+    );
+    let cancel = CancellationToken::new();
+    let token = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        token.cancel();
+    });
+    let outcome = kernel
+        .run_turn(
+            rig.lease().await,
+            TurnInput::new(rig.session, UserInput::text("go"), rig.scope()),
+            cancel,
+        )
+        .await
+        .expect("the harness carried the turn");
+    assert!(
+        matches!(outcome, TurnOutcome::Cancelled { .. }),
+        "{outcome:?}"
+    );
+    let rows = rig.rows().await;
+    let content = rows
+        .iter()
+        .find_map(|r| match &r.kind {
+            orrery_session::TurnKind::Assistant { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .expect("the partial text is kept");
+    assert!(format!("{content:?}").contains("Reading."));
+    assert!(
+        !content
+            .iter()
+            .any(|b| matches!(b, orrery_proto::ContentBlock::ToolUse { .. })),
+        "{content:?}"
+    );
+}

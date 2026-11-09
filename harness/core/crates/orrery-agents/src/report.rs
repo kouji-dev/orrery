@@ -257,6 +257,9 @@ pub(crate) struct Watch {
     /// Said with every outcome: `no brief: <why>` when it started from its
     /// plain task instead (decision 0034 §2).
     pub note: Option<String>,
+    /// Its token or money cap ran out: it is not woken again, so a message
+    /// cannot buy it a fresh budget.
+    pub spent_out: bool,
 }
 
 /// One tool call, as a digest shows it.

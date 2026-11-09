@@ -55,6 +55,13 @@ Tool calls arrive as `TOOL_CALL_*` events, and `RUN_FINISHED.result.micro_usd` i
 | 5 | A provider needs a key or a sign-in. |
 | 6 | The kernel or the transport failed. |
 
+A turn that did not finish its answer never exits 0:
+
+- the stream closed before the model said it was done: retried, then failed as `connection`;
+- the model hit its output limit (`max-tokens`) or declined (`refusal`): failed, with what was said kept in the session.
+
+A tool call whose arguments were cut off does not run: the model gets a `bad-arguments` failure and is asked again.
+
 ## A conversation down a pipe
 
 Without `run`, when stdin or stdout is not a terminal, `orrery` reads one line at a time. A line is a prompt, a `/command`, or the answer to a question a command asked:

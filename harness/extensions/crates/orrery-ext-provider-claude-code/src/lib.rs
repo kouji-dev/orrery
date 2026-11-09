@@ -233,6 +233,11 @@ async fn turn(
         }
         live
     } else {
+        // No process to reuse, but this route already drew on credits: a
+        // fresh one would bill them too.
+        if !allow_credits && live::on_credits_for(key) {
+            return Err(ProviderError::BadRequest(map::CREDITS.to_owned()));
+        }
         let broker = broker.ok_or_else(|| ProviderError::Auth(NEEDS_BROKER.to_owned()))?;
         let frames = history::frames(&req.messages, &map)?;
         let program = auth::ready(&broker, command.as_deref()).await?;
@@ -253,6 +258,9 @@ async fn turn(
         text: mapper.text,
         calls: mapper.calls,
     };
+    if live.on_credits() {
+        live::mark_credits(key);
+    }
     // In the pool before `Done`, so the next request finds it.
     live::park(key, expect, live);
     let _ = tx.send(Ok(ModelEvent::Done { stop })).await;

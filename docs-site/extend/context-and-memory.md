@@ -224,8 +224,11 @@ A setup with its own endpoint (`baseUrl`) uses the right-hand column, since a ga
 - **A frozen top means a change to `AGENTS.md` reaches the model at the next compaction or session.**
 - **A builder with `everyTurn` costs a round trip per turn** and, if its answer changes, a cache rewrite of everything so far. On Claude's newest models a change of the top also drops the reasoning before it.
 - **A window too small for the top and the input stops the turn** with exit code 3 and a message naming what fills it.
+- **The token count is an estimate.** When the provider still says the request is too long, the window is measured with the provider's own count and the turn compacts and tries again, once. A second refusal in the same turn fails it.
+- **The summariser reads tool calls and results as text,** each result cut to its first 2,000 characters, because its request has no tools.
 - **A summary loses detail,** and what it loses is gone from the model's view, though not from the session. A compaction also resets the cache, so the next call rewrites the top.
 - **A capped result can hide the line that mattered:** the model has to go to the file.
+- **A failure is capped as a result is,** to its first part, with no file kept: a tool that fails with megabytes of text loses the rest.
 - **The output folder holds whatever tools printed,** secrets included, like the session store beside it, and takes disk until `orrery session rm`.
 - **A clear rewrites the cache from that point once,** and the model may read a file again that it had already read.
 - **`grep` skips a file with a NUL byte in what it reads.** It has no lines to report.

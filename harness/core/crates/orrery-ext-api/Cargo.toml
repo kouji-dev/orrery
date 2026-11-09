@@ -26,6 +26,8 @@ async-trait = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
 toml = { workspace = true }
 globset = { workspace = true }
+# Hosts and origins read the way the HTTP client reads them (`url` is reqwest's).
+url = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
 tokio-util = { workspace = true }

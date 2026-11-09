@@ -51,6 +51,8 @@ hmac = "0.12"
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 # The built web app (`CLOUD_WEB_DIST`), served with an index.html fallback.
 tower-http = { version = "0.6", features = ["fs"] }
+# A chunked body is capped as it is read, by the handler, after sign-in.
+http-body-util = "0.1"
 tower = { workspace = true, features = ["util"] }
 # SMTP for magic links; TLS through the rustls + ring stack already in the tree.
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots", "hostname"] }

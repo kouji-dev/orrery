@@ -467,3 +467,55 @@ async fn a_refused_refresh_says_sign_in_again_and_logout_forgets() {
         AuthState::NeedsLogin { .. }
     ));
 }
+
+/// Another `orrery` renewed first, so this one's refresh token was already
+/// spent and the issuer refuses it: the token the other one stored is used,
+/// and nobody is asked to sign in again.
+#[tokio::test]
+async fn a_refresh_lost_to_another_process_uses_its_token() {
+    /// Hands out the stale record until the renewal has been tried, then the
+    /// one the other process saved.
+    struct Raced {
+        inner: MemoryCredStore,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait]
+    impl CredStore for Raced {
+        async fn get(&self, grant: &str) -> orrery_ext_api::BrokerResult<Option<String>> {
+            if self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
+                let theirs = TokenRecord {
+                    access: "theirs".into(),
+                    refresh: Some("rt-1".into()),
+                    expires_ms: 10_000 + 3_600_000,
+                    issuer: None,
+                };
+                self.inner.put(grant, &theirs.to_json().unwrap()).await?;
+            }
+            self.inner.get(grant).await
+        }
+        async fn put(&self, grant: &str, secret: &str) -> orrery_ext_api::BrokerResult<()> {
+            self.inner.put(grant, secret).await
+        }
+        async fn clear(&self, grant: &str) -> orrery_ext_api::BrokerResult<()> {
+            self.inner.clear(grant).await
+        }
+    }
+    let (token_url, _) = token_server(json!({"error": "invalid_grant"})).await;
+    let inner = MemoryCredStore::default();
+    let stale = TokenRecord {
+        access: "old".into(),
+        refresh: Some("rt-0".into()),
+        expires_ms: 1,
+        issuer: None,
+    };
+    inner
+        .put("prov.oauth", &stale.to_json().unwrap())
+        .await
+        .unwrap();
+    let store: Arc<dyn CredStore> = Arc::new(Raced {
+        inner,
+        reads: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let auth = auth(&token_url, TokenBody::Json, store).with_clock(at(10_000));
+    assert_eq!(auth.access_token().await.unwrap(), "theirs");
+}

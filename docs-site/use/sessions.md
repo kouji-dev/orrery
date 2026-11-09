@@ -54,7 +54,11 @@ Each provider declares what its models cost. The footer, each turn's last line, 
 
 ## Budgets
 
-The main agent has no limit unless you set one. Stop it with Esc, or set a budget per run:
+The main agent has no limit unless you set one. Stop it with Esc, or set a budget per run.
+
+Esc stops the main agent and every sub-agent still working, including ones an earlier run started; their extensions get `agents.closeGrace` to wind down, and a second Esc forces it. Background processes (a dev server, a watcher) keep running: `/tasks` lists them and stops each one.
+
+Per run:
 
 ```bash
 orrery --max-turns 40 run -p "..."   # model passes per run
@@ -74,6 +78,17 @@ A budget stop exits with code 3 and says which limit was reached. A cost cap doe
 
 The wall clock and the money and token caps also stop a model pass that is still streaming, not only the next one: a pass can be a whole turn (an [ACP agent](other-agents.md)). What it said first is kept. A cost reported over the cap stops the pass at the next thing it streams, or 2 seconds later; a model whose last report crosses the cap still finishes its answer.
 
+A sub-agent's token and money caps last its whole life: each run it makes spends from what is left, and one stopped on that cap is not woken again (a message to it is refused; start a new agent instead). Its turns are counted per run.
+
+A capped agent and everything under it share one budget: what a sub-agent spends, its brief included, comes off its parent's and every capped agent's above it, and a child is never given more than they have left. Under a main agent with no budget, each sub-agent with a token or money cap starts a tree of its own. Main's budget is per run: a message you send starts it again, while a run a sub-agent's report woke goes on spending the same one, so `run -p --budget 1` spends at most $1 in all.
+
 ## The node keeps sessions running
 
 `orrery node up` starts one long-running process per machine that holds many sessions. Sessions survive `node down`, an upgrade or a crash: the next `node up` lists them as `hibernated`, and the first attach or message resumes them. See [`serve` and `attach`](../automate/serve-attach.md).
+
+## Limits
+
+- **A shared budget can overshoot by the passes in flight.** A pass is charged to the shared budget when it ends. An agent stops its own streaming pass once that pass would spend what is left, but it does not count what other agents' unfinished passes are spending, so agents streaming at the same time can together go over by those passes.
+- **Unpriced passes cost nothing to a money cap.** A model with no price, and a brief written by one, never spend from a `maxUsd` budget; set `maxTokens` to bound those.
+- **A sub-agent stopped by main's budget stays stopped.** Your next message gives main a new budget, but a child that stopped on the old one is not woken; start a new one.
+- **Esc does not stop background processes.** A dev server or watcher keeps running until you stop it in `/tasks` or the session ends.

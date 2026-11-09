@@ -230,3 +230,31 @@ async fn a_timeout_keeps_the_output_so_far() {
         started.elapsed()
     );
 }
+
+/// A rule sees the line `bash` runs, not the shell wrapped around it.
+#[test]
+fn a_shell_line_is_matched_as_written() {
+    assert_eq!(SpawnSpec::shell("rm -rf x").command_text(), "rm -rf x");
+    assert_eq!(
+        SpawnSpec::new("git").arg("status").command_text(),
+        "git status"
+    );
+}
+
+/// A variable config reads a key from never reaches a `bash` command: `env`
+/// would print it.
+#[tokio::test]
+async fn a_hidden_variable_is_not_inherited() {
+    // SAFETY: set once, before this test spawns; no other test reads it.
+    unsafe { std::env::set_var("ORRERY_TEST_HIDDEN_KEY", "sk-secret") };
+    orrery_broker::hide_from_children(["ORRERY_TEST_HIDDEN_KEY".to_owned()]);
+    #[cfg(windows)]
+    let line = "echo [%ORRERY_TEST_HIDDEN_KEY%]";
+    #[cfg(not(windows))]
+    let line = "echo [$ORRERY_TEST_HIDDEN_KEY]";
+    let Some(out) = run_line(line, 30_000).await else {
+        return;
+    };
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(!said.contains("sk-secret"), "{said}");
+}

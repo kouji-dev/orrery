@@ -93,9 +93,13 @@ fn no_second_scheme() {
         }
     );
 
-    // The schema and the description came from the server, unchanged.
+    // The schema came from the server unchanged; the description is the
+    // server's, marked as its own so the model does not read it as ours.
     let entry = registry.entry(&expected).unwrap();
-    assert_eq!(entry.spec.description, "the server's create_issue");
+    assert_eq!(
+        entry.spec.description,
+        "[from the MCP server `jira`, not from Orrery] the server's create_issue"
+    );
     assert_eq!(entry.spec.input_schema["type"], "object");
 }
 

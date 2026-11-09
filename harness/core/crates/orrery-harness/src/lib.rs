@@ -68,7 +68,7 @@ use orrery_proto::{AgentScope, BranchId, InputSource, RunStop, SendTarget, Sessi
 use orrery_session::SessionStore;
 use tokio_util::sync::CancellationToken;
 
-pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
+pub use broker::{CallOrigins, LedgerRevoker, Origin, PolicyBroker};
 pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, NamedParts, ProviderChoice, Reloaded,
     ResolvedConfig, StoreChoice, default_tool_budget, extension_sources, provider_for,
@@ -1373,15 +1373,17 @@ impl Harness {
                 );
             }
         }
-        let stop = self
-            .kernel
-            .run(
+        let ledgers = self.agents.main_ledgers();
+        let stop = orrery_kernel::with_ledgers(
+            ledgers,
+            self.kernel.run(
                 lease,
                 TurnInput::new(session, input, self.scope.clone()).by(by),
                 Arc::clone(&inbox),
                 cancel,
-            )
-            .await;
+            ),
+        )
+        .await;
         // Main's children carry on (decision 0032): the tree ends once they
         // have, or a child's outcome starts main's next run.
         self.agents.end_main_run(&inbox);

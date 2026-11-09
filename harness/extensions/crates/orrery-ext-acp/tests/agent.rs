@@ -243,6 +243,20 @@ async fn a_sign_in_it_needs_says_how() {
     }
 }
 
+/// An agent that fails a prompt may already have acted on it: the turn is not
+/// tried again, since each try would act again and be charged again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_prompt_is_not_retried() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let p = provider("fx-fail", &[], dir.path(), false);
+    let said = events(&p, request(&[(MessageRole::User, "fail")])).await;
+    assert!(text(&said).contains("heard: fail"), "{said:?}");
+    match said.last() {
+        Some(Err(e)) => assert!(!e.is_retryable(), "{e:?}"),
+        other => panic!("not a failure: {other:?}"),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_program_names_the_fix() {
     let p = AgentProvider::new(

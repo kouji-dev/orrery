@@ -81,14 +81,34 @@ impl SpawnSpec {
         self
     }
 
-    /// The command text a rule would have matched, for the audit and the ledger.
+    /// The command text a rule matches, and the audit and the ledger show.
+    /// For a shell line it is the line itself, so `spawn(rm *)` is matched
+    /// against `rm x` and not `cmd /C rm x`.
     #[must_use]
     pub fn command_text(&self) -> String {
+        if self.shell_line {
+            if let Some(line) = self.args.last() {
+                return line.clone();
+            }
+        }
         std::iter::once(self.program.clone())
             .chain(self.args.iter().cloned())
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// Variables a child never inherits: the ones config names as `"$VAR"`.
+static HIDDEN: std::sync::RwLock<std::collections::BTreeSet<String>> =
+    std::sync::RwLock::new(std::collections::BTreeSet::new());
+
+/// Keep these variables out of every process the broker starts with the
+/// inherited environment. For the session's lifetime: names are only added.
+pub fn hide_from_children(names: impl IntoIterator<Item = String>) {
+    HIDDEN
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .extend(names);
 }
 
 /// The platform's shell, and the flag that makes it take one command line.
@@ -161,7 +181,17 @@ impl Child {
         if let Some(cwd) = &spec.cwd {
             command.current_dir(cwd);
         }
-        if !spec.env.is_empty() {
+        if spec.env.is_empty() {
+            // Inherited, less the variables config reads keys from: `env` in
+            // a `bash` call must not print them.
+            for name in HIDDEN
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+            {
+                command.env_remove(name);
+            }
+        } else {
             command.env_clear().envs(&spec.env);
         }
 

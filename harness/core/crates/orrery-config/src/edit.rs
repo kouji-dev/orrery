@@ -480,11 +480,7 @@ impl UserConfig {
         {
             std::fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
         }
-        let mut tmp = self.path.clone().into_os_string();
-        tmp.push(".tmp");
-        let tmp = PathBuf::from(tmp);
-        std::fs::write(&tmp, self.doc.to_string()).map_err(|e| io(&tmp, e))?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| io(&self.path, e))?;
+        crate::atomic::write(&self.path, self.doc.to_string()).map_err(|e| io(&self.path, e))?;
         if let Some((by, before)) = &self.tag {
             crate::journal::note(&self.path, by, before.as_table(), self.doc.as_table());
         }

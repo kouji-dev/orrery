@@ -112,3 +112,19 @@ fn an_unparseable_body_still_classifies_by_status() {
     assert_eq!(classify(503, None, "<html>gateway</html>").code(), "server");
     assert_eq!(classify(400, None, "not json").code(), "bad_request");
 }
+
+/// An output ceiling over the model's is a bad request, not a context to
+/// compact; an input that leaves no room for the output still is one.
+#[test]
+fn an_output_ceiling_over_the_models_is_not_context_too_long() {
+    let over = body(
+        "invalid_request_error",
+        "max_tokens: 64000 > 8192, which is the maximum allowed number of output tokens for claude-x",
+    );
+    assert_eq!(classify(400, None, &over).code(), "bad_request");
+    let full = body(
+        "invalid_request_error",
+        "input length and `max_tokens` exceed context limit: 190000 + 64000 > 200000",
+    );
+    assert_eq!(classify(400, None, &full).code(), "context_too_long");
+}

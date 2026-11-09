@@ -487,18 +487,58 @@ impl OAuthAuth {
             ))
         })?;
         let client_id = self.client_id()?.to_owned();
-        let fields = refresh_fields(&refresh, &client_id, self.client.secret.as_deref());
-        let body = self.post_token(&fields).await.map_err(|e| {
-            ProviderError::Auth(format!(
-                "could not renew the OAuth token for `{p}` ({e}): sign in again with \
-                 `/providers {p}`",
-                p = self.provider
-            ))
-        })?;
-        let mut record = TokenRecord::from_response(&body, self.now(), Some(refresh))?;
-        record.issuer = current.issuer.or_else(|| self.issuer());
-        self.save(&record).await?;
-        Ok(record)
+        let fields: Vec<(&'static str, String)> =
+            refresh_fields(&refresh, &client_id, self.client.secret.as_deref());
+        let (http, url, kind) = (
+            self.http.clone(),
+            self.shape.token_url.clone(),
+            self.shape.token_body,
+        );
+        let (store, grant, now) = (Arc::clone(&self.store), self.grant.clone(), self.now());
+        let issuer = current.issuer.clone().or_else(|| self.issuer());
+        // Detached: once the issuer has rotated the refresh token, the new
+        // one is saved even if Esc drops this call; the old one is spent.
+        let renewed = tokio::spawn(async move {
+            let body = post_token(&http, &url, kind, &fields)
+                .await
+                .map_err(RenewFailed::Post)?;
+            let mut record = TokenRecord::from_response(&body, now, Some(refresh))
+                .map_err(RenewFailed::Other)?;
+            record.issuer = issuer;
+            let json = record.to_json().map_err(RenewFailed::Other)?;
+            store
+                .put(&grant, &json)
+                .await
+                .map_err(|e| RenewFailed::Other(ProviderError::Auth(e.to_string())))?;
+            Ok(record)
+        })
+        .await
+        .unwrap_or_else(|e| {
+            Err(RenewFailed::Other(ProviderError::Auth(format!(
+                "the token renewal stopped: {e}"
+            ))))
+        });
+        match renewed {
+            Ok(record) => Ok(record),
+            Err(why) => {
+                // Another `orrery` may have renewed first and spent the
+                // refresh token this one held: its answer is in the store.
+                if let Ok(Some(now)) = self.record().await
+                    && now.access != current.access
+                    && self.fresh(&now)
+                {
+                    return Ok(now);
+                }
+                Err(match why {
+                    RenewFailed::Post(e) => ProviderError::Auth(format!(
+                        "could not renew the OAuth token for `{p}` ({e}): sign in again with \
+                         `/providers {p}`",
+                        p = self.provider
+                    )),
+                    RenewFailed::Other(e) => e,
+                })
+            }
+        }
     }
 
     /// Who a record this sign-in makes was issued by.
@@ -543,22 +583,43 @@ impl OAuthAuth {
     }
 
     async fn post_token(&self, fields: &[(&str, String)]) -> Result<Value, ProviderError> {
-        let (content_type, body) = token_body(self.shape.token_body, fields);
-        let request = self
-            .http
-            .post(&self.shape.token_url)
-            .header("accept", "application/json")
-            .header("content-type", content_type)
-            .body(body);
-        let response = request.send().await.map_err(|e| {
-            ProviderError::Connection(format!("the token endpoint could not be reached: {e}"))
-        })?;
-        let status = response.status().as_u16();
-        let text = response.text().await.map_err(|e| {
-            ProviderError::Connection(format!("the token endpoint's answer was cut off: {e}"))
-        })?;
-        token_answer(status, &text)
+        post_token(
+            &self.http,
+            &self.shape.token_url,
+            self.shape.token_body,
+            fields,
+        )
+        .await
     }
+}
+
+/// Why a detached renewal failed: the token endpoint, or anything after it.
+enum RenewFailed {
+    Post(ProviderError),
+    Other(ProviderError),
+}
+
+/// POST `fields` to the token endpoint and read its answer.
+async fn post_token(
+    http: &reqwest::Client,
+    url: &str,
+    kind: TokenBody,
+    fields: &[(&str, String)],
+) -> Result<Value, ProviderError> {
+    let (content_type, body) = token_body(kind, fields);
+    let request = http
+        .post(url)
+        .header("accept", "application/json")
+        .header("content-type", content_type)
+        .body(body);
+    let response = request.send().await.map_err(|e| {
+        ProviderError::Connection(format!("the token endpoint could not be reached: {e}"))
+    })?;
+    let status = response.status().as_u16();
+    let text = response.text().await.map_err(|e| {
+        ProviderError::Connection(format!("the token endpoint's answer was cut off: {e}"))
+    })?;
+    token_answer(status, &text)
 }
 
 /// The request that renews a stored record, at the endpoint that issued it.

@@ -33,7 +33,7 @@ pub mod lease;
 pub mod store;
 pub mod turn;
 
-pub use algebra::{CharsOverFour, Materialised, TokenCounter, materialise};
+pub use algebra::{CharsOverFour, Materialised, TokenCounter, in_pairs, materialise};
 pub use entry::{Entry, EntryKind, Holder};
 pub use error::SessionError;
 pub use lease::{BranchLease, BranchState, BranchStatus, LeaseRegistry};

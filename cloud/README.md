@@ -232,18 +232,26 @@ nothing written). Full runbook and the 2026-10-13 drill: `docs/operations.md` §
 
 ## Postgres
 
-SQLite (WAL) is the store for self-hosted and the first hosted deployment. Postgres is **not built**.
-It is feasible without touching the workspace pins: `tokio-postgres` (+ `deadpool-postgres`) does
-not link `libsqlite3-sys`, so it avoids the conflict that rules out `sqlx`. The path:
+SQLite (WAL) is the default store. Postgres is built in: set `CLOUD_DATABASE_URL=postgres://user:pw@host/db`
+(add `?schema=name` for a schema per environment) and the server runs on it, with its own migrations in
+`server/migrations/postgres/`. `orrery-cloud migrate-to-postgres` copies an existing SQLite database over once.
+Run more than one replica only on Postgres. Rate limits are kept in each process's memory, so with N
+replicas a caller gets N times each limit.
 
-1. Move every SQL statement out of the route handlers into a `Store` trait in `server/src/store/`,
-   one method per query, with `store/sqlite.rs` holding the current SQL unchanged.
-2. Add `store/postgres.rs` and `migrations/pg/` (the same schema: `BIGINT` times, `BOOLEAN` flags,
-   `BYTEA` blobs; `INSERT OR IGNORE` → `ON CONFLICT DO NOTHING`, `INSERT OR REPLACE` → `ON CONFLICT
-   … DO UPDATE`, `strftime('%s','now')` → `extract(epoch from now())`, `?N` → `$N`).
-3. Pick the store from `CLOUD_DATABASE_URL`'s scheme (`postgres://`).
-4. Run `tests/api.rs` and `tests/production.rs` against both (`CLOUD_TEST_DATABASE_URL`).
-5. Move the rate limiter to the database (or Redis) before running more than one server process.
+The suites run against Postgres when `CLOUD_TEST_DATABASE_URL` names one; `tests/postgres.rs` holds what only
+holds across replicas.
+
+## Billing upkeep
+
+The reconcile job (every five minutes) also keeps billing honest:
+
+- a billing line whose cancel Stripe did not confirm stays open, and is cancelled again on each run until it is;
+- an instance still `installing` 30 minutes after it was created fails, which deletes its server and ends its billing.
+
+Limits:
+
+- Closing an account while Stripe or the provider is failing stops short: what could go has gone, the rest is named in a `502 close_incomplete`, and the account stays (still `closing`, so it can create nothing) until a retry removes the rest.
+- A lost reply to a subscription create is not found again by the loop; the create's idempotency key keeps a retry from making a second one.
 
 ## Monitoring
 
@@ -294,11 +302,11 @@ All under `/api/v1`; every error is `{error, message}`.
 | DELETE | `/ssh-keys/:id` | person | also removed from every instance |
 | PUT | `/instances/:id/ssh-keys` `{key_ids}` | person | opens or shuts port 22 to match; node told (`/node/ssh-keys`) |
 | GET | `/node/ssh-keys` | node | `{authorized_keys: [...]}` for its instance |
-| POST | `/instances` (extended) | person | `ssh_keys: [id]`; 402 `card_required` when Stripe is on and no card is on file; responses carry `price.display` and `ssh_keys` |
+| POST | `/instances` (extended) | person | `ssh_keys: [id]`; 402 `card_required` when Stripe is on and no card is on file, 402 `past_due` while the last invoice is unpaid; responses carry `price.display` and `ssh_keys` |
 | GET | `/instances/sizes[?currency=]` (extended) | — / person | each size has `display {currency, cents, rate, approximate}`; `display_currencies`, `card_required` |
 | GET | `/billing` (extended) | person | `card {brand, last4, exp_month, exp_year}`, `card_required`, `status` (`ok`/`past_due`), `display`, per item `display` |
 | POST | `/billing/card` | person | `{url}` of Stripe's hosted page to add a card; back to `/settings?card=added` |
-| POST | `/billing/stripe/webhook` | Stripe signature | card attached, subscription deleted, invoice paid/failed; each event once |
+| POST | `/billing/stripe/webhook` | Stripe signature | card attached, subscription deleted, invoice paid/failed; each event once, marked done only after it is handled (a failure answers 5xx and Stripe sends it again) |
 | GET | `/push/vapid` | — | `{public_key}` for `PushManager.subscribe` |
 
 `orrery-cloud` subcommands: `serve` (default), `rotate-key`, `vapid-keys`, `healthcheck`, `--version`.

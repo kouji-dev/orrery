@@ -23,6 +23,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod atomic;
 pub mod cloud;
 pub mod discover;
 pub mod edit;
@@ -292,6 +293,17 @@ impl ResolvedConfig {
         Ok(out)
     }
 
+    /// The value in force for `key` among the layers that are the person's or
+    /// their organisation's: what a repository wrote is skipped.
+    fn personal(&self, key: &str) -> Option<&provenance::Slot> {
+        self.values.all(key).iter().find(|s| {
+            matches!(
+                s.origin.layer,
+                orrery_proto::Layer::Managed | orrery_proto::Layer::Org | orrery_proto::Layer::User
+            )
+        })
+    }
+
     /// `[registry] autoUpdate`: whether a start updates Orrery's own extensions
     /// to this Orrery's version (decision 0121). `true` when unset.
     ///
@@ -299,7 +311,7 @@ impl ResolvedConfig {
     ///
     /// A value that is not a boolean, naming the file, the line and the fix.
     pub fn auto_update(&self) -> Result<bool, ConfigError> {
-        let Some(slot) = self.values.winner("registry.autoUpdate") else {
+        let Some(slot) = self.personal("registry.autoUpdate") else {
             return Ok(true);
         };
         slot.value.as_bool().ok_or_else(|| {
@@ -317,7 +329,9 @@ impl ResolvedConfig {
     /// `[registry] extensionSources`: folders of extension folders
     /// (`<id>/orrery.toml`, as `pnpm orrery:build` stages them) that Orrery's
     /// own extensions install and list from instead of `orrery-releases`.
-    /// Read from the winning layer (an untrusted workspace's is never read).
+    /// Read from the user, organisation or managed layer only: a workspace,
+    /// trusted or not, could otherwise place its own copy of an Orrery
+    /// extension in `~/.orrery/extensions`, trusted in every project.
     /// `None` when unset or empty. Each entry is absolute or starts with `~/`.
     ///
     /// # Errors
@@ -325,7 +339,7 @@ impl ResolvedConfig {
     /// A value that is not a list of strings, a relative path, or one that is
     /// not a folder, naming the file, the line and the fix.
     pub fn extension_sources(&self) -> Result<Option<Vec<PathBuf>>, ConfigError> {
-        let Some(slot) = self.values.winner("registry.extensionSources") else {
+        let Some(slot) = self.personal("registry.extensionSources") else {
             return Ok(None);
         };
         let bad = |message: String| {
@@ -588,6 +602,44 @@ mod startup {
         assert_eq!(trusted.trust, TrustState::Trusted);
         assert_eq!(trusted.steps(), Step::order());
         assert_eq!(trusted.values.str("model"), Some("project"));
+    }
+
+    /// A trusted repository's `[registry]` keys are not read: its sources
+    /// would put its own copy of an Orrery extension in the user's folder.
+    #[test]
+    fn registry_keys_come_only_from_the_persons_layers() {
+        let (dir, paths) = sandbox();
+        let mine = dir.path().join("mine");
+        let theirs = dir.path().join("theirs");
+        std::fs::create_dir_all(&mine).unwrap();
+        std::fs::create_dir_all(&theirs).unwrap();
+        let toml = |p: &std::path::Path| {
+            format!(
+                "[registry]
+autoUpdate = false
+extensionSources = [{:?}]
+",
+                p.display().to_string()
+            )
+        };
+        std::fs::write(
+            dir.path().join("workspace/.orrery/config.toml"),
+            toml(&theirs),
+        )
+        .unwrap();
+        let trusted = resolve(&StartupCtx::new(paths.clone()).with_answer(true)).unwrap();
+        assert_eq!(trusted.extension_sources().unwrap(), None);
+        assert!(
+            trusted.auto_update().unwrap(),
+            "the repository's `false` is not read"
+        );
+
+        std::fs::write(dir.path().join("home/.orrery/config.toml"), toml(&mine)).unwrap();
+        let both = resolve(&StartupCtx::new(paths).with_answer(true)).unwrap();
+        let sources = both.extension_sources().unwrap().unwrap();
+        assert_eq!(sources.len(), 1);
+        assert!(sources[0].ends_with("mine"), "{sources:?}");
+        assert!(!both.auto_update().unwrap());
     }
 
     #[test]

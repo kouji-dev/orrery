@@ -234,3 +234,50 @@ fn ext_call_and_context_edit_never_reach_the_model() {
     assert!(!edit.model_visible());
     assert!(message.model_visible());
 }
+
+/// A result saved late (repaired on resume, after more turns) is read back
+/// right after its call, or the provider refuses every later request.
+#[test]
+fn a_late_tool_result_is_read_back_beside_its_call() {
+    use orrery_proto::{CallId, ContentBlock, ExtId, Outcome, ToolRef};
+    let (a, b) = (CallId::new(), CallId::new());
+    let result = |call| TurnKind::ToolResult {
+        call,
+        r#ref: ToolRef {
+            ext: ExtId::new("builtin").unwrap(),
+            name: "read".into(),
+        },
+        outcome: Outcome::Failed {
+            code: "interrupted".into(),
+            message: String::new(),
+        },
+    };
+    let asked = TurnKind::Assistant {
+        by: orrery_proto::Origin::Main,
+        content: vec![
+            ContentBlock::ToolUse {
+                call: a,
+                name: "read".into(),
+                input: serde_json::json!({}),
+            },
+            ContentBlock::ToolUse {
+                call: b,
+                name: "read".into(),
+                input: serde_json::json!({}),
+            },
+        ],
+        usage: Usage::default(),
+    };
+    let rows = rows(vec![user("go"), asked, result(a), user("later"), result(b)]);
+    let out = algebra::materialise(&rows, None, unbounded(), &CharsOverFour);
+    let calls: Vec<Option<CallId>> = out
+        .messages
+        .iter()
+        .map(|m| match m.content.first() {
+            Some(ContentBlock::ToolResult { call, .. }) => Some(*call),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, vec![None, None, Some(a), Some(b), None]);
+    assert_eq!(text_of(&out.messages[4]), "later");
+}

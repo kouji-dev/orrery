@@ -19,7 +19,6 @@ toml = { workspace = true }
 thiserror = { workspace = true }
 semver = { workspace = true }
 sha2 = { workspace = true }
-tracing = { workspace = true }
 # ed25519 comes from `ring`, which rustls already puts in this tree: one crypto
 # stack, not two. See `verify.rs` for the decision and plan 15 task 2.
 ring = { version = "0.17", default-features = false, features = ["alloc"] }

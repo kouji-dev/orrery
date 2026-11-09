@@ -21,6 +21,9 @@ pub struct SseEvent {
     pub data: String,
 }
 
+/// The most one event may hold, its lines together.
+pub const MAX_FRAME: usize = 16 << 20;
+
 /// Splits a byte stream into frames.
 #[derive(Debug, Default)]
 pub struct SseParser {
@@ -62,6 +65,14 @@ impl SseParser {
                 }
             } else {
                 self.pending.push(*byte);
+                // A line, or a frame, with no end in sight would grow without
+                // limit: the stream is given up on, and the turn retries.
+                if self.pending.len() + self.data.len() > MAX_FRAME {
+                    return Err(ProviderError::Connection(format!(
+                        "a server-sent event ran past {} MiB without ending; the stream was dropped",
+                        MAX_FRAME >> 20
+                    )));
+                }
             }
         }
         Ok(out)
@@ -128,5 +139,22 @@ impl SseParser {
             name: self.name.take().unwrap_or_else(|| "message".to_owned()),
             data: std::mem::take(&mut self.data),
         })
+    }
+}
+
+#[cfg(test)]
+mod frame_cap {
+    #[test]
+    fn an_endless_line_fails_instead_of_growing() {
+        let mut p = super::SseParser::new();
+        let chunk = vec![b'x'; 1 << 20];
+        let mut failed = None;
+        for _ in 0..20 {
+            if let Err(e) = p.push(&chunk) {
+                failed = Some(e);
+                break;
+            }
+        }
+        assert!(failed.is_some_and(|e| e.to_string().contains("MiB")));
     }
 }

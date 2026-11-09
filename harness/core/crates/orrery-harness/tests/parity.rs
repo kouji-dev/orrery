@@ -32,6 +32,10 @@
 //! - The TinyGo leg needs `tinygo` and `wit-bindgen-go`, which cargo cannot
 //!   install, so it is behind `--features tinygo-examples`. Without the feature
 //!   this test prints that the Go leg was **not compared**.
+//!
+//! Built only with `--features wasm-extensions`, which the default build no
+//! longer turns on: no build can run a wasm extension yet.
+#![cfg(feature = "wasm-extensions")]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

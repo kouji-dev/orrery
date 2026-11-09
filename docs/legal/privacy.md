@@ -78,7 +78,8 @@ Close your account in the web app: **Settings → Account → Close account**, t
 confirm. It destroys your instances (the provider deletes the server and its disk), ends billing,
 revokes your tokens, and deletes your account data, your kept sessions, your vaulted keys and your
 session key from the control plane at once. Deleting one session in the app deletes its history the
-same way.
+same way. If an instance or a subscription cannot be removed at that moment, your account and its data stay:
+the dialog says what is left, and closing again finishes it.
 Copies in backups age out within 14 days. Billing records are kept as the law requires. Code on
 your own computers is untouched. If a server cannot be deleted at that moment, the app says which
 one and we delete it by hand.

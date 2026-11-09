@@ -5,9 +5,8 @@ import { KjInput } from "@kouji-ui/core";
 import { OrrDialogFootDirective, OrrDialogShellComponent } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
-import { closeSummary, confirmMatches, confirmWord, failureLine } from "../lib/close-account";
+import { closeSummary, confirmMatches, confirmWord } from "../lib/close-account";
 import { CloudStore } from "../state/cloud.store";
-import { Toasts } from "../state/toasts";
 
 /**
  * Close the account (Settings → Account): what goes, counted from what this
@@ -59,7 +58,6 @@ import { Toasts } from "../state/toasts";
 export class CloseAccountDialogComponent {
   private readonly store = inject(CloudStore);
   private readonly api = inject(CloudApi);
-  private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
   private readonly ref = inject(KjDialogRef, { optional: true });
 
@@ -89,9 +87,9 @@ export class CloseAccountDialogComponent {
     this.busy.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.closeAccount(this.typed().trim());
-      const left = failureLine(r);
-      if (left) this.toasts.error(left);
+      // Anything that could not be removed refuses the close (502
+      // `close_incomplete`): the account stays and the error below says what.
+      await this.api.closeAccount(this.typed().trim());
       this.store.stop();
       this.store.forget();
       this.store.me.set(null);

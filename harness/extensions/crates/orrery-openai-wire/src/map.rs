@@ -91,6 +91,13 @@ pub struct EventMapper {
     open: Vec<u64>,
     started: bool,
     finished: bool,
+    /// The `finish_reason`, held until the stream ends: usage comes after it.
+    stop: Option<StopReason>,
+    /// The latest usage. A server reports it once, after the finish chunk, or
+    /// on every chunk as a running total: either way the last one is the sum.
+    usage: Option<Usage>,
+    /// The name each tool went out as, back to its own.
+    tool_names: HashMap<String, String>,
 }
 
 impl EventMapper {
@@ -98,6 +105,17 @@ impl EventMapper {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Read a tool the server names in its wire form back as the request's
+    /// own name: `mcp_github_search` is `mcp.github.search`.
+    #[must_use]
+    pub fn with_tool_names<'a>(mut self, names: impl IntoIterator<Item = &'a str>) -> Self {
+        self.tool_names = names
+            .into_iter()
+            .map(|n| (crate::request::wire_tool_name(n), n.to_owned()))
+            .collect();
+        self
     }
 
     /// Map one frame.
@@ -142,39 +160,52 @@ impl EventMapper {
             }
         }
 
-        // Usage rides on the terminal chunk when `stream_options.include_usage`
-        // was accepted, and on every chunk on some servers. The kernel sums, so
-        // emitting it whenever it appears is correct.
+        // Usage rides on a chunk of its own after the finish chunk when
+        // `stream_options.include_usage` was accepted, and on every chunk as a
+        // running total on some servers. Kept, and sent once at the end.
         if let Some(u) = Self::usage(&v["usage"])? {
-            out.push(ModelEvent::Usage { usage: u });
+            self.usage = Some(u);
         }
         Ok(out)
     }
 
-    /// What is left when the stream ends: any tool call the server left open.
+    /// What is left when the stream ends: any tool call the server left open,
+    /// the usage, then `Done` when the server said why it stopped.
     ///
     /// Called for `[DONE]` and again when the byte stream ends, so a server
     /// that omits the sentinel still closes its calls. The second call is a
-    /// no-op, which is why `finished` exists.
+    /// no-op, which is why `finished` exists. `Done` waits for this, not for
+    /// the finish chunk: the usage comes after that, and a consumer stops
+    /// reading at `Done`.
     pub fn close(&mut self) -> Vec<ModelEvent> {
         if self.finished {
             return Vec::new();
         }
         self.finished = true;
-        let mut out = Vec::new();
-        for index in std::mem::take(&mut self.open) {
-            if let Some(call) = self.calls.get(&index).copied() {
-                out.push(ModelEvent::ToolUseEnd { call });
-            }
+        let mut out = self.close_calls();
+        if let Some(usage) = self.usage.take() {
+            out.push(ModelEvent::Usage { usage });
+        }
+        if let Some(stop) = self.stop.take() {
+            out.push(ModelEvent::Done { stop });
         }
         out
+    }
+
+    /// End every call still open.
+    fn close_calls(&mut self) -> Vec<ModelEvent> {
+        std::mem::take(&mut self.open)
+            .into_iter()
+            .filter_map(|index| self.calls.get(&index).copied())
+            .map(|call| ModelEvent::ToolUseEnd { call })
+            .collect()
     }
 
     /// Whether a `finish_reason` has already been seen. A server that both
     /// finishes and then sends a usage-only chunk is normal.
     #[must_use]
     pub fn is_finished(&self) -> bool {
-        self.finished
+        self.stop.is_some() || self.finished
     }
 
     fn choice(
@@ -205,11 +236,9 @@ impl EventMapper {
         }
 
         if let Some(raw) = choice["finish_reason"].as_str().filter(|r| !r.is_empty()) {
-            let stop = stop_reason(raw)?;
-            // Close the calls before saying the turn ended, so a consumer never
-            // sees `Done` with a call still open.
-            out.extend(self.close());
-            out.push(ModelEvent::Done { stop });
+            // The calls end now; `Done` waits for the usage after this chunk.
+            self.stop = Some(stop_reason(raw)?);
+            out.extend(self.close_calls());
         }
         Ok(())
     }
@@ -241,7 +270,11 @@ impl EventMapper {
                 self.open.push(index);
                 out.push(ModelEvent::ToolUseStart {
                     call,
-                    name: name.to_owned(),
+                    name: self
+                        .tool_names
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| name.to_owned()),
                 });
                 call
             }

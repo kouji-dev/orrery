@@ -260,6 +260,7 @@ impl Provider for OpenAiCompatProvider {
         let transport = Arc::clone(&self.transport);
         let mut http = self.http_request(&body);
         let auth = Arc::clone(&self.auth);
+        let names: Vec<String> = req.tools.iter().map(|t| t.name.clone()).collect();
 
         tokio::spawn(async move {
             // Asked inside the task: whether a key is held is a broker call.
@@ -270,7 +271,8 @@ impl Provider for OpenAiCompatProvider {
                     return;
                 }
             }
-            pump(transport, http, child, tx).await;
+            let mapper = EventMapper::new().with_tool_names(names.iter().map(String::as_str));
+            pump(transport, http, child, tx, mapper).await;
         });
 
         Box::pin(futures_util::stream::unfold(
@@ -422,10 +424,10 @@ async fn pump(
     req: HttpRequest,
     cancel: CancellationToken,
     tx: mpsc::Sender<Result<ModelEvent, ProviderError>>,
+    mut mapper: EventMapper,
 ) {
     let mut events = transport.send(req, cancel.clone());
     let mut parser = SseParser::new();
-    let mut mapper = EventMapper::new();
     // `None` until the head arrives. A transport that yields a body chunk
     // without one is a recorded stream, which is a 200 by construction.
     let mut status: Option<u16> = None;
@@ -460,7 +462,9 @@ async fn pump(
                 // A failing response is not SSE: it is one JSON object, and it
                 // has to be read whole before it can be classified.
                 if status.is_some_and(|s| !(200..300).contains(&s)) {
-                    error_body.extend_from_slice(&bytes);
+                    // Enough to classify it; an endless error page is not kept.
+                    let room = (1usize << 20).saturating_sub(error_body.len());
+                    error_body.extend_from_slice(&bytes[..bytes.len().min(room)]);
                     continue;
                 }
                 let frames = match parser.push(&bytes) {

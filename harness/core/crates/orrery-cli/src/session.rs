@@ -619,7 +619,12 @@ impl Publisher {
     #[must_use]
     pub fn is_agent_command(&self, name: &str) -> bool {
         let slash = format!("/{}", name.trim_start_matches('/'));
-        !self.commands.lock().expect("commands").iter().any(|c| c.name == slash)
+        !self
+            .commands
+            .lock()
+            .expect("commands")
+            .iter()
+            .any(|c| c.name == slash)
             && self
                 .agent_commands
                 .lock()
@@ -884,8 +889,8 @@ impl Publisher {
     /// An agent of kind `agent` ran one of its own tools (decision 0126 §4):
     /// a tool row under the agent's name, marked `external`. Never run here.
     pub fn agent_call(&self, call: orrery_proto::CallId, agent: &str, title: &str) {
-        let Ok(ext) = orrery_proto::ExtId::new(agent)
-            .or_else(|_| orrery_proto::ExtId::new("agent"))
+        let Ok(ext) =
+            orrery_proto::ExtId::new(agent).or_else(|_| orrery_proto::ExtId::new("agent"))
         else {
             return;
         };

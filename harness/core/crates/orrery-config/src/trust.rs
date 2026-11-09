@@ -196,8 +196,10 @@ impl TrustStore {
         workspace: impl AsRef<Path>,
         trusted: bool,
     ) -> Result<(), ConfigError> {
-        self.answers.insert(key(workspace.as_ref()), trusted);
-        self.flush()
+        let k = key(workspace.as_ref());
+        self.update(|answers, _| {
+            answers.insert(k, trusted);
+        })
     }
 
     /// Forget an answer, and persist that.
@@ -206,8 +208,10 @@ impl TrustStore {
     ///
     /// When the store cannot be written.
     pub fn forget(&mut self, workspace: impl AsRef<Path>) -> Result<(), ConfigError> {
-        self.answers.remove(&key(workspace.as_ref()));
-        self.flush()
+        let k = key(workspace.as_ref());
+        self.update(|answers, _| {
+            answers.remove(&k);
+        })
     }
 
     /// The stored answer for an endpoint's origin, if there is one.
@@ -229,8 +233,9 @@ impl TrustStore {
     ///
     /// When the store cannot be written.
     pub fn record_endpoint(&mut self, origin: &str, allowed: bool) -> Result<(), ConfigError> {
-        self.endpoints.insert(origin.to_owned(), allowed);
-        self.flush()
+        self.update(|_, endpoints| {
+            endpoints.insert(origin.to_owned(), allowed);
+        })
     }
 
     /// Forget the answer for `origin`, so it is asked again, and persist that.
@@ -239,8 +244,33 @@ impl TrustStore {
     ///
     /// When the store cannot be written.
     pub fn forget_endpoint(&mut self, origin: &str) -> Result<(), ConfigError> {
-        self.endpoints.remove(origin);
-        self.flush()
+        self.update(|_, endpoints| {
+            endpoints.remove(origin);
+        })
+    }
+
+    /// Change the store as it is on disk now, under a lock: an answer another
+    /// `orrery` recorded since this one opened the file is kept, not
+    /// overwritten with this one's older copy.
+    fn update(
+        &mut self,
+        change: impl FnOnce(&mut Answers, &mut Answers),
+    ) -> Result<(), ConfigError> {
+        let path = self.path.clone();
+        let io = |source| ConfigError::Io {
+            file: path.clone(),
+            source,
+        };
+        crate::atomic::locked(&path, || {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => (self.answers, self.endpoints) = parse(&text, &path)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(source) => return Err(io(source)),
+            }
+            change(&mut self.answers, &mut self.endpoints);
+            self.flush()
+        })
+        .map_err(io)?
     }
 
     fn flush(&self) -> Result<(), ConfigError> {
@@ -257,13 +287,7 @@ impl TrustStore {
             }
             doc.insert("endpoints", toml_edit::Item::Table(table));
         }
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|source| ConfigError::Io {
-                file: parent.to_path_buf(),
-                source,
-            })?;
-        }
-        std::fs::write(&self.path, doc.to_string()).map_err(|source| ConfigError::Io {
+        crate::atomic::write(&self.path, doc.to_string()).map_err(|source| ConfigError::Io {
             file: self.path.clone(),
             source,
         })

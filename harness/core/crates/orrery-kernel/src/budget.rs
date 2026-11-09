@@ -19,9 +19,92 @@
 //! every turn before it began, so zero is **no limit** — spelled out here
 //! because it is the kind of convention that is otherwise discovered.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use orrery_proto::{Budget, BudgetKind, Usage};
+
+/// One capped agent's money and tokens, shared with every agent under it
+/// (decisions 0011 §1, 0029 §2): each pass in the tree charges every ledger
+/// above it, and a run stops once any of them is spent. Zero is no cap.
+#[derive(Debug, Default)]
+pub struct Ledger {
+    max_tokens: u64,
+    max_micro_usd: u64,
+    tokens: AtomicU64,
+    micro_usd: AtomicU64,
+}
+
+impl Ledger {
+    /// A ledger for `budget`'s token and money caps; `None` when it has
+    /// neither, since an uncapped agent shares nothing.
+    #[must_use]
+    pub fn of(budget: &Budget) -> Option<Arc<Self>> {
+        let max_micro_usd = budget.max_micro_usd.unwrap_or(0);
+        (budget.max_tokens > 0 || max_micro_usd > 0).then(|| {
+            Arc::new(Self {
+                max_tokens: budget.max_tokens,
+                max_micro_usd,
+                ..Self::default()
+            })
+        })
+    }
+
+    /// Add what a pass cost (already priced, when it could be).
+    pub fn charge(&self, usage: &Usage) {
+        self.tokens
+            .fetch_add(usage.total_tokens(), Ordering::Relaxed);
+        if let Some(m) = usage.micro_usd {
+            self.micro_usd.fetch_add(m, Ordering::Relaxed);
+        }
+    }
+
+    /// Which cap is spent, if one is.
+    #[must_use]
+    pub fn spent(&self) -> Option<BudgetKind> {
+        if self.max_tokens > 0 && self.tokens.load(Ordering::Relaxed) >= self.max_tokens {
+            return Some(BudgetKind::Tokens);
+        }
+        if self.max_micro_usd > 0 && self.micro_usd.load(Ordering::Relaxed) >= self.max_micro_usd {
+            return Some(BudgetKind::Usd);
+        }
+        None
+    }
+
+    /// Tokens left; `None` when tokens are not capped.
+    #[must_use]
+    pub fn tokens_left(&self) -> Option<u64> {
+        (self.max_tokens > 0).then(|| {
+            self.max_tokens
+                .saturating_sub(self.tokens.load(Ordering::Relaxed))
+        })
+    }
+
+    /// Micro-USD left; `None` when money is not capped.
+    #[must_use]
+    pub fn micro_usd_left(&self) -> Option<u64> {
+        (self.max_micro_usd > 0).then(|| {
+            self.max_micro_usd
+                .saturating_sub(self.micro_usd.load(Ordering::Relaxed))
+        })
+    }
+}
+
+tokio::task_local! {
+    /// The ledgers one agent's run charges: its own and every capped
+    /// ancestor's. Scoped to that run's task.
+    static LEDGERS: Vec<Arc<Ledger>>;
+}
+
+/// Run `f` charging `ledgers` as well as its own budget.
+pub async fn with_ledgers<F: std::future::Future>(ledgers: Vec<Arc<Ledger>>, f: F) -> F::Output {
+    if ledgers.is_empty() {
+        f.await
+    } else {
+        LEDGERS.scope(ledgers, f).await
+    }
+}
 
 /// What a model's tokens cost.
 ///
@@ -173,10 +256,12 @@ pub struct TurnBudget {
     limit: Budget,
     prices: PriceTable,
     model: String,
+    ledgers: Vec<Arc<Ledger>>,
 }
 
 impl TurnBudget {
-    /// A budget that has spent nothing.
+    /// A budget that has spent nothing. Inside [`with_ledgers`], it also
+    /// charges and checks those ledgers.
     #[must_use]
     pub fn new(limit: Budget) -> Self {
         Self {
@@ -186,6 +271,7 @@ impl TurnBudget {
             limit,
             prices: PriceTable::empty(),
             model: String::new(),
+            ledgers: LEDGERS.try_with(Clone::clone).unwrap_or_default(),
         }
     }
 
@@ -214,8 +300,26 @@ impl TurnBudget {
         match (self.limit.max_micro_usd, self.spent.micro_usd) {
             (Some(cap), Some(spent)) if cap > 0 && spent >= cap => Some(BudgetKind::Usd),
             // No price table, no money ceiling. Inert, not zero.
-            _ => None,
+            _ => self.ledgers.iter().find_map(|l| l.spent()),
         }
+    }
+
+    /// Which budget shared with the agents above (a [`Ledger`]) a pass still
+    /// streaming, `pass` so far, would spend: a pass is charged to them only
+    /// once it ends, and one pass can be a whole turn (an ACP agent).
+    #[must_use]
+    pub fn shared_reached(&self, pass: &Usage) -> Option<BudgetKind> {
+        self.ledgers.iter().find_map(|l| {
+            if l.tokens_left()
+                .is_some_and(|left| pass.total_tokens() >= left)
+            {
+                return Some(BudgetKind::Tokens);
+            }
+            match (l.micro_usd_left(), pass.micro_usd) {
+                (Some(left), Some(spend)) if spend >= left => Some(BudgetKind::Usd),
+                _ => None,
+            }
+        })
     }
 
     /// Add what a pass cost, pricing it if the table can.
@@ -223,6 +327,9 @@ impl TurnBudget {
         let mut usage = *usage;
         if usage.micro_usd.is_none() {
             usage.micro_usd = self.prices.micro_usd(&self.model, &usage);
+        }
+        for l in &self.ledgers {
+            l.charge(&usage);
         }
         self.spent += usage;
     }
@@ -272,8 +379,73 @@ impl TurnBudget {
 
 #[cfg(test)]
 mod tests {
-    use super::{PriceTable, TurnBudget};
+    use super::{Ledger, PriceTable, TurnBudget, with_ledgers};
     use orrery_proto::{Budget, BudgetKind, Usage};
+
+    #[tokio::test]
+    async fn a_shared_ledger_stops_every_run_charging_it() {
+        let parent = Ledger::of(&Budget {
+            max_micro_usd: Some(10),
+            ..Budget::default()
+        })
+        .expect("capped");
+        assert!(
+            Ledger::of(&Budget::default()).is_none(),
+            "uncapped shares nothing"
+        );
+        let spend = |m| Usage {
+            micro_usd: Some(m),
+            ..Usage::default()
+        };
+        // Two children under one parent: each alone is under its own cap,
+        // together they spend the parent's.
+        let a = with_ledgers(vec![parent.clone()], async {
+            let mut b = TurnBudget::new(Budget::default());
+            b.charge(&spend(6));
+            b.check()
+        })
+        .await;
+        assert_eq!(a, None);
+        let b = with_ledgers(vec![parent.clone()], async {
+            let mut b = TurnBudget::new(Budget::default());
+            b.charge(&spend(4));
+            b.check()
+        })
+        .await;
+        assert_eq!(b, Some(BudgetKind::Usd));
+        assert_eq!(parent.micro_usd_left(), Some(0));
+        assert_eq!(
+            TurnBudget::new(Budget::default()).check(),
+            None,
+            "outside the scope"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pass_still_streaming_reaches_a_shared_ledger() {
+        let parent = Ledger::of(&Budget {
+            max_tokens: 100,
+            ..Budget::default()
+        })
+        .expect("capped");
+        let tokens = |n| Usage {
+            input_tokens: n,
+            ..Usage::default()
+        };
+        let (under, over) = with_ledgers(vec![parent.clone()], async {
+            let mut b = TurnBudget::new(Budget::default());
+            b.charge(&tokens(60));
+            (b.shared_reached(&tokens(30)), b.shared_reached(&tokens(40)))
+        })
+        .await;
+        assert_eq!(under, None, "60 spent + 30 in flight is under 100");
+        assert_eq!(over, Some(BudgetKind::Tokens), "60 + 40 reaches it");
+        assert_eq!(
+            TurnBudget::new(Budget::default()).shared_reached(&tokens(1_000)),
+            None,
+            "no shared budget outside the scope"
+        );
+    }
 
     #[test]
     fn zero_is_unmetered() {

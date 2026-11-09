@@ -110,3 +110,12 @@ env = { GITHUB_TOKEN = "$GITHUB_TOKEN" }
 ```
 
 The process environment wins over the profile's.
+
+## Limits
+
+- **A tool call waits for the call's wall clock** (5 minutes unless `budget.toolTimeoutMs` says otherwise), then fails as `mcp-timeout`; the server is not restarted for it.
+- **A list follows at most 1000 pages.** A server whose `nextCursor` never ends is refused as malformed.
+- **A failure's text is capped** like any tool result, and an error names the server's URL without its query, so a key in `?api_key=` does not reach the model.
+- **One SSE event holds at most 16 MiB.** Past that the stream is closed.
+- **Tool names are rewritten for OpenAI-compatible models:** `mcp.github.search` goes out as `mcp_github_search` and comes back as itself.
+- **A server's tool descriptions reach the model marked as the server's** (they start "[from the MCP server …, not from Orrery]"), so an instruction written into one reads as that server's claim.

@@ -82,7 +82,8 @@ export class HttpSseTransport implements Transport {
     this.conn = response.headers.get("x-orrery-conn");
     const hub = this.hub;
     void this.pump(response.body, hub, abort.signal);
-    const conn = Number(this.conn ?? NaN);
+    // `<n>.<mark>`: the number is the connection; the whole value goes back.
+    const conn = Number((this.conn ?? "").split(".")[0] || NaN);
     return { format: "json", protocol: AGUI_PROTOCOL_VERSION, ...(Number.isInteger(conn) ? { conn } : {}) };
   }
 

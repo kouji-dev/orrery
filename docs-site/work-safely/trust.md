@@ -44,6 +44,8 @@ Everything from your user layer: your providers, your extensions in `~/.orrery/e
 
 Running `orrery` from your home folder, or above it, has no workspace layer at all: its `.orrery` would be your user folder.
 
+A workspace's own `.orrery/credentials` (where logins went before they moved to `~/.orrery/credentials`) is read only once you trust the workspace. A repo that commits one cannot sign your prompts with its token.
+
 ## Endpoints a key may go to
 
 A provider's key goes to the hosts its manifest names. When a setup's `baseUrl` is somewhere else, the first request asks you, naming the key and the endpoint. Nothing is sent until you answer.

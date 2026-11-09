@@ -205,3 +205,172 @@ async fn a_long_retry_after_stops_at_once_saying_when() {
     assert_eq!(provider.served(), 1, "an hour is not waited out");
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
+
+fn quick() -> RetryPolicy {
+    RetryPolicy {
+        max_attempts: 2,
+        base_ms: 5,
+        max_ms: 20,
+        jitter: false,
+    }
+}
+
+/// A stream that closes without a stop reason was cut: it is retried, and a
+/// second cut answer fails the turn rather than passing for a finished one.
+#[tokio::test]
+async fn a_stream_cut_mid_answer_is_retried_then_fails() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cut = &[
+        r#"{"t":"started","id":"m"}"#,
+        r#"{"t":"text-delta","text":"Half an ans"}"#,
+    ];
+    let provider = Passes::of(vec![
+        write_stream(dir.path(), "a.jsonl", cut),
+        fixture("text-turn.jsonl"),
+    ]);
+    let outcome = run(
+        &rig,
+        &kernel(&rig, provider.clone(), quick(), orrery_audit::memory()),
+    )
+    .await;
+    assert!(
+        matches!(outcome, TurnOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(provider.served(), 2, "the cut attempt was retried");
+
+    let rig = Rig::open().await;
+    let provider = Passes::repeating(write_stream(dir.path(), "b.jsonl", cut));
+    let outcome = run(
+        &rig,
+        &kernel(&rig, provider, quick(), orrery_audit::memory()),
+    )
+    .await;
+    assert!(
+        matches!(&outcome, TurnOutcome::Failed { code, .. } if code == "connection"),
+        "{outcome:?}"
+    );
+}
+
+/// The output limit or a refusal ends the turn as failed, with what to do.
+#[tokio::test]
+async fn max_tokens_and_refusal_are_not_completed() {
+    let dir = tempfile::tempdir().unwrap();
+    for (stop, code) in [("max-tokens", "max-tokens"), ("refusal", "refusal")] {
+        let rig = Rig::open().await;
+        let done = format!(r#"{{"t":"done","stop":"{stop}"}}"#);
+        let provider = Passes::repeating(write_stream(
+            dir.path(),
+            &format!("{stop}.jsonl"),
+            &[
+                r#"{"t":"started","id":"m"}"#,
+                r#"{"t":"text-delta","text":"Some"}"#,
+                &done,
+            ],
+        ));
+        let outcome = run(
+            &rig,
+            &kernel(&rig, provider, quick(), orrery_audit::memory()),
+        )
+        .await;
+        assert!(
+            matches!(&outcome, TurnOutcome::Failed { code: c, .. } if c == code),
+            "{stop}: {outcome:?}"
+        );
+    }
+}
+
+/// A call whose arguments were cut off gets a failed result and the model is
+/// asked again; it never silently disappears.
+#[tokio::test]
+async fn a_broken_call_is_answered_and_the_model_goes_again() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Passes::of(vec![
+        write_stream(
+            dir.path(),
+            "broken.jsonl",
+            &[
+                r#"{"t":"started","id":"m"}"#,
+                r#"{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000001","name":"builtin.write"}"#,
+                r#"{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000001","json_fragment":"{\"path\":\"a.md\",\"cont"}"#,
+                r#"{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000001"}"#,
+                r#"{"t":"done","stop":"max-tokens"}"#,
+            ],
+        ),
+        fixture("text-turn.jsonl"),
+    ]);
+    let outcome = run(
+        &rig,
+        &kernel(&rig, provider.clone(), quick(), orrery_audit::memory()),
+    )
+    .await;
+    assert!(
+        matches!(outcome, TurnOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(provider.served(), 2, "the model was asked again");
+    let rows = rig.rows().await;
+    match common::first_outcome(&rows).expect("the broken call has a result") {
+        orrery_proto::Outcome::Failed { code, .. } => assert_eq!(code, "bad-arguments"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// "Prompt is too long" recalibrates the window and the pass goes again once;
+/// a second one in the same turn fails it.
+#[tokio::test]
+async fn a_context_overflow_is_tried_again_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let overflow = &[r#"{"error":{"code":"context_too_long","tokens":300000,"max":200000}}"#];
+    let rig = Rig::open().await;
+    let provider = Passes::of(vec![
+        write_stream(dir.path(), "over.jsonl", overflow),
+        fixture("text-turn.jsonl"),
+    ]);
+    let outcome = run(
+        &rig,
+        &kernel(&rig, provider, quick(), orrery_audit::memory()),
+    )
+    .await;
+    assert!(
+        matches!(outcome, TurnOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+
+    let rig = Rig::open().await;
+    let provider = Passes::repeating(write_stream(dir.path(), "over2.jsonl", overflow));
+    let outcome = run(
+        &rig,
+        &kernel(&rig, provider, quick(), orrery_audit::memory()),
+    )
+    .await;
+    assert!(matches!(outcome, TurnOutcome::Failed { .. }), "{outcome:?}");
+}
+
+/// An attempt that reported usage and then broke is charged as well as the
+/// retry that worked: the provider billed both.
+#[tokio::test]
+async fn a_failed_attempts_usage_is_charged() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let broke = &[
+        r#"{"t":"started","id":"m"}"#,
+        r#"{"t":"usage","usage":{"input_tokens":1000,"output_tokens":7,"cache_hits":0}}"#,
+        r#"{"error":{"code":"rate_limited","retry_after_ms":5}}"#,
+    ];
+    let provider = Passes::of(vec![
+        write_stream(dir.path(), "broke.jsonl", broke),
+        fixture("text-turn.jsonl"),
+    ]);
+    let outcome = run(
+        &rig,
+        &kernel(&rig, provider, quick(), orrery_audit::memory()),
+    )
+    .await;
+    let TurnOutcome::Completed { usage, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(usage.input_tokens >= 1000, "{usage:?}");
+}

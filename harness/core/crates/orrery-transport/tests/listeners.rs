@@ -788,12 +788,17 @@ async fn http_control_knows_who_sent_it() {
         .send()
         .await
         .expect("get /events");
-    let conn: u64 = events
+    let token = events
         .headers()
         .get(http::CONN_HEADER)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok())
+        .map(str::to_owned)
         .expect("x-orrery-conn");
+    // `<n>.<mark>`: the number alone names nobody.
+    let conn: u64 = token
+        .split_once('.')
+        .and_then(|(n, _)| n.parse().ok())
+        .expect("a number, then a mark");
     let cancel = Request::TurnCancel {
         id: orrery_proto::ReqId::new(),
         session: a_session(),
@@ -801,7 +806,7 @@ async fn http_control_knows_who_sent_it() {
     };
     let named = client
         .post(format!("{}/control", server.base_url()))
-        .header(http::CONN_HEADER, conn.to_string())
+        .header(http::CONN_HEADER, token.clone())
         .json(&cancel)
         .send()
         .await
@@ -816,7 +821,7 @@ async fn http_control_knows_who_sent_it() {
     assert_eq!(anonymous.status(), 200);
     let refused = client
         .post(format!("{}/control", server.base_url()))
-        .header(http::CONN_HEADER, conn.to_string())
+        .header(http::CONN_HEADER, token.clone())
         .json(&Request::Intent {
             id: orrery_proto::ReqId::new(),
             session: a_session(),
@@ -844,6 +849,20 @@ async fn http_control_knows_who_sent_it() {
     );
     assert!(from[0].may_answer_consent().is_ok(), "{:?}", from[0]);
     assert_eq!(from[1], orrery_proto::Sender::anonymous());
+
+    // A guessed number, without the mark, is anonymous too.
+    let forged = client
+        .post(format!("{}/control", server.base_url()))
+        .header(http::CONN_HEADER, conn.to_string())
+        .json(&cancel)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(forged.status(), 200);
+    assert_eq!(
+        who.from.lock().expect("from").last().cloned(),
+        Some(orrery_proto::Sender::anonymous())
+    );
 
     drop(events);
     let started = std::time::Instant::now();

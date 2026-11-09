@@ -352,7 +352,7 @@ impl Paint {
                             break;
                         }
                         if let Some(cell) = buf.cell_mut((cx, y)) {
-                            cell.set_char(ch).set_style(st);
+                            cell.set_char(shown(ch)).set_style(st);
                             // Steady, never blinking: a caret that blinks redraws the
                             // input on every tick (decision 0018).
                             if is_cur && self.caret {
@@ -457,6 +457,24 @@ impl Paint {
     }
 }
 
+/// What a cell shows for `ch`. A control character would reach the terminal
+/// as an order (an escape can move the cursor, set the clipboard, redraw the
+/// consent prompt), so it shows as `�`; a tab is a space.
+#[must_use]
+pub fn shown(ch: char) -> char {
+    match ch {
+        '\t' => ' ',
+        c if c.is_control() => '\u{FFFD}',
+        c => c,
+    }
+}
+
+/// `text` with every character as [`shown`] draws it.
+#[must_use]
+pub fn clean(text: &str) -> String {
+    text.chars().map(shown).collect()
+}
+
 /// A row as text with ANSI styling, for the normal screen (the exit
 /// summary), where there is no buffer to paint into.
 #[must_use]
@@ -465,7 +483,7 @@ pub fn ansi(paint: &Paint, line: &Line) -> String {
     let mut o = String::new();
     for seg in line {
         let (text, cls) = match seg {
-            Seg::T(t, c) => (t.clone(), c.as_str()),
+            Seg::T(t, c) => (clean(t), c.as_str()),
             Seg::Spin(c) => ("✻".to_owned(), c.as_str()),
             Seg::Px(_) => ("  ".to_owned(), ""),
             Seg::Blank(n) => (" ".repeat(*n), ""),
@@ -530,6 +548,17 @@ mod tests {
         assert_eq!(text(&buf, 0).trim_end(), "› hi");
         assert_eq!(caret, Some(Position::new(4, 0)));
         assert_eq!(buf[(0, 0)].fg, rgb(GRAPHITE.ac));
+    }
+
+    /// Hostile text never reaches the terminal as an order: an escape in a
+    /// printed file or a command shows as `�`, and the row stays its width.
+    #[test]
+    fn control_characters_are_drawn_not_sent() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
+        let p = Paint::new(ThemeKind::Graphite, 0);
+        p.row(&vec![t("a\x1b[2Jb\x07\tc", "i")], 0, 0, 12, &mut buf);
+        assert_eq!(text(&buf, 0).trim_end(), "a\u{FFFD}[2Jb\u{FFFD} c");
+        assert!(!ansi(&p, &vec![t("x\x1b]52;c;aGk=\x07", "i")]).contains("\x1b]52"));
     }
 
     /// Decision 0018: the painted caret is steady, so an idle redraw leaves

@@ -41,7 +41,7 @@ const AGENT_DIR: &str = "agent";
 
 /// This machine as the registry names platforms: `windows-x86_64`.
 fn platform() -> String {
-    let os = match std::env::consts::OS {
+    let os = match <orrery_platform::Os as orrery_platform::Target>::NAME {
         "macos" => "darwin",
         other => other,
     };
@@ -422,11 +422,7 @@ fn fetch_binary(into: &Path, url: &str, sha256: Option<&str>) -> Result<(), Stri
         .unwrap_or("agent");
     let path = into.join(name);
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
-    }
+    let _ = <orrery_platform::Os as orrery_platform::Files>::set_executable(&path);
     Ok(())
 }
 

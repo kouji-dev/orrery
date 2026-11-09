@@ -805,6 +805,15 @@ async fn reopen(
     history: bool,
 ) -> Result<(), Failure> {
     if server.table.get(id).is_none() {
+        // Held while it is built: a second `session/load` of the same id is
+        // refused, rather than built again over the first, which would keep
+        // running with nothing able to end it.
+        let _held = server.table.reserve(id).map_err(|_| {
+            (
+                INVALID_PARAMS,
+                format!("session `{id}` is still being opened; try again in a moment"),
+            )
+        })?;
         open(server, cwd, mcp, Some(id)).await?;
     }
     if server.live(id).is_err() {
@@ -987,15 +996,10 @@ fn build(
     Ok((hosting.host_in(session, cwd, None), picker))
 }
 
-/// Connect to session `id` over the pipe and start reading its frames.
-/// `history`: send what it already holds as updates (`session/load`).
-async fn attach(
-    server: &Arc<Server>,
-    cx: &ConnectionTo<Client>,
-    id: &str,
-    history: bool,
-) -> Result<(), Failure> {
-    let hello = Hello {
+/// How this client attaches to session `id`: from the start, or from just
+/// after `since` when it re-attaches.
+fn hello(id: &str, since: Option<u64>) -> Hello {
+    Hello {
         session: Some(id.to_owned()),
         client: Some("acp".to_owned()),
         // The editor draws the chat and answers consent: the whole Tier 1 set.
@@ -1005,9 +1009,20 @@ async fn attach(
                 .map(|s| (*s).to_owned())
                 .collect(),
         ),
+        since,
         ..Hello::default()
-    };
-    let client = pipe::connect(&server.pipe, hello)
+    }
+}
+
+/// Connect to session `id` over the pipe and start reading its frames.
+/// `history`: send what it already holds as updates (`session/load`).
+async fn attach(
+    server: &Arc<Server>,
+    cx: &ConnectionTo<Client>,
+    id: &str,
+    history: bool,
+) -> Result<(), Failure> {
+    let client = pipe::connect(&server.pipe, hello(id, None))
         .await
         .map_err(|e| (INTERNAL, format!("could not reach the session: {e}")))?;
     let held = client.ack().last_seq.unwrap_or(0);
@@ -1130,7 +1145,28 @@ async fn read(
     let mut mapper = Mapper::new(false);
     let mut doc = json!({ "ui": {} });
     let mut meter = None;
-    while let Some(inbound) = frames.next_message().await {
+    let (mut last, mut heard) = (held, false);
+    loop {
+        let Some(inbound) = frames.next_message().await else {
+            // The node lets a client that fell behind go while the session
+            // goes on: re-attach from the last frame seen. Only after hearing
+            // something since the last attach, so a connection that keeps
+            // closing ends.
+            if !heard || server.table.get(&live.id).is_none() {
+                break;
+            }
+            heard = false;
+            match pipe::connect(&server.pipe, hello(&live.id, Some(last))).await {
+                Ok(client) => {
+                    let (next, requests) = client.into_split();
+                    *live.requests.lock().await = requests;
+                    frames = next;
+                    continue;
+                }
+                Err(_) => break,
+            }
+        };
+        heard = true;
         let frame = match inbound {
             orrery_transport::reply::Inbound::Frame(frame) => frame,
             orrery_transport::reply::Inbound::Reply(reply) => {
@@ -1138,6 +1174,7 @@ async fn read(
                 continue;
             }
         };
+        last = last.max(frame.seq);
         // The commands the screen offers, from the past frames too: the
         // snapshot that names them came at attach.
         if let Some(listed) = commands_in(&mut doc, &frame.event) {
@@ -2062,10 +2099,14 @@ impl Mapper {
                 out
             }
             AguiEvent::RunError { message, code, .. } => {
-                vec![Step::Ended(
-                    None,
-                    Ended::Failed(message.clone(), code.clone()),
-                )]
+                // A turn cut short at the output limit, or declined, ends in
+                // ACP's own words: the editor keeps what was said and shows why.
+                let ended = match code.as_deref() {
+                    Some("turn:max-tokens") => Ended::Stop(StopReason::MaxTokens),
+                    Some("turn:refusal") => Ended::Stop(StopReason::Refusal),
+                    _ => Ended::Failed(message.clone(), code.clone()),
+                };
+                vec![Step::Ended(None, ended)]
             }
             AguiEvent::Custom { name, value } => self.custom(name, value),
             _ => Vec::new(),

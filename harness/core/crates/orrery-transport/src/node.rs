@@ -307,6 +307,18 @@ pub struct Sessions {
     bridge_ops: Option<Arc<dyn BridgeOps>>,
     /// What answers [`EXTENSIONS_STATUS`], when anything does.
     extensions: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
+    /// Ids asked for by `sessions.new` whose session is still being built.
+    starting: Mutex<std::collections::HashSet<String>>,
+}
+
+/// An id held for a session being built; let go when the build ends.
+#[must_use = "the id is held only while this lives"]
+pub struct Reserved<'a>(&'a Sessions, String);
+
+impl Drop for Reserved<'_> {
+    fn drop(&mut self) {
+        self.0.starting.lock().expect("starting").remove(&self.1);
+    }
 }
 
 /// The tag prefix of the requests only the node's bridge may send to a
@@ -555,6 +567,30 @@ impl Sessions {
         self.auth.as_deref()
     }
 
+    /// Hold `id` while a session under it is built outside [`Sessions::start`]
+    /// (`orrery acp` opening a stored one), until the guard drops.
+    ///
+    /// # Errors
+    ///
+    /// A session `id` is already on this node, or being built: a second one
+    /// would replace it in the table, leaving it running with nothing able to
+    /// end it.
+    pub fn reserve(&self, id: &str) -> Result<Reserved<'_>, String> {
+        // Only a free id is marked: one already held must not stay marked.
+        let free = !self.table.lock().expect("sessions").contains_key(id)
+            && self
+                .starting
+                .lock()
+                .expect("starting")
+                .insert(id.to_owned());
+        if !free {
+            return Err(format!(
+                "a session `{id}` is already on this node: attach to it, or ask for a new one without an id"
+            ));
+        }
+        Ok(Reserved(self, id.to_owned()))
+    }
+
     /// Add a session. The first one added is the default.
     pub fn insert(&self, session: NodeSession) {
         self.table
@@ -667,6 +703,18 @@ impl Sessions {
         let Some(factory) = self.factory.clone() else {
             return Err("this listener serves one session and cannot start another".to_owned());
         };
+        // An id already held, or being built, is refused: a second session
+        // under it would replace the live one in the table, leaving it
+        // running with nothing able to end it.
+        let reserved = match spec
+            .session
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(id) => Some(self.reserve(id)?),
+            None => None,
+        };
         let (tx, rx) = tokio::sync::oneshot::channel();
         // A thread of its own: a kernel build starts a runtime and blocks on
         // it, which a runtime's own threads may not do.
@@ -680,6 +728,7 @@ impl Sessions {
             .await
             .map_err(|_| "the new session's builder stopped before it finished".to_owned())??;
         self.insert(session.clone());
+        drop(reserved);
         Ok(session)
     }
 
@@ -807,6 +856,17 @@ impl Sessions {
                     format!("this node has no session `{named}`; `sessions.list` names them"),
                 )
             })?;
+        // A commit or a push runs git, and git runs the repo's hooks: where the
+        // session has its own place to act (a container), they run there and
+        // never as this node's user, whose disk holds the folder too.
+        if matches!(
+            request,
+            orrery_proto::WorkspaceRequest::Commit { .. }
+                | orrery_proto::WorkspaceRequest::Push { .. }
+        ) && let Some(via) = session.workspace_via.clone()
+        {
+            return via(raw.clone()).await;
+        }
         let Some(workspace) = session.workspace.clone() else {
             if let Some(via) = session.workspace_via.clone() {
                 return via(raw.clone()).await;
@@ -1094,6 +1154,45 @@ mod tests {
         );
     }
 
+    /// Builds whatever id `sessions.new` asked for.
+    struct Named;
+    impl SessionFactory for Named {
+        fn create(&self) -> Result<NodeSession, String> {
+            Ok(session(&SessionId::new().to_string(), "made"))
+        }
+        fn create_with(&self, spec: &NewSession) -> Result<NodeSession, String> {
+            Ok(session(spec.session.as_deref().unwrap_or("x"), "made"))
+        }
+    }
+
+    /// An id already on the node is refused, not swapped under the live one.
+    #[tokio::test]
+    async fn new_with_an_id_already_held_is_refused() {
+        let table = Sessions::new().with_factory(Arc::new(Named));
+        let id = SessionId::new().to_string();
+        let spec = || NewSession {
+            session: Some(id.clone()),
+            ..NewSession::default()
+        };
+        table.start(spec()).await.expect("the first");
+        let why = table.start(spec()).await.expect_err("the second");
+        assert!(why.contains("already on this node"), "{why}");
+        assert_eq!(table.list().len(), 1);
+    }
+
+    /// An id held for a build elsewhere (`orrery acp`) refuses a second hold
+    /// until the first guard drops.
+    #[test]
+    fn a_reserved_id_is_held_until_its_guard_drops() {
+        let table = Sessions::new();
+        let held = table.reserve("s1").expect("free");
+        assert!(table.reserve("s1").is_err(), "held");
+        drop(held);
+        let _again = table.reserve("s1").expect("let go");
+        table.insert(session("s2", "a"));
+        assert!(table.reserve("s2").is_err(), "already on the node");
+    }
+
     #[tokio::test]
     async fn new_starts_a_session_and_lists_it() {
         let table = Sessions::new().with_factory(Arc::new(Factory));
@@ -1210,6 +1309,32 @@ mod tests {
                 "t": request.tag(), "session": session, "workspace": workspace,
             }))
         }
+    }
+
+    /// A container session: its folder is read here, but a commit or a push
+    /// runs git, and so its hooks, in the container.
+    #[tokio::test]
+    async fn writes_go_where_the_session_runs_and_reads_stay_here() {
+        let id = SessionId::new().to_string();
+        let mut held = session(&id, "a");
+        held.workspace = Some("/w/one".into());
+        held.workspace_via = Some(Arc::new(|raw: serde_json::Value| {
+            Box::pin(async move { Ok(serde_json::json!({ "via": raw["t"] })) })
+        }));
+        let table = Sessions::new().with_workspace(Arc::new(Echo));
+        table.insert(held);
+        for t in ["workspace.commit", "workspace.push"] {
+            let r = table
+                .node_request(&serde_json::json!({ "t": t, "id": "x", "session": id, "message": "m", "paths": ["a"] }))
+                .await
+                .expect("answered");
+            assert_eq!(r.value.unwrap()["via"], t, "{t} runs in the container");
+        }
+        let r = table
+            .node_request(&serde_json::json!({ "t": "workspace.read", "id": "r", "session": id, "path": "a" }))
+            .await
+            .expect("answered");
+        assert_eq!(r.value.unwrap()["workspace"], "/w/one", "a read stays here");
     }
 
     #[tokio::test]

@@ -406,3 +406,25 @@ fn managed_refuse_accepts_ours_and_refuses_an_unreceipted_install() {
         .expect("an install with no receipt is refused");
     assert!(why.contains("receipt"), "{why}");
 }
+
+/// Under `refuse`, a receipt in a repository is not believed: it is not
+/// signed, so a repository could commit one saying `pinned = true`.
+#[test]
+fn managed_refuse_ignores_a_receipt_a_repository_could_write() {
+    let m = managed("refuse");
+    let dir = tempfile::tempdir().unwrap();
+    let in_repo = dir.path().join("repo/.orrery/extensions/tool");
+    std::fs::create_dir_all(&in_repo).unwrap();
+    let receipt = orrery_registry::receipt_beside(&in_repo).expect("a receipt path");
+    std::fs::create_dir_all(receipt.parent().unwrap()).unwrap();
+    std::fs::write(
+        &receipt,
+        "ext = \"tool\"\npinned = true\ndevelopment = false\n",
+    )
+    .unwrap();
+    assert!(
+        orrery_registry::SupplyChainRecord::beside(&in_repo).is_some_and(|r| r.pinned),
+        "the forged receipt reads as pinned"
+    );
+    assert!(orrery_registry::load_refusal_at(Some(&m), &in_repo, false).is_some());
+}

@@ -265,7 +265,7 @@ pub fn reconcile(
             &ext,
             layer,
             ToolSpec::new(&tool.name)
-                .described(&tool.description)
+                .described(described(server, &tool.description))
                 .with_schema(tool.input_schema.clone()),
         );
         audit.append(AuditEvent::ExtensionLoad {
@@ -523,4 +523,11 @@ impl Handler for ListChangedWatch {
             self.notify.notify_one();
         }
     }
+}
+
+/// A server's description of its tool, marked as the server's: the model
+/// reads it as that server's claim, not as Orrery's instructions.
+#[must_use]
+pub fn described(server: &str, description: &str) -> String {
+    format!("[from the MCP server `{server}`, not from Orrery] {description}")
 }

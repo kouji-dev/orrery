@@ -546,6 +546,9 @@ fn clone_for(
             "clone",
             "-q",
             "--local",
+            // Copies, never links: a hard-linked object the agent rewrote
+            // would be the source repo's object too.
+            "--no-hardlinks",
             "--",
             &source.display().to_string(),
             &ws,
@@ -1925,8 +1928,10 @@ impl Containers {
                 fresh: b.container.lock().expect("container").is_none(),
             })
             .collect();
+        // Whole or not at all: a torn list reads as empty, and every
+        // container on it would be forgotten.
         if let Ok(text) = serde_json::to_string_pretty(&rows) {
-            let _ = std::fs::write(&self.registry, text);
+            let _ = orrery_config::atomic::write(&self.registry, text);
         }
     }
 
@@ -1988,9 +1993,10 @@ impl Boxed {
         // person's own workspace actions go to the pod's `serve`, which acts
         // on `/work` (decision 0011), never on a stale copy here.
         node.workspace = (!self.host.remote_workspace).then(|| self.prepared.workspace.clone());
-        if self.host.remote_workspace {
-            node.workspace_via = Some(pod_workspace(Arc::downgrade(self)));
-        }
+        // Reads of a Docker session's folder are answered here; its commits
+        // and pushes go to its container, where the agent's hooks can only
+        // reach the container (the node routes them by kind).
+        node.workspace_via = Some(pod_workspace(Arc::downgrade(self)));
         node.repo.clone_from(&self.prepared.repo);
         node.cold = Some(Arc::new(SetupHistory(self.setup_log.clone())));
         let ending = Arc::clone(self);
@@ -2467,7 +2473,7 @@ impl Boxed {
                 None => link.request(&request).await,
             });
         });
-        rx.recv_timeout(Duration::from_secs(40)).map_err(|_| {
+        off_worker(|| rx.recv_timeout(Duration::from_secs(40))).map_err(|_| {
             TransportError::Refused("the session's container did not answer".to_owned())
         })?
     }
@@ -3289,7 +3295,19 @@ fn on<T: Send + 'static>(
     rt.spawn(async move {
         let _ = tx.send(fut.await);
     });
-    rx.recv_timeout(Duration::from_secs(60)).ok()
+    off_worker(|| rx.recv_timeout(Duration::from_secs(60))).ok()
+}
+
+/// Wait in `f` without holding an async worker: called from a listener's
+/// task, a wait on a frozen container would otherwise take a worker for its
+/// whole timeout, and two of them stall a two-core node.
+fn off_worker<T>(f: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(f)
+        }
+        _ => f(),
+    }
 }
 
 // ------------------------------------------------------- moves (handoff)
@@ -4063,11 +4081,9 @@ impl HostLedger {
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        // Whole or not at all: a crash mid-write leaves the last ledger.
-        let tmp = self.path.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &self.path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
+        // Whole or not at all: a crash mid-write leaves the last ledger, and
+        // a second process never shares this one's temp file.
+        let _ = orrery_config::atomic::write(&self.path, text);
     }
 
     /// One pass of the retention sweep over the hibernated host sessions
@@ -6361,5 +6377,28 @@ pub(crate) mod inner_serve {
             while frames.next_frame().await.is_some() {}
         });
         requests
+    }
+}
+
+#[cfg(test)]
+mod off_worker_tests {
+    /// A wait on a frozen container leaves the node's one worker free.
+    #[test]
+    fn a_long_wait_does_not_hold_the_worker() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let waiting = tokio::spawn(async {
+                super::off_worker(|| std::thread::sleep(std::time::Duration::from_millis(500)));
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let started = std::time::Instant::now();
+            tokio::spawn(async {}).await.unwrap();
+            assert!(started.elapsed() < std::time::Duration::from_millis(300));
+            waiting.await.unwrap();
+        });
     }
 }

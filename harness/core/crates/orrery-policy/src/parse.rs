@@ -165,6 +165,12 @@ fn terms(aspect: Aspect, inner: &str, whole: &str) -> Result<Selector, ParseErro
                 continue;
             }
         }
+        if aspect == Aspect::Spawn {
+            if let Some(rest) = term.strip_prefix("cmd:") {
+                selector.primary = Some(rest.trim().to_owned());
+                continue;
+            }
+        }
         if matches!(aspect, Aspect::Tool | Aspect::Mcp | Aspect::Spawn) {
             if let Some((head, tail)) = split_id_specifier(term) {
                 selector.primary = Some(head.to_owned());

@@ -17,6 +17,7 @@ impl Target for Windows {
 
 impl Paths for Windows {
     const CASE_INSENSITIVE: bool = true;
+    const NETWORK_PATHS: bool = true;
 
     fn home() -> Option<PathBuf> {
         ["HOME", "USERPROFILE"]
@@ -73,6 +74,8 @@ impl Paths for Windows {
 }
 
 impl Env for Windows {
+    const NO_CURRENT_DIR_LOOKUP: Option<(&'static str, &'static str)> =
+        Some(("NoDefaultCurrentDirectoryInExePath", "1"));
     const GUEST_VARS: &'static [&'static str] = &[
         "PATH",
         "PATHEXT",

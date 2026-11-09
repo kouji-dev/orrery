@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { ApiError, CloudApi } from "../src/app/api/cloud-api";
 import type { Account, CloseAccountResult } from "../src/app/api/types";
-import { closeSummary, confirmMatches, confirmWord, failureLine } from "../src/app/lib/close-account";
+import { closeSummary, confirmMatches, confirmWord } from "../src/app/lib/close-account";
 import { CloseAccountDialogComponent } from "../src/app/shell/close-account.component";
 import { CloudStore } from "../src/app/state/cloud.store";
 import { Toasts } from "../src/app/state/toasts";
@@ -45,12 +45,6 @@ describe("close account: the pure parts", () => {
       "1 SSH key",
       "Your settings, vaulted provider keys and notification subscriptions",
     ]);
-  });
-
-  it("names what the provider could not remove", () => {
-    expect(failureLine(ok)).toBeNull();
-    const line = failureLine({ ...ok, failures: [{ what: "instance", id: "i1", name: "cloud-ada", server_id: "1000", error: "hetzner 503" }] });
-    expect(line).toContain("instance cloud-ada could not be removed: hetzner 503");
   });
 });
 
@@ -129,13 +123,17 @@ describe("close account dialog", () => {
     expect(t.errors).toEqual([]);
   });
 
-  it("says what stayed when the provider refused a delete", async () => {
-    const t = mount(() => Promise.resolve({ ...ok, failures: [{ what: "instance", id: "i1", name: "cloud-ada", error: "hetzner 503" }] }));
+  it("stays open to retry when the provider refused a delete", async () => {
+    const t = mount(() =>
+      Promise.reject(new ApiError(502, "close_incomplete", "the account is still open: instance cloud-ada could not be removed (hetzner 503)")),
+    );
     t.type("ada@example.com");
     t.submit().click();
     await t.settle();
-    expect(t.errors[0]).toContain("instance cloud-ada could not be removed");
-    expect(t.nav.length).toBe(1);
+    expect(t.el.querySelector(".ns-error")!.textContent).toContain("instance cloud-ada could not be removed");
+    expect(t.me()).not.toBeNull();
+    expect(t.nav).toEqual([]);
+    expect(t.off()).toBe(false);
   });
 
   it("keeps the dialog open with the server's words when the close is refused", async () => {

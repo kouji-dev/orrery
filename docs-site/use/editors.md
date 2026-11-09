@@ -39,6 +39,7 @@ With no provider set up yet, Zed offers **Set up Orrery**: it runs `orrery` in Z
 | The task list | The editor's plan |
 | A surface in the thread | Its text form |
 | Esc | The editor's stop button (`session/cancel`) |
+| An answer cut off at the model's output limit, or one the model declined | The turn ends `max_tokens` or `refusal`, with what was said kept |
 | A turn's tokens and cost | `usage_update` |
 
 A thread you open again later (`session/load`) replays from Orrery's session store, so the editor shows the whole conversation. The editor's thread list (`session/list`) shows the folder's stored threads, newest first, each titled by its first message.

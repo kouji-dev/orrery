@@ -96,7 +96,7 @@ pub fn build_body(
                         json!({
                             "type": "function",
                             "function": {
-                                "name": t.name,
+                                "name": wire_tool_name(&t.name),
                                 "description": t.description,
                                 "parameters": t.input_schema,
                             },
@@ -107,6 +107,24 @@ pub fn build_body(
         );
     }
     Ok(Value::Object(body))
+}
+
+/// A tool name the API takes: `[A-Za-z0-9_-]`, at most 64 characters. An
+/// MCP tool qualified as `mcp.github.search` would otherwise fail every
+/// request with a bad name. The stream maps it back through the request's
+/// own tool list ([`crate::map::EventMapper::with_tool_names`]).
+#[must_use]
+pub fn wire_tool_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(64)
+        .collect()
 }
 
 /// One [`Message`] becomes one *or more* wire messages: a tool result cannot
@@ -148,7 +166,7 @@ fn push_message(
                     "id": call.to_string(),
                     "type": "function",
                     "function": {
-                        "name": name,
+                        "name": wire_tool_name(name),
                         // Arguments are a *string* of JSON on this wire, not an
                         // object. Sending the object is the single most common
                         // way a compatible server 400s.

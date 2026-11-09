@@ -257,6 +257,7 @@ pub fn run(
                                 &env.state,
                                 &f.dir,
                                 &f.source,
+                                &env.sources,
                             )
                             .map(|_| ())
                             .map_err(|e| format!("{e}; `orrery install {}` says more", f.ask.id));

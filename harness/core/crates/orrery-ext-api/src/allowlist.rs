@@ -55,11 +55,13 @@ impl PolicyHandler for CommandAllowlist {
                 self.agent, self.written
             ))
         };
-        if chains(command) {
+        if chains(command) || writes_or_runs(command) || leaves_workspace(command) {
             return refuse();
         }
-        if command.starts_with("find ")
-            && (command.contains("-delete") || command.contains("-exec"))
+        if input
+            .get("cwd")
+            .and_then(Value::as_str)
+            .is_some_and(outside)
         {
             return refuse();
         }
@@ -98,12 +100,73 @@ pub fn matches(pattern: &str, command: &str) -> bool {
 }
 
 /// What chains, pipes or redirects: never under an allowlist, since `ls; rm`
-/// would otherwise pass as `ls *`.
+/// would otherwise pass as `ls *`. A single `&` chains too, on every shell.
 #[must_use]
 pub fn chains(command: &str) -> bool {
-    ["&&", "||", ";", "|", ">", "<", "`", "$(", "\n"]
+    ["&", "|", ";", ">", "<", "`", "$(", "\n", "\r"]
         .iter()
         .any(|m| command.contains(m))
+}
+
+/// Flags that make a reading command write a file or start a program:
+/// `git diff --output=x`, `find . -fprint x`, `rg --pre ./prog`, `tree -o x`.
+fn writes_or_runs(command: &str) -> bool {
+    const FLAGS: [&str; 11] = [
+        "--output",
+        "--pre",
+        "--ext-diff",
+        "--textconv",
+        "-fprint",
+        "-fprint0",
+        "-fprintf",
+        "-fls",
+        "-ok",
+        "-okdir",
+        "-delete",
+    ];
+    let words: Vec<&str> = command.split_whitespace().collect();
+    words.iter().any(|w| {
+        let w = w.trim_matches(['"', '\'']);
+        w.starts_with("-exec")
+            || FLAGS
+                .iter()
+                .any(|f| w == *f || w.strip_prefix(f).is_some_and(|r| r.starts_with('=')))
+    }) || (words.first() == Some(&"tree") && words.contains(&"-o"))
+}
+
+/// An argument that names a place outside the workspace: absolute, from home,
+/// up with `..`, or through a variable (`$HOME`, `%USERPROFILE%`).
+fn leaves_workspace(command: &str) -> bool {
+    command
+        .split_whitespace()
+        .skip(1)
+        .map(|w| w.trim_matches(['"', '\'']))
+        .map(|w| w.rsplit_once('=').map_or(w, |(_, v)| v))
+        .any(|w| outside(w) || w.contains('$') || names_a_variable(w))
+}
+
+/// A path that starts outside the workspace or climbs out of it.
+fn outside(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.starts_with(['/', '\\', '~'])
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+        || path.split(['/', '\\']).any(|seg| seg == "..")
+}
+
+/// `%NAME%` with a name of four letters or more: cmd expands it. Shorter runs
+/// are left alone, so `git log --format=%h%x09%s` still reads.
+fn names_a_variable(word: &str) -> bool {
+    let mut parts = word.split('%').skip(1);
+    let mut between = parts.next();
+    for next in parts {
+        if between.is_some_and(|v| {
+            v.len() >= 4 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }) {
+            return true;
+        }
+        between = Some(next);
+    }
+    false
 }
 
 #[cfg(test)]
@@ -169,5 +232,52 @@ mod tests {
             deny("code-reviewer-1", "builtin.bash", "").is_some(),
             "no command matches nothing"
         );
+    }
+
+    #[test]
+    fn it_refuses_what_writes_runs_or_leaves_the_workspace() {
+        let refused = |c: &str| deny("code-reviewer-1", "builtin.bash", c).is_some();
+        assert!(refused("ls & rm x"), "a single & chains");
+        assert!(refused("git diff --output=x"));
+        assert!(refused("git diff --output x"));
+        assert!(refused("find . -fprint x"));
+        assert!(refused("find . -fls x"));
+        assert!(refused("find . -execdir rm {} +"));
+        assert!(refused("cat ~/.orrery/credentials"));
+        assert!(refused("cat /etc/passwd"));
+        assert!(refused("cat C:\\Users\\me\\.orrery\\credentials"));
+        assert!(refused("cat ../../secret"));
+        assert!(refused("cat \"~/.orrery/credentials\""));
+        assert!(refused("cat $HOME/.orrery/credentials"));
+        assert!(refused("cat %USERPROFILE%\\x"));
+        assert!(!refused("git diff HEAD..main"));
+        assert!(!refused("git diff --format=%h%x09%s"));
+        assert!(!refused("ls -la src"));
+        let rg = CommandAllowlist {
+            patterns: vec!["rg *".into(), "tree *".into()],
+            ..readonly()
+        };
+        let by = |c: &str| {
+            rg.deny_for(
+                "code-reviewer-1",
+                "agent",
+                "builtin.bash",
+                &json!({ "command": c }),
+            )
+        };
+        assert!(by("rg --pre ./evil x").is_some());
+        assert!(by("tree -o out.txt").is_some());
+        assert!(by("rg -o foo").is_none());
+        let in_dir = |cwd: &str| {
+            readonly().deny_for(
+                "code-reviewer-1",
+                "agent",
+                "builtin.bash",
+                &json!({ "command": "ls -la", "cwd": cwd }),
+            )
+        };
+        assert!(in_dir("..").is_some());
+        assert!(in_dir("/").is_some());
+        assert!(in_dir("src").is_none());
     }
 }

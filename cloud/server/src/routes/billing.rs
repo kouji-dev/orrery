@@ -120,6 +120,21 @@ pub async fn has_card(state: &AppState, account_id: &str) -> ApiResult<bool> {
         .await
 }
 
+/// Whether the account's last invoice failed and has not been paid since.
+pub async fn past_due(state: &AppState, account_id: &str) -> ApiResult<bool> {
+    let acct = account_id.to_string();
+    state
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM billing_customers WHERE account_id = ?1 AND status = 'past_due')",
+                [&acct],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+}
+
 pub async fn summary(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
     let now = state.now();
     let provider = state.svc.billing.name();
@@ -234,17 +249,18 @@ pub async fn stripe_webhook(
     }
     let obj = event["data"]["object"].clone();
     let now = state.now();
-    let (eid, k2) = (id.clone(), kind.clone());
-    let fresh = state
+    let eid = id.clone();
+    let seen = state
         .db
         .call(move |c| {
-            Ok(c.execute(
-                "INSERT INTO billing_events (id, kind, received_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
-                params![eid, k2, now],
-            )? == 1)
+            Ok(c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM billing_events WHERE id = ?1)",
+                [&eid],
+                |r| r.get(0),
+            )?)
         })
         .await?;
-    if !fresh {
+    if seen {
         return Ok(Json(json!({ "received": true, "duplicate": true })));
     }
     let customer = obj["customer"].as_str().map(str::to_string);
@@ -330,6 +346,19 @@ pub async fn stripe_webhook(
         }
         _ => false,
     };
+    // Marked done only once the work is: a failure above answers an error,
+    // Stripe sends the event again, and it is handled then. Every change here
+    // is safe to make twice.
+    let (eid, k2) = (id.clone(), kind.clone());
+    state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "INSERT INTO billing_events (id, kind, received_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+                params![eid, k2, now],
+            )?)
+        })
+        .await?;
     tracing::info!(event = %kind, handled, "stripe webhook");
     Ok(Json(json!({ "received": true, "handled": handled })))
 }

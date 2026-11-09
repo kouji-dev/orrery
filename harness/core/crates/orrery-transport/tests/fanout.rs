@@ -252,3 +252,34 @@ fn replay_attach_since_is_contiguous() {
         Err(ReplayError::TooOld { earliest: 8 })
     ));
 }
+
+/// A client that falls behind is not left waiting for frames that will never
+/// come: it reads what was queued, then its stream ends, so it re-attaches.
+#[tokio::test]
+async fn a_client_that_falls_behind_is_let_go() {
+    let hub = Hub::new("sess-1");
+    let mut behind = hub.subscribe(Duration::ZERO);
+    let mut keeping_up = hub.subscribe(Duration::ZERO);
+    let limit = orrery_transport::CLIENT_BACKLOG_LIMIT as u64;
+    for seq in 1..=limit + 10 {
+        hub.publish(&Event::TurnStarted {
+            seq: Seq(seq),
+            turn: turn(),
+        });
+        if seq % 512 == 0 {
+            drain(&mut keeping_up).await;
+        }
+    }
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut n = 0usize;
+        while let Some(batch) = behind.next_batch().await {
+            n += batch.len();
+        }
+        n
+    })
+    .await
+    .expect("its stream ends instead of hanging");
+    assert!(ended > 0 && ended as u64 <= limit, "{ended}");
+    assert!(behind.is_lagged());
+    assert!(!keeping_up.is_lagged(), "only the client that fell behind");
+}

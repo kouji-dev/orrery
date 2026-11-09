@@ -36,6 +36,8 @@ pub struct Mapper {
     pub stop: Option<StopReason>,
     /// `message_stop` has arrived.
     pub stopped: bool,
+    /// What has been passed on so far: the API's usage is a running total.
+    reported: Usage,
 }
 
 impl Mapper {
@@ -51,7 +53,11 @@ impl Mapper {
                 let mut out = vec![ModelEvent::Started {
                     id: ev["message"]["id"].as_str().unwrap_or_default().to_owned(),
                 }];
-                out.extend(usage(&ev["message"]["usage"]).map(|usage| ModelEvent::Usage { usage }));
+                out.extend(
+                    usage(&ev["message"]["usage"]).map(|total| ModelEvent::Usage {
+                        usage: self.fresh(total),
+                    }),
+                );
                 out
             }
             "content_block_start" => self.start(ev, map)?,
@@ -67,7 +73,9 @@ impl Mapper {
                     self.stop = Some(stop_reason(raw)?);
                 }
                 usage(&ev["usage"])
-                    .map(|usage| ModelEvent::Usage { usage })
+                    .map(|total| ModelEvent::Usage {
+                        usage: self.fresh(total),
+                    })
                     .into_iter()
                     .collect()
             }
@@ -77,6 +85,26 @@ impl Mapper {
             }
             other => return Err(format!("a stream event of type `{other}`")),
         })
+    }
+
+    /// Only what is new since the last report, as Anthropic's own mapper: a
+    /// `message_delta` repeats the input `message_start` gave, and the kernel
+    /// adds every report up.
+    fn fresh(&mut self, total: Usage) -> Usage {
+        let new = Usage {
+            input_tokens: total
+                .input_tokens
+                .saturating_sub(self.reported.input_tokens),
+            output_tokens: total
+                .output_tokens
+                .saturating_sub(self.reported.output_tokens),
+            cache_hits: total.cache_hits.saturating_sub(self.reported.cache_hits),
+            micro_usd: total.micro_usd,
+        };
+        self.reported.input_tokens = self.reported.input_tokens.max(total.input_tokens);
+        self.reported.output_tokens = self.reported.output_tokens.max(total.output_tokens);
+        self.reported.cache_hits = self.reported.cache_hits.max(total.cache_hits);
+        new
     }
 
     fn start(&mut self, ev: &Value, map: &ToolMap) -> Result<Vec<ModelEvent>, String> {
@@ -183,6 +211,27 @@ pub const CREDITS: &str = "Stopped: that response drew on usage credits, not you
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// `message_delta` repeats the input `message_start` reported: the input
+    /// is counted once, or a context fills at half its size.
+    #[test]
+    fn input_is_counted_once() {
+        let map = ToolMap::new(&[]);
+        let mut m = Mapper::default();
+        let mut total = (0, 0);
+        for ev in [
+            json!({"type":"message_start","message":{"id":"m","usage":{"input_tokens":100,"cache_read_input_tokens":50,"output_tokens":1}}}),
+            json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":100,"cache_read_input_tokens":50,"output_tokens":9}}),
+        ] {
+            for e in m.event(&ev, &map).unwrap() {
+                if let ModelEvent::Usage { usage } = e {
+                    total.0 += usage.input_tokens;
+                    total.1 += usage.output_tokens;
+                }
+            }
+        }
+        assert_eq!(total, (150, 9));
+    }
 
     #[test]
     fn a_tool_block_goes_start_delta_end_with_its_own_name_back() {

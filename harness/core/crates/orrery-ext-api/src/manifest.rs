@@ -966,7 +966,7 @@ impl ExtensionManifest {
         } else if let Some(domains) = self.cred_domains.get(name) {
             domains
                 .iter()
-                .any(|d| scope_matches(d, bare) || scope_matches(d, host))
+                .any(|d| scope_matches(d, &bare) || scope_matches(d, &host))
         } else {
             self.declares_net(url)
         };
@@ -1047,9 +1047,9 @@ impl ExtensionManifest {
         let (host, bare) = url_host(url);
         match self.requires.get(&Aspect::Net) {
             Some(Requirement::Unqualified(true)) => true,
-            Some(Requirement::Scoped(net)) => net
-                .iter()
-                .any(|p| scope_matches(p, url) || scope_matches(p, bare) || scope_matches(p, host)),
+            Some(Requirement::Scoped(net)) => net.iter().any(|p| {
+                scope_matches(p, url) || scope_matches(p, &bare) || scope_matches(p, &host)
+            }),
             _ => false,
         }
     }
@@ -1953,18 +1953,15 @@ command = "./bg"
     }
 }
 
-/// A URL's host with its port, and without.
-fn url_host(url: &str) -> (&str, &str) {
-    let host = url
-        .split_once("://")
-        .map_or(url, |(_, rest)| rest)
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default();
-    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    let bare = host
-        .rsplit_once(':')
-        .filter(|(_, p)| p.parse::<u16>().is_ok())
-        .map_or(host, |(h, _)| h);
+/// A URL's host with its port, and without, read as the HTTP client reads
+/// it. Empty when it does not parse, which no declared domain matches.
+fn url_host(url: &str) -> (String, String) {
+    let Some(bare) = crate::endpoint::host_of(url) else {
+        return (String::new(), String::new());
+    };
+    let host = match url::Url::parse(url.trim()).ok().and_then(|u| u.port()) {
+        Some(port) => format!("{bare}:{port}"),
+        None => bare.clone(),
+    };
     (host, bare)
 }
