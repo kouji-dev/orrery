@@ -562,6 +562,8 @@ export interface TurnOpts {
    * does; a command's says how it ended itself.
    */
   outcome?: boolean;
+  /** The surfaces attached under a finished tool row or answer (decision 0124 §3), drawn by the client from `/site`. */
+  attach?: ((place: "after.tool" | "after.message", site: Record<string, unknown>) => Line[]) | null;
 }
 
 function money(micro: number): string {
@@ -609,6 +611,45 @@ export function isToolCall(children: Surface[] | undefined): boolean {
   return k?.t === "text" && k.style === "code";
 }
 
+/**
+ * A finished tool row's `/site` (decision 0124 §3, `extend/mods.md`): what an
+ * `after.tool` surface under it binds. `null` while the call runs. `took` is
+ * the row's duration text, when the client knows it.
+ */
+export function toolSite(s: SurfaceView, took: string | null): Record<string, unknown> | null {
+  const k = s.kind;
+  if (k.t !== "stack" || k.title == null || !isToolCall(k.children)) return null;
+  if (s.status !== "done" && s.status !== "failed") return null;
+  const kids = k.children ?? [];
+  const output = kids[1] ? open.textForm(kids[1]) : "";
+  // A command's exit code: its failure's `exit-<n>`, else an `exit <n>` last line, else 0 once it succeeded.
+  const coded = /^exit-(-?\d+)$/.exec(s.code ?? "");
+  const lastExit = output.split("\n").reverse().map((l) => /^exit (-?\d+)$/.exec(l.trim())).find((x) => x !== null);
+  return {
+    tool: k.title,
+    status: s.status === "done" ? "ok" : "failed",
+    exit: coded ? Number(coded[1]) : lastExit ? Number(lastExit[1]) : s.status === "done" ? 0 : null,
+    took,
+    output: Array.from(output).slice(0, 2000).join(""),
+  };
+}
+
+/** A settled turn's `/site` under its answer: what an `after.message` surface binds. `null` until it settles, or with no answer. */
+export function messageSite(tv: TurnView, tools: number): Record<string, unknown> | null {
+  if (!tv.settled) return null;
+  const last = [...tv.surfaces].reverse().find((s) => s.kind.t === "markdown" || s.kind.t === "text");
+  if (!last) return null;
+  const text = String((last.kind as { value?: string }).value ?? "");
+  return { text: Array.from(text).slice(0, 4000).join(""), words: text.split(/\s+/).filter((x) => x !== "").length, tools, turn: tv.id };
+}
+
+/** Whether an `after.tool` `match` names `tool`: the name, its last part (`bash` for `builtin.bash`), or a `*` glob of either, as ratatui. */
+export function toolMatches(pat: string, tool: string): boolean {
+  const last = tool.split(".").pop() ?? tool;
+  const re = new RegExp(`^${pat.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+  return re.test(tool) || re.test(last);
+}
+
 /** A turn as rows at `w` columns. */
 export function turn(tv: TurnView, o: TurnOpts, w: number, m: boolean): Line[] {
   const out: Line[] = [];
@@ -638,12 +679,16 @@ export function turn(tv: TurnView, o: TurnOpts, w: number, m: boolean): Line[] {
     if (k.t === "stack" && k.title != null && isToolCall(k.children)) {
       tools += 1;
       out.push(...marked(toolCall(k.title, s.status, k.children ?? [], local, w, m, s.note), s.id));
+      const site = o.attach ? toolSite(s, local.dur ?? null) : null;
+      if (o.attach && site) out.push(...o.attach("after.tool", site));
     } else if (k.t === "custom" && k.kind === AGENT_RESULT_KIND) {
       out.push(...marked(surfaceLines({ id: null, status: s.status, kind: k }, local, w, m), s.id));
     } else {
       out.push(...surfaceLines({ id: null, status: s.status, kind: k }, local, w, m));
     }
   });
+  const msite = o.attach ? messageSite(tv, tools) : null;
+  if (o.attach && msite) out.push(...o.attach("after.message", msite));
   const quiet = !o.outcome && !tv.cancelled && tv.error === null;
   if (tv.settled && !quiet) {
     if (!lastEmpty()) out.push([]);

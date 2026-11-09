@@ -1,0 +1,28 @@
+{
+  "name": "error-cycle",
+  "about": "A child naming its parent is refused, not followed forever.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": [
+          "a"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Column",
+        "children": [
+          "root"
+        ]
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components/0"
+  }
+}

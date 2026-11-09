@@ -1,6 +1,6 @@
 # 0094 · The catalog `orrery/1`: what an extension can compose
 
-**Status.** accepted · 2026-10-31 (the user, in session); superseding proposed by [0123](0123-our-catalog-in-a2ui-format.md) (our catalog in A2UI's format)
+**Status.** superseded by [0123](0123-our-catalog-in-a2ui-format.md) (our catalog in A2UI's format) · 2026-11-08; accepted 2026-10-31 (the user, in session)
 **Date.** 2026-10-31
 **Amends.** decision [0002](0002-declarative-ui-tree.md) §2 (the core vocabulary grows, only by
 decision); it widens kinds that decisions [0002](0002-declarative-ui-tree.md) and

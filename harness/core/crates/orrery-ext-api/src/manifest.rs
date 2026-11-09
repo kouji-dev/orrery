@@ -18,10 +18,15 @@ use serde::{Deserialize, Serialize};
 
 /// The major of the extension API this build implements.
 ///
-/// A manifest naming any other major is refused at [`LoadStage::Manifest`]:
-/// loading it half-way and discovering the mismatch at the first call would put
-/// the failure somewhere a person cannot act on it.
-pub const SUPPORTED_API_MAJOR: u64 = 1;
+/// `orrery-ext/2` removed `orrery/1` (decision 0122 §8). A `/1` manifest
+/// still loads when it uses none of what was removed ([`removed_ui_key`]);
+/// any other major is refused at [`LoadStage::Manifest`]: loading it half-way
+/// and discovering the mismatch at the first call would put the failure
+/// somewhere a person cannot act on it.
+pub const SUPPORTED_API_MAJOR: u64 = 2;
+
+/// The oldest major this build still loads.
+pub const OLDEST_API_MAJOR: u64 = 1;
 
 /// `orrery-ext/<major>`.
 ///
@@ -46,7 +51,7 @@ impl ApiVersion {
     /// Whether this build can load an extension written against this version.
     #[must_use]
     pub const fn is_supported(self) -> bool {
-        self.major == SUPPORTED_API_MAJOR
+        self.major >= OLDEST_API_MAJOR && self.major <= SUPPORTED_API_MAJOR
     }
 }
 
@@ -122,8 +127,9 @@ pub enum RuntimeKind {
     /// manifest's `[process]` table.
     Process,
     /// `runtime = "none"`: a declared extension, with no process and no code
-    /// (decision 0092 §3). It may provide only what the host draws or runs
-    /// itself: components, placements, actions, keys, elements and skills.
+    /// (decision 0124). It may provide only what the host draws or runs
+    /// itself: surfaces (`[surface.<id>]`), placements, keys, elements and
+    /// skills.
     Declared,
     /// A runtime this build has never heard of, named by whoever registered it.
     ///
@@ -431,10 +437,8 @@ provides! {
         elements: ElementDecl,
         keys:     KeyDecl,
         placements: PlacementDecl,
-        components: ComponentDecl,
     }
     tables {
-        actions: ActionDecl,
     }
 }
 
@@ -574,67 +578,64 @@ pub struct PlacementDecl {
     pub placement: crate::Placement,
     /// The label drawn while it loads, and above it after.
     pub title: String,
-    /// A component this manifest declares, drawn here (decision 0092 §3).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub component: Option<String>,
-    /// Where the component's data comes from; needs `component`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<DataSource>,
 }
 
-/// Where a declared placement's data comes from (decision 0092 §3).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum DataSource {
-    /// `data = { file = "ci.json" }`: a JSON file in the workspace, re-read
-    /// when it changes. Needs `[requires] read` over it.
-    File {
-        /// The path, relative to the workspace.
-        file: String,
-    },
-    /// `data = "$session"`: a value the host already holds, one of
-    /// [`DataSource::HOST_VALUES`].
-    Host(String),
-}
-
-impl DataSource {
-    /// The host values a placement may name.
-    pub const HOST_VALUES: &'static [&'static str] = &["$session", "$cost", "$git", "$tasks"];
-}
-
-/// `[[provides.components]]`: a structure over the catalog, by name
-/// (decision 0092 §1). The structure stays JSON here; the catalog check is
-/// the host's, when it loads.
+/// `[surface.<id>]`: a mod, one JSON file in the package (decision 0124 §1).
+/// Everything about the surface is in that file; `orrery.toml` only points.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ComponentDecl {
-    /// Its name, unique in this manifest: `ui.show {component}` and
-    /// `[[provides.placements]] component` use it.
-    pub name: String,
-    /// One line on what it shows, for people and the agent's tool search.
-    pub summary: String,
-    /// The structure, inline.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub structure: Option<serde_json::Value>,
-    /// Or a JSON file in the package holding it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    /// A JSON Schema for its data; its `default`s fill missing data.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub schema: Option<serde_json::Value>,
+pub struct SurfaceDecl {
+    /// The JSON file, relative to the package: `./pr_board.json`.
+    pub path: String,
 }
 
-/// `[provides.actions.<name>]`: what a pressed button in a declared
-/// component does, with exactly one of `send` or `command`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ActionDecl {
-    /// A message to the agent, shown as the extension's, never the person's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub send: Option<String>,
-    /// A slash command, `/cmd args`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
+/// What `orrery-ext/1` took and `orrery-ext/2` removed with `orrery/1`
+/// (decision 0122 §8): the manifest key, what replaces it, the docs page.
+const REMOVED_UI_KEYS: &[(&str, &str)] = &[
+    (
+        "[[provides.components]]",
+        "a surface is one JSON file now: `[surface.<id>] path = \"./<id>.json\"`",
+    ),
+    (
+        "[provides.actions]",
+        "a button's action is an A2UI event in the surface's JSON file (`prompt.send`, `prompt.stage`, `state.set`, …)",
+    ),
+    (
+        "`component` on [[provides.placements]]",
+        "put `place` in the surface's JSON file: `[surface.<id>] path`",
+    ),
+    (
+        "`data` on [[provides.placements]]",
+        "read data with a feed in the surface's JSON file (`feeds`, `file` or `http`), or `/host`",
+    ),
+];
+
+/// The first key of `orrery/1` a manifest table uses, as the refusal:
+/// the key, what replaces it and the docs page (decision 0122 §8).
+#[must_use]
+pub fn removed_ui_key(table: &toml::Table) -> Option<String> {
+    let provides = table.get("provides").and_then(toml::Value::as_table);
+    let has = |k: &str| provides.is_some_and(|p| p.contains_key(k));
+    let placements = provides
+        .and_then(|p| p.get("placements"))
+        .and_then(toml::Value::as_array);
+    let on_placement = |k: &str| {
+        placements.is_some_and(|a| {
+            a.iter()
+                .any(|p| p.as_table().is_some_and(|t| t.contains_key(k)))
+        })
+    };
+    let hit = [
+        has("components"),
+        has("actions"),
+        on_placement("component"),
+        on_placement("data"),
+    ];
+    let i = hit.iter().position(|h| *h)?;
+    let (key, fix) = REMOVED_UI_KEYS[i];
+    Some(format!(
+        "{key} was removed with orrery/1 in orrery-ext/2 (decision 0122): {fix}. See https://getorrery.dev/extend/mods"
+    ))
 }
 
 /// What a client may be handed (decision 0037 §5).
@@ -896,6 +897,8 @@ pub struct ExtensionManifest {
     pub runtime: RuntimeKind,
     /// What it promises.
     pub provides: Provides,
+    /// `[surface.<id>]`: its mods, by id (decision 0124).
+    pub surfaces: BTreeMap<String, SurfaceDecl>,
     /// What it asks for, by aspect.
     pub requires: BTreeMap<Aspect, Requirement>,
     /// The domains a credential may sign a request to, by name, as
@@ -1080,6 +1083,12 @@ impl ExtensionManifest {
         if let Some(api) = api.filter(|a| !a.is_supported()) {
             return Err(unknown_api(file, api.major));
         }
+        // What orrery/1 took is refused before unknown keys are dropped: a
+        // dropped `[[provides.components]]` would load an extension that shows
+        // nothing, with no word why.
+        if let Some(message) = removed_ui_key(&table) {
+            return Err(ManifestError::Invalid { file, message });
+        }
         // Unknown keys warn and are dropped, one per pass (decision 0104 §10);
         // a wrong value still fails.
         let mut warnings = Vec::new();
@@ -1243,6 +1252,8 @@ struct RawManifest {
     listing: ExtensionListing,
     #[serde(default)]
     lang: BTreeMap<String, RawLang>,
+    #[serde(default)]
+    surface: BTreeMap<String, SurfaceDecl>,
 }
 
 /// `[lang.<name>]` as written: a runtime, and `[process]`'s keys or
@@ -1318,7 +1329,7 @@ fn unknown_api(file: String, found: u64) -> ManifestError {
             env!("CARGO_PKG_VERSION")
         )
     } else {
-        format!("install a version of it written for orrery-ext/{SUPPORTED_API_MAJOR}")
+        format!("install a version of it written for orrery-ext/{OLDEST_API_MAJOR} to /{SUPPORTED_API_MAJOR}")
     };
     ManifestError::UnknownApi {
         file,
@@ -1468,7 +1479,7 @@ impl RawManifest {
         let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
         validate_keys(&file, &self.provides.keys)?;
         validate_placements(&file, &self.provides.placements)?;
-        validate_components(&file, &self.provides)?;
+        validate_surfaces(&file, &self.surface)?;
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
 
@@ -1502,18 +1513,13 @@ impl RawManifest {
             requires.insert(aspect, requirement);
         }
 
-        validate_file_sources(
-            &file,
-            &self.provides.placements,
-            requires.get(&Aspect::Read),
-        )?;
-
         Ok(ExtensionManifest {
             api,
             name,
             version: self.extension.version,
             runtime,
             provides: self.provides,
+            surfaces: self.surface,
             requires,
             cred_domains,
             process,
@@ -1624,83 +1630,38 @@ fn validate_placements(file: &str, placements: &[PlacementDecl]) -> Result<(), M
     Ok(())
 }
 
-/// `[[provides.components]]` and `[provides.actions]`: unique names, one
-/// structure source each, placements naming a declared component with a data
-/// source it can use, actions with exactly one of `send` or `command`.
-fn validate_components(file: &str, provides: &Provides) -> Result<(), ManifestError> {
+/// `[surface.<id>]`: an id like an extension's, and a `path` to a JSON file
+/// inside the package.
+fn validate_surfaces(
+    file: &str,
+    surfaces: &BTreeMap<String, SurfaceDecl>,
+) -> Result<(), ManifestError> {
     let bad = |message: String| ManifestError::Invalid {
         file: file.to_owned(),
         message,
     };
-    let mut names = std::collections::BTreeSet::new();
-    for c in &provides.components {
-        if c.name.trim().is_empty() || c.summary.trim().is_empty() {
-            return Err(bad(
-                "`[[provides.components]]` needs `name` and `summary`".to_owned()
-            ));
-        }
-        if !names.insert(c.name.as_str()) {
-            return Err(bad(format!(
-                "`[[provides.components]]` declares `{}` twice: give each component its own name",
-                c.name
-            )));
-        }
-        match (&c.structure, &c.file) {
-            (Some(_), None) | (None, Some(_)) => {}
-            _ => {
-                return Err(bad(format!(
-                    "`[[provides.components]]` `{}` needs exactly one of `structure` (inline) or `file` (a JSON file in the package)",
-                    c.name
-                )));
-            }
-        }
-        if c.schema.as_ref().is_some_and(|s| !s.is_object()) {
-            return Err(bad(format!(
-                "`[[provides.components]]` `{}`: `schema` must be a JSON Schema object, like {{ type = \"object\" }}",
-                c.name
-            )));
-        }
-    }
-    for p in &provides.placements {
-        match (&p.component, &p.data) {
-            (None, Some(_)) => {
-                return Err(bad(format!(
-                    "`[[provides.placements]]` `{}` has `data` but no `component`: name the component it fills",
-                    p.id
-                )));
-            }
-            (Some(c), _) if !names.contains(c.as_str()) => {
-                return Err(bad(format!(
-                    "`[[provides.placements]]` `{}` names component `{c}`, which this manifest does not declare: add a `[[provides.components]]` with `name = \"{c}\"`",
-                    p.id
-                )));
-            }
-            _ => {}
-        }
-        if let Some(DataSource::Host(v)) = &p.data
-            && !DataSource::HOST_VALUES.contains(&v.as_str())
+    for (id, s) in surfaces {
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         {
             return Err(bad(format!(
-                "`[[provides.placements]]` `{}` takes data from `{v}`, which the host does not hold: use {}, or `{{ file = \"…\" }}`",
-                p.id,
-                DataSource::HOST_VALUES.join(", ")
+                "`[surface.{id}]`: a surface id is lowercase words joined by `-`, like `[surface.pr-board]`"
             )));
         }
-    }
-    for (name, a) in &provides.actions {
-        match (&a.send, &a.command) {
-            (Some(_), None) => {}
-            (None, Some(cmd)) if cmd.starts_with('/') => {}
-            (None, Some(cmd)) => {
-                return Err(bad(format!(
-                    "`[provides.actions.{name}]` has `command = \"{cmd}\"`: a command starts with `/`, like \"/{cmd}\""
-                )));
-            }
-            _ => {
-                return Err(bad(format!(
-                    "`[provides.actions.{name}]` needs exactly one of `send = \"text\"` or `command = \"/cmd args\"`"
-                )));
-            }
+        let p = s.path.replace('\\', "/");
+        let p = p.trim_start_matches("./");
+        if p.is_empty()
+            || p.starts_with('/')
+            || p.contains(':')
+            || p.split('/').any(|seg| seg == "..")
+            || !p.ends_with(".json")
+        {
+            return Err(bad(format!(
+                "`[surface.{id}] path = \"{}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`",
+                s.path
+            )));
         }
     }
     Ok(())
@@ -1735,43 +1696,9 @@ fn validate_declared(
     if !code.is_empty() {
         return Err(bad(format!(
             "`runtime = \"none\"` has no process, but the manifest provides {}, which need code to answer: \
-             set a runtime (node, python, process…), or keep only components, placements, actions, keys, elements and skills",
+             set a runtime (node, python, process…), or keep only surfaces, placements, keys, elements and skills",
             code.join(", ")
         )));
-    }
-    Ok(())
-}
-
-/// A placement reading a workspace file needs `[requires] read` over it.
-fn validate_file_sources(
-    file: &str,
-    placements: &[PlacementDecl],
-    read: Option<&Requirement>,
-) -> Result<(), ManifestError> {
-    for p in placements {
-        let Some(DataSource::File { file: path }) = &p.data else {
-            continue;
-        };
-        let covered = match read {
-            Some(Requirement::Unqualified(true)) => true,
-            Some(Requirement::Scoped(scope)) => scope.iter().any(|pat| {
-                scope_matches(pat, path)
-                    || scope_matches(
-                        pat,
-                        &format!("$WORKSPACE/{}", path.trim_start_matches("./")),
-                    )
-            }),
-            _ => false,
-        };
-        if !covered {
-            return Err(ManifestError::Invalid {
-                file: file.to_owned(),
-                message: format!(
-                    "`[[provides.placements]]` `{}` reads `{path}`, but `[requires] read` does not cover it: add\n[requires]\nread = [\"$WORKSPACE/{path}\"]",
-                    p.id
-                ),
-            });
-        }
     }
     Ok(())
 }

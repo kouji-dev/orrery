@@ -1,6 +1,6 @@
 # 0124 · Mods: a surface is one JSON file, placed in the host's places or under its parts
 
-**Status.** proposed · 2026-11-07 (from the user's session; accepted when the user validates [plan 50](../plans/50-a2ui-surfaces-and-mods.md))
+**Status.** accepted · 2026-11-08 (the user, in session, once [plan 50](../plans/50-a2ui-surfaces-and-mods.md) was built and tested)
 **Date.** 2026-11-07
 **Amends.** decision [0092](0092-components-are-structures-bound-to-data.md) §3 (the declared way);
 decision [0088](0088-one-call-places-a-surface.md) §5 (default placements) and its open question

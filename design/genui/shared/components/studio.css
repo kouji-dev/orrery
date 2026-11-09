@@ -23,3 +23,18 @@
 .below h3 { margin: 0 0 var(--sp-5); font-size: var(--fs-sm); color: var(--ink); }
 .fname { margin: var(--sp-4) 0 var(--sp-2); font: var(--fs-badge) / normal var(--font-mono); color: var(--accent-ink); }
 .file pre { margin: 0; max-height: 380px; overflow: auto; padding: var(--sp-5) var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--well); font: 12px / 1.55 var(--font-mono); color: var(--ink-2); white-space: pre; }
+
+/* Installing a mod: the TUI's question and the ADE's batch consent */
+.o-term.install { display: block; margin: 0; max-width: 1040px; padding: var(--sp-7) var(--sp-8); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--well); font: 13px / 1.6 var(--font-mono); color: var(--ink-2); white-space: pre-wrap; }
+.o-term.install b { color: var(--ink); font-weight: var(--fw-medium); }
+.o-term.install .del { color: var(--sem-del, var(--ink)); }
+.install-ade { display: flex; justify-content: center; padding: var(--sp-10) 0; }
+.install-ade .consent { width: min(720px, 100%); padding: var(--sp-7) var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-5); }
+.install-ade h3 { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.install-ade .row { display: flex; gap: var(--sp-4); align-items: baseline; flex-wrap: wrap; font: 12.5px / 1.5 var(--font-mono); color: var(--ink-2); }
+.install-ade .acts { display: flex; gap: var(--sp-3); }
+
+.install-ade .inputs { gap: var(--sp-6); }
+.pane-toggle { cursor: pointer; } .pane-toggle:focus-visible { outline: 2px solid var(--accent); }
+.panes-tui { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.panes-tui .dim { opacity: 0.6; }

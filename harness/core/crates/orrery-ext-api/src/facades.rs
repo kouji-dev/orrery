@@ -20,7 +20,7 @@ use crate::offer::{ExtCtx, ExtRegistry};
 use crate::wire::{
     CallAt, ModelCallParams, ModelCallReply, NotifyLevel, RunSendParams, RunStatusReply,
     SessionAppendParams, SessionInfo, SessionReadParams, SessionReadReply, TimerSetParams,
-    UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
+    UiA2uiParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
 };
 
 /// The session's run: send it input, read its state.
@@ -111,12 +111,13 @@ pub trait UiFacade: Send + Sync {
                 .to_owned(),
         )
     }
-    /// Set or patch the data of a component `ext` showed (decision 0092 §3).
-    /// Refused naming the path; the last good data stays drawn.
-    async fn data(&self, ext: &str, params: UiDataParams) -> Result<(), String> {
+    /// One A2UI message for a surface `ext` owns (decision 0122): checked
+    /// against the catalog, refused naming the JSON path; the last good
+    /// surface stays drawn.
+    async fn a2ui(&self, ext: &str, params: UiA2uiParams) -> Result<(), String> {
         let _ = (ext, params);
         Err(
-            "ui.data is not wired in this host: components need a client (decision 0092)"
+            "ui.a2ui is not wired in this host: surfaces need a client (decision 0122)"
                 .to_owned(),
         )
     }
@@ -156,7 +157,7 @@ enum EarlyCall {
     Status(UiStatusParams),
     Show(Box<UiShowParams>),
     Hide(UiHideParams),
-    Data(UiDataParams),
+    A2ui(Box<UiA2uiParams>),
 }
 
 /// The UI facade before the harness has one: it keeps each call, in order.
@@ -190,8 +191,8 @@ impl UiFacade for EarlyUi {
     async fn hide(&self, ext: &str, params: UiHideParams) -> Result<(), String> {
         self.hold(ext, EarlyCall::Hide(params))
     }
-    async fn data(&self, ext: &str, params: UiDataParams) -> Result<(), String> {
-        self.hold(ext, EarlyCall::Data(params))
+    async fn a2ui(&self, ext: &str, params: UiA2uiParams) -> Result<(), String> {
+        self.hold(ext, EarlyCall::A2ui(Box::new(params)))
     }
 }
 
@@ -297,7 +298,7 @@ impl ExtRegistry {
                 EarlyCall::Status(p) => ui.status(&ext, p).await,
                 EarlyCall::Show(p) => ui.show(&ext, *p).await,
                 EarlyCall::Hide(p) => ui.hide(&ext, p).await,
-                EarlyCall::Data(p) => ui.data(&ext, p).await,
+                EarlyCall::A2ui(p) => ui.a2ui(&ext, *p).await,
             };
             // Its sender was answered `{}` long ago: tell the person through
             // the extension's own notice, which a screen draws as a toast and
@@ -471,15 +472,15 @@ impl ExtCtx {
         self.registry.ui_facade()?.hide(&self.ext, params).await
     }
 
-    /// Set or patch the data of a component it showed (decision 0092 §3).
+    /// One A2UI message for a surface it owns (decision 0122).
     ///
     /// # Errors
     ///
-    /// Nothing wired, nothing shown under that id, or an update the host
-    /// refused (too big, a bad patch, data the structure cannot bind),
-    /// naming the path.
-    pub async fn ui_data(&self, params: UiDataParams) -> Result<(), String> {
-        self.registry.ui_facade()?.data(&self.ext, params).await
+    /// Nothing wired, a surface it does not own, or a message the host
+    /// refused (too big, not our catalog, data that does not bind), naming
+    /// the JSON path.
+    pub async fn ui_a2ui(&self, params: UiA2uiParams) -> Result<(), String> {
+        self.registry.ui_facade()?.a2ui(&self.ext, params).await
     }
 
     /// Start a timer; its id.

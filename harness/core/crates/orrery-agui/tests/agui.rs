@@ -474,6 +474,7 @@ fn a_placement_is_the_custom_event_with_its_text() {
         fallback: None,
     });
     let placed = orrery_proto::Placed {
+        matches: None,
         id: "ci".into(),
         placement: orrery_proto::Placement::Band,
         owner: "ext:ci".into(),

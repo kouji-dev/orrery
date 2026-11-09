@@ -45,10 +45,9 @@
 //!   `ctx.ui_notify`, `ctx.timer`, … on an `ExtCtx` are requests to the host
 //!   ([`RpcHost`]). A streamed completion and a question with a kind are on
 //!   [`host()`]; a fired timer reaches each [`on_timer`] handler.
-//! - Code mode (decision 0092 §3): [`component`] / [`structure`] build
-//!   `ui.show` params, [`RpcHost::ui_data`] sets or patches the data, an
-//!   action reaches each [`on_ui_event`] handler. [`catalog`] builds the
-//!   structure: a wrong catalog id or prop is a compile error.
+//! - Surfaces (decision 0122): [`catalog`] builds an A2UI surface, sent with
+//!   `ctx.ui_a2ui` or [`RpcHost::a2ui`]; a press reaches each [`on_action`]
+//!   handler. Declared surfaces are JSON files (`[surface.<id>] path`).
 //! - Interceptors, drivers, a context builder and sections, memory,
 //!   compactors, a tool selector and an MCP connector registered through
 //!   `ExtCtx` are listed as hooks and answered from its registry.
@@ -83,10 +82,7 @@ pub use broker::{RpcBroker, net_notification};
 pub use calls::RpcDispatch;
 pub use grader::{RpcJudge, RpcTranscripts};
 pub use guest::serve_on;
-pub use host::{
-    ModelStream, RpcHost, TimerHandler, UiData, UiEventHandler, component, host, on_timer,
-    on_ui_event, structure,
-};
+pub use host::{ActionHandler, ModelStream, RpcHost, TimerHandler, host, on_action, on_timer};
 pub use workflow::RpcSteps;
 
 /// The variable naming the channel: `pipe:<name>`, or unset for stdio.

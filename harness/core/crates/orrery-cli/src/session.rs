@@ -155,6 +155,9 @@ pub struct Publisher {
     segments: std::sync::Mutex<Vec<(String, String, String)>>,
     /// The view bindings' projector (`architecture.md` §6.7), once set.
     views: std::sync::OnceLock<orrery_harness::facades::Projector>,
+    /// A skill a person loaded with the line that starts the next run: drawn inside
+    /// that run, after its line, so no client files it outside a run.
+    pending_load: std::sync::Mutex<Option<orrery_tools::LoadedSkill>>,
     /// The structures components named, by name (`/ui/components`, decision
     /// 0092 §4): drawn into every view this publisher declares.
     structures: std::sync::Mutex<std::collections::BTreeMap<String, serde_json::Value>>,
@@ -409,6 +412,7 @@ impl Publisher {
             chrome_hidden: std::sync::Mutex::default(),
             segments: std::sync::Mutex::default(),
             views: std::sync::OnceLock::new(),
+            pending_load: std::sync::Mutex::new(None),
             structures: std::sync::Mutex::default(),
             data: std::sync::Mutex::new(serde_json::json!({})),
         }
@@ -424,6 +428,15 @@ impl Publisher {
     #[must_use]
     pub fn hub(&self) -> &Hub {
         &self.hub
+    }
+
+    /// Draw `loaded` inside the next run this publisher starts ([`Self::take_pending_load`]).
+    pub(crate) fn load_with_next_run(&self, loaded: orrery_tools::LoadedSkill) {
+        *self.pending_load.lock().expect("pending load") = Some(loaded);
+    }
+
+    pub(crate) fn take_pending_load(&self) -> Option<orrery_tools::LoadedSkill> {
+        self.pending_load.lock().expect("pending load").take()
     }
 
     fn next(&self) -> Seq {
@@ -1774,6 +1787,10 @@ impl orrery_harness::facades::UiPort for Publisher {
             });
         }
         orrery_harness::facades::UiPort::place(self, placed, surface);
+    }
+
+    fn stage(&self, by: &str, text: &str) {
+        self.ui(|v| v.stage(by, text));
     }
 
     fn chrome(&self, hidden: &[String]) {
@@ -3285,6 +3302,9 @@ impl Session {
         // extension's `hidden` input, decision 0078 §2).
         if let Some(lead) = lead.as_deref().filter(|l| !l.is_empty()) {
             publisher.note(lead);
+        }
+        if let Some(loaded) = publisher.take_pending_load() {
+            publish_skill_load(&publisher, &loaded);
         }
         // The store is keyed by turn, which is what makes sealing possible; the
         // harness has no other way to know which turn is running.

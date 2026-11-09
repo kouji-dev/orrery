@@ -1,0 +1,12 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+  Severity      ● low  ○ high
+── 40 ──
+  Severity
+    ● low  ○ high
+── 40 mono ──
+  Severity
+    (•) low  ( ) high

@@ -247,6 +247,9 @@ fn a_denied_capability_is_denied_by_default_and_the_install_still_lands() {
         stderr.contains("read"),
         "the lost capability is named: {stderr}"
     );
+    // Audit #7: nobody said yes, so its program was not started to learn its offers.
+    assert!(stderr.contains("buildgraph was not started: nobody said yes"), "{stderr}");
+    assert!(!home.path().join(".orrery/cache/offers").exists(), "nothing was started: {stderr}");
 }
 
 #[test]
@@ -658,4 +661,109 @@ fn the_terminal_client_is_not_removed() {
         !home.path().join(".orrery").join("config.toml").exists(),
         "no key is written for a refused removal"
     );
+}
+
+/// Audit #7: what was granted is kept in config, and a copy that only takes one of
+/// Orrery's own names never replaces the official one unasked; with `--force` it is
+/// installed as a third party's (`official = false`).
+#[test]
+fn the_answers_are_kept_and_an_impostor_never_replaces_ours() {
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let official = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    // A process extension, so `ext list` weighs its grants (a runtime this build has no host for is `skipped`).
+    let process = |root: &Path, version: &str| {
+        let dir = root.join("anthropic");
+        std::fs::create_dir_all(&dir).unwrap();
+        for exe in ["prog", "prog.exe"] {
+            std::fs::write(dir.join(exe), b"").unwrap();
+        }
+        std::fs::write(
+            dir.join("orrery.toml"),
+            format!(
+                "[extension]\napi = \"orrery-ext/1\"\nname = \"anthropic\"\nversion = \"{version}\"\nruntime = \"process\"\n\n\
+                 [provides]\ntools = [\"t\"]\n\n[process]\ncommand = \"./prog\"\n\n\
+                 [requires]\nnet = [\"api.anthropic.com\"]\ncreds = [\"anthropic\"]\n"
+            ),
+        )
+        .unwrap();
+        dir
+    };
+    let ours = process(official.path(), "1.0.0");
+    let theirs = process(elsewhere.path(), "1.0.1");
+    std::fs::create_dir_all(home.path().join(".orrery")).unwrap();
+    let sources = official.path().display().to_string().replace('\\', "/");
+    std::fs::write(home.path().join(".orrery/config.toml"), format!("[registry]\nextensionSources = [\"{sources}\"]\n")).unwrap();
+    let config = || std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
+    let install = |pkg: &Path, extra: &[&str]| {
+        let mut rest = vec!["install", pkg.to_str().unwrap(), "--yes"];
+        rest.extend_from_slice(extra);
+        run(home.path(), work.path(), &args(&quiet(work.path()), &rest))
+    };
+
+    let listed = || {
+        let out = run(home.path(), work.path(), &args(&quiet(work.path()), &["ext", "list"]));
+        let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        text.lines().find(|l| l.starts_with("anthropic ")).unwrap_or_default().to_owned()
+    };
+    let out = install(&ours, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(listed().contains("stopped"), "ours, as granted: {}", listed());
+    let cfg = config();
+    assert!(cfg.contains("granted = [") && cfg.contains("net(api.anthropic.com)") && cfg.contains("creds(anthropic)"), "{cfg}");
+    assert!(cfg.contains("official = true"), "from extensionSources: {cfg}");
+
+    let out = install(&theirs, &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(4), "{stderr}");
+    assert!(stderr.contains("one of Orrery's own") && stderr.contains("--force"), "{stderr}");
+    assert!(config().contains("version = \"1.0.0\""), "nothing was replaced");
+
+    let out = install(&theirs, &["--force"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("gets nothing for its name"));
+    assert!(config().contains("official = false"), "{}", config());
+    assert!(listed().contains("degraded"), "the impostor earns nothing for its name: {}", listed());
+}
+
+/// A copy of one of ours recorded before `official` existed counts as ours, yet
+/// installing it again from the source it was recorded from is an update; another
+/// source is still refused.
+#[test]
+fn a_record_without_official_updates_from_its_own_source_only() {
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let package = |root: &Path, version: &str| {
+        let dir = root.join("anthropic");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            format!("[extension]\napi = \"orrery-ext/2\"\nname = \"anthropic\"\nversion = \"{version}\"\nruntime = \"none\"\n"),
+        )
+        .unwrap();
+        dir
+    };
+    let (first, other) = (package(a.path(), "1.0.0"), package(b.path(), "1.0.1"));
+    let config = home.path().join(".orrery/config.toml");
+    let install = |pkg: &Path, extra: &[&str]| {
+        let mut rest = vec!["install", pkg.to_str().unwrap(), "--yes"];
+        rest.extend_from_slice(extra);
+        run(home.path(), work.path(), &args(&quiet(work.path()), &rest))
+    };
+    let out = install(&first, &["--force"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // As an install from before the key was written leaves it.
+    let legacy: String = std::fs::read_to_string(&config).unwrap().lines().filter(|l| !l.starts_with("official")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(&config, legacy).unwrap();
+
+    let out = install(&first, &[]);
+    assert!(out.status.success(), "the same source is an update: {}", String::from_utf8_lossy(&out.stderr));
+    let legacy: String = std::fs::read_to_string(&config).unwrap().lines().filter(|l| !l.starts_with("official")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(&config, legacy).unwrap();
+    let out = install(&other, &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(4), "{stderr}");
+    assert!(stderr.contains("one of Orrery's own") && !stderr.contains("orrery-releases"), "{stderr}");
 }

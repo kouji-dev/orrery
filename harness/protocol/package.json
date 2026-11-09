@@ -8,6 +8,8 @@
     "protocol.d.ts",
     "protocol.schema.json",
     "context-api.json",
+    "a2ui-catalog.json",
+    "a2ui-mod.schema.json",
     "README.md"
   ],
   "license": "MIT",

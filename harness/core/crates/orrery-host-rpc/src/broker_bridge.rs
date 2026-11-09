@@ -762,7 +762,7 @@ const ORDERED: &[&str] = &[
     protocol::UI_STATUS,
     protocol::UI_SHOW,
     protocol::UI_HIDE,
-    protocol::UI_DATA,
+    protocol::UI_A2UI,
     protocol::TOOLS_HIDE,
     protocol::TOOLS_SHOW,
     protocol::STATE_SET,

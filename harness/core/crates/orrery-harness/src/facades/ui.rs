@@ -15,7 +15,7 @@ use std::sync::{Arc, Weak};
 use orrery_ext_api::facades::UiFacade;
 use orrery_ext_api::offer::ExtRegistry;
 use orrery_ext_api::wire::{
-    UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
+    UiA2uiParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
 };
 use orrery_proto::{Event, Placed, PlacedState, Placement, Surface, SurfaceKind};
 use parking_lot::Mutex;
@@ -45,8 +45,8 @@ impl UiFacade for HostFacades {
         Ok(())
     }
 
-    async fn data(&self, ext: &str, params: UiDataParams) -> Result<(), String> {
-        self.ports.data(&format!("ext:{ext}"), params)
+    async fn a2ui(&self, ext: &str, params: UiA2uiParams) -> Result<(), String> {
+        self.ports.a2ui(&format!("ext:{ext}"), params)
     }
 }
 
@@ -60,8 +60,8 @@ pub(crate) struct Placing {
     offers: Weak<ExtRegistry>,
     /// Placed before [`Ports::set_ui`], in arrival order; handed over then.
     pending: Mutex<Vec<(Placed, Surface)>>,
-    /// Components: what is declared, shown, and each instance's data
-    /// (decision 0092).
+    /// A2UI surfaces: what is declared, shown, and each one's data model
+    /// (decision 0122).
     pub(super) components: super::components::Components,
     /// The ports this belongs to, for a coalesced data update's timer.
     pub(super) me: Weak<Ports>,
@@ -100,7 +100,7 @@ impl Placing {
         if !hidden.is_empty() {
             port.chrome(&hidden);
         }
-        // Structures before the placements that name them (decision 0092 §4).
+        // Structures before the placements that name them (decision 0122 §3).
         for (name, structure) in self.components.structures() {
             port.structure(&name, &structure);
         }
@@ -139,6 +139,7 @@ impl Ports {
         if params.surface.is_none() {
             return self.show_component(owner, params);
         }
+        // A fixed surface under a surface's id replaces it.
         let UiShowParams {
             id,
             placement,
@@ -176,6 +177,7 @@ impl Ports {
         // A surface under a component's id replaces the component.
         self.placing.components.forget(owner, &id);
         let placed = Placed {
+            matches: None,
             id,
             placement,
             owner: owner.to_owned(),
@@ -291,6 +293,7 @@ impl Ports {
                 title: Some(decl.title),
                 state: PlacedState::Loading,
                 fallback: None,
+                matches: None,
             };
             self.place(placed, surface);
         }
@@ -466,6 +469,7 @@ fn view_projector(
             }
             out.push((
                 Placed {
+                    matches: None,
                     id: format!("view:{kind}"),
                     placement,
                     owner: format!("ext:{ext}"),

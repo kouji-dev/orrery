@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use orrery_ext_api::facades::UiFacade;
 use orrery_ext_api::offer::ExtRegistry;
 use orrery_ext_api::wire::{
-    UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
+    UiA2uiParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
 };
 use parking_lot::Mutex;
 
@@ -86,7 +86,7 @@ async fn calls_before_the_ui_is_wired_are_held_then_replayed_in_order() {
     assert_eq!(seen.0.lock().len(), 4);
 }
 
-/// A host that refuses `ui.data` for an id nothing showed, as the real one does.
+/// A host that refuses an A2UI update for a surface nothing showed, as the real one does.
 #[derive(Default)]
 struct Strict {
     shown: Mutex<Vec<String>>,
@@ -109,18 +109,20 @@ impl UiFacade for Strict {
     async fn hide(&self, _: &str, _: UiHideParams) -> Result<(), String> {
         Ok(())
     }
-    async fn data(&self, _: &str, p: UiDataParams) -> Result<(), String> {
-        if self.shown.lock().contains(&p.id) {
+    async fn a2ui(&self, _: &str, p: UiA2uiParams) -> Result<(), String> {
+        let id = p.surface_id().unwrap_or_default().to_owned();
+        if self.shown.lock().contains(&id) {
             Ok(())
         } else {
-            Err(format!("nothing is shown under `{}`", p.id))
+            Err(format!("nothing is shown under `{id}`"))
         }
     }
 }
 
-fn data(id: &str) -> UiDataParams {
-    serde_json::from_value(serde_json::json!({ "id": id, "set": { "failed": 0 } }))
-        .expect("data params")
+fn data(id: &str) -> UiA2uiParams {
+    serde_json::from_value(serde_json::json!({ "version": "1.0",
+        "updateDataModel": { "surfaceId": id, "path": "/failed", "value": 0 } }))
+    .expect("a2ui params")
 }
 
 #[tokio::test]
@@ -128,8 +130,8 @@ async fn show_then_data_replays_without_a_refusal_and_a_refusal_is_a_notice() {
     let reg = ExtRegistry::new();
     let early = reg.ui_facade().expect("held");
     early.show("ci-watch", show("ci")).await.expect("held");
-    early.data("ci-watch", data("ci")).await.expect("held");
-    early.data("ci-watch", data("never")).await.expect("held");
+    early.a2ui("ci-watch", data("ci")).await.expect("held");
+    early.a2ui("ci-watch", data("never")).await.expect("held");
 
     let host = Arc::new(Strict::default());
     reg.set_ui(host.clone());

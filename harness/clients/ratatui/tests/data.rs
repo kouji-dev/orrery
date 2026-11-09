@@ -24,8 +24,10 @@ fn ui() -> Value {
             "footer": { "type": "footer" },
             "ci": { "type": "component", "component": "ci-watch.runs", "data": "/data/ci-watch/runs" }
         },
-        "components": { "ci-watch.runs": { "type": "column", "children": {
-            "$data": "/runs", "each": { "type": "text", "value": "${/name}: ${/status}" } } } }
+        "components": { "ci-watch.runs": { "catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+            { "id": "root", "component": "Column", "children": { "componentId": "run", "path": "/runs" } },
+            { "id": "run", "component": "Text",
+              "text": { "@call": "formatString", "args": { "value": "${name}: ${status}" } } } ] } }
     })
 }
 
@@ -124,9 +126,11 @@ fn a_refused_update_keeps_the_last_good_data() {
 
 #[test]
 fn an_update_keeps_the_selected_tab() {
-    let structure = json!({ "type": "tabs", "key": "views", "tabs": [
-        { "key": "runs", "label": "Runs", "children": [{ "type": "text", "value": "runs" }] },
-        { "key": "logs", "label": "Logs", "children": [{ "type": "text", "value": "${/log}" }] }] });
+    let structure = json!({ "catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+        { "id": "root", "component": "Tabs", "tabs": [
+            { "title": "Runs", "child": "runs" }, { "title": "Logs", "child": "logs" }] },
+        { "id": "runs", "component": "Text", "text": "runs" },
+        { "id": "logs", "component": "Text", "text": { "@path": "/log" } }] });
     let ui = json!({
         "root": "root",
         "nodes": {
@@ -160,4 +164,20 @@ fn an_update_keeps_the_selected_tab() {
         s.contains("line two"),
         "the Logs tab stayed selected through the update: {s}"
     );
+}
+
+/// Decision 0127: a secret `TextField` is drawn masked; what its data holds never
+/// reaches the screen.
+#[test]
+fn a_secret_text_field_never_shows_its_value() {
+    let mut ui = ui();
+    ui["components"]["ci-watch.runs"] = json!({ "catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+        { "id": "root", "component": "TextField", "label": "API key", "value": { "@path": "/key" },
+          "metadata": { "extensions": { "dev_getorrery": { "secret": true } } } } ] });
+    let mut app = App::new(100);
+    app.apply(&snapshot(1, ui, Some(json!({ "ci-watch": { "runs": { "key": "sk-live-123" } } }))));
+    app.advance(10_000);
+    let shown = screen(&mut app);
+    assert!(shown.contains("API key"), "{shown}");
+    assert!(!shown.contains("sk-live-123"), "the secret is on the screen:\n{shown}");
 }

@@ -1,0 +1,19 @@
+{
+  "place": "footer",
+  "title": "Session",
+  "state": { "pressed": 0 },
+  "on": [
+    { "event": "turn.end", "do": [ { "event": { "name": "state.inc", "context": { "path": "/turns" } } } ] }
+  ],
+  "a2ui": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "turns",
+      "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+      "components": [
+        { "id": "root", "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "${/host/session/title} · ${/host/session/turns} turns" } } }
+      ]
+    }
+  }
+}

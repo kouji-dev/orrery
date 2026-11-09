@@ -162,6 +162,23 @@ impl App {
                 }
                 self.overlay = Some(Overlay::Palette { query, at });
             }
+            (Overlay::Panes { at }, code) => {
+                let rows = self.store.ui().map(|d| self.pane_toggles(d)).unwrap_or_default();
+                let n = rows.len();
+                let at = match code {
+                    KeyCode::Up => at.checked_sub(1).unwrap_or(n.saturating_sub(1)),
+                    KeyCode::Down => if n == 0 { 0 } else { (at + 1) % n },
+                    KeyCode::Char(' ') | KeyCode::Enter => {
+                        if let Some(r) = rows.get(at) {
+                            let k = usize::from(r.side == "right");
+                            self.panes_hidden[k] = !self.panes_hidden[k];
+                        }
+                        at
+                    }
+                    _ => return Some(Vec::new()),
+                };
+                self.overlay = Some(Overlay::Panes { at });
+            }
             (Overlay::Theme { at, was }, code) => {
                 let n = THEMES.len();
                 let at = match code {
@@ -234,6 +251,11 @@ impl App {
                 query: String::new(),
                 at: 0,
             });
+            return Some(Vec::new());
+        }
+        // ctrl+p: show or hide each pane for this session (plan 50).
+        if ctrl && key.code == KeyCode::Char('p') && self.takes_typing() {
+            self.overlay = Some(Overlay::Panes { at: 0 });
             return Some(Vec::new());
         }
         if ctrl

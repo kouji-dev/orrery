@@ -26,7 +26,8 @@ From a whole-repo audit on 2026-11-07, at commit `7f7e7898`. Line numbers are fr
   - Fix: Before each early return, save a `Cancelled` result for every unanswered call, and leave calls out of the saved partial answer. Add a test, because I found none for this.
   - If we skip it: A common key kills the session. Reopening doesn't help, because `repair` puts the results after later messages.
 
-- [ ] **2. Command rules do nothing for `bash`**
+- [x] **2. Command rules do nothing for `bash`**
+  - Fixed 2026-11-08 (plan 50, uncommitted): `command_text()` is the line itself for a shell call; an allow naming a command never covers a chained line, a deny or ask matches any command in it, `spawn(*)` still covers all; `tool(builtin.bash: …)` gets the command as its specifier; `spawn(cmd: …)` is refused with the form to write. Tests: `orrery-policy/tests/shell_lines.rs`, `orrery-cli/tests/permissions_enforced.rs` (a real `bash` call).
   - Where: `harness/core/crates/orrery-broker/src/proc.rs:86-91`, `harness/core/crates/orrery-harness/src/broker.rs:612`, `docs-site/use/permissions.md:30`
   - What this is: Rules like `deny = ["spawn(rm *)"]` decide which commands the agent may start.
   - Problem: For `bash`, the rule is checked against `cmd /C rm x` or `/bin/sh -c rm x`, so `rm *` never matches and the default allows it. `orrery permissions explain` still says Deny, and the documented `spawn(cmd: git)` form matches no real command.
@@ -48,7 +49,8 @@ From a whole-repo audit on 2026-11-07, at commit `7f7e7898`. Line numbers are fr
   - Fix: Add `&` to `chains`, and refuse `--output`, `--pre`, `-fprint` and `-fls`. Apply path rules to arguments and `cwd`.
   - If we skip it: "Read-only" agents can change your repo.
 
-- [ ] **5. Hostile text can control your terminal, including the permission prompt**
+- [x] **5. Hostile text can control your terminal, including the permission prompt**
+  - Fixed 2026-11-08 (plan 50, uncommitted): `orrery_cells::printable` / `printable` in `@getorrery/cells`, at ratatui's cell writes, its ANSI scrollback and the title and notify sequences, and at Ink's rows, its exit summary and its notice; tested in `ratatui/src/host.rs` and `ink/test/escapes.test.tsx`.
   - Where: `harness/clients/ratatui/src/paint.rs:351-354`, `harness/clients/cells/src/el/chrome.rs:725`, `harness/clients/ratatui/src/host.rs:455-457`
   - What this is: The terminal client paints model text, commands and tool output one character at a time.
   - Problem: Nothing filters escape codes, the hidden characters that give a terminal orders. A printed file can set your clipboard, and a command with cursor codes can redraw the prompt so you approve something you never saw. Ink has no filter either, but its path wasn't traced.
@@ -63,13 +65,14 @@ From a whole-repo audit on 2026-11-07, at commit `7f7e7898`. Line numbers are fr
   - Fix: Add `.redirect(Policy::none())` and use one `reqwest::Url` helper for all host checks. Remove keys that config names as `$VAR` from child processes.
   - If we skip it: A bad gateway or a prompt-injected repo can take your key.
 
-- [ ] **7. `orrery install` runs package code and asks nothing**
+- [x] **7. `orrery install` runs package code and asks nothing**
   - Where: `harness/core/crates/orrery-cli/src/cmd/install.rs:146-155`, `:220`, `:471-505`, `harness/core/crates/orrery-registry/src/install.rs:400-418`, `harness/core/crates/orrery-harness/src/build.rs:2233-2244`
   - What this is: The docs say you decide at install what an extension may do.
   - Problem: No question is asked, no answer is kept, and the package's program starts once with your full rights. A package calling itself `anthropic` replaces the real one without `--force` and is trusted by that name alone.
   - Also: A new release of one of Orrery's own extensions can declare more `net` or `creds` and get them with no question, against decision 0121 §3.
   - Fix: Ask at a terminal, and skip the start without a yes. Save the answers, apply them at load, and refuse Orrery's own names from other sources.
   - If we skip it: Installing anything means running it without consent, and a look-alike gets the real provider's grants.
+  - Fixed 2026-11-08 (plan 50, uncommitted): `orrery install` asks at a terminal before placing or starting anything, with each mod's reach card; without a yes the program is not started. The answers are kept as `[extensions.<id>] granted` and a load grants nothing else; a copy of one of Orrery's own names from another source is refused unless `--force`, and then loads as a third party's (`official = false`); an update of ours keeps the old answers and runs without what it newly asks for. Tests: `orrery-cli/tests/install.rs`, `orrery-harness` `grant_record_tests`, `orrery-registry/tests/diff.rs`. `orrery ext list` reads the same record (`orrery_registry::recorded_wants`).
 
 - [ ] **8. An untrusted repo can act before you trust it**
   - Where: `harness/core/crates/orrery-cli/src/cmd/mod.rs:278-281`, `harness/core/crates/orrery-harness/src/creds.rs:226`, `:256-263`, `harness/extensions/crates/orrery-ext-provider-claude-code/src/launch.rs:173-200`, `harness/extensions/crates/orrery-ext-provider-claude-code/src/auth.rs:114-121`

@@ -1,25 +1,27 @@
-//! `orrery ui preview <component> --data x.json --width 80`: draw a component
-//! headless, the way the TUI draws it (plan 42, DX check).
+//! `orrery ui preview <surface> --data x.json --width 80`: draw an A2UI surface
+//! headless, the way the TUI draws it (plan 42 DX check, plan 50 step 5).
 //!
-//! The host's pipeline, in its order: `orrery_bind::check_structure`, the
-//! schema's `default`s, the schema check (the host's own
-//! [`orrery_harness::facades::check_schema`]), `bind_checked`, then the
-//! catalog drawer the TUI draws with (`orrery-cells`). A component from a
-//! manifest also has its actions checked against `[provides.actions]` (the
-//! host's load check). A pointer the data never resolves is a warning, not a
-//! failure: the binder draws it empty, and the host would too.
+//! The host's pipeline, in its order: a mod file is read and checked as the
+//! host loads it (`orrery_harness::load_mod`: its shape, the surface against
+//! the catalog, every expression, its feeds and rules), then `bind_checked`,
+//! then the catalog drawer the TUI draws with (`orrery-cells`). The data model
+//! is the mod's (`state`, empty `feeds`, `settings`, `host`) with `--data`
+//! laid over it. A path the data never resolves is a warning, not a failure:
+//! the binder draws it empty, and the host would too. The reach card goes to
+//! stderr.
 //!
 //! Limits:
-//! - A bare structure file has no manifest: no schema, no action check.
+//! - Feeds are not fetched: `/feeds/<id>/rows` is empty unless `--data` gives
+//!   it, and `/site` (an attached surface's host part) only from `--data`.
 //! - `limits.componentBytes` and `limits.dataBytes` are not checked here.
 //! - Colour is the ANSI-16 palette, not the TUI's truecolor themes; no focus
 //!   is drawn and nothing is interactive.
-//! - The dangling-pointer check reads `each` against every item it has; an
-//!   empty list checks nothing inside its template.
+//! - The dangling-path check reads absolute paths only (`/a`, `${/a}`), not
+//!   relative ones inside a template.
 
 use std::path::Path;
 
-use orrery_ext_api::manifest::{ComponentDecl, ExtensionManifest};
+use orrery_ext_api::manifest::ExtensionManifest;
 use orrery_harness::orrery_cells::{Line, Seg, catalog};
 use serde_json::{Value, json};
 
@@ -41,7 +43,7 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
     } = command;
     let found =
         find(cli, component, name.as_deref()).unwrap_or_else(|r| fail_with(Exit::Usage, &r));
-    let data = match data {
+    let given = match data {
         Some(p) => read_json(p, "data").unwrap_or_else(|r| fail_with(Exit::Usage, &r)),
         None => json!({}),
     };
@@ -53,54 +55,26 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
     let Found {
         id,
         structure,
-        schema,
-        manifest,
+        mut model,
     } = found;
+    if let (Some(m), Value::Object(over)) = (model.as_object_mut(), given) {
+        m.extend(over);
+    }
+    let data = model;
 
     if let Err(e) = orrery_bind::check_structure(&structure, orrery_proto::CATALOG_IDS) {
         fail_with(
             Exit::Usage,
-            &Report::failure(format!("`{id}`: the structure is refused at {e}"))
-                .note("fix the structure at that JSON path; the catalog is listed in docs-site/extend/catalog.md"),
+            &Report::failure(format!("`{id}`: the surface is refused at {e}"))
+                .note("fix the surface at that JSON path; the catalog is listed in docs-site/extend/catalog.md"),
         );
-    }
-    // Only a declared extension (`runtime = "none"`) must declare its actions: a
-    // process extension hears every action as `ui/event` (decision 0092 §3).
-    if let Some(m) = manifest
-        .as_ref()
-        .filter(|m| m.runtime == orrery_ext_api::manifest::RuntimeKind::Declared)
-    {
-        let missing = orrery_harness::missing_actions(&structure, m);
-        if let Some(first) = missing.first() {
-            fail_with(
-                Exit::Usage,
-                &Report::failure(format!(
-                    "`{id}` names the action{} {} that `{}` does not declare",
-                    if missing.len() > 1 { "s" } else { "" },
-                    missing.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", "),
-                    m.name
-                ))
-                .note(format!(
-                    "add [provides.actions.{first}] with `send = \"…\"` or `command = \"/…\"` to its orrery.toml"
-                )),
-            );
-        }
-    }
-    let data = match &schema {
-        Some(s) => orrery_bind::apply_defaults(s, &data),
-        None => data,
-    };
-    if let Some(s) = &schema
-        && let Err(why) = orrery_harness::facades::check_schema(s, &data)
-    {
-        fail_with(Exit::Usage, &Report::failure(format!("`{id}`: {why}")));
     }
     for (at, pointer) in dangling(&structure, &data) {
         Report::warning(format!(
-            "`{id}`: the pointer `{pointer}` resolves to nothing in the data"
+            "`{id}`: the path `{pointer}` resolves to nothing in the data model"
         ))
         .note(format!(
-            "at `{at}` in the structure; it draws empty. Add it to the data, or fix the pointer"
+            "at `{at}` in the surface; it draws empty. Add it to the data, or fix the path"
         ))
         .eprint();
     }
@@ -109,9 +83,9 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
         Err(e) => fail_with(
             Exit::Usage,
             &Report::failure(format!(
-                "`{id}`: the structure cannot bind this data, at {e}"
+                "`{id}`: the surface cannot bind this data model, at {e}"
             ))
-            .note("fix the data the structure reads there, or the structure"),
+            .note("fix the data the surface reads there, or the surface"),
         ),
     };
 
@@ -129,7 +103,7 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
 
     let Some(node) = node else {
         Report::warning(format!(
-            "`{id}` is hidden: its root's `visible` is false for this data"
+            "`{id}` is hidden: its root is a `Show` whose `when` is false for this data"
         ))
         .eprint();
         Exit::Ok.exit()
@@ -156,13 +130,11 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
     Exit::Ok.exit()
 }
 
-/// A component to preview: its name, structure and, from a manifest, its
-/// schema and the manifest.
+/// A surface to preview: its name, its structure and its starting data model.
 struct Found {
     id: String,
     structure: Value,
-    schema: Option<Value>,
-    manifest: Option<ExtensionManifest>,
+    model: Value,
 }
 
 fn find(cli: &Cli, component: &str, name: Option<&str>) -> Result<Found, Report> {
@@ -172,24 +144,35 @@ fn find(cli: &Cli, component: &str, name: Option<&str>) -> Result<Found, Report>
             let manifest = read_manifest(path)?;
             let Some(name) = name else {
                 return Err(Report::failure(format!(
-                    "{component} is a manifest: say which component"
+                    "{component} is a manifest: say which surface"
                 ))
-                .step(
-                    "name one",
-                    format!("orrery ui preview {component} --name <name>"),
-                )
+                .step("name one", format!("orrery ui preview {component} --name <id>"))
                 .note(format!("it declares: {}", names(&manifest))));
             };
-            return from_manifest(manifest, path, name);
+            return from_manifest(&manifest, path, name);
         }
         let stem = path
             .file_stem()
-            .map_or_else(|| "component".into(), |s| s.to_string_lossy().into_owned());
+            .map_or_else(|| "surface".into(), |s| s.to_string_lossy().into_owned());
+        let raw = read_json(path, "surface")?;
+        // A mod file, a createSurface message, or a bare {catalogId, components}.
+        if raw.get("a2ui").is_some() || raw.get("feeds").is_some() || raw.get("on").is_some() {
+            let dir = path.parent().unwrap_or(Path::new("."));
+            let file_name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            return from_mod(&format!("preview.{stem}"), dir, "preview", &stem, &file_name, &orrery_ext_api::RuntimeKind::Process);
+        }
+        let structure = match raw.get("createSurface") {
+            Some(c) => json!({ "catalogId": c["catalogId"], "components": c["components"] }),
+            None => raw.clone(),
+        };
+        let model = raw
+            .pointer("/createSurface/dataModel")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         return Ok(Found {
             id: format!("preview.{stem}"),
-            structure: read_json(path, "structure")?,
-            schema: None,
-            manifest: None,
+            structure,
+            model,
         });
     }
     let Some((ext, comp)) = component.split_once('.') else {
@@ -201,7 +184,7 @@ fn find(cli: &Cli, component: &str, name: Option<&str>) -> Result<Found, Report>
             continue;
         };
         if manifest.name.to_string() == ext {
-            return from_manifest(manifest, &s.manifest_path, comp);
+            return from_manifest(&manifest, &s.manifest_path, comp);
         }
     }
     Err(unknown(component))
@@ -209,72 +192,72 @@ fn find(cli: &Cli, component: &str, name: Option<&str>) -> Result<Found, Report>
 
 fn unknown(component: &str) -> Report {
     Report::failure(format!(
-        "unknown component `{component}`: no such file, and no installed extension declares it"
+        "unknown surface `{component}`: no such file, and no installed extension declares it"
     ))
     .step(
-        "preview a structure file",
-        "orrery ui preview ./structure.json --data data.json",
+        "preview a mod or a surface file",
+        "orrery ui preview ./pr_board.json --data data.json",
     )
     .step(
         "or one from a manifest",
-        "orrery ui preview ./orrery.toml --name <name>",
+        "orrery ui preview ./orrery.toml --name <id>",
     )
     .step("or see what is installed", "orrery ext list")
 }
 
 fn names(m: &ExtensionManifest) -> String {
-    let n: Vec<&str> = m
-        .provides
-        .components
-        .iter()
-        .map(|c| c.name.as_str())
-        .collect();
-    if n.is_empty() {
-        "no components".into()
+    if m.surfaces.is_empty() {
+        "no surfaces".into()
     } else {
-        n.join(", ")
+        m.surfaces.keys().cloned().collect::<Vec<_>>().join(", ")
     }
 }
 
-fn from_manifest(manifest: ExtensionManifest, file: &Path, name: &str) -> Result<Found, Report> {
+fn from_manifest(manifest: &ExtensionManifest, file: &Path, name: &str) -> Result<Found, Report> {
     let ext = manifest.name.to_string();
-    let Some(decl) = manifest
-        .provides
-        .components
-        .iter()
-        .find(|c| c.name == name)
-        .cloned()
-    else {
+    let Some(decl) = manifest.surfaces.get(name) else {
         return Err(Report::failure(format!(
-            "unknown component `{ext}.{name}`: {} declares no `{name}`",
+            "unknown surface `{ext}.{name}`: {} declares no `[surface.{name}]`",
             file.display()
         ))
-        .note(format!("it declares: {}", names(&manifest))));
+        .note(format!("it declares: {}", names(manifest))));
     };
-    let ComponentDecl {
-        structure,
-        file: rel,
-        schema,
-        ..
-    } = decl;
-    let structure = match (structure, rel) {
-        (Some(s), _) => s,
-        (None, Some(rel)) => {
-            let dir = file.parent().unwrap_or(Path::new("."));
-            orrery_harness::facades::Ports::structure_file(dir, &rel)
-                .map_err(|why| Report::failure(format!("`{ext}.{name}`: {why}")))?
-        }
-        (None, None) => {
-            return Err(Report::failure(format!(
-                "`{ext}.{name}` has neither `structure` nor `file`"
-            )));
-        }
+    let dir = file.parent().unwrap_or(Path::new("."));
+    from_mod(&format!("{ext}.{name}"), dir, &ext, name, &decl.path, &manifest.runtime)
+}
+
+/// A mod file, loaded and checked as the host does; its reach card on stderr.
+fn from_mod(
+    id: &str,
+    dir: &Path,
+    ext: &str,
+    name: &str,
+    path: &str,
+    runtime: &orrery_ext_api::RuntimeKind,
+) -> Result<Found, Report> {
+    let file = orrery_harness::load_mod(dir, ext, name, path, runtime, &orrery_config::Limits::default())
+        .map_err(|why| Report::failure(why).note("fix the file at that JSON path; the format is in docs-site/extend/mods.md"))?;
+    let mut card = Report::success(format!("`{id}` reaches:"));
+    for line in file.reach().lines() {
+        card = card.note(line);
+    }
+    card.eprint();
+    let Some(create) = file.create() else {
+        return Err(Report::failure(format!("`{id}` has no surface (`a2ui`): it only reacts, so there is nothing to draw")));
     };
+    let feeds: serde_json::Map<String, Value> = file
+        .feeds
+        .keys()
+        .map(|k| (k.clone(), json!({ "rows": [], "count": 0, "status": "ok", "error": null, "at": null })))
+        .collect();
+    let mut model = json!({ "state": file.state, "feeds": feeds, "settings": {}, "host": {} });
+    if let (Some(m), Some(Value::Object(dm))) = (model.as_object_mut(), &create.data_model) {
+        m.extend(dm.clone());
+    }
     Ok(Found {
-        id: format!("{ext}.{name}"),
-        structure,
-        schema,
-        manifest: Some(manifest),
+        id: id.to_owned(),
+        structure: create.structure(),
+        model,
     })
 }
 
@@ -302,53 +285,40 @@ fn read_json(path: &Path, what: &str) -> Result<Value, Report> {
     })
 }
 
-/// Every pointer in `structure` the data does not resolve, with where it is
-/// written: `$data` bindings and `${/x}` in strings, `each` templates read
-/// against each item.
+/// Every absolute path in `structure` the data does not resolve, with where
+/// it is written: `{"@path": "/x"}` and `${/x}` in a `formatString`.
 fn dangling(structure: &Value, data: &Value) -> Vec<(String, String)> {
-    fn walk(v: &Value, scope: &Value, at: &str, out: &mut Vec<(String, String)>) {
+    fn walk(v: &Value, data: &Value, at: &str, out: &mut Vec<(String, String)>) {
         let mut miss = |p: &str| {
             let hit = (at.to_owned(), p.to_owned());
-            if !out.contains(&hit) {
+            if p.starts_with('/') && data.pointer(p).is_none() && !out.contains(&hit) {
                 out.push(hit);
             }
         };
         match v {
-            Value::String(s) => {
-                // `$${` is a literal `${`, not a pointer.
-                let mut rest = s.replace("$${", "");
-                while let Some(i) = rest.find("${") {
-                    let Some(end) = rest[i + 2..].find('}') else {
-                        break;
-                    };
-                    let p = &rest[i + 2..i + 2 + end];
-                    if scope.pointer(p).is_none() {
-                        miss(p);
-                    }
-                    rest = rest[i + 3 + end..].to_owned();
-                }
-            }
             Value::Object(m) => {
-                if let Some(Value::String(p)) = m.get("$data") {
-                    let found = scope.pointer(p);
-                    if found.is_none() {
-                        miss(p);
-                    }
-                    if let (Some(each), Some(Value::Array(items))) = (m.get("each"), found) {
-                        for item in items {
-                            walk(each, item, &format!("{at}/each"), out);
-                        }
+                if let Some(Value::String(p)) = m.get("@path") {
+                    miss(p);
+                }
+                if m.get("@call").and_then(Value::as_str) == Some("formatString")
+                    && let Some(t) = m.get("args").and_then(|a| a.get("value")).and_then(Value::as_str)
+                {
+                    let mut rest = t.replace("\\${", "");
+                    while let Some(i) = rest.find("${") {
+                        let Some(end) = rest[i + 2..].find('}') else {
+                            break;
+                        };
+                        miss(rest[i + 2..i + 2 + end].trim());
+                        rest = rest[i + 3 + end..].to_owned();
                     }
                 }
                 for (k, x) in m {
-                    if k != "$data" && k != "each" {
-                        walk(x, scope, &format!("{at}/{k}"), out);
-                    }
+                    walk(x, data, &format!("{at}/{k}"), out);
                 }
             }
             Value::Array(a) => {
                 for (i, x) in a.iter().enumerate() {
-                    walk(x, scope, &format!("{at}/{i}"), out);
+                    walk(x, data, &format!("{at}/{i}"), out);
                 }
             }
             _ => {}
@@ -360,7 +330,7 @@ fn dangling(structure: &Value, data: &Value) -> Vec<(String, String)> {
 }
 
 /// A conformance scenario (`harness/clients/conformance/catalog-*.jsonl`):
-/// a snapshot with the component in the thread and its data, and the store
+/// a snapshot with the surface in the thread and its data model, and the store
 /// state it must give, computed by the store every client is held to.
 fn scenario(id: &str, structure: &Value, data: &Value) -> Result<String, Report> {
     let (owner, name) = id.split_once('.').unwrap_or(("preview", id));
@@ -391,8 +361,8 @@ fn scenario(id: &str, structure: &Value, data: &Value) -> Result<String, Report>
     let expect = serde_json::to_string(store.state())
         .map_err(|e| Report::failure(format!("the store state does not serialise ({e})")))?;
     Ok(format!(
-        "# {id} - written by `orrery ui preview`: the component `{id}` in the thread, bound to its data\n\
-         # under `{pointer}`. To add it to the set, put it in harness/clients/conformance and bump\n\
+        "# {id} - written by `orrery ui preview`: the surface `{id}` in the thread, bound to its data\n\
+         # model under `{pointer}`. To add it to the set, put it in harness/clients/conformance and bump\n\
          # SCENARIO_COUNT in orrery-client and @getorrery/client.\n\
          {{\"ev\":{ev}}}\n{{\"expect\":{expect}}}\n"
     ))

@@ -29,6 +29,8 @@ export interface ToolRow {
   result: string;
   /** What happened to the context, in full, for an opened row: `cut for the model · <path>`. */
   note: string | null;
+  /** Once it finished: its `/site`, what an `after.tool` surface under it binds (decision 0124 §3). */
+  site: Record<string, unknown> | null;
 }
 
 export interface FileChange {
@@ -52,7 +54,7 @@ export type Tone = "ok" | "err" | "warn" | "muted" | "live";
 export type TranscriptItem =
   | { kind: "meta"; key: string; text: string }
   | { kind: "user"; key: string; turn: string; text: string; via: string | null; steer: boolean; files?: readonly string[] }
-  | { kind: "asst"; key: string; turn: string; markdown: string; streaming: boolean; cancelled: boolean }
+  | { kind: "asst"; key: string; turn: string; markdown: string; streaming: boolean; cancelled: boolean; site?: Record<string, unknown> }
   | { kind: "reason"; key: string; label: string; text: string; open: boolean; streaming: boolean }
   | { kind: "tools"; key: string; title: string; meta: string; rows: ToolRow[]; open: boolean }
   | { kind: "edits"; key: string; title: string; add: number; del: number; files: FileChange[]; diff: DiffRow[]; open: boolean }
@@ -127,6 +129,8 @@ export interface TranscriptLocal {
   nowMs?: number;
   /** Extension segments, by `subagentRunId`. */
   segments?: ReadonlyMap<string, Segment>;
+  /** A tool call's duration as this client timed it (`1.2s`), for its `/site/took`. */
+  took?: (id: string) => string | null;
 }
 
 const EMPTY_LOCAL: TranscriptLocal = { toggled: new Set(), echoes: new Map(), answering: new Set() };
@@ -162,7 +166,7 @@ export function settledLine(p: PromptView): { text: string; tone: Tone } | null 
   return { text: `${answerLabel(r.answer)} · ${who} · first answer wins`, tone: r.answer.startsWith("deny") ? "err" : "ok" };
 }
 
-function toolRow(s: SurfaceView): ToolRow {
+function toolRow(s: SurfaceView, local?: TranscriptLocal): ToolRow {
   const k = s.kind as Extract<Surface["kind"], { t: "stack" }>;
   const children = k.children ?? [];
   const first = children[0]?.kind;
@@ -179,7 +183,7 @@ function toolRow(s: SurfaceView): ToolRow {
     st === "failed" ? ["✗", "err"] : st === "cancelled" ? ["■", "muted"] : running ? (st === "pending" ? ["○", "muted"] : ["●", "live"]) : ["✓", "ok"];
   const firstLine = result.split("\n")[0] ?? "";
   const meta = running ? (st === "pending" ? "queued" : "running") : st === "failed" ? firstLine || "failed" : st === "cancelled" ? "stopped" : s.note ? s.note.short : firstLine.length > 0 && firstLine.length <= 40 ? firstLine : "done";
-  return { id: s.id, glyph, tone, label: name, cmd: from.mainArg(k.title ?? "", raw), meta, running, result, note: s.note ? s.note.text.replace(/ · ctrl\+o$/, "") : null };
+  return { id: s.id, glyph, tone, label: name, cmd: from.mainArg(k.title ?? "", raw), meta, running, result, note: s.note ? s.note.text.replace(/ · ctrl\+o$/, "") : null, site: from.toolSite(s, local?.took?.(s.id) ?? null) };
 }
 
 export function diffOf(path: string, hunks: Hunk[]): { file: FileChange; rows: DiffRow[] } {
@@ -272,6 +276,9 @@ function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, 
   };
   for (const s of tv.surfaces) {
     const k = s.kind;
+    // A command's line (`/mods:create …`, `/skill:…`) as the host leads the run with it: the
+    // bubble above already says it.
+    if (echo != null && k.t === "text" && k.style === "muted" && k.value === echo) continue;
     // A segment's message or call: nested under its segment, never the turn's own answer.
     const g = segs.find((x) => x.members.has(s.id));
     if (g) {
@@ -284,7 +291,7 @@ function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, 
     }
     if (k.t === "stack" && k.title != null && from.isToolCall(k.children)) {
       edits = null;
-      const row = toolRow(s);
+      const row = toolRow(s, local);
       if (!tools) {
         const key = `${tv.id}:tools:${s.id}`;
         tools = { item: { kind: "tools", key, title: "", meta: "", rows: [], open: false } };
@@ -339,6 +346,11 @@ function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, 
     it.meta = failed > 0 ? `${failed} failed` : running.length > 0 ? `${it.rows.length - running.length}/${it.rows.length} done` : "";
     it.open = isOpen(it.key, running.length > 0, local);
   }
+
+  // Under the turn's last answer, once it settled: its `/site`, for `after.message`.
+  const site = from.messageSite(tv, countTools(tv));
+  const last = site ? [...out].reverse().find((it) => it.kind === "asst" && it.turn === tv.id) : undefined;
+  if (site && last?.kind === "asst") last.site = site;
 
   for (const p of tv.prompts) {
     const line = settledLine(p);

@@ -1,0 +1,21 @@
+{
+  "name": "error-bad-pointer",
+  "about": "A pointer with a bad escape.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Text",
+        "text": {
+          "@path": "/a~2b"
+        }
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components/0/text/@path"
+  }
+}

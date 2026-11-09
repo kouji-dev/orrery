@@ -31,9 +31,10 @@ fn samples() -> Vec<Value> {
         json!({"type": "stat", "label": "failed", "value": "3", "change": "+1", "tone": "error"}),
         json!({"type": "task", "items": [{"id": "1", "label": "build", "status": "done"}], "style": "pipeline"}),
         json!({"type": "button", "label": "Retry", "action": "retry", "tone": "primary", "disabled": true}),
-        json!({"type": "form", "fields": [{"name": "n", "label": "N", "kind": {"t": "number"}, "required": true, "min": 0.0, "max": 9.0, "step": 1.0, "placeholder": "0", "pattern": "\\d", "error": "too big"},
-            {"name": "c", "label": "C", "kind": {"t": "choice", "choices": [{"value": "a", "label": "A"}]}, "required": false, "multi": true, "style": "radio"}], "submit": "Go", "action": "go"}),
-        json!({"type": "textarea", "name": "body", "label": "Body", "placeholder": "say", "value": "hi", "rows": 4, "action": "send"}),
+        json!({"type": "textfield", "path": "/f/n", "label": "N", "value": "3", "placeholder": "0", "variant": "number", "pattern": "[0-9]", "error": "too big"}),
+        json!({"type": "textfield", "path": "/f/body", "label": "Body", "placeholder": "say", "value": "hi", "rows": 4, "variant": "longText"}),
+        json!({"type": "checkbox", "path": "/f/d", "label": "Draft", "value": true, "style": "toggle"}),
+        json!({"type": "choicepicker", "path": "/f/c", "label": "C", "options": [{"value": "a", "label": "A"}], "value": ["a"], "multi": true, "style": "radio"}),
         json!({"type": "question", "prompt": "go?", "choices": [{"value": "y", "label": "yes"}], "multi": false, "free": false, "deadline_ms": 1000, "default": "y"}),
         json!({"type": "progress", "label": "dl", "done": 1, "total": 4}),
         json!({"type": "image", "mime": "image/png", "data": "AAAA", "alt": "a dot", "title": "dot", "w": 1, "h": 1}),
@@ -46,12 +47,16 @@ fn samples() -> Vec<Value> {
 }
 
 #[test]
-fn the_catalog_is_orrery_1_with_32_ids() {
-    assert_eq!(CATALOG_VERSION, "orrery/1");
-    assert_eq!(CATALOG_IDS.len(), 32);
+fn the_catalog_is_ours_in_a2ui_names_with_33_components() {
+    assert_eq!(CATALOG_VERSION, orrery_proto::a2ui::CATALOG_ID);
+    assert_eq!(CATALOG_IDS.len(), 33);
     let unique: std::collections::BTreeSet<_> = CATALOG_IDS.iter().collect();
-    assert_eq!(unique.len(), 32);
-    assert!(!CATALOG_IDS.contains(&"stack"));
+    assert_eq!(unique.len(), 33);
+    // PascalCase, and none of what decision 0123 took out.
+    assert!(CATALOG_IDS.iter().all(|id| id.starts_with(char::is_uppercase)));
+    for gone in ["Form", "Custom", "Textarea", "Box", "Stack", "Modal", "Video", "AudioPlayer"] {
+        assert!(!CATALOG_IDS.contains(&gone), "{gone}");
+    }
 }
 
 #[test]
@@ -61,7 +66,8 @@ fn every_id_round_trips() {
         .iter()
         .map(|v| v["type"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, CATALOG_IDS, "one sample per id, in catalog order");
+    let unique: std::collections::BTreeSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len() - 1, "one sample per bound kind (textfield twice): {ids:?}");
     for wire in samples {
         let node: Node =
             serde_json::from_value(wire.clone()).unwrap_or_else(|e| panic!("{wire}: {e}"));
@@ -188,12 +194,6 @@ fn validate_names_the_path() {
     assert_eq!(e.path, "");
     assert!(e.to_string().contains("at `/`"));
 
-    let e = bad(json!({"type": "custom", "kind": "gantt"}));
-    assert!(matches!(
-        e.problem,
-        CatalogProblem::Surface(SurfaceError::UnnamespacedCustomKind { .. })
-    ));
-
     let e = bad(
         json!({"type": "custom", "kind": "a.b", "fallback": {"type": "raster", "w": 2, "h": 2, "cells": [1], "alt": "x"}}),
     );
@@ -244,8 +244,10 @@ fn every_kind_has_a_text_form() {
         "failed: 3 (+1)",
         "[Done] build",
         "[Retry]",
-        "2 fields, submit `Go`",
+        "N: 3",
         "Body: hi",
+        "[x] Draft",
+        "C: A",
         "go? [yes]",
         "dl 1/4",
         "a dot",

@@ -1,0 +1,27 @@
+{
+  "name": "error-bad-action",
+  "about": "An action is an event or a functionCall.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Button",
+        "child": "l",
+        "action": {
+          "run": "x"
+        }
+      },
+      {
+        "id": "l",
+        "component": "Text",
+        "text": "x"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components/0/action"
+  }
+}

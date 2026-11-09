@@ -25,8 +25,9 @@
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""
   },
-  "dependencies": {},
-  "devDependencies": {},
+  "dependencies": {
+    "@a2ui/web_core": "^0.15.0"
+  },
   "publishConfig": {
     "access": "public"
   },

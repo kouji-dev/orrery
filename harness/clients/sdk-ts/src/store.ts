@@ -65,6 +65,8 @@ export interface SurfaceView {
   requester?: Requester;
   /** What a tool call's line says about the context (plan 49): drawn under its head row, folded or not. */
   note?: ToolNote;
+  /** A tool call that failed: its outcome's code (`exit-2` for a command that exited 2), what `/site/exit` reads. */
+  code?: string;
 }
 
 /** A line under a tool call's head (board H2-Agent-13): the words carry the state, in every client and with no colour. */
@@ -482,8 +484,11 @@ export class SurfaceStore {
         }
         const o = event.outcome as { t?: string; value?: unknown } | undefined;
         const value = o?.t === "ok" && o.value !== null && typeof o.value === "object" ? (o.value as Record<string, unknown>) : null;
+        const code = o?.t === "failed" && typeof (o as { code?: unknown }).code === "string" ? ((o as { code: string }).code) : undefined;
         return this.upsert(event.toolCallId, (s) => {
           s.status = status;
+          if (code !== undefined) s.code = code;
+          else delete s.code;
           if (s.kind.t === "stack") {
             const name = s.kind.title ?? "";
             const note = value !== null ? toolNote(name, value) : undefined;

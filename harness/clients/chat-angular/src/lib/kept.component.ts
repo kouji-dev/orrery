@@ -44,6 +44,8 @@ export function keptItems(entries: readonly KeptEntry[]): TranscriptItem[] {
         }
         const row: ToolRow = {
           note: null,
+          // A kept session draws its rows only: nothing is attached under them.
+          site: null,
           id: k.call,
           glyph: k.ok === null ? "·" : k.ok ? "✓" : "✗",
           tone: k.ok === null ? "muted" : k.ok ? "ok" : "err",

@@ -1,0 +1,51 @@
+{
+  "name": "button",
+  "about": "A Button's label is its child's text form; its action names the component, resolved when pressed.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Button",
+        "child": "l",
+        "variant": "danger",
+        "action": {
+          "event": {
+            "name": "state.inc",
+            "context": {
+              "path": "/reviewed",
+              "by": 1
+            }
+          }
+        }
+      },
+      {
+        "id": "l",
+        "component": "Text",
+        "text": "Mark reviewed"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "bound": {
+    "type": "button",
+    "key": "root",
+    "label": "Mark reviewed",
+    "tone": "danger",
+    "action": "root"
+  },
+  "text": "[Mark reviewed]",
+  "press": {
+    "handle": "root",
+    "value": null,
+    "pressed": {
+      "name": "state.inc",
+      "sourceComponentId": "root",
+      "context": {
+        "path": "/reviewed",
+        "by": 1
+      }
+    }
+  }
+}

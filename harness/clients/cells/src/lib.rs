@@ -224,6 +224,25 @@ fn is_soft() -> bool {
     SOFT.with(Cell::get) != 0
 }
 
+/// What a terminal may be handed of `ch` (audit #5): a control character (ESC, BEL, CR, the
+/// C1 range…) is drawn as `�`, so text from a model, a tool or a feed can never send the
+/// terminal an order: set the clipboard, move the cursor over a prompt, retitle the window.
+#[must_use]
+pub fn printable(ch: char) -> char {
+    match ch {
+        // A tab has no width of its own in a cell: a space, never a mark.
+        '\t' => ' ',
+        c if c.is_control() => '\u{FFFD}',
+        c => c,
+    }
+}
+
+/// [`printable`] over a whole string.
+#[must_use]
+pub fn printable_str(s: &str) -> String {
+    s.chars().map(printable).collect()
+}
+
 /// Cut a line to `w` cells, ending in `…`.
 #[must_use]
 pub fn hfit(l: Line, w: usize) -> Line {

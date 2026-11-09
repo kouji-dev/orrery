@@ -1,0 +1,58 @@
+{
+  "name": "format-string",
+  "about": "formatString places absolute and relative paths; \\${ is a literal ${; numbers print without .0.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": {
+          "componentId": "r",
+          "path": "/prs"
+        }
+      },
+      {
+        "id": "r",
+        "component": "Text",
+        "text": {
+          "@call": "formatString",
+          "args": {
+            "value": "#${number} ${title} (${/repo}) \\${x}"
+          }
+        }
+      }
+    ]
+  },
+  "data": {
+    "repo": "orrery",
+    "prs": [
+      {
+        "number": 7,
+        "title": "fix"
+      },
+      {
+        "number": 8.0,
+        "title": "feat"
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "key": "root",
+    "children": [
+      {
+        "type": "text",
+        "key": "r@/prs/0",
+        "value": "#7 fix (orrery) ${x}"
+      },
+      {
+        "type": "text",
+        "key": "r@/prs/1",
+        "value": "#8 feat (orrery) ${x}"
+      }
+    ]
+  },
+  "text": "#7 fix (orrery) ${x}\n#8 feat (orrery) ${x}"
+}

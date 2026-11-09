@@ -80,6 +80,7 @@ impl CommandRegistry {
         registry.register(Arc::new(Extensions));
         registry.register(Arc::new(Ps));
         registry.register(Arc::new(Ui));
+        registry.register(Arc::new(Mods));
         registry.register(Arc::new(Ext));
         registry.register(Arc::new(Help));
         registry.register(Arc::new(Quit));
@@ -344,6 +345,25 @@ impl Command for Ui {
     }
     async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
         flows.ui(arg).await
+    }
+}
+
+struct Mods;
+#[async_trait]
+impl Command for Mods {
+    fn name(&self) -> &'static str {
+        "/mods:create"
+    }
+    fn args(&self) -> &'static str {
+        "[what it shows]"
+    }
+    fn summary(&self) -> &'static str {
+        "make a mod with the agent: what it shows, where, a sketch to confirm, then its file (decisions 0128, 0130)"
+    }
+    /// `/mods:create` is the session's: it loads the `create-mod` skill (`control`).
+    async fn run(&self, _flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+        Ok("`/mods:create` makes a mod with the agent: it asks what it shows and where, sketches it for you to confirm, then writes its file and says where. `/mods:create <what it shows>` starts from your words.
+".to_owned())
     }
 }
 

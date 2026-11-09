@@ -1,7 +1,7 @@
 # CI watch: a resident extension that draws CI status in the TUI (plan 41 W4.2,
-# plan 42 W5.2). Its `ci` pane is the catalog component declared in orrery.toml
-# (`ci.json`): shown once with `ui/show {component}`, then fed with `ui/data`;
-# a chosen job comes back as `ui/event` and is rerun.
+# plan 50). Its `ci` pane is an A2UI surface whose components are `ci.json`:
+# created once with `ui/a2ui {createSurface}`, then fed with `updateDataModel`;
+# a chosen job comes back as a `ui/a2ui` `action` and is rerun.
 #
 # Raw JSON-RPC 2.0 over stdio with Content-Length framing, the wire the Rust and
 # Node SDKs speak (`orrery-jsonrpc` framing::content_length). Stdlib only.
@@ -9,11 +9,13 @@
 # `orrery-ext-api` wire.rs.
 
 import json
+import os
 import sys
 
 REFRESH_MS = 30_000  # how often the timer redraws
 TAG = "refresh"  # the timer's tag, and the tool's name
 JOBS = ["lint", "test", "build"]
+CATALOG = "https://getorrery.dev/a2ui/catalog/v1.json"
 METHOD_NOT_FOUND = -32601
 INTERNAL = -32603
 
@@ -46,12 +48,32 @@ def panel(jobs):
     }
 
 
+def components():
+    """The pane's components, from `ci.json` next to this file."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci.json"), encoding="utf-8") as f:
+        return json.load(f)["components"]
+
+
 def show_messages():
-    """The `ui/show` calls that place everything, as (method, params). The pane
-    starts from its schema's defaults; `data_messages` fills it."""
+    """The `ui/a2ui` call that creates the pane, as (method, params). It starts
+    empty; `data_messages` fills it."""
     return [
-        ("ui/show", {"id": "ci", "placement": "pane.right", "component": "ci", "data": {}, "title": "CI"}),
+        ("ui/a2ui", {
+            "version": "1.0",
+            "createSurface": {
+                "surfaceId": "ci",
+                "catalogId": CATALOG,
+                "components": components(),
+                "dataModel": panel([]),
+                "metadata": {"extensions": {"dev_getorrery": {"place": "pane.right", "title": "CI"}}},
+            },
+        }),
     ]
+
+
+def model(data):
+    """`updateDataModel` replacing the pane's whole data model."""
+    return ("ui/a2ui", {"version": "1.0", "updateDataModel": {"surfaceId": "ci", "path": "/", "value": data}})
 
 
 def data_messages(tick, jobs):
@@ -69,25 +91,26 @@ def data_messages(tick, jobs):
     data = panel(jobs)
     passed = data["total"] - data["failed"]
     return [
-        ("ui/data", {"id": "ci", "set": data}),
+        model(data),
         ("ui/show", {"id": "deploy", "placement": "band", "surface": deploy, "title": "Deploy"}),
         ("ui/status", {"key": "ci", "text": "ci ✓ %d" % passed}),
     ]
 
 
 def event_messages(params, jobs):
-    """What a `ui/event` on the pane does, as (method, params): `rerun` marks the
-    chosen job rerunning (a real rerun would start it here), `explain` asks the
-    agent, as the extension's own message."""
-    if params.get("id") != "ci":
+    """What a press on the pane does (`ui/a2ui` with an `action`), as (method,
+    params): `rerun` marks the chosen job rerunning (a real rerun would start it
+    here), `explain` asks the agent, as the extension's own message."""
+    act = params.get("action") or {}
+    if act.get("surfaceId") != "ci":
         return []
-    action, value = params.get("action"), params.get("value")
+    action, value = act.get("name"), (act.get("context") or {}).get("value")
     if action == "rerun" and isinstance(value, str):
         for job in jobs:
             if job["name"] == value:
                 job["status"] = "rerunning"
         return [
-            ("ui/data", {"id": "ci", "set": panel(jobs)}),
+            model(panel(jobs)),
             ("ui/status", {"key": "ci", "text": "ci ↻ %s" % value}),
         ]
     if action == "explain":
@@ -195,7 +218,7 @@ class Extension:
                 self.tick += 1
                 self.refresh()
                 self.arm_timer()
-            elif method == "ui/event":
+            elif method == "ui/a2ui":
                 self.send_all(event_messages(params, self.jobs))
             return
         if method == "ext/load":

@@ -493,6 +493,7 @@ fn segment_view(seg: &Segment, members: &[&SurfaceView]) -> SurfaceView {
     };
     SurfaceView {
         note: None,
+        code: None,
         id: seg.id.clone(),
         status: Some(status),
         kind: SurfaceKind::Custom {

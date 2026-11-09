@@ -35,17 +35,27 @@ pub enum Placement {
     /// Not drawn. The event still happened and is still in the audit.
     #[serde(rename = "hidden")]
     Hidden,
+    /// Under each finished tool row whose tool [`Placed::matches`] names
+    /// (decision 0124 §3): a template filled from that row's `/site`. The row
+    /// is drawn as always; nothing replaces it.
+    #[serde(rename = "after.tool")]
+    AfterTool,
+    /// Under each answer of the agent, filled from its `/site`.
+    #[serde(rename = "after.message")]
+    AfterMessage,
 }
 
 impl Placement {
     /// Every placement, in the order the decisions list them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Inline,
         Self::Footer,
         Self::Band,
         Self::PaneLeft,
         Self::PaneRight,
         Self::Hidden,
+        Self::AfterTool,
+        Self::AfterMessage,
     ];
 
     /// Its name on the wire, in config and in a `ui(<placement>)` rule.
@@ -58,6 +68,8 @@ impl Placement {
             Self::PaneLeft => "pane.left",
             Self::PaneRight => "pane.right",
             Self::Hidden => "hidden",
+            Self::AfterTool => "after.tool",
+            Self::AfterMessage => "after.message",
         }
     }
 
@@ -65,6 +77,12 @@ impl Placement {
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|p| p.as_str() == name)
+    }
+
+    /// Attached under a host part rather than in a place of its own.
+    #[must_use]
+    pub const fn is_attached(self) -> bool {
+        matches!(self, Self::AfterTool | Self::AfterMessage)
     }
 }
 
@@ -117,6 +135,10 @@ pub struct Placed {
     /// core kinds only, checked when it was sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<Surface>,
+    /// `after.tool` only: the tool names it goes under, a name or a glob
+    /// (`bash`, `git.*`); absent is every tool.
+    #[serde(default, rename = "match", skip_serializing_if = "Option::is_none")]
+    pub matches: Option<String>,
 }
 
 #[cfg(test)]
@@ -143,6 +165,7 @@ mod tests {
             title: None,
             state: PlacedState::Live,
             fallback: None,
+            matches: None,
         };
         let json = serde_json::to_value(&placed).unwrap();
         assert_eq!(

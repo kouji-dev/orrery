@@ -143,17 +143,21 @@ Bounds on what extensions may do (decision 0077). Each has a default; a managed 
 | `limits.phaseMs.<phase>` | All of a phase's interceptors together, in milliseconds. Three times `interceptorMs.<phase>` by default. |
 | `limits.inFlight` | Requests one extension has in flight. 16 by default. |
 | `limits.modelCalls` | Model calls one extension makes in a turn. 8 by default. |
-| `limits.componentBytes` | Serialized size of one component structure, in bytes. 65536 (64 KiB) by default. |
-| `limits.dataBytes` | Serialized size of one instance's data, in bytes. 262144 (256 KiB) by default. |
-| `limits.dataUpdatesPerSec` | Data updates one instance may apply per second. Extra updates are coalesced, not dropped. 10 by default. |
+| `limits.componentBytes` | Serialized size of one A2UI surface's components, in bytes. 65536 (64 KiB) by default. |
+| `limits.dataBytes` | Serialized size of one surface's data model, in bytes. 262144 (256 KiB) by default. |
+| `limits.dataUpdatesPerSec` | Data updates one surface may apply per second. Extra updates are coalesced, not dropped. 10 by default. |
+| `limits.feedBytes` | The most bytes one fetch or read of a mod's feed takes ([Mods](../extend/mods.md#feeds)). 1048576 (1 MiB) by default. A bigger answer is an error and the last rows stay. |
+| `limits.feedRows` | The most rows a feed keeps, after its own `limit`. 500 by default. |
+| `limits.feedEverySecs` | The least seconds between two fetches of a remote feed. 15 by default, and never under 15; `localhost` takes 3. |
+| `limits.rulesPerExtension` | The most rules (`on`) one extension's mods hold together; more are refused at load. 32 by default. |
 | `extensions.<id>.maxUsd` | Dollars an extension may spend when no run pays for it. No limit unless set. `maxUsd` is in dollars, as in `[budget]`. |
 
 An unknown key, or an unknown phase, fails at start and lists the valid ones.
 
 **Limits of `componentBytes`, `dataBytes` and `dataUpdatesPerSec`:**
 
-- A structure over `componentBytes` is refused when it is declared or shown, and the refusal names the size and the key. Nothing is drawn from it.
-- A data update that takes an instance over `dataBytes` is refused. The last good data stays drawn.
+- Components over `componentBytes` are refused when they are created or updated, and the refusal names the size and the key. Nothing is drawn from them.
+- A data update that takes a surface over `dataBytes` is refused. The last good surface stays drawn.
 - Updates over `dataUpdatesPerSec` are coalesced: the last value wins at the next allowed moment. Nothing is dropped, but a fast-changing value is shown late, not in real time.
 - Each of the three is a positive whole number. `0` fails at start, naming the file and line. `0` would mean no structure, no data or no updates ever, which is never what is meant.
 - A managed layer can lower each value and cannot raise it. The user's value wins only below the managed one.

@@ -114,7 +114,7 @@ async fn surfaces_come_back_as_data() {
 
 #[tokio::test]
 async fn a_manifest_the_host_would_refuse_is_refused_here_too() {
-    let src = MANIFEST.replace("orrery-ext/1", "orrery-ext/2");
+    let src = MANIFEST.replace("orrery-ext/1", "orrery-ext/3");
     let err = load_for_test(&src, &[]).unwrap_err();
     assert_eq!(err.stage(), orrery_proto::LoadStage::Manifest);
 }

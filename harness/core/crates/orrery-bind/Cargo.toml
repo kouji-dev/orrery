@@ -1,7 +1,7 @@
 [package]
 name = "orrery-bind"
 version = "0.1.0"
-description = "The Rust binder: puts an extension's data into a component structure (decision 0092), checks structures, fills schema defaults."
+description = "The Rust binder: resolves an A2UI surface against its data model into the tree clients draw (decision 0122), and our catalog in A2UI's format."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,10 +11,12 @@ publish = false
 [dependencies]
 orrery-proto = { workspace = true }
 serde_json = { workspace = true }
+# The catalog's JSON Schemas, generated from the bound types (decision 0123 §1).
+schemars = { workspace = true }
 # Its JSON path for a typed-catalog error. Already in Cargo.lock; not yet a root workspace pin.
 serde_path_to_error = "0.1"
 thiserror = { workspace = true }
-# A form field's `pattern` ([`match_pattern`]).
+# A TextField's `validationRegexp` ([`match_pattern`]).
 # regex-lite: the same syntax without Unicode classes, a fraction of the WebAssembly size (decision 0095).
 regex-lite = { workspace = true }
 wasm-bindgen = { workspace = true, optional = true }

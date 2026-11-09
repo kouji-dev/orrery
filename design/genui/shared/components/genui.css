@@ -95,6 +95,7 @@ button { font: inherit; }
 
 /* the ADE frame (<genui-ade>): the design system's .o-app, with the rail beside the top bar */
 .ade-frame { position: relative; border: 1px solid var(--hair); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); grid-template-columns: var(--sidebar-w) minmax(0, 1fr) 360px; grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto; grid-template-areas: "side top right" "side main right" "status status status"; }
+.ade-frame.no-right { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-areas: "side top" "side main" "status status"; } /* pane.right hidden from the top bar */
 .ade-frame > genui-rail { display: flex; grid-area: side; }
 .ade-frame > genui-topbar { grid-area: top; }
 .ade-frame > genui-pane.o-right { display: block; grid-area: right; overflow: hidden; }

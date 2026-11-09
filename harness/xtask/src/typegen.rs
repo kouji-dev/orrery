@@ -67,6 +67,13 @@ pub const SCHEMA_FILE: &str = "protocol.schema.json";
 /// The TypeScript declarations written into `harness/protocol`.
 pub const TYPES_FILE: &str = "protocol.d.ts";
 
+/// Our A2UI catalog (decision 0123 §1), generated from the bound types: what
+/// the site publishes at the catalog's id.
+pub const CATALOG_FILE: &str = "a2ui-catalog.json";
+
+/// The JSON Schema of a mod file (decision 0124 §2), published beside it.
+pub const MOD_SCHEMA_FILE: &str = "a2ui-mod.schema.json";
+
 /// Where the generated files live, relative to the repo root.
 #[must_use]
 pub fn out_dir(root: &Path) -> PathBuf {
@@ -99,6 +106,16 @@ pub fn write_to(dir: &Path) -> Result<(), String> {
     let schema_path = dir.join(SCHEMA_FILE);
     std::fs::write(&schema_path, schema())
         .map_err(|e| format!("could not write {}: {e}", schema_path.display()))?;
+
+    for (file, value) in [
+        (CATALOG_FILE, orrery_bind::catalog::definition()),
+        (MOD_SCHEMA_FILE, orrery_proto::mods::schema()),
+    ] {
+        let path = dir.join(file);
+        let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "
+";
+        std::fs::write(&path, text).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    }
 
     let types_path = dir.join(TYPES_FILE);
     run_json2ts(&schema_path, &types_path)
@@ -193,7 +210,7 @@ pub fn check(root: &Path) -> Result<Vec<Drift>, String> {
     write_to(&scratch)?;
 
     let mut drift = Vec::new();
-    for file in [SCHEMA_FILE, TYPES_FILE] {
+    for file in [SCHEMA_FILE, TYPES_FILE, CATALOG_FILE, MOD_SCHEMA_FILE] {
         let fresh = std::fs::read(scratch.join(file))
             .map_err(|e| format!("the generator did not produce {file}: {e}"))?;
         match std::fs::read(committed.join(file)) {

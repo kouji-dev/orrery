@@ -1,0 +1,18 @@
+{
+  "name": "error-unknown-component",
+  "about": "Not in our catalog, and no fallback.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Modal"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components/0/component"
+  }
+}

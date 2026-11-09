@@ -128,9 +128,12 @@ fn screen(app: &mut App) -> String {
 #[test]
 fn a_placed_custom_node_draws_its_component_in_the_full_screen() {
     gantt();
+    // A component outside our catalog, with a fallback from it (decision 0123 §7).
     let node = |kind: &str| {
-        json!({"type": "custom", "kind": kind, "props": {"tasks": [{"name": "build"}]},
-               "fallback": {"type": "text", "value": "the fallback"}})
+        json!({"catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+            {"id": "root", "component": kind, "tasks": [{"name": "build"}],
+             "metadata": {"extensions": {"dev_getorrery": {"fallback": "fb"}}}},
+            {"id": "fb", "component": "Text", "text": "the fallback"}]})
     };
     let s = screen(&mut placed(node("acme.gantt")));
     assert!(
@@ -149,9 +152,14 @@ fn press(app: &mut App, code: KeyCode, mods: KeyModifiers) -> Vec<Outgoing> {
 }
 
 #[test]
-fn typing_keys_reach_the_component_and_enter_submits() {
+fn typing_keys_reach_the_component_and_a_press_reads_them() {
     let mut app =
-        placed(json!({"type": "textarea", "name": "body", "label": "Note", "action": "note"}));
+        placed(json!({"catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+            {"id": "root", "component": "Column", "children": ["body", "send"]},
+            {"id": "body", "component": "TextField", "label": "Note", "variant": "longText", "value": {"@path": "/body"}},
+            {"id": "send", "component": "Button", "child": "send_l",
+             "action": {"event": {"name": "note", "context": {"body": {"@path": "/body"}}}}},
+            {"id": "send_l", "component": "Text", "text": "Send"}]}));
     screen(&mut app);
     let none = KeyModifiers::NONE;
     assert!(press(&mut app, KeyCode::F(6), none).is_empty());
@@ -164,23 +172,33 @@ fn typing_keys_reach_the_component_and_enter_submits() {
         );
     }
     assert!(press(&mut app, KeyCode::Backspace, none).is_empty());
-    // Shift+Enter is a newline, as in the prompt; Enter is the submit chord.
+    // Shift+Enter is a newline, as in the prompt; Enter, the submit chord,
+    // leaves typing: the text stays in the client until a button is pressed.
     assert!(press(&mut app, KeyCode::Enter, KeyModifiers::SHIFT).is_empty());
     assert!(press(&mut app, KeyCode::Char('k'), none).is_empty());
+    assert!(press(&mut app, KeyCode::Enter, none).is_empty(), "nothing is sent by typing");
+    assert!(press(&mut app, KeyCode::Tab, none).is_empty());
     assert_eq!(
         press(&mut app, KeyCode::Enter, none),
         vec![Outgoing::UiIntent {
             node: "p".into(),
             action: "note".into(),
-            value: json!({"body": "hj \nk"})
-        }]
+            value: json!({"sourceComponentId": "send", "context": {"body": "hj 
+k"}})
+        }],
+        "the press reads what was typed (decision 0122 §4)"
     );
 }
 
 #[test]
 fn esc_leaves_typing_before_it_dismisses() {
     let mut app =
-        placed(json!({"type": "textarea", "name": "body", "label": "Note", "action": "note"}));
+        placed(json!({"catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+            {"id": "root", "component": "Column", "children": ["body", "send"]},
+            {"id": "body", "component": "TextField", "label": "Note", "variant": "longText", "value": {"@path": "/body"}},
+            {"id": "send", "component": "Button", "child": "send_l",
+             "action": {"event": {"name": "note", "context": {"body": {"@path": "/body"}}}}},
+            {"id": "send_l", "component": "Text", "text": "Send"}]}));
     screen(&mut app);
     let none = KeyModifiers::NONE;
     press(&mut app, KeyCode::F(6), none);
@@ -202,7 +220,11 @@ fn esc_leaves_typing_before_it_dismisses() {
 fn a_component_in_a_box_draws_at_its_own_width_and_keeps_its_colours() {
     gantt();
     let mut app = placed(
-        json!({"type": "box", "title": "Bars", "children": [{"type": "custom", "kind": "acme.bar", "props": {}}]}),
+        json!({"catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+            {"id": "root", "component": "Card", "title": "Bars", "child": "bar"},
+            {"id": "bar", "component": "acme.bar",
+             "metadata": {"extensions": {"dev_getorrery": {"fallback": "fb"}}}},
+            {"id": "fb", "component": "Text", "text": "no bar"}]}),
     );
     let mut buf = Buffer::empty(Rect::new(0, 0, 120, 30));
     app.draw(&mut buf);
@@ -211,7 +233,8 @@ fn a_component_in_a_box_draws_at_its_own_width_and_keeps_its_colours() {
         .iter()
         .enumerate()
         .find(|(_, r)| r.contains("###"))
-        .expect("the bar is drawn");
+        .unwrap_or_else(|| panic!("the bar is drawn: {}", rows.join("
+")));
     // The pane's body is 28 wide; the box leaves its child 4 fewer, and the
     // component, drawn at that width, is cut with `…`.
     let x = row.find('#').expect("the bar");

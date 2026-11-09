@@ -26,6 +26,17 @@ const local = (over: Partial<TranscriptLocal> = {}): TranscriptLocal => ({
 });
 
 describe("transcript", () => {
+  it("a command's lead line is not drawn again under the bubble that already says it", () => {
+    const st = structuredClone(state("text-only")) as StoreState;
+    const turn = st.turns[0]!;
+    const lead = { id: "lead", status: "done", kind: { t: "text", value: "/mods:create a PR board", style: "muted" } };
+    (turn.surfaces as unknown[]).unshift(lead);
+    const items = transcript(st, local({ echoes: new Map([[turn.id, "/mods:create a PR board"]]) }));
+    expect(kinds(items)).toEqual(["user", "asst", "event"]);
+    // Without a bubble (another client typed it, no echo), the line is the only trace: kept.
+    expect(kinds(transcript(st))).not.toEqual(["asst", "event"]);
+  });
+
   it("a text turn is one assistant message, closed with its outcome", () => {
     const items = transcript(state("text-only"));
     expect(kinds(items)).toEqual(["asst", "event"]);

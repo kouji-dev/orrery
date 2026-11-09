@@ -1,21 +1,39 @@
 {
   "name": "format-non-number",
-  "about": "A format over a non-number stringifies it; null is empty.",
+  "about": "A format given something that is not a number gives it as text (null is nothing), never an error: data is live.",
   "structure": {
-    "type": "row",
-    "children": [
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
       {
-        "type": "text",
-        "value": {
-          "$data": "/s",
-          "format": "duration"
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "s",
+          "n"
+        ]
+      },
+      {
+        "id": "s",
+        "component": "Text",
+        "text": {
+          "@call": "formatNumber",
+          "args": {
+            "value": {
+              "@path": "/s"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/n",
-          "format": "bytes"
+        "id": "n",
+        "component": "Text",
+        "text": {
+          "@call": "formatNumber",
+          "args": {
+            "value": {
+              "@path": "/n"
+            }
+          }
         }
       }
     ]
@@ -27,13 +45,16 @@
   "now": 0,
   "bound": {
     "type": "row",
+    "key": "root",
     "children": [
       {
         "type": "text",
+        "key": "s",
         "value": "soon"
       },
       {
         "type": "text",
+        "key": "n",
         "value": ""
       }
     ]

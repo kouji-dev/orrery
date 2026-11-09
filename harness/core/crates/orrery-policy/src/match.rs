@@ -129,7 +129,19 @@ impl Compiled {
             SelectorKind::Path => normalise_path(&call.target, &self.root),
             _ => fold(&call.target),
         };
-        if !self.primary.is_match(&target) {
+        let hit = if call.aspect == Aspect::Spawn && chained(&target) {
+            // A chained line (`ls; rm x`): an allow names one command and never covers the
+            // rest, while a deny or an ask matches the whole line or any command in it (audit #2).
+            // `spawn(*)` names no command, so it still covers every line (the floor is one).
+            if self.rule.list == crate::rule::RuleList::Allow {
+                matches!(self.primary, Matcher::Any)
+            } else {
+                self.primary.is_match(&target) || commands(&target).any(|c| self.primary.is_match(c))
+            }
+        } else {
+            self.primary.is_match(&target)
+        };
+        if !hit {
             return false;
         }
         if let Some(spec) = &self.specifier {
@@ -188,6 +200,18 @@ fn compile(
                 .map_err(|e| PolicyError::pattern(whole, e.to_string()))
         }
     }
+}
+
+/// Whether a command line runs more than one command: `;`, `&`, `|`, a new line, or a
+/// substitution (`$(…)`, a backtick). Quotes are not read: `echo "a;b"` counts as chained,
+/// which only means an allow rule does not cover it and the person is asked.
+fn chained(line: &str) -> bool {
+    line.contains([';', '&', '|', '\n', '`']) || line.contains("$(")
+}
+
+/// The commands of a chained line, trimmed, split at `;`, `&`, `|` and new lines.
+fn commands(line: &str) -> impl Iterator<Item = &str> {
+    line.split([';', '&', '|', '\n']).map(str::trim).filter(|c| !c.is_empty())
 }
 
 /// Case-fold where the filesystem does, so a rule is not defeated by a capital.

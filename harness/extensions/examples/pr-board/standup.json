@@ -1,0 +1,61 @@
+{
+  "place": "pane.right",
+  "title": "Standup",
+  "feeds": {
+    "days": {
+      "file": "notes/standup/*.md",
+      "newest": true,
+      "limit": 7,
+      "map": {
+        "day": { "@path": "name" },
+        "done": { "@path": "sections/done" },
+        "next": { "@path": "sections/next" },
+        "blocked": { "@path": "sections/blocked" },
+        "first": { "@path": "sections/next/0/text" }
+      }
+    }
+  },
+  "on": [
+    { "event": "file.changed", "cooldown": 60,
+      "do": [ { "event": { "name": "notify", "context": { "text": "A standup note changed." } } } ] }
+  ],
+  "a2ui": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "standup",
+      "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["today", "missing", "note", "foot", "past_head", "past"] },
+
+        { "id": "today", "component": "Row", "wrap": true, "children": ["today_t", "draft_b"] },
+        { "id": "today_t", "component": "Text", "variant": "h3",
+          "text": { "@call": "formatString", "args": { "value": "Today · ${/feeds/days/rows/0/day}.md" } } },
+        { "id": "draft_b", "component": "Badge", "text": "draft", "tone": "warning" },
+        { "id": "missing", "component": "Show", "when": { "@path": "/feeds/days/error" }, "child": "missing_t" },
+        { "id": "missing_t", "component": "Callout", "tone": "warning", "text": { "@path": "/feeds/days/error" } },
+
+        { "id": "note", "component": "Column", "children": ["done_h", "done_l", "next_h", "next_l", "blocked_h", "blocked_l"] },
+        { "id": "done_h", "component": "Badge", "text": "Done", "tone": "success" },
+        { "id": "done_l", "component": "List", "children": { "componentId": "item", "path": "/feeds/days/rows/0/done" }, "empty": "Nothing yet." },
+        { "id": "next_h", "component": "Badge", "text": "Next", "tone": "info" },
+        { "id": "next_l", "component": "List", "children": { "componentId": "item", "path": "/feeds/days/rows/0/next" }, "empty": "Nothing planned." },
+        { "id": "blocked_h", "component": "Badge", "text": "Blocked", "tone": "error" },
+        { "id": "blocked_l", "component": "List", "children": { "componentId": "item", "path": "/feeds/days/rows/0/blocked" }, "empty": "Nothing blocked." },
+        { "id": "item", "component": "Text", "text": { "@call": "formatString", "args": { "value": "• ${text}" } } },
+
+        { "id": "foot", "component": "Row", "wrap": true, "children": ["draft", "draft_note"] },
+        { "id": "draft", "component": "Button", "child": "draft_label", "variant": "primary",
+          "action": { "event": { "name": "prompt.stage", "context": {
+            "text": "Read yesterday's note in notes/standup/, look at git log since then, and write today's note with done, next and blocked." } } } },
+        { "id": "draft_label", "component": "Text", "text": "Draft today's note" },
+        { "id": "draft_note", "component": "Text", "variant": "caption", "text": "fills the input; you send it" },
+
+        { "id": "past_head", "component": "Row", "wrap": true, "children": ["past_t", "past_note"] },
+        { "id": "past_t", "component": "Text", "text": "The last days" },
+        { "id": "past_note", "component": "Text", "variant": "caption", "text": "re-read when a file changes" },
+        { "id": "past", "component": "List", "children": { "componentId": "day", "path": "/feeds/days/rows" }, "empty": "No notes in notes/standup/ yet." },
+        { "id": "day", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${day}  next: ${first}" } } }
+      ]
+    }
+  }
+}

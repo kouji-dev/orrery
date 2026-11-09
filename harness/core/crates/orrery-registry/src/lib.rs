@@ -86,7 +86,7 @@ pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz, unpack_zip};
 pub use author::{
     Signed, entry_from_fetch, generate_seed, new_index, sign_index, signature_path, write_signed,
 };
-pub use diff::{Approval, Decision, GrantDiff, GrantRow, RowState};
+pub use diff::{Approval, Decision, GrantDiff, GrantRow, RowState, record_of, recorded_wants, within_record};
 pub use error::RegistryError;
 pub use fetch::{DirFetcher, NoHooks, PackageFetcher, PackageHooks, Verified, tree_sha256};
 pub use github::{GitHub, GitHubHttp};
@@ -99,7 +99,7 @@ pub use remote::{
 // Re-exported so a caller can spell a pinned version without taking `semver`
 // itself: an exact version is part of this crate's vocabulary.
 pub use install::{
-    InstallOptions, InstallRecord, InstallStep, Installer, Layout, Target, failed_claims,
+    Consent, InstallOptions, InstallRecord, InstallStep, Installer, Layout, Target, failed_claims,
     is_remote, remove,
 };
 pub use pin::{

@@ -1,0 +1,24 @@
+{
+  "name": "error-duplicate-id",
+  "about": "Two components share an id.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Text",
+        "text": "x"
+      },
+      {
+        "id": "root",
+        "component": "Text",
+        "text": "y"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components/1/id"
+  }
+}

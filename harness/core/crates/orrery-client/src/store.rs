@@ -53,6 +53,10 @@ pub struct SurfaceView {
     /// its head row, folded or not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<ToolNote>,
+    /// A tool call that failed: its outcome's code (`exit-2` for a command
+    /// that exited 2), what an `after.tool` surface's `/site/exit` reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 /// A line under a tool call's head (board H2-Agent-13): the words carry the
@@ -454,6 +458,10 @@ impl SurfaceStore {
                     _ => None,
                 };
                 let own = parsed.as_ref().and_then(outcome_surface);
+                let code = match &parsed {
+                    Some(Outcome::Failed { code, .. }) => Some(code.clone()),
+                    _ => None,
+                };
                 let has_surface = own.is_some();
                 let result = own.unwrap_or_else(|| {
                     Surface::new(SurfaceKind::Text {
@@ -471,6 +479,7 @@ impl SurfaceStore {
                 }
                 self.upsert(tool_call_id, move |s| {
                     s.status = Some(status);
+                    s.code = code;
                     if let SurfaceKind::Stack {
                         title, children, ..
                     } = &mut s.kind
@@ -589,6 +598,7 @@ impl SurfaceStore {
                 },
                 requester: None,
                 note: None,
+                code: None,
             });
         }
         let surface = turn.surface_mut(id).expect("just inserted");

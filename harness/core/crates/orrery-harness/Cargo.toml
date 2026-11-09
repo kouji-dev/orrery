@@ -161,11 +161,11 @@ orrery-router = { path = "../orrery-router" }
 # The kernel-side differ. Named here because this is where the extension table
 # is built, and the table is what hands each call its sink.
 orrery-surface = { path = "../orrery-surface" }
-# The Rust binder (decision 0092): the host checks components, binds them for
-# their text form, and diffs their data.
+# The Rust binder (decision 0122): the host checks A2UI surfaces against our
+# catalog, binds them for their text form, and evaluates mods' expressions.
 orrery-bind = { path = "../orrery-bind" }
-# A component's data checked against its JSON Schema (decision 0092 §7).
-jsonschema = { workspace = true }
+# A mod file's refusal names its JSON path (decision 0124). In Cargo.lock already.
+serde_path_to_error = "0.1"
 orrery-orchestrator = { path = "../../../extensions/crates/orrery-orchestrator", optional = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }

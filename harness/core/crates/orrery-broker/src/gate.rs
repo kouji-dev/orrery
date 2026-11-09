@@ -36,6 +36,13 @@ impl EngineGate {
 
     fn pending(r#ref: &ToolRef, input: &serde_json::Value, ctx: &CallCtx) -> PendingCall {
         let mut call = PendingCall::tool(r#ref.to_string()).in_call(ctx.call);
+        // The shell tool's specifier is its command line, so `tool(builtin.bash: rm *)`
+        // matches what it runs (audit #2).
+        if r#ref.to_string().rsplit('.').next() == Some("bash")
+            && let Some(line) = input.get("command").and_then(serde_json::Value::as_str)
+        {
+            call = call.with_specifier(line);
+        }
         if let Some(map) = input.as_object() {
             for (k, v) in map {
                 if let Some(s) = v.as_str() {

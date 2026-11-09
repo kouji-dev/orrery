@@ -64,6 +64,7 @@ import { boundCommand, boundHints, hintParts } from "./keys";
 import { OrreryMarkComponent } from "./mark.component";
 import { type ChatReview, OrreryReviewCardComponent } from "./review-card.component";
 import { ANSWER_INPUT, OWN_CONN } from "./surface.component";
+import { hasAttached } from "./attached.component";
 import { CATALOG_DATA, CATALOG_TOUCH } from "./catalog.component";
 import { OrreryPlacedComponent, OrreryPlacedSheetComponent, type PlacedSheetData, ownerLabel } from "./placed.component";
 import { chatHead } from "./head";
@@ -170,6 +171,11 @@ export function looksLikeId(text: string): boolean {
             <span class="agent-chip">{{ model() }}</span>
           }
           <span class="state" [attr.data-state]="agentState()">{{ stateLabel() }}</span>
+          @if (look() !== "agent") {
+            @for (side of paneSides(); track side.id) {
+              <button type="button" class="o-composer__chip pane-toggle" [attr.aria-pressed]="!paneHidden()[side.id]" [title]="side.title" (click)="togglePane(side.id)">{{ side.label }}</button>
+            }
+          }
         </div>
         <span class="cost">{{ costLine() }}</span>
         @if (moveTargets().length > 0) {
@@ -190,10 +196,20 @@ export function looksLikeId(text: string): boolean {
       }
 
       <div class="body">
-        @if (look() !== "phone" && paneLeft().length > 0 && s.ui(); as doc) {
+        @if (look() !== "phone" && paneLeft().length > 0 && !paneHidden().left && s.ui(); as doc) {
           <aside class="pane left" aria-label="Left pane">
-            @for (id of paneLeft(); track id) {
-              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
+            @if (paneLeft().length > 1) {
+              <!-- several mods in one pane are tabs, each named after its mod; it reopens on the last tab used (decision 0124 §4) -->
+              <div class="o-tabs" role="tablist" aria-label="Mods in pane.left" (keydown)="tabKey($event, 'left')">
+                @for (id of paneLeft(); track id) {
+                  <button type="button" class="o-tab" role="tab" [attr.aria-selected]="id === shownTab('left')" [attr.tabindex]="id === shownTab('left') ? 0 : -1" (click)="pickTab('left', id)">{{ chipLabel(doc, id) }}</button>
+                }
+              </div>
+              <orrery-placed role="tabpanel" [doc]="doc" [id]="shownTab('left')!" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
+            } @else {
+              @for (id of paneLeft(); track id) {
+                <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
+              }
             }
           </aside>
         }
@@ -218,7 +234,7 @@ export function looksLikeId(text: string): boolean {
                 <orrery-transcript-item
                   [attr.data-key]="it.key"
                   [item]="it"
-                  [doc]="it.kind === 'node' ? s.ui() : undefined"
+                  [doc]="it.kind === 'node' || (attaching() && (it.kind === 'tools' || it.kind === 'asst')) ? s.ui() : undefined"
                   [markDef]="markDef()"
                   [animTheme]="markTheme()"
                   [you]="you()"
@@ -381,6 +397,9 @@ export function looksLikeId(text: string): boolean {
                       @if (metaParts().length > 0) {
                         <span class="o-composer__meta" title="running cost of this session">@for (p of metaParts(); track $index) {@if ($index > 0) {<i>·</i>}{{ p }}}</span>
                       }
+                      @for (side of paneSides(); track side.id) {
+                        <button type="button" class="o-composer__chip pane-toggle" [attr.aria-pressed]="!paneHidden()[side.id]" [title]="side.title" (click)="togglePane(side.id)">{{ side.label }}</button>
+                      }
                       <span class="o-composer__spacer"></span>
                       @if (s.live()) {
                         <kj-button class="o-stop" kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" title="Stop the turn · the session stays" (click)="stop()"><orr-icon name="stop" [size]="15" />Stop</kj-button>
@@ -470,10 +489,20 @@ export function looksLikeId(text: string): boolean {
             </div>
           </div>
         </div>
-        @if (look() !== "phone" && paneRight().length > 0 && s.ui(); as doc) {
+        @if (look() !== "phone" && paneRight().length > 0 && !paneHidden().right && s.ui(); as doc) {
           <aside class="pane right" aria-label="Right pane">
-            @for (id of paneRight(); track id) {
-              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
+            @if (paneRight().length > 1) {
+              <!-- several mods in one pane are tabs, each named after its mod; it reopens on the last tab used (decision 0124 §4) -->
+              <div class="o-tabs" role="tablist" aria-label="Mods in pane.right" (keydown)="tabKey($event, 'right')">
+                @for (id of paneRight(); track id) {
+                  <button type="button" class="o-tab" role="tab" [attr.aria-selected]="id === shownTab('right')" [attr.tabindex]="id === shownTab('right') ? 0 : -1" (click)="pickTab('right', id)">{{ chipLabel(doc, id) }}</button>
+                }
+              </div>
+              <orrery-placed role="tabpanel" [doc]="doc" [id]="shownTab('right')!" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
+            } @else {
+              @for (id of paneRight(); track id) {
+                <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
+              }
             }
           </aside>
         }
@@ -506,10 +535,12 @@ export function looksLikeId(text: string): boolean {
       .pane.left { border-right: 1px solid var(--hair); }
       .pane.right { border-left: 1px solid var(--hair); }
       .pane > orrery-placed + orrery-placed { border-top: 1px solid var(--hair); }
+      .pane > .o-tabs { flex: 0 0 auto; padding: 0 8px; }
       .band { border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel-2); overflow: hidden; }
       .band > * + * { border-top: 1px solid var(--hair); }
       .band-more { display: block; width: 100%; height: 30px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-3); font: 12px var(--font-mono); text-align: left; cursor: pointer; }
       .band-more:hover { color: var(--ink); }
+      .pane-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
       .pane-chips { display: flex; gap: 6px; overflow-x: auto; }
       .thread { flex: 1; overflow: auto; padding: 18px 40px 24px; overscroll-behavior: contain; }
       .column { max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
@@ -719,8 +750,27 @@ export class OrreryChatComponent {
   /** Placed surfaces closed with ✕: gone for this session, nothing written (decision 0087). */
   private readonly dismissed = signal<ReadonlySet<string>>(new Set());
   private readonly live = (ids: string[] | undefined): string[] => (ids ?? []).filter((id) => !this.dismissed().has(id) && this.nodes()[id] !== undefined);
+  /** Something is attached under tool rows or answers (decision 0124 §3): only then do those rows get the document. */
+  protected readonly attaching = computed(() => hasAttached(this._state()?.ui()));
   protected readonly paneLeft = computed(() => this.live((this.root() as { left?: string[] } | undefined)?.left));
   protected readonly paneRight = computed(() => this.live((this.root() as { right?: string[] } | undefined)?.right));
+  /** Panes this client hides for the session (plan 50, "show and hide each pane"): their mods keep running. */
+  protected readonly paneHidden = signal<{ left: boolean; right: boolean }>({ left: false, right: false });
+  /** A toggle per pane that holds a mod: `Left pane · 2`, pressed while it shows. */
+  protected readonly paneSides = computed(() => {
+    const doc = this.state()?.ui();
+    const sides: { id: "left" | "right"; label: string; title: string }[] = [];
+    for (const [id, ids] of [["left", this.paneLeft()], ["right", this.paneRight()]] as const) {
+      if (ids.length === 0 || this.look() === "phone") continue;
+      const names = doc ? ids.map((i) => this.chipLabel(doc, i)).join(" and ") : "";
+      sides.push({ id, label: `${id === "left" ? "Left" : "Right"} pane · ${ids.length}`, title: `pane.${id} holds ${names}; hidden, its mods keep running` });
+    }
+    return sides;
+  });
+
+  protected togglePane(side: "left" | "right"): void {
+    this.paneHidden.update((h) => ({ ...h, [side]: !h[side] }));
+  }
   protected readonly band = computed(() => this.live(this.byType("dock")?.[1].band));
   /** `+N more` was pressed: every band row shows. */
   protected readonly bandOpen = signal(false);
@@ -844,7 +894,18 @@ export class OrreryChatComponent {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  /** The last `prompt.stage` put in the composer, by its `seq` (decision 0124 §7). */
+  private stagedSeq = 0;
+
   constructor() {
+    // Text an extension staged goes in the composer once; the person sends it.
+    effect(() => {
+      const staged = this.inputNode()?.staged;
+      if (staged && staged.seq > this.stagedSeq) {
+        this.stagedSeq = staged.seq;
+        untracked(() => this.draft.set(staged.text));
+      }
+    });
     const destroy = inject(DestroyRef);
     afterNextRender(() => {
       const read = () => this.page.set(pageTheme(this.host.nativeElement.parentElement));
@@ -1086,6 +1147,32 @@ export class OrreryChatComponent {
   }
 
   /** A phone pane chip's words: the pane's title, else who placed it. */
+  /** The tab picked in each pane, by side: kept while it is there, so a pane reopens on it. */
+  private readonly paneTab = signal<{ left: string | null; right: string | null }>({ left: null, right: null });
+
+  /** The surface a pane of tabs shows: the one picked, else the first. */
+  protected shownTab(side: "left" | "right"): string | null {
+    const ids = side === "left" ? this.paneLeft() : this.paneRight();
+    const picked = this.paneTab()[side];
+    return picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null);
+  }
+
+  protected pickTab(side: "left" | "right", id: string): void {
+    this.paneTab.update((t) => ({ ...t, [side]: id }));
+  }
+
+  /** ← → (and Home, End) move between a pane's tabs, as the design's tablist does. */
+  protected tabKey(e: KeyboardEvent, side: "left" | "right"): void {
+    const ids = side === "left" ? this.paneLeft() : this.paneRight();
+    const at = ids.indexOf(this.shownTab(side) ?? "");
+    const to = e.key === "ArrowRight" ? (at + 1) % ids.length : e.key === "ArrowLeft" ? (at - 1 + ids.length) % ids.length : e.key === "Home" ? 0 : e.key === "End" ? ids.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    this.pickTab(side, ids[to]!);
+    const tabs = (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]');
+    queueMicrotask(() => tabs[to]?.focus());
+  }
+
   protected chipLabel(doc: UiDoc, id: string): string {
     const p = doc.placed?.[id];
     return p?.title || (p ? ownerLabel(p.owner) : id);

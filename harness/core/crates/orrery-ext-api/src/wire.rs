@@ -265,13 +265,12 @@ pub const UI_SHOW: &str = "ui/show";
 /// Guest → host, any time after `ext/load`: remove a surface it placed,
 /// [`UiHideParams`]. Answers `{}`.
 pub const UI_HIDE: &str = "ui/hide";
-/// Guest → host: replace or patch the data of a component it showed,
-/// [`UiDataParams`] (decision 0092 §3). Answers `{}`. The host checks it
-/// against the component's schema; a refused update keeps the last good data.
-pub const UI_DATA: &str = "ui/data";
-/// Host → guest notification: a person pressed, submitted or chose in a
-/// component it showed, [`UiEventParams`] (decision 0092 §3, §6).
-pub const UI_EVENT: &str = "ui/event";
+/// Both ways, one A2UI v1.0 message, [`UiA2uiParams`] (decision 0122 §6):
+/// guest → host, `createSurface`, `updateComponents`, `updateDataModel` or
+/// `deleteSurface` for the surfaces it owns, answered `{}` or refused naming
+/// the JSON path; host → guest, a notification carrying an `action`, a press
+/// on one of its surfaces that is not one of the host's own events.
+pub const UI_A2UI: &str = "ui/a2ui";
 
 /// Host → guest: one of its interceptors (decision 0081),
 /// [`InterceptorRunParams`] → [`InterceptorRunReply`].
@@ -2171,9 +2170,10 @@ pub struct UiStatusParams {
     pub text: Option<String>,
 }
 
-/// What `ui/show` is given: exactly one of `surface`, `component` or
-/// `structure` (decision 0092 §3). [`UiShowParams::check`] says which is
-/// wrong; an old `{id, placement, surface}` payload is unchanged.
+/// What `ui/show` is given: exactly one of `surface` (a fixed tree), `a2ui`
+/// (a whole A2UI surface, `createSurface`'s body) or `declared` (a surface an
+/// extension declared in `[surface.<id>]`, by `<ext>.<id>`, with `data` laid
+/// over its data model). [`UiShowParams::check`] says which is wrong.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiShowParams {
     /// Its id: the same id replaces in place.
@@ -2183,15 +2183,13 @@ pub struct UiShowParams {
     /// What it shows: a fixed tree (decision 0088).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<orrery_proto::Surface>,
-    /// Or a component it declared, by name (`[[provides.components]]`).
+    /// Or a whole A2UI surface (decision 0122 §6); its `surfaceId` is `id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub component: Option<String>,
-    /// Or an inline structure over the catalog, registered as `<owner>#<id>`.
-    /// Checked against the catalog by the host, not here.
+    pub a2ui: Option<orrery_proto::a2ui::CreateSurface>,
+    /// Or a declared surface, by `<ext>.<id>` (decision 0124).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub structure: Option<serde_json::Value>,
-    /// The first data of a `component` or `structure`: one JSON object.
-    /// Later changes go through [`UI_DATA`].
+    pub declared: Option<String>,
+    /// With `declared`: values laid over its data model, one JSON object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<serde_json::Value>,
     /// What a client that cannot draw `surface` draws instead (decision 0086).
@@ -2202,9 +2200,16 @@ pub struct UiShowParams {
     pub title: Option<String>,
 }
 
+/// What `orrery-ext/1` sent in `ui/show` and `orrery-ext/2` refuses
+/// (decision 0122 §8), each with its fix.
+const REMOVED_SHOW_KEYS: &[(&str, &str)] = &[
+    ("component", "declare the surface in `[surface.<id>] path` and show it with `declared`, or send it whole as `a2ui`"),
+    ("structure", "send the surface as `a2ui` (a createSurface body), or over `ui/a2ui`"),
+];
+
 impl UiShowParams {
-    /// Exactly one of `surface`, `component` or `structure`; `data` only with
-    /// a component or a structure, and only an object.
+    /// Exactly one of `surface`, `a2ui` or `declared`; `data` only with
+    /// `declared`, and only an object.
     ///
     /// # Errors
     ///
@@ -2213,25 +2218,25 @@ impl UiShowParams {
         let id = &self.id;
         let given = [
             self.surface.is_some(),
-            self.component.is_some(),
-            self.structure.is_some(),
+            self.a2ui.is_some(),
+            self.declared.is_some(),
         ];
         match given.iter().filter(|g| **g).count() {
             1 => {}
             0 => {
                 return Err(format!(
-                    "ui.show `{id}`: give one of `surface`, `component` or `structure`"
+                    "ui.show `{id}`: give one of `surface`, `a2ui` or `declared`"
                 ));
             }
             _ => {
                 return Err(format!(
-                    "ui.show `{id}`: give only one of `surface`, `component` or `structure`, not several"
+                    "ui.show `{id}`: give only one of `surface`, `a2ui` or `declared`, not several"
                 ));
             }
         }
         match &self.data {
-            Some(_) if self.surface.is_some() => Err(format!(
-                "ui.show `{id}`: `data` goes with a `component` or a `structure`, not a `surface`: drop `data`, or show a component"
+            Some(_) if self.declared.is_none() => Err(format!(
+                "ui.show `{id}`: `data` goes with `declared`; a whole surface carries its own `dataModel`"
             )),
             Some(d) if !d.is_object() => Err(format!(
                 "ui.show `{id}`: `data` must be one JSON object, like {{\"failed\": 0}}"
@@ -2239,102 +2244,19 @@ impl UiShowParams {
             _ => Ok(()),
         }
     }
-}
 
-/// One RFC 6902 operation, as `ui/data` `patch` carries it. An unknown `op`
-/// fails to parse.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "lowercase")]
-pub enum PatchOp {
-    /// Add a value at a JSON Pointer.
-    Add {
-        /// A JSON Pointer (RFC 6901).
-        path: String,
-        /// What to add.
-        value: serde_json::Value,
-    },
-    /// Remove the value at a pointer.
-    Remove {
-        /// A JSON Pointer.
-        path: String,
-    },
-    /// Replace the value at a pointer.
-    Replace {
-        /// A JSON Pointer.
-        path: String,
-        /// What it becomes.
-        value: serde_json::Value,
-    },
-    /// Move a value.
-    Move {
-        /// Where from.
-        from: String,
-        /// Where to.
-        path: String,
-    },
-    /// Copy a value.
-    Copy {
-        /// Where from.
-        from: String,
-        /// Where to.
-        path: String,
-    },
-    /// Fail the whole patch unless the value at `path` equals `value`.
-    Test {
-        /// A JSON Pointer.
-        path: String,
-        /// What it must be.
-        value: serde_json::Value,
-    },
-}
-
-/// What `ui/data` is given: exactly one of `set` (the whole object, diffed by
-/// the host into the smallest patch) or `patch` (RFC 6902 operations).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct UiDataParams {
-    /// The id it was shown with.
-    pub id: String,
-    /// The whole data object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub set: Option<serde_json::Map<String, serde_json::Value>>,
-    /// Operations on the data, applied in order, all or none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub patch: Option<Vec<PatchOp>>,
-}
-
-impl UiDataParams {
-    /// Exactly one of `set` or `patch`.
-    ///
-    /// # Errors
-    ///
-    /// Which is missing or doubled, and the fix.
-    pub fn check(&self) -> Result<(), String> {
-        match (&self.set, &self.patch) {
-            (Some(_), None) | (None, Some(_)) => Ok(()),
-            (None, None) => Err(format!(
-                "ui.data `{}`: give `set` (an object) or `patch` (RFC 6902 operations)",
-                self.id
-            )),
-            (Some(_), Some(_)) => Err(format!(
-                "ui.data `{}`: give `set` or `patch`, not both: send two calls",
-                self.id
-            )),
-        }
+    /// Why a raw `ui/show` payload is refused: a key `orrery-ext/1` took and
+    /// `/2` removed, naming its replacement and the docs page.
+    #[must_use]
+    pub fn removed_key(raw: &serde_json::Value) -> Option<String> {
+        REMOVED_SHOW_KEYS.iter().find(|(k, _)| raw.get(*k).is_some()).map(|(k, fix)| {
+            format!("ui.show: `{k}` was removed with orrery/1 (decision 0122): {fix}. See https://getorrery.dev/extend/catalog")
+        })
     }
 }
 
-/// What `ui/event` carries to the owner: a committed action on a component
-/// it showed. Client-local state (scroll, focus, tabs) never comes here.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct UiEventParams {
-    /// The id it was shown with.
-    pub id: String,
-    /// The action id the structure named (`button.action`, `list.action`…).
-    pub action: String,
-    /// What came with it: a form's values, the chosen item, a row's key.
-    #[serde(default)]
-    pub value: serde_json::Value,
-}
+/// What `ui/a2ui` carries: one A2UI v1.0 message (decision 0122).
+pub type UiA2uiParams = orrery_proto::a2ui::Message;
 
 /// What `ui/hide` is given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3100,8 +3022,8 @@ mod tests {
                     complete: true,
                 },
             )),
-            component: None,
-            structure: None,
+            a2ui: None,
+            declared: None,
             data: None,
             fallback: None,
             title: Some("Todo".into()),
@@ -3109,37 +3031,40 @@ mod tests {
         assert_eq!(show["placement"], "pane.right");
         assert!(show.get("fallback").is_none());
         assert!(
-            show.get("component").is_none() && show.get("data").is_none(),
+            show.get("a2ui").is_none() && show.get("data").is_none(),
             "old shape unchanged: {show}"
         );
         round_trip(&super::UiHideParams { id: "todo".into() });
     }
 
-    /// Decision 0092 §3: components by name or inline, data, events.
+    /// Decision 0122: a whole A2UI surface or a declared one; `orrery/1` keys refused.
     #[test]
-    fn ui_show_component_data_and_event_shapes_round_trip() {
+    fn ui_show_a2ui_and_declared_shapes_round_trip() {
         use serde_json::json;
         let old: super::UiShowParams = serde_json::from_value(json!({
             "id": "t", "placement": "band", "surface": {"kind": {"t": "text", "value": "x"}}
         }))
         .unwrap();
         old.check().unwrap();
-        let comp: super::UiShowParams = serde_json::from_value(json!({
-            "id": "ci", "placement": "pane.right", "component": "runs", "data": {"failed": 0}
+        let whole: super::UiShowParams = serde_json::from_value(json!({
+            "id": "ci", "placement": "pane.right", "a2ui": {
+                "surfaceId": "ci", "catalogId": orrery_proto::a2ui::CATALOG_ID,
+                "components": [{"id": "root", "component": "Text", "text": "hi"}]
+            }
         }))
         .unwrap();
-        comp.check().unwrap();
-        round_trip(&comp);
-        let inline: super::UiShowParams = serde_json::from_value(json!({
-            "id": "x", "placement": "band", "structure": {"type": "text", "value": "hi"}
+        whole.check().unwrap();
+        round_trip(&whole);
+        let declared: super::UiShowParams = serde_json::from_value(json!({
+            "id": "b", "placement": "band", "declared": "pr-board.board", "data": {"n": 1}
         }))
         .unwrap();
-        inline.check().unwrap();
+        declared.check().unwrap();
         let none: super::UiShowParams =
             serde_json::from_value(json!({"id": "n", "placement": "band"})).unwrap();
         assert!(none.check().unwrap_err().contains("give one of"));
         let both = super::UiShowParams {
-            component: Some("runs".into()),
+            declared: Some("x.y".into()),
             ..old.clone()
         };
         assert!(both.check().unwrap_err().contains("only one"));
@@ -3147,41 +3072,20 @@ mod tests {
             data: Some(json!({})),
             ..old
         };
-        assert!(data_on_surface.check().unwrap_err().contains("drop `data`"));
-        let not_object = super::UiShowParams {
-            data: Some(json!([1])),
-            ..comp
-        };
-        assert!(not_object.check().unwrap_err().contains("one JSON object"));
-
-        let set: super::UiDataParams =
-            serde_json::from_value(json!({"id": "ci", "set": {"failed": 2}})).unwrap();
-        set.check().unwrap();
-        round_trip(&set);
-        let patch: super::UiDataParams = serde_json::from_value(json!({"id": "ci", "patch": [
-            {"op": "replace", "path": "/failed", "value": 3},
-            {"op": "move", "from": "/a", "path": "/b"},
-            {"op": "remove", "path": "/runs/0"}
-        ]}))
+        assert!(data_on_surface.check().unwrap_err().contains("goes with `declared`"));
+        for raw in [
+            json!({"id": "x", "placement": "band", "component": "runs"}),
+            json!({"id": "x", "placement": "band", "structure": {"type": "text"}}),
+        ] {
+            let why = super::UiShowParams::removed_key(&raw).expect("refused");
+            assert!(why.contains("orrery/1") && why.contains("getorrery.dev"), "{why}");
+        }
+        let msg: super::UiA2uiParams = serde_json::from_value(json!({
+            "version": "1.0", "updateDataModel": {"surfaceId": "ci", "path": "/failed", "value": 2}
+        }))
         .unwrap();
-        patch.check().unwrap();
-        assert_eq!(round_trip(&patch)["patch"][1]["op"], "move");
-        let neither: super::UiDataParams = serde_json::from_value(json!({"id": "ci"})).unwrap();
-        assert!(neither.check().is_err());
-        let both = super::UiDataParams {
-            patch: Some(vec![]),
-            ..set
-        };
-        assert!(both.check().unwrap_err().contains("not both"));
-        let unknown = json!({"id": "ci", "patch": [{"op": "frob", "path": "/"}]});
-        assert!(serde_json::from_value::<super::UiDataParams>(unknown).is_err());
-
-        let event = round_trip(&super::UiEventParams {
-            id: "ci".into(),
-            action: "rerun".into(),
-            value: json!(2),
-        });
-        assert_eq!(event["action"], "rerun");
+        msg.check().unwrap();
+        assert_eq!(round_trip(&msg)["updateDataModel"]["path"], "/failed");
     }
 
     /// Decisions 0080 and 0081: the host's hooks.

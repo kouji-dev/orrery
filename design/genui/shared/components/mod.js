@@ -3,8 +3,10 @@
 // Tickets, Scratchpad (state.append), Release watch, CI, and the two attached lines (Exit code, Turn cost).
 (self.DS = self.DS || []).push(function (ds) {
   const sent = ds.signal({}); // PR numbers whose Review was just pressed
-  const CI = { pass: ['o-badge--add', '✓'], run: ['o-badge--live', '●'], fail: ['o-badge--del', '✗'] };
-  const REVIEW = { approved: 'o-badge--add', 'needs review': 'o-badge--attn', 'changes requested': 'o-badge--del' };
+  // A row's state, as the GitHub list answers it (pr_board.json maps `draft` and `requested_reviewers`):
+  // per-PR CI and size need a call per PR, which a GET feed does not make (decision 0124).
+  const STATE = { 'needs review': 'o-badge--attn', open: 'o-badge--add', draft: 'o-badge--neutral' };
+  const state = (p) => (p.draft ? 'draft' : p.review === 'needs review' ? 'needs review' : 'open');
   const STEP = { done: 'done', run: 'running', queued: 'idle' };
   const PRIORITY = { Urgent: 'o-badge--del', High: 'o-badge--attn', Medium: 'o-badge--neutral', Low: 'o-badge--neutral' };
   const FILTERS = [['all', 'All'], ['review', 'Needs review'], ['mine', 'Mine']];
@@ -22,7 +24,6 @@
       const all = g.prs.value;
       const f = this.filter.value;
       const list = all.filter((p) => f === 'all' || (f === 'review' && p.review === 'needs review') || (f === 'mine' && p.author === 'kouji-dev'));
-      const compact = this.attr('variant') === 'compact';
       return ds.html`<div class="stats">
           <div><b>${all.length}</b><span>open</span></div>
           <div><b>${all.filter((p) => p.review === 'needs review').length}</b><span>need review</span></div>
@@ -32,9 +33,9 @@
         <div class="mod-sum"><span class="chips">${FILTERS.map(([id, label]) => ds.html`<button type="button" class="o-chip filter"
           aria-pressed="${f === id ? 'true' : 'false'}" data-f="${id}">${label}</button>`)}</span><span>updated ${g.ago(g.feedAt.value['pr-board'])}</span></div>
         <ul class="mod-rows">${list.map((p) => ds.html`<li class="${p.age === 'now' ? 'fresh' : ''}">
-          <span class="o-badge ${CI[p.ci][0]}" title="CI ${p.checks}">${CI[p.ci][1]} ${p.checks}</span>
+          <span class="o-badge ${STATE[state(p)]}">${state(p)}</span>
           <span class="t"><span class="num">#${p.number}</span> ${p.title}</span>
-          <span class="sub"><span class="o-badge ${REVIEW[p.review]}">${p.review}</span>${compact ? '' : ds.html` <span class="num">${p.size}</span>`} · ${p.author} · ${p.age}</span>
+          <span class="sub">${p.author} · ${p.age}</span>
           <span class="acts">${sent.value[p.number] ? ds.html`<span class="o-badge o-badge--add">sent</span>`
             : ds.html`<button type="button" class="o-btn o-btn--sm rv" data-n="${p.number}">Review</button>`}
             <button type="button" class="o-btn o-btn--ghost o-btn--sm">Open</button></span>
@@ -43,13 +44,12 @@
 
     standup(g) {
       const t = g.standupToday.value;
-      const part = (title, items, cls) => ds.html`<div class="note-part"><b class="${cls}">${title}</b><ul>${items.map((x) => ds.html`<li>${x}</li>`)}</ul></div>`;
+      const part = (title, items, cls) => ds.html`<div class="note-part"><span class="o-badge ${cls}">${title}</span><ul>${items.map((x) => ds.html`<li>${x}</li>`)}</ul></div>`;
       return ds.html`<div class="mod-sum"><span><b>Today · ${t.day}.md</b></span><span class="o-badge o-badge--attn">draft</span></div>
-        <div class="note">${part('Done', t.done, 'ok')}${part('Next', t.next, '')}${part('Blocked', t.blocked, 'bad')}</div>
+        <div class="note">${part('Done', t.done, 'o-badge--add')}${part('Next', t.next, 'o-badge--accent')}${part('Blocked', t.blocked, 'o-badge--del')}</div>
         <div class="mod-foot"><button type="button" class="o-btn o-btn--sm draft">Draft today's note</button><span>fills the input; you send it</span></div>
         <div class="mod-sum"><span>The last days</span><span>re-read when a file changes</span></div>
-        <ul class="mod-rows">${g.standups.value.slice(1).map((n) => ds.html`<li><span class="o-badge o-badge--add">${n.status}</span>
-          <span class="t"><span class="num">${n.day}</span> next: ${n.next}</span></li>`)}</ul>`;
+        <ul class="mod-rows">${g.standups.value.map((n) => ds.html`<li><span class="t"><span class="num">${n.day}</span> next: ${n.next}</span></li>`)}</ul>`;
     }
 
     tickets(g) {

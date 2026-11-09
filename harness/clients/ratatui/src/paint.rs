@@ -352,7 +352,7 @@ impl Paint {
                             break;
                         }
                         if let Some(cell) = buf.cell_mut((cx, y)) {
-                            cell.set_char(ch).set_style(st);
+                            cell.set_char(orrery_cells::printable(ch)).set_style(st);
                             // Steady, never blinking: a caret that blinks redraws the
                             // input on every tick (decision 0018).
                             if is_cur && self.caret {
@@ -465,7 +465,7 @@ pub fn ansi(paint: &Paint, line: &Line) -> String {
     let mut o = String::new();
     for seg in line {
         let (text, cls) = match seg {
-            Seg::T(t, c) => (t.clone(), c.as_str()),
+            Seg::T(t, c) => (orrery_cells::printable_str(t), c.as_str()),
             Seg::Spin(c) => ("✻".to_owned(), c.as_str()),
             Seg::Px(_) => ("  ".to_owned(), ""),
             Seg::Blank(n) => (" ".repeat(*n), ""),

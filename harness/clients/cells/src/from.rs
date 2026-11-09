@@ -811,6 +811,10 @@ pub struct TurnOpts<'a> {
     /// Close a turn that ended well with its outcome line. A prompt's turn
     /// does; a command's (a flow, a setup step) says how it ended itself.
     pub outcome: bool,
+    /// The UI document, for the surfaces attached under a tool row or an
+    /// answer (`after.tool`, `after.message`, decision 0124 §3). `None` draws
+    /// none.
+    pub doc: Option<&'a orrery_proto::UiDoc>,
 }
 
 fn money(micro: u64) -> String {
@@ -937,6 +941,30 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
                     tool_call(name, s.status, children, &local, w, m, s.note.as_ref()),
                     &s.id,
                 ));
+                // Under a finished row: the mods attached to it, filled from its `/site`.
+                if let (Some(doc), Some(st @ (Status::Done | Status::Failed))) = (o.doc, s.status) {
+                    let output = children.get(1).map(orrery_proto::surface::text_form).unwrap_or_default();
+                    // A command's exit code: its failure's `exit-<n>`, else an `exit <n>`
+                    // last line, else 0 once it succeeded.
+                    let exit = s
+                        .code
+                        .as_deref()
+                        .and_then(|c| c.strip_prefix("exit-")?.parse::<i64>().ok())
+                        .or_else(|| {
+                            output.lines().rev().find_map(|l| {
+                                l.trim().strip_prefix("exit ").and_then(|n| n.trim().parse::<i64>().ok())
+                            })
+                        })
+                        .or((st == Status::Done).then_some(0));
+                    let site = serde_json::json!({
+                        "tool": name,
+                        "status": if st == Status::Done { "ok" } else { "failed" },
+                        "exit": exit,
+                        "took": local.dur,
+                        "output": output.chars().take(2000).collect::<String>(),
+                    });
+                    out.extend(crate::catalog::attached_lines(doc, orrery_proto::Placement::AfterTool, &site, w, m));
+                }
             }
             SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND => {
                 let surface = Surface {
@@ -957,6 +985,22 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
                 out.extend(surface_lines(&surface, &local, w, m));
             }
         }
+    }
+    // Under a finished answer: the mods attached to it, filled from its `/site`.
+    if turn.settled
+        && let Some(doc) = o.doc
+        && let Some(text) = turn.surfaces.iter().rev().find_map(|s| match &s.kind {
+            SurfaceKind::Markdown { value, .. } | SurfaceKind::Text { value, .. } => Some(value.clone()),
+            _ => None,
+        })
+    {
+        let site = serde_json::json!({
+            "text": text.chars().take(4000).collect::<String>(),
+            "words": text.split_whitespace().count(),
+            "tools": tools,
+            "turn": turn.id,
+        });
+        out.extend(crate::catalog::attached_lines(doc, orrery_proto::Placement::AfterMessage, &site, w, m));
     }
     let quiet = !o.outcome && !turn.cancelled && turn.error.is_none();
     if turn.settled && !quiet {

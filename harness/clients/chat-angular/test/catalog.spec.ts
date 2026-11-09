@@ -14,7 +14,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type ChatVariant, FixtureConnection, OrreryChatComponent, dataAt, foldData } from "../src/public-api";
 import { changeArrow, clipRows, rowFit, tableColumnsFor } from "../src/lib/catalog.component";
+import { a2, pressed } from "./a2ui";
 import { frames, settle, stubChart } from "./fixtures";
+import { Script } from "./script";
 
 // jsdom has no canvas for ECharts: every chart in this file is the stub,
 // including after a mid-test reset (a reset drops the override).
@@ -68,7 +70,7 @@ describe("the catalog, one fixture per component, inline in the thread", () => {
     expect(buttons[3]!.querySelector("button")?.disabled || buttons[3]!.querySelector("[aria-disabled=true]") !== null).toBe(true);
     buttons[0]!.querySelector("button")!.click();
     f.detectChanges();
-    expect(conn.sent).toContainEqual({ t: "ui", node: "ci", action: "rerun", value: null });
+    expect(conn.sent).toContainEqual({ t: "ui", node: "ci", action: "rerun", value: pressed("rerun") });
   });
 
   it("2 list: KjList; select style sends its action with the item's value; a disabled item is inert", async () => {
@@ -81,7 +83,7 @@ describe("the catalog, one fixture per component, inline in the thread", () => {
     expect(opts[3]!.disabled).toBe(true);
     opts[1]!.click();
     f.detectChanges();
-    expect(conn.sent).toContainEqual({ t: "ui", node: "ci", action: "open-test", value: "checkout.e2e" });
+    expect(conn.sent).toContainEqual({ t: "ui", node: "ci", action: "open-test", value: pressed("root", { value: "checkout.e2e" }) });
     expect(opts[1]!.getAttribute("aria-current")).toBe("true");
   });
 
@@ -284,7 +286,7 @@ describe("states (H2-Feedback-39, ADE-16 §07)", () => {
   });
 
   it("empty: a list with no items says its `empty`; loading data says loading", async () => {
-    const ui = doc({ thread: ["n"], nodes: { n: comp("ci-watch.panel", "/data/ci-watch/panel") }, components: { "ci-watch.panel": STRUCT } });
+    const ui = doc({ thread: ["n"], nodes: { n: comp("ci-watch.panel", "/data/ci-watch/panel") }, components: { "ci-watch.panel": a2(STRUCT) } });
     const empty = await mount(snap(ui, { "ci-watch": { panel: { jobs: [], loading: false } } }));
     expect(empty.comp().querySelector(".empty")?.textContent).toBe("No runs yet");
     reset();
@@ -293,7 +295,7 @@ describe("states (H2-Feedback-39, ADE-16 §07)", () => {
   });
 
   it("refused: a structure the catalog refuses names the path and the fix", async () => {
-    const ui = doc({ thread: ["n"], nodes: { n: comp("ci-watch.panel", "/data/ci-watch/panel") }, components: { "ci-watch.panel": { type: "box", children: [{ type: "hologram" }] } } });
+    const ui = doc({ thread: ["n"], nodes: { n: comp("ci-watch.panel", "/data/ci-watch/panel") }, components: { "ci-watch.panel": a2({ type: "box", children: [{ type: "hologram" }] }) } });
     const { comp: c } = await mount(snap(ui));
     expect(c().getAttribute("data-state")).toBe("refused");
     expect(c().querySelector(".err")?.textContent).toContain("ci-watch's panel was refused");
@@ -307,7 +309,7 @@ describe("placed: a pane, the band, Esc", () => {
     doc({
       ...(where === "band" ? { band: [id] } : { left: [id] }),
       nodes: { [id]: comp("ci-watch.panel", "/data/ci-watch/panel") },
-      components: { "ci-watch.panel": { type: "column", children: [{ type: "text", value: "✗ CI · 2/4 · preview-deploy failed" }, { type: "button", label: "Rerun", action: "rerun" }] } },
+      components: { "ci-watch.panel": a2({ type: "column", children: [{ type: "text", value: "✗ CI · 2/4 · preview-deploy failed" }, { type: "button", label: "Rerun", action: "rerun" }] }) },
       placed: { [id]: { id: "panel", owner: "ext:ci-watch", placement: where, title: "CI" } as Placed },
     });
 
@@ -317,7 +319,7 @@ describe("placed: a pane, the band, Esc", () => {
     expect(pane.querySelector(".own")?.textContent).toBe("ci-watch");
     pane.querySelector<HTMLElement>("orrery-component kj-button button")!.click();
     f.detectChanges();
-    expect(conn.sent).toContainEqual({ t: "ui", node: id, action: "rerun", value: null });
+    expect(conn.sent).toContainEqual({ t: "ui", node: id, action: "rerun", value: pressed("n2") });
   });
 
   it("a band row draws the component's first 3 rows, then +N more (not its text form's first line)", async () => {
@@ -329,7 +331,7 @@ describe("placed: a pane, the band, Esc", () => {
     const five = doc({
       band: [id],
       nodes: { [id]: comp("ci-watch.panel", "/data/ci-watch/panel") },
-      components: { "ci-watch.panel": { type: "box", title: "CI", children: [{ type: "list", items: ["a", "b", "c", "d", "e"].map((v) => ({ value: v, label: v })) }] } },
+      components: { "ci-watch.panel": a2({ type: "box", title: "CI", children: [{ type: "list", items: ["a", "b", "c", "d", "e"].map((v) => ({ value: v, label: v })) }] }) },
       placed: { [id]: { id: "panel", owner: "ext:ci-watch", placement: "band", title: "CI" } as Placed },
     });
     reset();
@@ -350,7 +352,7 @@ describe("placed: a pane, the band, Esc", () => {
   });
 
   it("the phone: touch targets (kjSize lg) on the component's controls", async () => {
-    const ui2 = doc({ thread: ["n"], nodes: { n: comp("ci-watch.button", "/data/ci-watch/button") }, components: { "ci-watch.button": { type: "button", label: "Rerun", action: "rerun" } } });
+    const ui2 = doc({ thread: ["n"], nodes: { n: comp("ci-watch.button", "/data/ci-watch/button") }, components: { "ci-watch.button": a2({ type: "button", label: "Rerun", action: "rerun" }) } });
     const { comp: c } = await mount(snap(ui2), "phone");
     expect(c().querySelector('kj-button[data-size="lg"], kj-button [data-size="lg"]')).not.toBeNull();
   });
@@ -360,7 +362,7 @@ describe("placed: a pane, the band, Esc", () => {
 
 /** One structure drawn inline in the thread as `ci-watch.x`. */
 const one = (structure: unknown, data: unknown = {}) =>
-  mount(snap(doc({ thread: ["n"], nodes: { n: comp("ci-watch.x", "/data/ci-watch/x") }, components: { "ci-watch.x": structure } }), { "ci-watch": { x: data } }));
+  mount(snap(doc({ thread: ["n"], nodes: { n: comp("ci-watch.x", "/data/ci-watch/x") }, components: { "ci-watch.x": a2(structure) } }), { "ci-watch": { x: data } }));
 const click = (e: Element | null | undefined) => (e as HTMLElement).click();
 const ui = (conn: FixtureConnection) => conn.sent.filter((s) => s.t === "ui");
 
@@ -382,8 +384,8 @@ describe("the catalog, rows 17–30", () => {
     click(cells[2]!.closest("tr"));
     f.detectChanges();
     expect(ui(conn)).toEqual([
-      { t: "ui", node: "n", action: "open-job", value: "lint" },
-      { t: "ui", node: "n", action: "open-job", value: 1 },
+      { t: "ui", node: "n", action: "open-job", value: pressed("root", { value: "lint" }) },
+      { t: "ui", node: "n", action: "open-job", value: pressed("root", { value: 1 }) },
     ]);
     reset();
     const empty = await one({ ...t, rows: [], empty: "No jobs" });
@@ -422,7 +424,7 @@ describe("the catalog, rows 17–30", () => {
     f.detectChanges();
     expect(item("src").getAttribute("aria-expanded")).toBe("false");
     expect(rows()).toEqual(["src", "docs"]);
-    expect(ui(conn).map((s) => (s as { value: unknown }).value)).toEqual(["main.rs", "src"]);
+    expect(ui(conn).map((s) => (s as { value: { context: { value: unknown } } }).value.context.value)).toEqual(["main.rs", "src"]);
   });
 
   it("19 stream: each line's level (glyph and word) and its local time", async () => {
@@ -457,54 +459,52 @@ describe("the catalog, rows 17–30", () => {
     expect(rows[0]!.querySelector(".nums")?.textContent?.replace(/\s+/g, " ").trim()).toBe("+12 −3");
     rows[1]!.click();
     f.detectChanges();
-    expect(conn.sent).toContainEqual({ t: "ui", node: "ci", action: "show-diff", value: "src/webhooks/clock.rs" });
+    expect(conn.sent).toContainEqual({ t: "ui", node: "ci", action: "show-diff", value: pressed("root", { value: "src/webhooks/clock.rs" }) });
   });
 
-  it("22 form: kouji-ui fields; a required empty field stops the submit; numbers go as numbers, a multi choice as an array", async () => {
-    const form = {
-      type: "form",
-      action: "deploy",
-      submit: "Deploy",
-      fields: [
-        { name: "env", label: "Environment", kind: { t: "choice", choices: [{ value: "prod", label: "prod" }, { value: "stg", label: "staging" }] }, style: "radio", required: true, default: "stg" },
-        { name: "regions", label: "Regions", kind: { t: "choice", choices: [{ value: "eu", label: "EU" }, { value: "us", label: "US" }] }, multi: true, required: false },
-        { name: "replicas", label: "Replicas", kind: { t: "number" }, min: 1, max: 9, step: 1, required: true, default: "3" },
-        { name: "canary", label: "Canary", kind: { t: "bool" }, style: "toggle", required: false },
-        { name: "note", label: "Note", kind: { t: "text" }, placeholder: "why", required: true, error: "say why" },
-      ],
-    };
-    const { f, comp: c, conn } = await one(form);
+  it("22 inputs: TextField, CheckBox and ChoicePicker write the data model; a press reads it (decision 0122 §4)", async () => {
+    const at = (path: string) => ({ "@path": path });
+    const { f, comp: c, conn } = await mount(snap(doc({
+      thread: ["n"],
+      nodes: { n: comp("ci-watch.x", "/data/ci-watch/x") },
+      components: { "ci-watch.x": { catalogId: "https://getorrery.dev/a2ui/catalog/v1.json", components: [
+        { id: "root", component: "Column", children: ["env", "canary", "note", "go"] },
+        { id: "env", component: "ChoicePicker", label: "Env", style: "radio", value: at("/env"),
+          options: [{ value: "stg", label: "staging" }, { value: "prod", label: "prod" }] },
+        { id: "canary", component: "CheckBox", label: "Canary", style: "toggle", value: at("/canary") },
+        { id: "note", component: "TextField", label: "Note", placeholder: "why", value: at("/note"), validationRegexp: "[a-z]+" },
+        { id: "go", component: "Button", child: "go_l",
+          action: { event: { name: "deploy", context: { env: at("/env"), canary: at("/canary"), note: at("/note") } } } },
+        { id: "go_l", component: "Text", text: "Deploy" },
+      ] } },
+    }), { "ci-watch": { x: { env: ["stg"], canary: false, note: "" } } }));
     expect(c().querySelector("kj-radio-group")).not.toBeNull();
-    expect(c().querySelector("kj-select")).not.toBeNull();
-    expect(c().querySelector("kj-number-input")).not.toBeNull();
     expect(c().querySelector("kj-toggle")).not.toBeNull();
-    expect(c().querySelector<HTMLInputElement>("[data-field=note] input")?.placeholder).toBe("why");
-    expect(c().querySelector("[data-field=note] kj-field-error")?.textContent).toBe("say why");
-    const submit = () => {
-      c().querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
-      f.detectChanges();
-    };
-    submit();
-    expect(ui(conn)).toEqual([]);
-    const note = c().querySelector<HTMLInputElement>("[data-field=note] input")!;
+    const note = c().querySelector<HTMLInputElement>("[data-field='/note'] input")!;
+    expect(note.placeholder).toBe("why");
+    note.value = "HOT";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    f.detectChanges();
+    expect(c().querySelector("[data-field='/note'] kj-field-error")?.textContent).toContain("[a-z]+");
     note.value = "hotfix";
     note.dispatchEvent(new Event("input", { bubbles: true }));
-    submit();
-    expect(ui(conn)).toEqual([{ t: "ui", node: "n", action: "deploy", value: { env: "stg", regions: [], replicas: 3, canary: false, note: "hotfix" } }]);
+    f.detectChanges();
+    expect(ui(conn)).toEqual([]);
+    click(c().querySelector("kj-button button"));
+    f.detectChanges();
+    expect(ui(conn)).toEqual([{ t: "ui", node: "n", action: "deploy", value: pressed("go", { env: ["stg"], canary: false, note: "hotfix" }) }]);
   });
 
-  it("23 textarea: KjTextarea; Enter is a new line, the submit chord sends {name: text}", async () => {
-    const { f, comp: c, conn } = await fixture("textarea");
+  it("23 textfield longText: KjTextarea; typing sends nothing, it stays in the client", async () => {
+    const { f, comp: c, conn } = await fixture("textfield");
     expect(c().querySelector("kj-field-label")?.textContent).toBe("Commit message");
     const ta = c().querySelector<HTMLTextAreaElement>("kj-textarea textarea")!;
     expect(ta.placeholder).toBe("What changed, and why");
     ta.value = "fix: retry\n\nwith the test clock";
     ta.dispatchEvent(new Event("input", { bubbles: true }));
     ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    expect(ui(conn)).toEqual([]);
-    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
     f.detectChanges();
-    expect(ui(conn)).toEqual([{ t: "ui", node: "ci", action: "commit", value: { message: "fix: retry\n\nwith the test clock" } }]);
+    expect(ui(conn)).toEqual([]);
   });
 
   it("24 question: pick one from a KjButtonGroup; multi sends the picks in order", async () => {
@@ -568,12 +568,13 @@ describe("the catalog, rows 17–30", () => {
     expect(texts(c(), ".dl .sign")).toEqual(["-", "+"]);
   });
 
-  it("30 custom: the sender's fallback, else the text form", async () => {
+  it("30 custom: the sender's fallback; without one it is refused, naming the fix (decision 0123 §7)", async () => {
     const { comp: c } = await one({ type: "custom", kind: "gantt.chart", props: { span: 3 }, fallback: { type: "badge", text: "3 tasks", tone: "info" } });
     expect(c().querySelector("kj-badge")?.textContent).toContain("3 tasks");
     reset();
     const t = await one({ type: "custom", kind: "gantt.chart", props: { span: 3 } });
-    expect(t.comp().querySelector("pre.textform")?.textContent).toContain("3");
+    expect(t.comp().getAttribute("data-state")).toBe("refused");
+    expect(t.comp().querySelector(".err")?.textContent).toContain("fallback");
   });
 });
 
@@ -605,5 +606,112 @@ describe("the gaps (plan 42 audit, the web shell)", () => {
     f.detectChanges();
     expect(ev.defaultPrevented).toBe(true);
     expect(conn.sent).toContainEqual({ t: "ui", node: "ci", action: "open", value: "test/webhooks/retry.test.ts" });
+  });
+});
+
+// ---- attached under the host's parts, a pane's tabs (decision 0124 §3 §4) ----
+
+const CAT = "https://getorrery.dev/a2ui/catalog/v1.json";
+const line = (v: string) => ({ catalogId: CAT, components: [{ id: "root", component: "Text", text: { "@call": "formatString", args: { value: v } } }] });
+
+describe("attached: after.tool and after.message (decision 0124 §3)", () => {
+  const exit = "placed:ext:pr-board:exit-code";
+  const words = "placed:ext:words:count";
+  const ui = doc({
+    nodes: { [exit]: comp("pr-board.exit-code", "/data/pr-board/exit-code"), [words]: comp("words.count", "/data/words/count") },
+    components: { "pr-board.exit-code": line("${/site/status} · exit ${/site/exit}"), "words.count": line("${/site/words} words · ${/site/tools} tools") },
+    placed: {
+      [exit]: { id: "exit-code", owner: "ext:pr-board", placement: "after.tool", match: "bash", title: "Exit code" } as Placed,
+      [words]: { id: "count", owner: "ext:words", placement: "after.message", title: "Words" } as Placed,
+    },
+  });
+  const turn = (end: boolean) => {
+    const s = new Script(1).started("t1").tool("c1", "builtin.bash", { command: "ls" }, "a.txt\nexit 0").tool("c2", "builtin.read", { path: "a.txt" }, "hi").say("m1", "Listed the files here.");
+    return (end ? s.finished("t1") : s).frames;
+  };
+  const attached = (el: HTMLElement, place: string) => texts(el, `orrery-attached[place="${place}"] .o-attached`);
+
+  it("after.tool: one line under each finished call its match names, filled from that call's /site, labelled with its mod", async () => {
+    const { el } = await mount([...snap(ui), ...turn(true)]);
+    const got = attached(el, "after.tool");
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain("Exit code");
+    expect(got[0]).toContain("ok · exit 0");
+  });
+
+  it("after.message: under the settled answer only, with its words and tools; not while the turn runs", async () => {
+    const running = await mount([...snap(ui), ...turn(false)]);
+    expect(attached(running.el, "after.message")).toEqual([]);
+    reset();
+    const { el } = await mount([...snap(ui), ...turn(true)]);
+    const got = texts(el, '[data-kind="asst"] orrery-attached .o-attached');
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain("Words");
+    expect(got[0]).toContain("4 words · 2 tools");
+  });
+
+  it("on the phone too: the exit-code line under bash and the words line under the answer", async () => {
+    const { el } = await mount([...snap(ui), ...turn(true)], "phone");
+    expect(attached(el, "after.tool")[0]).toContain("ok · exit 0");
+    expect(texts(el, '[data-kind="asst"] orrery-attached .o-attached')[0]).toContain("4 words · 2 tools");
+  });
+
+  it("with nothing attached, no row draws one", async () => {
+    const { el } = await mount([...snap(doc({})), ...turn(true)]);
+    expect(el.querySelector("orrery-attached .o-attached")).toBeNull();
+  });
+});
+
+describe("a pane holding several mods draws them as tabs (decision 0124 §4)", () => {
+  const ci = "placed:ext:ci-watch:panel";
+  const tk = "placed:ext:tickets:list";
+  const ui = doc({
+    left: [ci, tk],
+    nodes: { [ci]: comp("ci-watch.panel", "/data/ci-watch/panel"), [tk]: comp("tickets.list", "/data/tickets/list") },
+    components: { "ci-watch.panel": line("1 failed of 3"), "tickets.list": line("ENG-12 Fix the login") },
+    placed: {
+      [ci]: { id: "panel", owner: "ext:ci-watch", placement: "pane.left", title: "CI" } as Placed,
+      [tk]: { id: "list", owner: "ext:tickets", placement: "pane.left", title: "Tickets" } as Placed,
+    },
+  });
+
+  it("tabs named after their mods; one shows at a time; a click and ← → switch, and the pick stays", async () => {
+    const { f, el } = await mount(snap(ui));
+    const pane = () => el.querySelector("aside.pane.left")!;
+    expect(texts(pane(), '[role="tab"]')).toEqual(["CI", "Tickets"]);
+    expect(pane().querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("CI");
+    expect(pane().querySelectorAll("orrery-placed")).toHaveLength(1);
+    expect(pane().textContent).toContain("1 failed of 3");
+    pane().querySelectorAll<HTMLElement>('[role="tab"]')[1]!.click();
+    f.detectChanges();
+    expect(pane().textContent).toContain("ENG-12 Fix the login");
+    expect(pane().textContent).not.toContain("1 failed of 3");
+    pane().querySelector(".o-tabs")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    f.detectChanges();
+    expect(pane().querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("CI");
+  });
+
+  it("one mod in a pane draws no tabs", async () => {
+    const one = doc({ left: [ci], nodes: { [ci]: comp("ci-watch.panel", "/data/ci-watch/panel") }, components: { "ci-watch.panel": line("1 failed of 3") }, placed: { [ci]: { id: "panel", owner: "ext:ci-watch", placement: "pane.left", title: "CI" } as Placed } });
+    const { el } = await mount(snap(one));
+    expect(el.querySelector("aside.pane.left .o-tabs")).toBeNull();
+  });
+});
+
+describe("a secret TextField (decision 0127)", () => {
+  it("is a password input, autocomplete off, and its value is never in the page's text", async () => {
+    const id = "placed:ext:keys:key";
+    const ui = doc({
+      left: [id],
+      nodes: { [id]: comp("keys.key", "/data/keys/key") },
+      components: { "keys.key": { catalogId: CAT, components: [
+        { id: "root", component: "TextField", label: "API key", value: { "@path": "/key" }, metadata: { extensions: { dev_getorrery: { secret: true } } } }] } },
+      placed: { [id]: { id: "key", owner: "ext:keys", placement: "pane.left", title: "Keys" } as Placed },
+    });
+    const { el } = await mount(snap(ui, { keys: { key: { key: "sk-live-123" } } }));
+    const input = el.querySelector<HTMLInputElement>("aside.pane.left kj-input input");
+    expect(input?.type).toBe("password");
+    expect(input?.getAttribute("autocomplete")).toBe("off");
+    expect(el.textContent).not.toContain("sk-live-123");
   });
 });

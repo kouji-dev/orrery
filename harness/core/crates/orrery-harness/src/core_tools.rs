@@ -161,8 +161,9 @@ mod compact_by_tests {
 
 /// `ui.show` and `ui.hide` for the agent (owner `agent`), through the one
 /// checked placement path, [`Ports::show`](crate::facades::Ports::show): a
-/// surface, a declared `component` or an inline `structure` with its `data`
-/// (decision 0092 §8), refused with the path and the fix as an extension's is.
+/// fixed surface, a whole A2UI surface (`a2ui`) or a declared one with its
+/// `data` (decision 0122 §6), refused with the path and the fix as an
+/// extension's is.
 pub struct AgentUi(pub crate::facades::Screen);
 
 impl AgentUi {
@@ -181,8 +182,8 @@ impl orrery_tools::UiTools for AgentUi {
                 id: r.id,
                 placement: r.placement,
                 surface: r.surface,
-                component: r.component,
-                structure: r.structure,
+                a2ui: r.a2ui,
+                declared: r.declared,
                 data: r.data,
                 fallback: r.fallback,
                 title: r.title,

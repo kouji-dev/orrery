@@ -127,6 +127,19 @@ impl App {
         self.bound_node(doc, component, data, id.as_str())
     }
 
+    /// A press on the surface `id`, resolved to its event and context.
+    fn resolve_press(&self, id: &NodeId, action: String, value: serde_json::Value) -> (String, serde_json::Value) {
+        let Some(doc) = self.store.ui() else {
+            return (action, value);
+        };
+        let Some(NodeKind::Component { component, data }) = doc.nodes.get(id).map(|n| &n.kind) else {
+            return (action, value);
+        };
+        let now = self.data_root.pointer(data).cloned().unwrap_or(serde_json::Value::Null);
+        let view = self.catalog_views.get(id.as_str()).cloned().unwrap_or_default();
+        catalog::press(doc, component, &catalog::overlay(&now, &view), action, value)
+    }
+
     /// A key for the focused component, if it takes it.
     fn component_key(&mut self, id: &NodeId, key: KeyEvent, plain: bool) -> Option<Vec<Outgoing>> {
         let typing = self
@@ -174,11 +187,17 @@ impl App {
         ) {
             Reply::Pass => None,
             Reply::Moved => Some(Vec::new()),
-            Reply::Act { action, value } => Some(vec![Outgoing::UiIntent {
-                node: id.as_str().to_owned(),
-                action,
-                value,
-            }]),
+            // A press is resolved here, against the data model with what was
+            // typed laid over it (decision 0122 §4): the host gets the event's
+            // name and its context.
+            Reply::Act { action, value } => {
+                let (action, value) = self.resolve_press(id, action, value);
+                Some(vec![Outgoing::UiIntent {
+                    node: id.as_str().to_owned(),
+                    action,
+                    value,
+                }])
+            }
         }
     }
 }

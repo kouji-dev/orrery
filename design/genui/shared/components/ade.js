@@ -16,7 +16,8 @@
       const sid = pinned || g.current.value;
       const f = this.attr('focus') || '';
       const ltab = this.attr('ltab');
-      return ds.html`<div class="o-app o-app--right ade-frame" style="height: ${this.attr('height') || '860'}px">
+      const right = g.rightOpen.value || this.attr('tab'); // an example page pins its tab, so its pane shows
+      return ds.html`<div class="o-app o-app--right ade-frame ${right ? '' : 'no-right'}" style="height: ${this.attr('height') || '860'}px">
         <genui-rail class="o-sidebar" ${on(pinned, `current="${sid}"`)}></genui-rail>
         <genui-topbar session="${sid}"></genui-topbar>
         <main class="o-main">
@@ -28,7 +29,7 @@
             <genui-composer session="${sid}"></genui-composer>
           </div>
         </main>
-        <genui-pane side="right" class="o-right" ${on(this.attr('tab'), `tab="${this.attr('tab')}"`)} ${on(f === 'pane.right', 'focus=""')}></genui-pane>
+        ${right ? ds.html`<genui-pane side="right" class="o-right" ${on(this.attr('tab'), `tab="${this.attr('tab')}"`)} ${on(f === 'pane.right', 'focus=""')}></genui-pane>` : ''}
         <genui-status session="${sid}" ${on(f === 'footer', 'focus=""')} ${on(this.flag('ci-open'), 'open=""')}></genui-status>
         ${on(!pinned, '<genui-new-session></genui-new-session>')}
       </div>`;

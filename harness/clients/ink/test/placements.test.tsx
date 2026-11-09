@@ -11,7 +11,7 @@ import { type Frame, SurfaceStore } from "@getorrery/client/node";
 import type { Placed, Surface, UiDoc } from "@getorrery/protocol";
 
 import { Screen } from "../src/screen.js";
-import { frames } from "./fake.js";
+import { frames, offset } from "./fake.js";
 
 const CI = "placed:ext:ci-watch:ci";
 const text = (value: string): Surface => ({ kind: { t: "text", value } });
@@ -131,6 +131,30 @@ describe("focus", () => {
     expect(lines(s, 160).join("\n")).toContain("right body");
   });
 
+  it("ctrl+p hides the whole right pane (PR board and Standup) and brings it back, as ratatui does", () => {
+    const s = screen({
+      right: [
+        [ci({ id: "board", owner: "ext:pr-board", title: "PR board" }), text("20 open · 0 reviewed")],
+        [ci({ id: "standup", owner: "ext:pr-board", title: "Standup" }), text("Today · 2026-11-08.md")],
+      ],
+    });
+    expect(lines(s, 120).join("\n")).toContain("PR board");
+    expect(s.key({ code: "char", ch: "p", ctrl: true })).toEqual([]);
+    let out = lines(s, 120).join("\n");
+    expect(out).toContain("◉ pane.right  PR board · Standup");
+    expect(out).toContain("space show/hide");
+    s.key({ code: "char", ch: " " });
+    expect(lines(s, 120).join("\n")).toContain("○ pane.right  PR board · Standup");
+    s.key({ code: "esc" });
+    out = lines(s, 120).join("\n");
+    expect(out).not.toContain("PR board");
+    expect(out).not.toContain("20 open");
+    s.key({ code: "char", ch: "p", ctrl: true });
+    s.key({ code: "char", ch: " " });
+    s.key({ code: "esc" });
+    expect(lines(s, 120).join("\n")).toContain("PR board");
+  });
+
   it("F6 cycles left, right, then the input", () => {
     const s = screen({ left: [[ci({ id: "l", placement: "pane.left" }), jobs]], right: [[ci(), jobs]] });
     s.draw(160, 30);
@@ -186,5 +210,79 @@ describe("the band", () => {
     const fold = out.findIndex((l) => l.includes("▸ CI · feat/retry"));
     expect(fold).toBeGreaterThan(0);
     expect(out[fold + 1]).toContain("staging running");
+  });
+});
+
+/** The ui-notify layout with A2UI surfaces placed, each `{placed, components}`; `input` is laid over the input node. */
+function a2uiScreen(list: [Placed, unknown[]][], input: Record<string, unknown> = {}, after: Frame[] = []): Screen {
+  const snap = structuredClone(frames("ui-notify")[0]!) as Frame & { snapshot: { ui: UiDoc } };
+  const doc = snap.snapshot.ui as UiDoc & { components?: Record<string, unknown> };
+  doc.placed = {};
+  doc.components = {};
+  const right: string[] = [];
+  for (const [p, components] of list) {
+    const id = `placed:${p.owner}:${p.id}`;
+    const name = `${p.owner}#${p.id}`;
+    doc.nodes[id] = { type: "component", component: name, data: `/data/${p.owner}/${p.id}` } as UiDoc["nodes"][string];
+    doc.placed![id] = p;
+    doc.components[name] = { catalogId: "https://getorrery.dev/a2ui/catalog/v1.json", components };
+    if (p.placement === "pane.right") right.push(id);
+  }
+  (doc.nodes[doc.root] as { right?: string[] }).right = right;
+  const inputId = Object.keys(doc.nodes).find((k) => doc.nodes[k]!.type === "input")!;
+  Object.assign(doc.nodes[inputId]!, input);
+  const store = new SurfaceStore();
+  store.apply(snap);
+  for (const f of after) store.apply(f);
+  return new Screen(store, "graphite", () => 1_000);
+}
+
+const said = (id: string, value: string) => [{ id: "root", component: "Text", text: value }];
+
+describe("mods (decision 0124)", () => {
+  it("several surfaces in one pane are tabs: ← → switch the one shown", () => {
+    const s = a2uiScreen([
+      [{ id: "runs", owner: "ext:ci", placement: "pane.right", title: "Runs" }, said("runs", "the runs body")],
+      [{ id: "prs", owner: "ext:pr", placement: "pane.right", title: "PRs" }, said("prs", "the prs body")],
+    ]);
+    let out = lines(s, 120).join("\n");
+    expect(out).toContain("Runs");
+    expect(out).toContain("PRs");
+    expect(out).toContain("the runs body");
+    expect(out).not.toContain("the prs body");
+    s.key({ code: "f6" });
+    s.key({ code: "right" });
+    out = lines(s, 120).join("\n");
+    expect(out).toContain("the prs body");
+    expect(out).not.toContain("the runs body");
+  });
+
+  it("a secret TextField is drawn masked: its value never reaches the screen (decision 0127)", () => {
+    const secret = [{ id: "root", component: "TextField", label: "API key", value: "sk-live-123", metadata: { extensions: { dev_getorrery: { secret: true } } } }];
+    const out = lines(a2uiScreen([[{ id: "key", owner: "ext:keys", placement: "pane.right", title: "Keys" }, secret]]), 120).join("\n");
+    expect(out).toContain("API key");
+    expect(out).not.toContain("sk-live-123");
+  });
+
+  it("staged text goes in the input once per seq", () => {
+    const s = a2uiScreen([], { staged: { text: "Review PR #12.", by: "ext:pr", seq: 1 } });
+    lines(s, 80);
+    expect(s.text).toBe("Review PR #12.");
+    s.text = "my own words";
+    lines(s, 80);
+    expect(s.text).toBe("my own words");
+  });
+
+  it("an after.tool surface draws under the tool rows its match names, from /site", () => {
+    const under = (match: string) =>
+      a2uiScreen(
+        [[{ id: "exit", owner: "ext:x", placement: "after.tool", title: "exit", match }, [
+          { id: "root", component: "Text", text: { "@call": "formatString", args: { value: "ran ${/site/tool}: ${/site/status}" } } },
+        ]]],
+        {},
+        offset(frames("tool-call"), 100),
+      );
+    expect(lines(under("read"), 100, 40).join("\n")).toContain("⎿ ran builtin.read: ok");
+    expect(lines(under("bash"), 100, 40).join("\n")).not.toContain("ran builtin.read");
   });
 });

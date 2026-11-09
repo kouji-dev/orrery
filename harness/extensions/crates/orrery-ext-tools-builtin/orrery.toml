@@ -7,6 +7,8 @@ version = "0.0.0"
 
 [provides]
 tools = ["read", "write", "edit", "bash", "grep", "glob"]
+# `/mods:create` (decision 0128): the skill that makes a mod with the person, in skills/.
+skills = ["create-mod"]
 
 [requires]
 read = ["$WORKSPACE/**"]

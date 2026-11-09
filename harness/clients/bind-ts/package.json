@@ -18,9 +18,10 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
+    "@a2ui/web_core": "^0.15.0",
+    "@types/node": "^22.10.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.8",
-    "@types/node": "^22.10.0"
+    "vitest": "^4.1.8"
   },
   "publishConfig": {
     "access": "public",

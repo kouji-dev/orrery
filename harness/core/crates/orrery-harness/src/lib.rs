@@ -36,7 +36,7 @@ pub mod config;
 pub mod context_parts;
 pub mod core_tools;
 pub mod creds;
-mod declared;
+mod mods;
 mod events;
 pub mod facades;
 pub mod features;
@@ -79,7 +79,7 @@ pub use config::{
 };
 pub use creds::{FileGrants, UserGrants};
 /// The load-time action check, for `orrery ui preview` (plan 42).
-pub use declared::missing_actions;
+pub use mods::{check as check_mod, load as load_mod};
 /// The local session store and its Cloud outbox, for the node's replication
 /// (platform decision 0013): `orrery-cli` reaches them through this facade
 /// (`cargo xtask deps-check` rule 1), by a name that is not the vendor's.

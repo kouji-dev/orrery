@@ -1,10 +1,10 @@
 /**
- * The catalog `orrery/1` drawn in Ink (plan 42 W4.1, rows 1–30): the port of
+ * Our catalog drawn in Ink (plan 42 W4.1, plan 50 step 4): the port of
  * `orrery-cells`' `catalog.rs`, row for row — the same glyphs, widths, reflow,
  * overflow and keys, held to the ratatui snapshots by `test/catalog.test.tsx`.
  *
- * A `component` node names a structure (`/ui/components/<name>`) and its data
- * (`/data/<owner>/<id>`); {@link bound} binds them with `@getorrery/bind` and
+ * A `component` node names an A2UI surface's structure (`/ui/components/<name>`)
+ * and its data model (`/data/<owner>/<id>`); {@link bound} binds them with `@getorrery/bind` and
  * {@link draw} draws the bound tree. What stays in this client ({@link View}):
  * the focused control, the selected tab, open or closed, a cursor, what is
  * typed and not sent — keyed by the node's `key`, else its JSON path. Never
@@ -13,12 +13,14 @@
  * Limits (as `catalog.rs`'s):
  * - A `column`'s `wrap` is ignored; `maxRows` counts rows, not children.
  * - A focused `link` sends `open` with its href; the host opens it.
- * - Typing (a `textarea`, a form's text or number field, a free `question`)
- *   is an inner mode: Esc leaves it first, then is the host's. The caret is
- *   always at the end.
- * - A form's `pattern` is checked on submit against the whole value by
- *   `@getorrery/bind`'s `matchPattern` (Rust `regex` syntax, as ratatui); one that
- *   does not compile shows its fix under the field. `required` is checked too.
+ * - Typing (a `textfield`, a free `question`) is an inner mode: Esc leaves it
+ *   first, then is the host's. The caret is always at the end.
+ * - An input (`textfield`, `checkbox`, `choicepicker`) writes what is typed or
+ *   chosen into `view.values` under `$<path>` (decision 0122 §4): it is laid
+ *   over the data model before binding ({@link overlay}), and a press reads it
+ *   ({@link press}). One whose value is a literal keeps it under `$#<handle>`.
+ * - A `textfield`'s `pattern` is checked as it is typed by `@getorrery/bind`'s
+ *   `matchPattern` (as ratatui); it does not stop a press.
  * - A table row's `key` is what `rowAction` sends; a row without one sends its index.
  * - `align: center` draws left; `priority` drops the lowest first, then the rightmost.
  * - A `stream`'s timestamp is `HH:MM:SS` in the local zone (`TZ`); lines are
@@ -36,8 +38,8 @@
  */
 
 import { type Line, el, flow, flowItems, from, g, hfit, keys, len, lr, open, pad, para, plain, ps, pr, rule, sel, soft, sp, spin, t, tr, trL, boxed, segWidth, type BoxKind, type Item } from "@getorrery/cells";
-import { BindError, type Json, bindChecked, matchPattern, textForm } from "@getorrery/bind";
-import type { CatalogNode, FormField, Status, TreeNode, UiDoc } from "@getorrery/protocol";
+import { BindError, type Json, action as bindAction, bindChecked, matchPattern, textForm } from "@getorrery/bind";
+import type { CatalogNode, Status, TreeNode, UiDoc } from "@getorrery/protocol";
 
 import { imageLines } from "./picture.js";
 import { componentLines as drawnBy, rendererFor } from "./registry.js";
@@ -55,11 +57,11 @@ export interface View {
   open?: Record<string, boolean>;
   /** A `list`'s, `table`'s, `tree`'s, `files`', `question`'s or `form`'s cursor, by index. */
   cursor?: Record<string, number>;
-  /** What was typed or chosen and not sent: a `textarea`'s text, a form field's (`<form>/<name>`), a multi `question`'s picks. */
+  /** What was typed or chosen: an input's value under `$<path>` (laid over the data model) or `$#<handle>`, a `question`'s answer or picks. */
   values?: Record<string, unknown>;
   /** The input being typed into (its value key): the inner mode Esc leaves. */
   typing?: string | null;
-  /** What the last submit found wrong with a form field, shown under it until it is edited. */
+  /** What was found wrong with an input, by its value key, shown under it until it is edited. */
   errors?: Record<string, string>;
 }
 
@@ -88,9 +90,45 @@ export function bound(doc: UiDoc, component: string, data: Json, nowMs = Date.no
   }
 }
 
+/** `data` with the inputs' typed values (`$<path>` in `view.values`) laid over it: what binding and a press read (decision 0122 §4). */
+export function overlay(data: Json, view: View): Json {
+  const out = (data !== null && typeof data === "object" && !Array.isArray(data) ? structuredClone(data) : {}) as Record<string, Json>;
+  for (const [k, v] of Object.entries(view.values ?? {})) {
+    if (!k.startsWith("$/")) continue;
+    const tokens = k.slice(2).split("/").map((x) => x.replaceAll("~1", "/").replaceAll("~0", "~"));
+    const last = tokens.pop()!;
+    let at: Json = out;
+    for (const tk of tokens) {
+      if (Array.isArray(at)) at = at[Number(tk)] ?? null;
+      else if (at !== null && typeof at === "object") {
+        const o = at as Record<string, Json>;
+        if (o[tk] === null || typeof o[tk] !== "object") o[tk] = {};
+        at = o[tk]!;
+      }
+      if (at === null || typeof at !== "object") break;
+    }
+    if (Array.isArray(at)) at[Number(last)] = v as Json;
+    else if (at !== null && typeof at === "object") (at as Record<string, Json>)[last] = v as Json;
+  }
+  return out;
+}
+
+/** A press resolved against the surface (decision 0122 §1): its event's name and `{sourceComponentId, context}`, read from `data` (laid over with what was typed). An action that is no component's (`open`, `answer`) is given back as it is. */
+export function press(doc: UiDoc, component: string, data: Json, action: string, value: unknown, nowMs = Date.now()): { action: string; value: unknown } {
+  const structure = doc.components?.[component];
+  if (structure === undefined) return { action, value };
+  try {
+    const p = bindAction(structure as Json, data, action, (value ?? null) as Json, { nowMs });
+    return { action: p.name, value: { sourceComponentId: p.sourceComponentId, context: p.context } };
+  } catch {
+    return { action, value };
+  }
+}
+
 /** The component's owner, from its name: `ci-watch.panel` is `ci-watch`'s. */
 function owner(component: string): string {
-  return component.split(/[.#]/)[0] ?? component;
+  const c = component.startsWith("ext:") ? component.slice(4) : component;
+  return c.split(/[.#]/)[0] ?? c;
 }
 
 /** A component node as rows (board H2-39 for its states). */
@@ -174,10 +212,12 @@ function focusable(n: Node): boolean {
       return listStyle(n) === "select" && n.items.some((i) => !i.disabled);
     case "collapsible":
     case "link":
-    case "form":
-    case "textarea":
+    case "textfield":
+    case "checkbox":
     case "question":
       return true;
+    case "choicepicker":
+      return n.options.length > 0;
     case "tabs":
       return n.tabs.length > 1;
     case "table":
@@ -240,16 +280,17 @@ export function key(root: Node, view: View, k: CKey): Reply {
     return MOVED;
   };
   const ch = typeof k === "object" ? k.ch : null;
+  const vk = valueKey(n, h);
   // Typing is an inner mode: it takes every key but Tab, Esc and Submit.
   const tk = view.typing;
-  if (tk != null && (tk === h || tk.startsWith(`${h}/`))) {
+  if (tk != null && (tk === h || tk === vk)) {
     const cur = view.values?.[tk];
     let text = typeof cur === "string" ? cur : startText(n, h, tk, view);
     if (ch !== null) text += ch;
     else if (k === "space") text += " ";
     else if (k === "backspace") text = Array.from(text).slice(0, -1).join("");
-    else if (k === "enter" && n.type === "textarea") text += "\n";
-    else if (k === "enter" || k === "esc") {
+    else if (k === "enter" && n.type === "textfield" && n.variant === "longText") text += "\n";
+    else if (k === "enter" || k === "esc" || (k === "submit" && n.type === "textfield")) {
       view.typing = null;
       return MOVED;
     } else if (k === "submit") return submit(n, h, view);
@@ -263,10 +304,32 @@ export function key(root: Node, view: View, k: CKey): Reply {
   if (k === "tab") return step(false);
   if (k === "backtab") return step(true);
   if (k === "esc" || k === "backspace") return PASS;
-  if ((n.type === "textarea" || n.type === "form" || n.type === "question") && k === "submit") return submit(n, h, view);
-  if (n.type === "textarea" && (k === "enter" || ch !== null)) {
-    if (ch !== null) (view.values ??= {})[h] = startText(n, h, h, view) + ch;
-    view.typing = h;
+  if (n.type === "question" && k === "submit") return submit(n, h, view);
+  if (n.type === "textfield" && (k === "enter" || ch !== null)) {
+    if (ch !== null) (view.values ??= {})[vk] = startText(n, h, vk, view) + ch;
+    view.typing = vk;
+    return MOVED;
+  }
+  if (n.type === "checkbox" && (k === "enter" || k === "space" || k === "left" || k === "right")) {
+    const now = view.values?.[vk];
+    (view.values ??= {})[vk] = !(typeof now === "boolean" ? now : n.value ?? false);
+    return MOVED;
+  }
+  if (n.type === "choicepicker" && n.multi && (k === "left" || k === "right" || k === "space" || k === "enter")) {
+    const oc = `${h}#`;
+    const o = at(view, oc, n.options.length);
+    if (k === "left") (view.cursor ??= {})[oc] = Math.max(o - 1, 0);
+    else if (k === "right") (view.cursor ??= {})[oc] = Math.min(o + 1, n.options.length - 1);
+    else (view.values ??= {})[vk] = toggle(view.values?.[vk] ?? n.value ?? [], n.options[o]!.value);
+    return MOVED;
+  }
+  if (n.type === "choicepicker" && (k === "left" || k === "right" || k === "enter")) {
+    const cur = view.values?.[vk];
+    const v = Array.isArray(cur) ? cur[0] : (n.value ?? [])[0];
+    const now = n.options.findIndex((o) => o.value === v);
+    const len_ = n.options.length;
+    const j = now < 0 ? 0 : k === "left" ? Math.max(now - 1, 0) : k === "enter" ? (now + 1) % len_ : Math.min(now + 1, len_ - 1);
+    (view.values ??= {})[vk] = [n.options[j]!.value];
     return MOVED;
   }
   if (n.type === "link" && k === "enter") return { k: "act", action: "open", value: n.href };
@@ -320,14 +383,6 @@ export function key(root: Node, view: View, k: CKey): Reply {
       return MOVED;
     }
   }
-  if (n.type === "form") {
-    const r = formKey(n.fields, h, view, k);
-    if (r) return r;
-    if (k === "enter") return submit(n, h, view);
-    if (k === "up") return step(true);
-    if (k === "down") return step(false);
-    return PASS;
-  }
   if (n.type === "list" && vert) {
     const a = cursorAt(n, h, view);
     let next = a;
@@ -377,89 +432,19 @@ function picked(v: unknown, value: string): boolean {
   return Array.isArray(v) && v.includes(value);
 }
 
+/** Where an input's typed value is kept: `$<path>` (laid over the data model), or `$#<handle>` for one whose value is a literal. */
+function valueKey(n: Node, h: string): string {
+  if ((n.type === "textfield" || n.type === "checkbox" || n.type === "choicepicker") && (n.path ?? "") !== "") return `$${n.path}`;
+  return `$#${h}`;
+}
+
 /** What a value key starts as before anything is typed: the node's own value. */
-function startText(n: Node, h: string, tk: string, view: View): string {
-  if (n.type === "textarea") return n.value ?? "";
-  if (n.type === "form") {
-    const f = n.fields.find((x) => `${h}/${x.name}` === tk);
-    const v = f ? fieldValue(f, tk, view) : "";
-    return typeof v === "string" ? v : "";
+function startText(n: Node, _h: string, tk: string, view: View): string {
+  if (n.type === "textfield") {
+    const v = view.values?.[tk];
+    return typeof v === "string" ? v : (n.value ?? "");
   }
   return "";
-}
-
-/** A form field's value now: what was typed or chosen, else its default. */
-function fieldValue(f: FormField, fk: string, view: View): unknown {
-  const v = view.values?.[fk];
-  if (v !== undefined) return v;
-  const d = f.default ?? null;
-  if (f.kind.t === "bool") return d === "true";
-  if (f.kind.t === "choice" && f.multi) return (d ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "");
-  return d ?? "";
-}
-
-function numText(v: number): string {
-  return Number.isInteger(v) && Math.abs(v) < 1e15 ? String(Math.trunc(v)) : String(v);
-}
-
-/** A number as Rust's `str::parse::<f64>` reads it, trimmed; null when it is not one. */
-function parseNum(s: unknown): number | null {
-  if (typeof s !== "string" || s.trim() === "") return null;
-  const x = Number(s.trim());
-  return Number.isNaN(x) ? null : x;
-}
-
-/** A key on a form's field (its cursor: the field, or `fields.length` for the submit row). Null: the form's own meaning applies. */
-function formKey(fields: FormField[], h: string, view: View, k: CKey): Reply | null {
-  const cur = (view.cursor ??= {});
-  const c = Math.min(cur[h] ?? 0, fields.length);
-  if (k === "up" && c > 0) {
-    cur[h] = c - 1;
-    return MOVED;
-  }
-  if (k === "down" && c < fields.length) {
-    cur[h] = c + 1;
-    return MOVED;
-  }
-  const f = fields[c];
-  if (!f) return null;
-  const fk = `${h}/${f.name}`;
-  const v = fieldValue(f, fk, view);
-  const ch = typeof k === "object" ? k.ch : null;
-  const kind = f.kind;
-  const side = k === "left" || k === "right";
-  let nv: unknown;
-  if ((kind.t === "text" || kind.t === "secret" || kind.t === "number") && (k === "enter" || ch !== null)) {
-    view.typing = fk;
-    nv = ch !== null ? `${typeof v === "string" ? v : ""}${ch}` : v;
-  } else if (kind.t === "number" && side) {
-    const st = f.step ?? 1;
-    let x = parseNum(v) ?? f.min ?? 0;
-    x = k === "left" ? x - st : x + st;
-    if (f.min != null) x = Math.max(x, f.min);
-    if (f.max != null) x = Math.min(x, f.max);
-    nv = numText(x);
-  } else if (kind.t === "bool" && (k === "enter" || k === "space" || side)) {
-    nv = v !== true;
-  } else if (kind.t === "choice" && kind.choices.length > 0 && f.multi && side) {
-    const oc = `${fk}#`;
-    const o = at(view, oc, kind.choices.length);
-    cur[oc] = k === "left" ? Math.max(o - 1, 0) : Math.min(o + 1, kind.choices.length - 1);
-    return MOVED;
-  } else if (kind.t === "choice" && kind.choices.length > 0 && f.multi && (k === "space" || k === "enter")) {
-    nv = toggle(v, kind.choices[at(view, `${fk}#`, kind.choices.length)]!.value);
-  } else if (kind.t === "choice" && kind.choices.length > 0 && (side || k === "enter")) {
-    const n = kind.choices.length;
-    const now = kind.choices.findIndex((x) => x.value === v);
-    const j = now < 0 ? 0 : k === "left" ? Math.max(now - 1, 0) : k === "enter" ? (now + 1) % n : Math.min(now + 1, n - 1);
-    nv = kind.choices[j]!.value;
-  } else if (k === "enter") {
-    // Enter on a field never submits: only on the submit row.
-    return MOVED;
-  } else return null;
-  if (view.errors) delete view.errors[fk];
-  (view.values ??= {})[fk] = nv;
-  return MOVED;
 }
 
 /** What is wrong with `text` against a field's `pattern` (whole value, by `@getorrery/bind`'s `matchPattern`, as ratatui and the web shell), `null` when it matches. A pattern that does not compile shows its fix. */
@@ -471,37 +456,9 @@ function patternError(pattern: string, text: string, error: string | undefined):
   }
 }
 
-/** Send what the focused input holds. A form with an empty required field, or one that misses its pattern, moves to it and sends nothing. */
+/** Send what the focused input holds: an answer. */
 function submit(n: Node, h: string, view: View): Reply {
   view.typing = null;
-  if (n.type === "textarea") {
-    const v = view.values?.[h];
-    return { k: "act", action: n.action, value: { [n.name]: typeof v === "string" ? v : startText(n, h, h, view) } };
-  }
-  if (n.type === "form") {
-    const errors = (view.errors ??= {});
-    for (const f of n.fields) delete errors[`${h}/${f.name}`];
-    const out: Record<string, unknown> = {};
-    for (const [i, f] of n.fields.entries()) {
-      const fk = `${h}/${f.name}`;
-      let v = fieldValue(f, fk, view);
-      const empty = (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
-      if (f.required && empty) {
-        (view.cursor ??= {})[h] = i;
-        return MOVED;
-      }
-      const why = f.pattern != null && typeof v === "string" && !empty ? patternError(f.pattern, v, f.error ?? undefined) : null;
-      if (why != null) {
-        errors[fk] = why;
-        (view.cursor ??= {})[h] = i;
-        return MOVED;
-      }
-      const x = f.kind.t === "number" ? parseNum(v) : null;
-      if (x !== null && Number.isFinite(x)) v = Number.isInteger(x) && Math.abs(x) < 1e15 ? Math.trunc(x) : x;
-      out[f.name] = v;
-    }
-    return { k: "act", action: n.action ?? "submit", value: out };
-  }
   if (n.type === "question") {
     const choices = n.choices ?? [];
     const v = view.values?.[h];
@@ -793,35 +750,32 @@ function node(n: Node, path: string, cx: Cx, w: number): Line[] {
       if (n.loading) o.push(loadingRow());
       return o;
     }
-    case "form":
-      return form(n.fields, n.submit, h, cx, w, m);
-    case "textarea": {
-      const lit = on(cx, h);
-      const typing = lit && cx.view.typing === h;
-      const v = cx.view.values?.[h];
-      const text = typeof v === "string" ? v : (n.value ?? "");
-      const iw = Math.max(w - 4, 1);
-      const body: Line[] =
-        text === "" && !typing
-          ? [[t(tr(n.placeholder ?? "", iw), "d")]]
-          : text.split("\n").flatMap((l) => (l === "" ? [[]] : para([], l, iw, "i")));
-      if (typing) {
-        const last = body[body.length - 1];
-        if (last && len(last) < iw) last.push(t(" ", "cur"));
-        else if (last) body.push([t(" ", "cur")]);
+    case "textfield": {
+      const vk = valueKey(n, h);
+      const tv = cx.view.values?.[vk];
+      const text = typeof tv === "string" ? tv : (n.value ?? "");
+      const err = cx.view.errors?.[vk] ?? n.error ?? (n.pattern != null && text !== "" ? patternError(n.pattern, text, undefined) : null);
+      if (n.variant === "longText") {
+        const o = area(n.label ?? null, n.placeholder ?? null, text, n.rows ?? null, h, vk, cx, w);
+        if (err != null) o.push(...el.errLines(err, w, m));
+        return o;
       }
-      const tall = Math.max(n.rows ?? 3, 1);
-      // Taller than its rows: the end stays in view, the rest is counted.
-      if (body.length > tall) {
-        const cut = body.length - tall + 1;
-        body.splice(0, cut, [t(`↑ ${cut} more`, "d")]);
-      }
-      while (body.length < tall) body.push([]);
-      const k: BoxKind = lit ? "heavy" : cx.depth > 0 ? "square" : "round";
-      const c = lit ? (m ? "i" : "ac") : "dd";
-      const o = boxed(body, w, { k, c, t: n.label != null ? [t(n.label, "b")] : null });
-      if (lit) o.push(keys(typing ? "esc done|enter new line" : "enter type", w, 2));
-      return o;
+      const typing = on(cx, h) && cx.view.typing === vk;
+      return oneField(n.label ?? "", n.variant === "obscured" ? "secret" : "text", typing ? `${text}▏` : text, n.placeholder ?? "", err, h, cx, w, m);
+    }
+    case "checkbox": {
+      const cv = cx.view.values?.[valueKey(n, h)];
+      const b = typeof cv === "boolean" ? cv : (n.value ?? false);
+      const text = n.style === "toggle" ? (m ? (b ? "[on]" : "[off]") : b ? "◉ on" : "○ off") : choiceText([["", b]], null, false, m).trimEnd();
+      return oneField(n.label, "text", text, "", null, h, cx, w, m);
+    }
+    case "choicepicker": {
+      const pv = cx.view.values?.[valueKey(n, h)];
+      const picks = Array.isArray(pv) ? (pv as string[]) : (n.value ?? []);
+      const opts: [string, boolean][] = n.options.map((o) => [o.label, picks.includes(o.value)]);
+      if (n.multi) return oneField(n.label ?? "", "text", choiceText(opts, on(cx, h) ? at(cx.view, `${h}#`, n.options.length) : null, false, m), "", null, h, cx, w, m);
+      if (n.style === "radio") return oneField(n.label ?? "", "text", choiceText(opts, null, true, m), "", null, h, cx, w, m);
+      return oneField(n.label ?? "", "select", n.options.find((o) => picks[0] === o.value)?.label ?? "", "", null, h, cx, w, m);
     }
     case "question": {
       const lit = on(cx, h);
@@ -1203,49 +1157,42 @@ function choiceText(opts: [string, boolean][], cur: number | null, radio: boolea
     .join("  ");
 }
 
-/** A catalog form through the form element; the cursor's row is the field, or the submit row after the last. */
-function form(fields: FormField[], submitLabel: string, h: string, cx: Cx, w: number, m: boolean): Line[] {
+/** One input through the form element, with no submit row: what the old form drew per field. */
+function oneField(label: string, kind: string, value: string, placeholder: string, error: string | null, h: string, cx: Cx, w: number, m: boolean): Line[] {
+  const fv: el.content.FieldV[] = [{ label, kind, value, options: [], placeholder, short: null, error }];
+  return el.content.formLines({ fields: fv, focused: on(cx, h) ? 0 : null, state: "editing", submit: "", busy: null, reason: null }, w, m, false).map((l) => hfit(l, w));
+}
+
+/** A `longText` field: a box of `rows` lines, the end kept in view. */
+function area(label: string | null, placeholder: string | null, text: string, rows: number | null, h: string, vk: string, cx: Cx, w: number): Line[] {
   const lit = on(cx, h);
-  const c = Math.min(cx.view.cursor?.[h] ?? 0, fields.length);
-  const fv: el.content.FieldV[] = fields.map((f, i) => {
-    const fk = `${h}/${f.name}`;
-    const v = fieldValue(f, fk, cx.view);
-    const s = typeof v === "string" ? v : "";
-    let kind = "text";
-    let value = s;
-    const k = f.kind;
-    if (k.t === "secret") kind = "secret";
-    else if (k.t === "bool") {
-      const b = v === true;
-      value = f.style === "toggle" ? (m ? (b ? "[on]" : "[off]") : b ? "◉ on" : "○ off") : choiceText([["", b]], null, false, m).trimEnd();
-    } else if (k.t === "choice" && f.multi) {
-      value = choiceText(k.choices.map((ch) => [ch.label, picked(v, ch.value)]), lit && c === i ? at(cx.view, `${fk}#`, k.choices.length) : null, false, m);
-    } else if (k.t === "choice" && f.style === "radio") {
-      value = choiceText(k.choices.map((ch) => [ch.label, v === ch.value]), null, true, m);
-    } else if (k.t === "choice") {
-      kind = "select";
-      value = k.choices.find((ch) => v === ch.value)?.label ?? s;
-    }
-    const range =
-      f.min != null && f.max != null ? `${numText(f.min)}–${numText(f.max)}` : f.min != null ? `≥ ${numText(f.min)}` : f.max != null ? `≤ ${numText(f.max)}` : null;
-    return {
-      label: f.label,
-      kind,
-      value,
-      options: [],
-      placeholder: f.placeholder ?? range ?? "",
-      short: null,
-      // The client's own after a refused submit, else the sender's.
-      error: cx.view.errors?.[fk] ?? f.error ?? null,
-    };
-  });
-  const o = el.content.formLines({ fields: fv, focused: lit && c < fields.length ? c : null, state: "editing", submit: submitLabel, busy: null, reason: null }, w, m, true).map((l) => hfit(l, w));
-  if (lit && c === fields.length && o.length > 0) o.push(sel(o.pop()!));
+  const typing = lit && cx.view.typing === vk;
+  const iw = Math.max(w - 4, 1);
+  const body: Line[] =
+    text === "" && !typing
+      ? [[t(tr(placeholder ?? "", iw), "d")]]
+      : text.split("\n").flatMap((l) => (l === "" ? [[]] : para([], l, iw, "i")));
+  if (typing) {
+    const last = body[body.length - 1];
+    if (last && len(last) < iw) last.push(t(" ", "cur"));
+    else if (last) body.push([t(" ", "cur")]);
+  }
+  const tall = Math.max(rows ?? 3, 1);
+  // Taller than its rows: the end stays in view, the rest is counted.
+  if (body.length > tall) {
+    const cut = body.length - tall + 1;
+    body.splice(0, cut, [t(`↑ ${cut} more`, "d")]);
+  }
+  while (body.length < tall) body.push([]);
+  const k: BoxKind = lit ? "heavy" : cx.depth > 0 ? "square" : "round";
+  const c = lit ? (cx.m ? "i" : "ac") : "dd";
+  const o = boxed(body, w, { k, c, t: label != null ? [t(label, "b")] : null });
+  if (lit) o.push(keys(typing ? "esc done|enter new line" : "enter type", w, 2));
   return o;
 }
 
 /** Element ids `@getorrery/cells` does not draw and Ink does (as `orrery-cells`' `el::render`): the catalog kinds new to the TUI, from `{node, view?, active?}`. */
-export const NODE_ELEMENTS: readonly string[] = ["row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code", "stat", "files", "textarea"];
+export const NODE_ELEMENTS: readonly string[] = ["row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code", "stat", "files", "textfield", "checkbox", "choicepicker"];
 /** And decision 0090's, from their surface's fields. */
 export const OPEN_ELEMENTS: readonly string[] = ["chart", "raster", "image"];
 

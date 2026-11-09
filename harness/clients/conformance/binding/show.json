@@ -1,0 +1,76 @@
+{
+  "name": "show",
+  "about": "Show draws its child only while `when` holds; a hidden child takes no space and is left out of the text form.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": [
+          "s1",
+          "s2"
+        ]
+      },
+      {
+        "id": "s1",
+        "component": "Show",
+        "when": {
+          "@call": "gt",
+          "args": {
+            "value": {
+              "@path": "/failed"
+            },
+            "to": 0
+          }
+        },
+        "child": "bad"
+      },
+      {
+        "id": "bad",
+        "component": "Badge",
+        "text": "failing",
+        "tone": "error"
+      },
+      {
+        "id": "s2",
+        "component": "Show",
+        "when": {
+          "@call": "in",
+          "args": {
+            "value": {
+              "@path": "/state"
+            },
+            "of": [
+              "queued",
+              "running"
+            ]
+          }
+        },
+        "child": "busy"
+      },
+      {
+        "id": "busy",
+        "component": "Text",
+        "text": "busy"
+      }
+    ]
+  },
+  "data": {
+    "failed": 0,
+    "state": "running"
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "key": "root",
+    "children": [
+      {
+        "type": "text",
+        "key": "busy",
+        "value": "busy"
+      }
+    ]
+  },
+  "text": "busy"
+}

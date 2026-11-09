@@ -276,3 +276,42 @@ fn every_example_in_the_help_parses() {
 fn the_fixture_stream_is_there() {
     assert!(stream("tool-call.jsonl").is_file());
 }
+
+/// Audit #2: a spawn rule decides what `bash` runs. The rule sees the line as
+/// written (not `cmd /C …` or `/bin/sh -c …`), alone or chained after another
+/// command, and the file the line would delete is still there.
+#[test]
+fn a_spawn_deny_stops_the_line_bash_runs_alone_or_chained() {
+    let del = if cfg!(windows) { "del" } else { "rm" };
+    for line in [format!("{del} doomed.txt"), format!("echo hi && {del} doomed.txt")] {
+        let home = home(&format!("[permissions]\ndeny = [\"spawn({del} *)\"]\n"));
+        let ws = common::workspace();
+        std::fs::write(ws.path().join("doomed.txt"), "keep me").unwrap();
+        let streams = tempfile::tempdir().unwrap();
+        let write = |name: &str, evs: &[serde_json::Value]| {
+            let p = streams.path().join(name);
+            std::fs::write(&p, evs.iter().map(|e| format!("{e}\n")).collect::<String>()).unwrap();
+            format!("fixture:{}", p.display())
+        };
+        let call = "0192f3a0-0000-7000-8000-0000000000d1";
+        let bash = write("bash.jsonl", &[
+            serde_json::json!({"t": "started", "id": "m1"}),
+            serde_json::json!({"t": "tool-use-start", "call": call, "name": "bash"}),
+            serde_json::json!({"t": "tool-use-delta", "call": call, "json_fragment": serde_json::json!({"command": line}).to_string()}),
+            serde_json::json!({"t": "tool-use-end", "call": call}),
+            serde_json::json!({"t": "done", "stop": "tool-use"}),
+        ]);
+        let text = write("text.jsonl", &[
+            serde_json::json!({"t": "started", "id": "m2"}),
+            serde_json::json!({"t": "text-delta", "text": "Done."}),
+            serde_json::json!({"t": "done", "stop": "end-turn"}),
+        ]);
+        let mut argv = base(ws.path(), &[]);
+        argv.extend(["--provider".to_owned(), bash, "--provider".to_owned(), text]);
+        argv.extend(["run", "-p", "clean up", "--json"].map(str::to_owned));
+        let out = orrery_in(home.path(), &argv);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(ws.path().join("doomed.txt").is_file(), "`{line}` ran: {stdout}");
+        assert!(stdout.contains(&format!("spawn({del} *)")), "the refusal names the rule: {stdout}");
+    }
+}

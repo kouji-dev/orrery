@@ -1,19 +1,20 @@
-//! Plan 42 W2.1/W2.5 (decision 0092 §4–§6), through the binary: a process
-//! extension shows a component, a client attached to `serve` receives its
-//! structure under `/ui/components`, its node, and its data under
-//! `/data/<owner>/<id>`; a `ui.intent` on the node reaches the extension as
-//! `ui/event`, whose answer (`ui/data`, `ui/status`) comes back to the client.
+//! Plan 50 step 3 (decision 0122), through the binary: a process extension
+//! creates an A2UI surface (`ui/a2ui`), a client attached to `serve` receives
+//! its structure under `/ui/components`, its node, and its data model under
+//! `/data/<owner>/<id>`; a `ui.intent` on the node reaches the extension as a
+//! `ui/a2ui` `action`, whose answer (`updateDataModel`, `ui/status`) comes
+//! back to the client.
 //!
 //! The extension is a few lines of stdlib Python speaking raw JSON-RPC, like
 //! `extensions/examples/ci-watch`. No model is called: the fixture provider
 //! is configured and never asked. Its own home, so nothing of the
 //! developer's `~/.orrery` (or a key) is read.
 //!
-//! Plan 42 W5.2/W5.3 through the binary too: the two worked examples. The
-//! declared `ci-watch-toml` in `run -p --json` (its text form, its data under
-//! `/data`, a rewritten status file as a `/data` delta), and the code-mode
-//! `ci-watch` through `serve` + `attach` (show, data, a chosen job as
-//! `ui/event`, the data it changes).
+//! Plan 50 step 7 through the binary too: the two worked examples. The
+//! declared mod `ci-watch-toml` in `run -p --json` (its text form, its feed in
+//! the data model under `/data`, a rewritten status file as a `/data` delta),
+//! and the code-mode `ci-watch` through `serve` + `attach` (create, data, a
+//! chosen job as an `action`, the data it changes).
 
 mod common;
 
@@ -43,8 +44,8 @@ title     = "Runs"
 ui = true
 "#;
 
-/// Shows `runs` as an inline structure bound to `{failed: 2}`; on `ui/event`
-/// sets `failed` to 0 and says which action arrived in a status segment.
+/// Creates `runs`, a surface reading `{failed: 2}`; on an `action` sets
+/// `failed` to 0 and says which action arrived in a status segment.
 const MAIN: &str = r#"import json, sys
 
 def send(message):
@@ -82,12 +83,16 @@ while True:
         continue
     if method == "ext/load":
         send({"jsonrpc": "2.0", "id": ident, "result": {"tools": [], "problems": []}})
-        request("ui/show", {"id": "runs", "placement": "pane.right",
-                            "structure": {"type": "text", "value": "${/failed} failed"},
-                            "data": {"failed": 2}})
-    elif method == "ui/event":
-        request("ui/data", {"id": params["id"], "set": {"failed": 0}})
-        request("ui/status", {"key": "pressed", "text": "pressed %s" % params["action"]})
+        request("ui/a2ui", {"version": "1.0", "createSurface": {"surfaceId": "runs",
+            "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+            "components": [{"id": "root", "component": "Text",
+                            "text": {"@call": "formatString", "args": {"value": "${/failed} failed"}}}],
+            "dataModel": {"failed": 2},
+            "metadata": {"extensions": {"dev_getorrery": {"place": "pane.right"}}}}})
+    elif method == "ui/a2ui" and "action" in params:
+        act = params["action"]
+        request("ui/a2ui", {"version": "1.0", "updateDataModel": {"surfaceId": act["surfaceId"], "path": "/failed", "value": 0}})
+        request("ui/status", {"key": "pressed", "text": "pressed %s" % act["name"]})
     elif method == "ext/shutdown":
         send({"jsonrpc": "2.0", "id": ident, "result": {}})
         break
@@ -321,6 +326,70 @@ fn frames(text: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The `/data` root as a client holding only what it was sent has it: every
+/// snapshot's `data`, then every `STATE_DELTA` op under `/data`, in order.
+fn data_root(frames: &[serde_json::Value]) -> serde_json::Value {
+    let mut root = json!({});
+    for f in frames {
+        if f["type"] == "STATE_SNAPSHOT" && f["snapshot"].get("ui").is_some() {
+            root = json!({ "data": f["snapshot"]["data"].clone() });
+        }
+        for op in f["delta"].as_array().into_iter().flatten() {
+            let path = op["path"].as_str().unwrap_or_default();
+            if path != "/data" && !path.starts_with("/data/") {
+                continue;
+            }
+            let (parent, last) = path.rsplit_once('/').unwrap_or(("", path));
+            let last = last.replace("~1", "/").replace("~0", "~");
+            let mut at = &mut root;
+            for t in parent.split('/').skip(1) {
+                let t = t.replace("~1", "/").replace("~0", "~");
+                if at.is_array() {
+                    let i: usize = t.parse().unwrap_or(0);
+                    at = &mut at[i];
+                } else {
+                    if at.get(&t).is_none() {
+                        at[&t] = json!({});
+                    }
+                    at = &mut at[&t];
+                }
+            }
+            match (op["op"].as_str(), at) {
+                (Some("remove"), serde_json::Value::Object(m)) => {
+                    m.remove(&last);
+                }
+                (Some("remove"), serde_json::Value::Array(a)) => {
+                    if let Ok(i) = last.parse::<usize>() {
+                        if i < a.len() {
+                            a.remove(i);
+                        }
+                    }
+                }
+                (Some("add"), serde_json::Value::Array(a)) => match last.parse::<usize>() {
+                    Ok(i) if i <= a.len() => a.insert(i, op["value"].clone()),
+                    _ => a.push(op["value"].clone()),
+                },
+                (_, serde_json::Value::Array(a)) => {
+                    if let Some(slot) = last.parse::<usize>().ok().and_then(|i| a.get_mut(i)) {
+                        *slot = op["value"].clone();
+                    }
+                }
+                (_, at) => at[&last] = op["value"].clone(),
+            }
+        }
+    }
+    root
+}
+
+/// The value at `pointer` under the surface at `at` (`/data/<owner>/<id>`),
+/// as a client folded it.
+fn data_at(frames: &[serde_json::Value], at: &str, pointer: &str) -> serde_json::Value {
+    data_root(frames)
+        .pointer(&format!("{at}{pointer}"))
+        .cloned()
+        .unwrap_or(serde_json::Value::Null)
+}
+
 /// A `STATE_DELTA` op at `path` whose value is `value`.
 fn delta_at(frames: &[serde_json::Value], path: &str, value: &serde_json::Value) -> bool {
     frames.iter().any(|f| {
@@ -349,7 +418,7 @@ fn a_shown_component_reaches_the_client_and_its_action_reaches_the_extension() {
     wait_for(&printed, "the component never reached the client", |p| {
         p.contains(r#""component":"ext:panel#runs""#)
             && p.contains(r#""data":"/data/ext:panel/runs""#)
-            && p.contains(r#""ext:panel#runs":{"type":"text""#)
+            && p.contains(r#""ext:panel#runs":{"catalogId""#)
             && p.contains(r#""failed":2"#)
     });
     let frames: Vec<serde_json::Value> = printed
@@ -374,13 +443,15 @@ fn a_shown_component_reaches_the_client_and_its_action_reaches_the_extension() {
         "the data rides AG-UI state at `/data`, beside `/ui`: {frames:#?}"
     );
 
-    // A committed action on the node goes to its owner as `ui/event`.
+    // A press on the node that is not one of the host's events goes to its
+    // owner as a `ui/a2ui` action.
     let node = orrery_proto::placed_node("ext:panel", "runs");
     let answer = post_control(
         http,
         &json!({
             "t": "ui.intent", "id": orrery_proto::ReqId::new().to_string(), "session": session,
-            "node": node, "action": "retry", "value": null,
+            "node": node, "action": "retry",
+            "value": { "sourceComponentId": "root", "context": {} },
         }),
     );
     assert!(
@@ -417,32 +488,15 @@ const SLOW_TURN: &str = r#"{"t":"started","id":"msg_fixture_slow"}
 {"t":"done","stop":"end-turn"}
 "#;
 
-/// `field` of the data at `at` is `value`: in a `/data` delta, or in the
-/// object a first `add` brought.
+/// `field` of the data model at `at` is `value`, as a client folded it.
 fn data_is(frames: &[serde_json::Value], at: &str, field: &str, value: &serde_json::Value) -> bool {
-    delta_at(frames, &format!("{at}/{field}"), value)
-        || frames.iter().any(|f| {
-            let (owner, id) = at
-                .trim_start_matches("/data/")
-                .split_once('/')
-                .expect("`/data/<owner>/<id>`");
-            (f["type"] == "STATE_SNAPSHOT" && &f["snapshot"]["data"][owner][id][field] == value)
-                || (f["type"] == "STATE_DELTA"
-                    && f["delta"].as_array().is_some_and(|ops| {
-                        ops.iter().any(|op| {
-                            (op["path"] == at && &op["value"][field] == value)
-                                || (op["path"] == "/data"
-                                    && &op["value"][owner][id][field] == value)
-                                || (op["path"] == format!("/data/{owner}")
-                                    && &op["value"][id][field] == value)
-                        })
-                    }))
-        })
+    &data_at(frames, at, &format!("/{field}")) == value
 }
 
-/// Plan 42 W5.3: the declared example in `run -p --json`. Its component
-/// arrives as a placed frame with its text form, its data rides AG-UI state
-/// under `/data`, and rewriting `.ci/status.json` mid-run is a `/data` delta.
+/// Plan 50 step 7: the declared mod in `run -p --json`. Its surface arrives as
+/// a placed frame with its text form, its file feed rides AG-UI state under
+/// `/data` (`/feeds/status/rows`), and rewriting `.ci/status.json` mid-run is
+/// a `/data` delta.
 #[test]
 fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
     let home = tempfile::tempdir().expect("a sandboxed home");
@@ -504,15 +558,17 @@ fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
         },
     );
     let at = "/data/ext:ci-watch-toml/ci";
+    let row = "/feeds/status/rows/0";
     let seen = frames(&printed.lock().unwrap().clone());
     assert!(
         seen.iter()
-            .any(|f| f.to_string().contains(r#""component":"ci-watch-toml.ci""#)),
-        "the node names the declared component: {seen:#?}"
+            .any(|f| f.to_string().contains(r#""component":"ext:ci-watch-toml#ci""#)),
+        "the node names the mod's surface: {seen:#?}"
     );
-    assert!(
-        data_is(&seen, at, "failed", &json!(1)),
-        "the file's data rides AG-UI state under `/data`: {seen:#?}"
+    assert_eq!(
+        data_at(&seen, at, &format!("{row}/failed")),
+        json!(1),
+        "the feed's rows ride AG-UI state under `/data`: {seen:#?}"
     );
 
     // CI goes green: the next poll reads the file, and the change is a delta.
@@ -520,11 +576,12 @@ fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
     wait_for(
         &printed,
         "the rewritten file never arrived as a `/data` delta",
-        |p| delta_at(&frames(p), &format!("{at}/failed"), &json!(0)),
+        |p| data_at(&frames(p), at, &format!("{row}/failed")) == json!(0),
     );
     let seen = frames(&printed.lock().unwrap().clone());
+    assert_eq!(data_at(&seen, at, &format!("{row}/status")), json!("passing"));
     assert!(
-        delta_at(&seen, &format!("{at}/status"), &json!("passing")),
+        delta_at(&seen, &format!("{at}{row}/status"), &json!("passing")),
         "only what changed is patched, field by field: {seen:#?}"
     );
 
@@ -550,10 +607,10 @@ fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
     });
 }
 
-/// Plan 42 W5.3: the code-mode example through `serve` + `attach`. It shows
-/// its declared component from defaults, sends its data, and a chosen job
-/// (`rerun`, the job's name as the value) reaches it as `ui/event`; the data
-/// it sends back marks the job rerunning.
+/// Plan 50 step 7: the code-mode example through `serve` + `attach`. It
+/// creates its surface empty, sends its data, and a chosen job (`rerun`, the
+/// job's name as `context.value`) reaches it as an `action`; the data it
+/// sends back marks the job rerunning.
 #[test]
 fn the_code_mode_example_shows_feeds_and_hears_its_component() {
     if !python_or_skip() {
@@ -567,12 +624,12 @@ fn the_code_mode_example_shows_feeds_and_hears_its_component() {
     let (_watcher, printed) = attach(home.path(), work.path(), &served.http);
     let at = "/data/ext:ci-watch/ci";
 
-    // Shown from the schema's defaults, then the extension's data.
+    // Created empty, then the extension's data.
     wait_for(
         &printed,
         "the code-mode component never reached the client",
         |p| {
-            p.contains(r#""component":"ci-watch.ci""#)
+            p.contains(r#""component":"ext:ci-watch#ci""#)
                 && p.contains(r#""data":"/data/ext:ci-watch/ci""#)
         },
     );
@@ -588,17 +645,17 @@ fn the_code_mode_example_shows_feeds_and_hears_its_component() {
     let text = printed.lock().unwrap().clone();
     assert!(
         frames(&text).iter().any(|f| {
-            f["snapshot"]["ui"]["components"]["ci-watch.ci"]["type"] == "column"
+            f["snapshot"]["ui"]["components"]["ext:ci-watch#ci"]["components"][0]["component"] == "Column"
                 || f["delta"].as_array().is_some_and(|ops| {
                     ops.iter().any(|op| {
                         (op["path"] == "/ui/components"
-                            && op["value"]["ci-watch.ci"]["type"] == "column")
-                            || (op["path"] == "/ui/components/ci-watch.ci"
-                                && op["value"]["type"] == "column")
+                            && op["value"]["ext:ci-watch#ci"]["components"][0]["component"] == "Column")
+                            || (op["path"] == "/ui/components/ext:ci-watch#ci"
+                                && op["value"]["components"][0]["component"] == "Column")
                     })
                 })
         }),
-        "the structure is `ci.json`, under `/ui/components`: {text}"
+        "the surface's components are `ci.json`'s, under `/ui/components`: {text}"
     );
 
     // Choosing `test` in the jobs list.
@@ -607,7 +664,8 @@ fn the_code_mode_example_shows_feeds_and_hears_its_component() {
         &served.http,
         &json!({
             "t": "ui.intent", "id": orrery_proto::ReqId::new().to_string(), "session": served.session,
-            "node": node, "action": "rerun", "value": "test",
+            "node": node, "action": "rerun",
+            "value": { "sourceComponentId": "jobs", "context": { "value": "test" } },
         }),
     );
     assert!(
@@ -627,8 +685,8 @@ fn the_code_mode_example_shows_feeds_and_hears_its_component() {
     );
 }
 
-/// Shows `runs` once per home (a marker in its data dir), then pipelines its `ui/data`
-/// without awaiting a reply: what ci-watch does on `ext/load`.
+/// Creates `runs` once per home (a marker in its data dir), then pipelines its
+/// `updateDataModel` without awaiting a reply: what ci-watch does on `ext/load`.
 const FEED: &str = r#"import json, os, sys
 
 def send(message):
@@ -663,9 +721,14 @@ while True:
         send({"jsonrpc": "2.0", "id": ident, "result": {"tools": [], "problems": []}})
         marker = os.path.join(params["data_dir"], "shown")
         if not os.path.exists(marker):
-            send({"jsonrpc": "2.0", "id": 1, "method": "ui/show", "params": {"id": "runs", "placement": "pane.right",
-                  "structure": {"type": "text", "value": "${/failed} failed"}, "data": {"failed": 0}}})
-            send({"jsonrpc": "2.0", "id": 2, "method": "ui/data", "params": {"id": "runs", "set": {"failed": 1}}})
+            send({"jsonrpc": "2.0", "id": 1, "method": "ui/a2ui", "params": {"version": "1.0", "createSurface": {
+                  "surfaceId": "runs", "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+                  "components": [{"id": "root", "component": "Text",
+                                  "text": {"@call": "formatString", "args": {"value": "${/failed} failed"}}}],
+                  "dataModel": {"failed": 0},
+                  "metadata": {"extensions": {"dev_getorrery": {"place": "pane.right"}}}}}})
+            send({"jsonrpc": "2.0", "id": 2, "method": "ui/a2ui", "params": {"version": "1.0",
+                  "updateDataModel": {"surfaceId": "runs", "path": "/failed", "value": 1}}})
     elif method == "ext/shutdown":
         send({"jsonrpc": "2.0", "id": ident, "result": {}})
         break
@@ -673,7 +736,7 @@ while True:
         send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": method}})
 "#;
 
-/// Regression: in `run -p` (no screen) a pipelined `ui/data` after `ui/show`
+/// Regression: in `run -p` (no screen) a pipelined data update after its create
 /// stayed at the shown data. Two causes: the supervisor's handler wrapper
 /// dropped `ordered`, so `ui/data` raced its `ui/show`; and data coalesced
 /// for its tick went out after `RUN_FINISHED`, where `run -p` stops reading.
@@ -726,7 +789,7 @@ fn run_p_json_carries_the_last_data_sent_after_show() {
     let first = run(&[]);
     assert!(
         data_is(&frames(&first), at, "failed", &json!(1)),
-        "the `ui/data` reaches the frames: {first}"
+        "the `updateDataModel` reaches the frames: {first}"
     );
 
     let resumed = run(&["--continue"]);
@@ -811,4 +874,104 @@ fn a_timer_set_inside_ext_load_fires() {
         assert!(!p.contains("timer refused"), "the timer was refused: {p}");
         p.contains("fired tick")
     });
+}
+
+/// A mod with no process (plan 50 step 5, step 8): a feed that fails says why
+/// in its data, a `turn.end` rule runs `state.inc`, and `/state` is kept for
+/// the workspace, all seen in `run -p --json`.
+const WATCH_MANIFEST: &str = r#"[extension]
+api     = "orrery-ext/2"
+name    = "watch"
+version = "0.1.0"
+runtime = "none"
+
+[surface.watch]
+path = "./watch.json"
+"#;
+
+const WATCH_MOD: &str = r#"{
+  "place": "band",
+  "title": "Watch",
+  "state": { "turns": 0 },
+  "feeds": { "api": { "http": { "url": "http://localhost:9/none" }, "every": 3 } },
+  "on": [ { "event": "turn.end", "do": [ { "event": { "name": "state.inc", "context": { "path": "/turns", "by": 1 } } } ] } ],
+  "a2ui": { "version": "1.0", "createSurface": {
+    "surfaceId": "watch",
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [ { "id": "root", "component": "Text",
+      "text": { "@call": "formatString", "args": { "value": "${/state/turns} turns · api ${/feeds/api/status}" } } } ] } }
+}"#;
+
+const QUICK_TURN: &str = r#"{"t":"started","id":"msg_fixture_quick"}
+{"delay_ms":2500,"t":"text-delta","text":"WATCHED"}
+{"t":"done","stop":"end-turn"}
+"#;
+
+/// Every file under `dir` whose name ends with `suffix`.
+fn files_ending(dir: &Path, suffix: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(files_ending(&p, suffix));
+        } else if p.to_string_lossy().ends_with(suffix) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[test]
+fn a_mod_says_why_its_feed_failed_and_its_rule_keeps_state() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = common::workspace();
+    let pkg = work.path().join("watch");
+    std::fs::create_dir_all(&pkg).expect("the package");
+    std::fs::write(pkg.join("orrery.toml"), WATCH_MANIFEST).expect("the manifest");
+    std::fs::write(pkg.join("watch.json"), WATCH_MOD).expect("the mod file");
+    install(home.path(), work.path(), &pkg, "watch");
+    let turn = work.path().join("quick-turn.jsonl");
+    std::fs::write(&turn, QUICK_TURN).expect("the stream");
+
+    let workspace = work.path().display().to_string();
+    let state = work.path().join(".orrery");
+    let state_arg = state.display().to_string();
+    let provider = format!("fixture:{}", turn.display());
+    let out = orrery(
+        home.path(),
+        work.path(),
+        &["--workspace", &workspace, "--state-dir", &state_arg, "--provider", &provider, "run", "-p", "watch", "--json"],
+    )
+    .stdin(Stdio::null())
+    .output()
+    .expect("run -p runs");
+    let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "run -p exits 0: {}\n{printed}", String::from_utf8_lossy(&out.stderr));
+    let seen = frames(&printed);
+    let at = "/data/ext:watch/watch";
+    assert_eq!(
+        data_at(&seen, at, "/feeds/api/status"),
+        json!("error"),
+        "a feed that cannot be reached says so: {printed}"
+    );
+    let why = data_at(&seen, at, "/feeds/api/error");
+    assert!(why.as_str().is_some_and(|w| !w.is_empty()), "and why: {why}");
+    assert_eq!(data_at(&seen, at, "/feeds/api/rows"), json!([]), "no rows came");
+
+    // The rule ran `state.inc` at the turn's end; the state is kept for the workspace.
+    let started = Instant::now();
+    let kept = loop {
+        let files = files_ending(&state, "watch.watch.json");
+        let files = if files.is_empty() { files_ending(home.path(), "watch.watch.json") } else { files };
+        if let Some(text) = files.first().and_then(|f| std::fs::read_to_string(f).ok()) {
+            break text;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "the state was never kept: {printed}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let kept: serde_json::Value = serde_json::from_str(&kept).expect("the kept state is JSON");
+    assert_eq!(kept["turns"], json!(1), "turn.end ran state.inc: {kept}");
 }

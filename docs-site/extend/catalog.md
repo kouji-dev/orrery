@@ -1,226 +1,193 @@
 ---
-title: The catalog orrery/1
+title: The catalog
 section: Extend
 order: 17
 ---
 
-# The catalog `orrery/1`
+# The catalog
 
-The catalog is every component type an extension, or the agent, can put in a structure ([Show things: components](components.md)). An extension composes these and never draws: a type the catalog lacks lives in a person's own client, sent as `custom` with a fallback.
+The catalog is every component an extension or the agent can put in an A2UI surface
+([Show things: surfaces](components.md), [Mods](mods.md)). It is written in A2UI's catalog
+format, its id is `https://getorrery.dev/a2ui/catalog/v1.json`, and the file itself is
+`harness/protocol/a2ui-catalog.json` (generated from the types, published with each release). An
+extension composes these components and never draws: a component the catalog lacks lives in a
+person's own client, with a fallback from this catalog.
 
-Every node is `{"type": "<id>", …props}`, and may also carry:
+It is checked against A2UI itself: each release loads it with A2UI's own TypeScript library
+(`@a2ui/web_core`, `Catalog.fromJson`) and runs every surface Orrery ships through that library's
+validator. In TypeScript, use A2UI's types from `@a2ui/web_core/v1_0` (`CreateSurfaceMessage`,
+`ActionMessage`, …); the Node SDK, `@getorrery/ext`, does.
+
+A surface is a flat list of components. Each one has an `id`, its `component` name, and its props;
+the one with id `root` is drawn:
+
+```json
+{ "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json", "components": [
+  { "id": "root", "component": "Column", "children": ["head", "rerun"] },
+  { "id": "head", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${/failed} failed" } } },
+  { "id": "rerun", "component": "Button", "child": "rerun_label", "action": { "event": { "name": "rerun" } } },
+  { "id": "rerun_label", "component": "Text", "text": "Rerun" } ] }
+```
+
+Every component may also carry:
 
 | Prop | Meaning |
 |---|---|
-| `key` | A stable handle for the client's local state (the selected tab, open, the cursor). Without one, the node's path in the bound tree. |
-| `weight` | Inside a `row` or `column`: this node's share of the space. |
-| `visible` | A [condition](components.md#binding-forms). False drops the node. |
+| `id` | Unique in the surface; children name it. No `@` in it. |
+| `weight` | Inside a `Row` or a `Column`: its share of the space. |
+| `accessibility` · `metadata` | A2UI's. Ours rides in `metadata.extensions.dev_getorrery` (`fallback`, and on `createSurface`, `place` and `title`). |
 
-Props are camelCase. Shapes reused from the older surface kinds keep their snake_case names (`deadline_ms`, a hunk's `old_start`), so old payloads still parse. Every prop can be a [binding](components.md#binding-forms).
+## Values
 
-**Text form** is what `orrery run -p --json`, `session/read`, a stock AG-UI client and a client that draws nothing show: plain text, no colour. **Keys** are those a focused component takes in the TUI. F6 / Shift+F6 move focus between the prompt, panes and band; inside a component, Tab / Shift+Tab move between its controls (also ↑/↓ where the control does not use them), and Esc leaves typing, then dismisses the pane. `h` `j` `k` `l` work as arrows. A component never takes focus when it arrives.
+A value is a literal, or an expression:
 
-**`empty` and `loading`**, on the data kinds marked below: with nothing to show, `loading: true` draws a loading state (text form `loading...`), else `empty` is drawn (else the plain form).
+| Form | Meaning |
+|---|---|
+| `"text"`, `3`, `true` | Itself. A plain string is always literal text, `${…}` included. |
+| `{"@path": "/runs/0/name"}` | The value at that JSON Pointer in the data model. Inside a template, `name` (no leading `/`) is relative to the item. |
+| `{"@call": "formatString", "args": {"value": "${/failed} of ${total}"}}` | Text with values in it. `\${` is a literal `${`. |
+| `{"@call": "<function>", "args": {…}}` | One of the functions below. |
 
-The 32 ids: `row`, `column`, `box`, `tabs`, `collapsible`, `divider`, `text`, `heading`, `link`, `badge`, `callout`, `kv`, `code`, `markdown`, `table`, `list`, `tree`, `stream`, `chart`, `stat`, `task`, `button`, `form`, `textarea`, `question`, `progress`, `image`, `raster`, `files`, `diff`, `command`, `custom`.
+Children are a list of ids, `["a", "b"]`, or one component repeated over a list in the data,
+`{"componentId": "row", "path": "/feeds/prs/rows"}`. A prop that holds a list (table rows, list
+items) takes a value template, `{"path": "/runs", "template": {"key": {"@path": "id"}, "cells": [ … ]}}`.
+
+### Functions
+
+| Function | Args | Gives |
+|---|---|---|
+| `formatString` | `value` | text with `${path}` placed |
+| `formatNumber` | `value`, `decimals` | `1,234.5` |
+| `formatBytes` · `formatDuration` · `formatPercent` · `formatRelative` · `formatDate` | `value` | `1.2 KB`, `1m 05s`, `42%`, `3m ago`, `2026-10-31 14:05` (UTC). `formatRelative` and `formatDate` take unix ms or an RFC 3339 date (`2026-11-08T18:52:56Z`, as most APIs answer). |
+| `pluralize` | `count`, `zero`, `one`, `other` (`#` is the count) | `3 runs` |
+| `eq` · `ne` · `gt` · `ge` · `lt` · `le` | `value`, `to` | a bool |
+| `in` | `value`, `of` | a bool |
+| `empty` · `not` · `required` | `value` | a bool |
+| `and` · `or` | `values` | a bool |
+| `if` | `cond`, `then`, `else` | one of the two |
+| `regex` · `length` · `numeric` · `email` | `value`, and `pattern`, `min`, `max` | a bool |
+| `openUrl` | `url` | used as an action: the host opens it, showing the real target. `url` may be bound (`{"@path": "url"}` in a list's row): the host opens only an address the surface's data holds at that path, never another |
+
+## Actions
+
+A `Button`'s `action`, a `List`'s `action` and a `Table`'s `rowAction` are A2UI actions:
+`{"event": {"name": "rerun", "context": {"job": {"@path": "name"}}}}`. The context is read when it
+is pressed, from the data model with what was typed laid over it; a chosen row or item adds its
+key as `value`. The host runs its own events (`prompt.send`, `prompt.stage`, `state.set`,
+`state.inc`, `state.append`, `feed.refresh`, `surface.open`, `surface.close`, `notify`; see
+[Mods](mods.md#events)); any other name goes to the extension that owns the surface as a `ui/a2ui`
+`action`. `{"functionCall": {"@call": "openUrl", "args": {"url": "…"}}}` opens a link.
 
 ## Layout
 
-### `row` · `column`
+### `Row`, `Column`
 
-Children left to right, or top to bottom.
+Children left to right, or top to bottom. Props: `children`, `gap` (cells between), `wrap` (a
+`Row` wraps when narrow: what keeps 40 columns readable), `maxRows`. Text form: each child's, one
+per line.
 
-| Prop | Type | Meaning |
-|---|---|---|
-| `children` | nodes | The contents: an array, or `{"$data": …, "each": <node>}`. |
-| `gap` | integer | Cells between children. |
-| `wrap` | bool | A `row` wraps onto the next line when narrow: what keeps 40 columns readable. |
-| `maxRows` | integer | The most lines it takes. |
+### `Card`
 
-Text form: each child's, one per line. Keys: none of its own.
+A titled border. Props: `title`, `child` or `children`. Text form: the title, then the children's.
 
-### `box`
+### `Tabs`
 
-A titled border around children. Props: `title`, `children`. Text form: the title, then the children's.
+Props: `tabs` (`[{title, child | children, key}]`; `key` defaults to the child's id), `selected`.
+The selected tab is each client's own, never sent. Keys: ← → switch tabs.
 
-### `tabs`
+### `Collapsible`
 
-Several views in one place. The selected tab is each client's own, never sent.
+Props: `title`, `open`, `child` or `children`. Keys: Enter or Space toggles, locally.
 
-| Prop | Type | Meaning |
-|---|---|---|
-| `tabs` | `[{key, label, children}]` | `key` unique among the tabs (two alike are refused). An array or an `each`. |
-| `selected` | string | The tab shown first, by key. |
+### `Divider`
 
-Text form: every tab's label, then its children. Keys: ← → switch tabs.
+Prop: `label`. Text form: `---`, or `--- <label> ---`.
 
-### `collapsible`
+### `Show`
 
-A titled group that opens and closes, locally. Props: `title` (required), `open` (starts open), `children`. Text form: the title and the children. Keys: Enter or Space toggles.
-
-### `divider`
-
-One line. Prop: `label`. Text form: `---`, or `--- <label> ---`.
+Props: `when` (a condition) and `child` (an id). Draws its child only while `when` holds; a hidden
+child takes no space, no keys, is left out of the text form, and its inputs keep their values.
 
 ## Text
 
-### `text`
-
-| Prop | Type | Meaning |
+| Component | Props | Text form |
 |---|---|---|
-| `value` | string | The text. |
-| `style` | `plain` · `muted` · `emphasis` · `code` · `error` · `success` · `warning` | How it is meant, never a colour. |
-| `spans` | `[{text, style}]` | Inline runs, replacing `value`. `style`: `bold`, `dim`, `code`, `kbd`, `file` (a file reference, opened only through the host), `elapsed`. |
-
-Text form: the value, or the spans joined.
-
-### `heading`
-
-Props: `text`, `level` (1, 2 or 3; another is refused). Text form: the text.
-
-### `link`
-
-Props: `label`, `href`. Text form: `label (href)`. Keys: Enter sends `open`, which the host handles: it opens only an `http(s)://` URL or a path inside the workspace that the bound tree shows, and says what it opened ([Links](placements.md#limits-of-components-and-data)). It never reaches the owner.
-
-### `badge`
-
-Props: `text`, `tone` (`neutral`, `info`, `success`, `warning`, `error`). Text form: `[text]`.
-
-### `callout`
-
-Props: `tone` (required: `info`, `warning`, `error` or `success`; `neutral` is refused, use a `text`), `title`, `text`. Text form: `<tone>: <title>` then the text, or `<tone>: <text>`.
-
-### `kv`
-
-Key-value pairs that reflow at 40 columns. Props: `items` (`[{label, value}]`, both strings), `empty`, `loading`. Text form: `label: value` per line.
-
-### `code`
-
-Props: `code`, `language`, `lineNumbers`, `start` (the first line's number), `highlight` (line numbers). Text form: the code.
-
-### `markdown`
-
-Props: `value`, `complete` (false while it streams; absent is complete). Text form: the source.
+| `Text` | `text`, `style` (`plain`, `muted`, `emphasis`, `code`, `error`, `success`, `warning`), `spans` (`[{text, style}]`), `variant` (`h1`–`h3` draw a heading, `caption` is muted) | the text |
+| `Heading` | `text`, `level` (1–3) | the text |
+| `Link` | `label`, `href` (or A2UI's `text` and `url`) | `label (href)`; Enter opens it through the host |
+| `Badge` | `text`, `tone` (`neutral`, `info`, `success`, `warning`, `error`) | `[text]` |
+| `Callout` | `tone` (never `neutral`), `title`, `text` | `<tone>: <text>` |
+| `KeyValue` | `items` (`[{label, value}]`, strings), `empty`, `loading` | `label: value` per line |
+| `Code` | `code`, `language`, `lineNumbers`, `start`, `highlight` | the code |
+| `Markdown` | `text`, `complete` | the source |
 
 ## Data
 
-### `table`
-
-| Prop | Type | Meaning |
+| Component | Props | Keys |
 |---|---|---|
-| `columns` | `["Title"]` or `[{title, align, priority}]` | `align`: `left`, `right`, `center`. Lower `priority` columns drop first when narrow; the first column never drops. |
-| `rows` | `[[cell]]` | A cell is a string or `{text, style}`. An array, or `{"$data": "/runs", "each": [ … ]}`. |
-| `rowAction` | string | What choosing a row sends. |
-| `empty` · `loading` | | As above. |
-
-A row is either `[cell…]` or `{key, cells}`. The `value` sent with `rowAction` is the row's `key` when it has one, so the owner knows which item was chosen even after the rows move; a row without a `key` sends its index.
-
-Text form: the titles joined by ` | `, then one line per row. Keys: ↑ ↓ move the cursor, Enter sends `rowAction`.
-
-### `list`
-
-| Prop | Type | Meaning |
-|---|---|---|
-| `items` | `[{value, label, detail, disabled}]` | `detail` is a dimmer second part; a `disabled` item cannot be chosen. |
-| `style` | `bullet` · `number` · `select` | |
-| `action` | string | What choosing sends; the value is the item's `value`. |
-| `selected` | string | The value the cursor starts on. |
-| `empty` · `loading` | | As above. |
-
-Text form: `- label (detail)` or `1. label` per line. Keys: ↑ ↓ (skipping disabled items), Enter sends `action`.
-
-### `tree`
-
-Props: `nodes` (`[{label, id, expanded, children}]`), `action` (the value is the node's `id`, else its label), `empty`, `loading`. Text form: the root labels. Keys: ↑ ↓ move, → opens, ← closes, Enter sends `action`.
-
-### `stream`
-
-Log lines. Props: `id` (the channel), `lines` (`[{text, level, ts}]`: `level` `debug`/`info`/`warn`/`error`, `ts` unix ms), `empty`, `loading`. Text form: `[level] text` per line. Clients show `ts` as local time, `HH:MM:SS`.
-
-### `chart`
-
-Props: `kind` (`bars`, `columns`, `stacked`, `line`, `area`, `scatter`, `sparkline`, `donut`, `gauge`), `title`, `unit`, `series` (`[{label, values}]`), `labels`, `empty`, `loading`. Text form: its values. See [Surface kinds](placements.md#surface-kinds).
-
-### `stat`
-
-The number a panel opens on. Props: `label`, `value` (a string: format a number), `change` (`+12%`, drawn with ▲ or ▼ so its direction survives no colour), `tone`, `empty`, `loading`. Text form: `label: value (change)`.
-
-### `task`
-
-A checklist or a vertical pipeline. Props: `items` (`[{id, label, status}]`, `status` `pending`/`running`/`done`/`failed`/`cancelled`), `style` (`list` or `pipeline`), `empty`, `loading`. Text form: `[Status] label` per line.
+| `Table` | `columns` (`["Title"]` or `[{title, align, priority}]`), `rows` (`[[cell]]` or `[{key, cells}]`, a cell a string or `{text, style}`), `rowAction`, `empty`, `loading` | ↑ ↓, Enter sends `rowAction` with the row's `key` (else its index) |
+| `List` | `children` (components, drawn as a column), or `items` (`[{value, label, detail, disabled}]`) with `style` (`bullet`, `number`, `select`), `action`, `selected`; `empty`, `loading` | ↑ ↓, Enter sends `action` with the item's `value` |
+| `Tree` | `nodes` (`[{label, id, expanded, children}]`), `action`, `empty`, `loading` | ↑ ↓ move, → opens, ← closes, Enter sends `action` |
+| `Stream` | `channel` (which stream; A2UI keeps `id` for the component), `lines` (`[{text, level, ts}]`), `empty`, `loading` | none |
+| `Chart` | `kind` (`bars`, `columns`, `stacked`, `line`, `area`, `scatter`, `sparkline`, `donut`, `gauge`), `title`, `unit`, `series`, `labels` | none |
+| `Stat` | `label`, `value` (text: format a number), `change` (`+12%`, drawn with ▲ or ▼), `tone` | none |
+| `Task` | `items` (`[{id, label, status}]`), `style` (`list`, `pipeline`) | none |
 
 ## Inputs
 
-An input takes keys only while focused, and gives them back on Esc.
+An input takes keys only while focused and gives them back on Esc. It writes what is typed or
+chosen into the surface's data model, in the client, at its `value`'s `@path`; nothing leaves the
+client until a button is pressed, and that button's action reads it.
 
-### `button`
+| Component | Props | Text form | Keys |
+|---|---|---|---|
+| `Button` | `child` (an id, its text the label) or `label`, `action`, `variant` (`default`, `primary`, `borderless`, `danger`), `disabled` | `[label]` | Enter or Space presses |
+| `TextField` | `label`, `value` (`{"@path": …}`), `placeholder`, `variant` (`shortText`, `longText`, `number`, `obscured`), `rows`, `validationRegexp`, `error`; a secret with `metadata.extensions.dev_getorrery.secret: true` | `label: value` (`•••` when obscured or secret) | Enter or a character types; Esc leaves typing; in a `longText`, Enter is a new line |
+| `CheckBox` | `label`, `value`, `style` (`check`, `toggle`) | `[x] label` | Enter or Space toggles |
+| `ChoicePicker` | `label`, `options` (`[{label, value}]`), `value` (a list), `variant` (`mutuallyExclusive`, `multipleSelection`), `style` (`select`, `radio`) | `label: chosen` | ← → cycle one; in a multiple one ← → move and Space toggles |
+| `Question` | `prompt`, `choices`, `multi`, `free`, `default`, `deadline_ms` | `prompt [a, b]` | ↑ ↓, Enter answers (`answer`) |
+| `Progress` | `label`, `done`, `total` (none is a spinner) | `label done/total` | none |
 
-Props: `label`, `action` (required), `tone` (`default`, `primary`, `danger`), `disabled`. Text form: `[label]`. Keys: Enter or Space sends `action`, with a `null` value.
+## Media, agent and dev
 
-### `form`
-
-| Prop | Type | Meaning |
+| Component | Props | Text form |
 |---|---|---|
-| `fields` | array | Each `{name, label, kind, required, default}` plus the options below. `kind` is `{"t": "text"}`, `secret`, `number`, `bool` or `{"t": "choice", "choices": [{value, label}]}`. `required` must be written. |
-| `submit` | string | The submit row's label. |
-| `action` | string | What submitting sends; `submit` when absent. |
+| `Image` | `mime`, `data` (base64), `alt` (required), `title`, `w`, `h` | the `alt` |
+| `Raster` | `w`, `h`, `cells` (`0xRRGGBB`, row by row), `labels`, `legend`, `alt` (required) | the `alt` |
+| `Files` | `files` (`[{path, status, add, del}]`), `action` (its value the path), `empty`, `loading` | `M path +3 -1` per line |
+| `Diff` | `path`, `hunks` | `path (N hunks)` |
+| `Command` | `line`, `output`, `exit`, `status` | `$ line`, the output, `exit N` |
 
-Field options: `placeholder`, `pattern` (a `regex-lite` regex matched against the whole value: no look-around, backreferences or Unicode classes), `error` (shown under the field), `min` / `max` / `step` (number), `multi` (choice), `style` (`select` or `radio` for a choice, `check` or `toggle` for a bool).
+## A component of your own
 
-The value sent is `{name: value}` for every field; numbers go as numbers, a multi choice as an array. A `required` field left empty stops the submit and moves to it.
-
-Text form: `N fields, submit <label>`. Keys: ↑ ↓ between fields and the submit row; Enter or a character starts typing in a text field; ← → step a number or cycle a choice; Space or Enter toggles a bool; Enter on the submit row submits.
-
-### `textarea`
-
-Props: `name` (the key its value goes under), `label`, `placeholder`, `value`, `rows`, `action` (required). The value sent is `{<name>: text}`. Text form: `label: value`. Keys: Enter or a character starts typing; while typing, Enter is a new line and the client's submit chord sends.
-
-### `question`
-
-Confirm, or pick one. Props: `prompt`, `choices` (`[{value, label}]`), `multi`, `free` (an answer outside the choices), `default`, `deadline_ms`. Sends `answer` with the chosen value (an array when `multi`, the typed text with no choices). Text form: `prompt [a, b]`. Keys: ↑ ↓, Space picks in a `multi`, Enter answers.
-
-### `progress`
-
-Props: `label`, `done`, `total` (no `total` is a spinner). Text form: `label done/total`, or the label.
-
-## Media
-
-### `image`
-
-Props: `mime`, `data` (base64), `alt` (required), `title`, `w`, `h`. Text form: the `alt`. Size caps as [Surface kinds](placements.md#surface-kinds).
-
-### `raster`
-
-A grid of colours. Props: `w`, `h` (cells), `cells` (`w*h` colours `0xRRGGBB`, row by row), `labels` (`{rows, cols}`), `legend` (`[{colour, label}]`), `alt` (required). Text form: the `alt`.
-
-## Agent and dev
-
-### `files`
-
-Changed files. Props: `files` (`[{path, status, add, del}]`, `status` `added`/`modified`/`deleted`/`renamed`), `action` (the value is the path), `empty`, `loading`. Text form: `M path +3 -1` per line. Keys: ↑ ↓, Enter sends `action`.
-
-### `diff`
-
-Props: `path`, `hunks` (`[{old_start, old_lines, new_start, new_lines, lines: [{kind, text}]}]`, `kind` `context`/`add`/`remove`). Text form: `path (N hunks)`.
-
-### `command`
-
-Props: `line`, `output`, `exit`, `status`. Text form: `$ line`, the output, `exit N`.
-
-### `custom`
-
-A type the catalog lacks, drawn only by a client that knows it. Props: `kind` (`<ext>.<name>`), `props` (anything), `fallback` (a catalog node). Text form: the fallback's, else its props as text.
+A name outside this catalog is drawn by a client that knows it ([Your own client](your-own-client.md)),
+else by its fallback: `"metadata": {"extensions": {"dev_getorrery": {"fallback": "<id>"}}}`, the
+id of a component from this catalog. One without a fallback is refused.
 
 ## Limits
 
-- **Every refusal names the JSON path and the component**, such as `` `heading` at `/children/0`: heading level 4 is not 1, 2 or 3 ``. Refused: an unknown `type`, a heading level outside 1–3, a neutral callout, two tabs with one key, a custom `kind` without a namespace, an image or raster over its caps or without `alt`, a wrong prop type.
-- **Text props take text.** A number bound into `value`, `label` or a `kv` value is refused: use `format` or `${…}`.
-- **`stack`** (the old name) still parses, but is not one of the 32: send `row` or `column`.
-- **A table row without a `key` sends its index:** chosen after the data reorders, it names the row now at that index. Give rows a `key`.
-- **Typing in the TUI is not wired yet.** The keys are defined, but ratatui does not yet pass characters or a submit chord to a focused `textarea`, form text field or free `question`. Buttons, lists, tables, trees, files, tabs and choices work.
-- **A form's `pattern` is checked by every first-party client before it sends**, with the one Rust check (decision 0095). The owner still checks what it receives: a third-party client may not check.
-- A `select` choice cycles in place with ← →: there is no open drop-down. `align: center` draws left in the TUI. A `question`'s `deadline_ms` is not counted down by the client.
-- A `column`'s `wrap` does nothing (a column already stacks).
-- Scroll, focus, the selected tab, open or closed, the cursor and text not yet submitted stay in each client and are never sent or shared between attached clients.
-- **v1 only.** Grid, menu, combobox, pagination, timeline, slider, date pickers and the rest wait for v2, each by its own decision. Until then, compute into a `table` or `list`, or use `custom` with a fallback.
-- A client says which catalog it draws. A node it lacks falls back to the sender's fallback, then the text form.
+- **Every refusal names the JSON path,** such as `/components/3/component: "Modal" is not in our
+  catalog …`. Refused: a missing `root`, two components with one id, a child id that is not there,
+  a child that names one of its parents, a malformed `@path` or `@call`, a function that is not
+  ours, an unterminated `${`, an unknown component without a fallback, a heading level outside
+  1–3, a neutral callout, two tabs with one key, an image or raster over its caps or without `alt`.
+- **Text props take text.** A number into `Stat.value` or a `KeyValue` value is refused at its
+  bound path: use `formatNumber` or `formatString`.
+- **A plain string never runs.** `"${/x}"` is literal text; only `formatString` places values.
+- **A2UI v1.0 only.** Another `version` is refused. A2UI's library is pre-1.0 (0.15): a new
+  minor of `@getorrery/ext` may move with it. The basic catalog's id is not taken yet:
+  an agent that knows only it draws nothing here.
+- **Kept out on purpose:** `Modal`, `Video`, `AudioPlayer`, input capture, file pickers. `Icon`,
+  `Slider` and `DateTimeInput` wait for their own decision.
+- **A table row without a `key` sends its index:** chosen after the data reorders, it names the
+  row now at that index. Give rows a `key`.
+- A single `ChoicePicker` cycles in place with ← →: there is no open drop-down. `align: center`
+  draws left in the TUI. A `Question`'s `deadline_ms` is not counted down by the client.
+- **`obscured` is not a secret.** It hides what is typed on screen only: a press sends it in its context, as any
+  value, and the host may run its own events with it. For a key or a token, mark the field secret (see
+  [Asking for a secret](components.md#asking-for-a-secret)).
+- **The host's setup flows** (a provider's key in `/providers`) still ask through their own form, not a surface.
+- A `TextField`'s `validationRegexp` is shown under it as it is typed; it does not stop a press.
+  The owner checks what it receives.
+- Scroll, focus, the selected tab, open or closed, the cursor and what is typed stay in each client
+  and are never shared between attached clients.

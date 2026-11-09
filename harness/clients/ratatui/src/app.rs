@@ -156,6 +156,9 @@ pub struct App {
     data_root: serde_json::Value,
     /// Each component node's last data that bound, with when (`now_ms`).
     data_good: std::collections::BTreeMap<String, (serde_json::Value, u64)>,
+    /// The last `prompt.stage` put in the composer, by its `seq`: each is put
+    /// there once (decision 0124 §7).
+    staged_seq: u64,
     /// Whether this client may take the whole screen when the host declares
     /// it. Not when it is watching a session or has no terminal: those write
     /// the transcript out, whatever layout a person at a keyboard would get.
@@ -223,6 +226,8 @@ pub struct App {
     pane_scroll: [usize; 2],
     /// Fullscreen: placed surfaces dismissed for this session (x on one).
     dismissed: HashSet<orrery_proto::NodeId>,
+    /// Fullscreen: panes hidden for this session, left then right (`ctrl+p`); their mods keep running.
+    panes_hidden: [bool; 2],
     /// Fullscreen: what F6 cycles through, as last drawn: id and region
     /// (0 left pane, 1 right pane, 2 band).
     placed_order: Vec<(orrery_proto::NodeId, u8)>,
@@ -351,6 +356,7 @@ impl App {
             catalog_views: orrery_cells::catalog::Views::new(),
             data_root: serde_json::Value::Object(serde_json::Map::new()),
             data_good: std::collections::BTreeMap::new(),
+            staged_seq: 0,
             may_fill: true,
             caret: None,
             open_thoughts: HashSet::new(),
@@ -376,6 +382,7 @@ impl App {
             pane_focus: None,
             pane_scroll: [0; 2],
             dismissed: HashSet::new(),
+            panes_hidden: [false; 2],
             placed_order: Vec::new(),
             overlay: None,
             slash_at: 0,
@@ -1029,9 +1036,27 @@ impl App {
         if rebind {
             self.rebind_data();
         }
+        self.take_staged();
         self.sync_asking();
         self.dirty = true;
         out
+    }
+
+    /// Text an extension staged (`prompt.stage`) goes in the composer once,
+    /// replacing what is there; the person sends it.
+    fn take_staged(&mut self) {
+        let staged = self.store.ui().and_then(|doc| {
+            doc.nodes.values().find_map(|n| match &n.kind {
+                orrery_proto::NodeKind::Input {
+                    staged: Some(s), ..
+                } => Some(s.clone()),
+                _ => None,
+            })
+        });
+        if let Some(s) = staged.filter(|s| s.seq > self.staged_seq) {
+            self.staged_seq = s.seq;
+            self.composer.set_text(s.text);
+        }
     }
 
     /// Everything queued behind a turn that was stopped goes back into the

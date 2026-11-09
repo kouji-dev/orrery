@@ -1,9 +1,9 @@
-//! The catalog `orrery/1` drawn (plan 42 W3.1, rows 1–30), and the local view
-//! state a client keeps for it (W3.2, decision 0092 §6).
+//! Our catalog drawn (plan 42 W3.1, plan 50 step 4), and the local view state
+//! a client keeps for it (W3.2, decision 0092 §6).
 //!
-//! A [`NodeKind::Component`](orrery_proto::NodeKind::Component) names a
-//! structure (`/ui/components/<name>`) and its data; [`bound`] binds them with
-//! `orrery-bind` and [`draw`] draws the bound [`Node`]. Boards: `design/`
+//! A [`NodeKind::Component`](orrery_proto::NodeKind::Component) names an A2UI
+//! surface's structure (`/ui/components/<name>`) and its data model; [`bound`]
+//! binds them with `orrery-bind` and [`draw`] draws the bound [`Node`]. Boards: `design/`
 //! `H1-Content-14…30`, `-33-box`, `-34-divider`, `-35-tabs`, `-36-ci-watch`,
 //! `H2-Input-38-keys`, `H2-Feedback-39-states`.
 //!
@@ -18,25 +18,27 @@
 //!   rows, not children.
 //! - A focused `link` sends `ui.intent {action: "open", value: href}`; the
 //!   host opens it (and shows the real target). Opening is the host's, not here.
-//! - Typing (a `textarea`, a form's text or number field, a free `question`)
-//!   is an inner mode: Esc leaves it first, then is the host's (it dismisses the
+//! - Typing (a `textfield`, a free `question`) is an inner mode: Esc leaves it first, then is the host's (it dismisses the
 //!   focused surface, decision 0088). The host must send [`Key::Char`] while
 //!   [`typing`] is true and map its submit chord to [`Key::Submit`]. The caret
 //!   is always at the end: no cursor movement inside the text.
-//! - A form's `pattern` is checked on submit against the whole value (as
-//!   HTML's): a mismatch moves to the field, shows its `error` (else "must
-//!   match `<pattern>`") under it, and sends nothing. An empty optional field
-//!   is not checked. The check is `orrery_bind::match_pattern` (Rust `regex`
-//!   syntax), the one Ink and the web shell call too; a pattern that does not
-//!   compile shows its fix under the field and sends nothing. `required` is
-//!   checked: submitting with one empty moves to it and sends nothing.
+//! - An input (`textfield`, `checkbox`, `choicepicker`) writes what is typed
+//!   or chosen into [`View::values`] under `$<path>` (decision 0122 §4): it is
+//!   laid over the data model before binding ([`overlay`]), so `Show` and the
+//!   input itself follow it, and a press reads it ([`press`]). Nothing leaves
+//!   the client until a button is pressed. An input whose value is a literal
+//!   keeps it under `$#<handle>`.
+//! - A `textfield`'s `pattern` is checked as it is typed against the whole
+//!   value (as HTML's): a mismatch shows its `error` (else "must match
+//!   `<pattern>`") under it. The check is `orrery_bind::match_pattern`, the one
+//!   Ink and the web shell call too. It does not stop a press.
 //! - A table row's `key` is what `rowAction` sends; a row without one sends
 //!   its index.
-//! - A form's `select` cycles with ←/→ in place; there is no open choice list.
+//! - A single `choicepicker` cycles with ←/→ in place; there is no open
+//!   choice list. A multiple one moves with ←/→ and toggles with Space.
 //! - `align: center` draws left; `priority` drops the lowest first, then the
 //!   rightmost; the first column never drops.
-//! - A `question` without an `action` of its own sends `answer`; a form without
-//!   one sends `submit`. A `deadline_ms` is not counted down here.
+//! - A `question` sends `answer`. A `deadline_ms` is not counted down here.
 //! - A `stream`'s timestamp is `HH:MM:SS` in the local zone; lines are cut,
 //!   never wrapped.
 //! - A `stat` change leads with `▲`/`▼` from its sign (`+`, `-` or `−`); a
@@ -50,7 +52,7 @@
 //!   [`Data`] (`null` until it arrives). A refused update keeps the last good
 //!   data drawn, with the refusal and its age; no good data yet draws the
 //!   structure's refusal. The owner is not told by the client: the host already
-//!   answered its `ui/data` with the same error, and the line says so.
+//!   answered its `ui/a2ui` with the same error, and the line says so.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -58,10 +60,10 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, RwLock};
 
 use orrery_proto::catalog::{
-    Align, ButtonTone, Column, Component, FieldStyle, FileStatus, FormField, ListStyle, LogLevel,
-    Node, SpanStyle, TableCell, TableRow, TaskStyle, Tone,
+    Align, ButtonTone, Column, Component, FieldStyle, FileStatus, ListStyle, LogLevel, Node,
+    SpanStyle, TableCell, TableRow, TaskStyle, TextFieldVariant, Tone,
 };
-use orrery_proto::{FieldKind, NodeId, Status, Surface, SurfaceKind, TreeNode, UiDoc};
+use orrery_proto::{NodeId, NodeKind, Status, Surface, SurfaceKind, TreeNode, UiDoc};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -87,15 +89,15 @@ pub struct View {
     /// cursor, by index.
     #[serde(default)]
     pub cursor: BTreeMap<String, usize>,
-    /// What a person typed or chose and has not sent: a `textarea`'s text, a
-    /// form field's value (`<form>/<name>`), a multi `question`'s picks.
+    /// What a person typed or chose: an input's value under `$<path>` (laid
+    /// over the data model) or `$#<handle>`, a `question`'s answer or picks.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
     /// The input being typed into (its value key): the inner mode Esc leaves.
     #[serde(default)]
     pub typing: Option<String>,
-    /// What the last submit found wrong with a form field (`<form>/<name>`),
-    /// shown under it until it is edited.
+    /// What was found wrong with an input, by its value key, shown under it
+    /// until it is edited.
     #[serde(default)]
     pub errors: BTreeMap<String, String>,
 }
@@ -195,9 +197,167 @@ pub fn bound(doc: &UiDoc, component: &str, values: &Value) -> Bound {
     }
 }
 
+/// `values` with the inputs' typed values (`$<path>` in `view.values`) laid
+/// over it: what binding and a press read (decision 0122 §4).
+#[must_use]
+pub fn overlay(values: &Value, view: &View) -> Value {
+    let mut out = if values.is_object() {
+        values.clone()
+    } else {
+        Value::Object(serde_json::Map::new())
+    };
+    for (k, v) in &view.values {
+        if let Some(path) = k.strip_prefix('$').filter(|p| p.starts_with('/')) {
+            set_path(&mut out, path, v.clone());
+        }
+    }
+    out
+}
+
+/// `v` at JSON Pointer `path`, making the objects on the way.
+fn set_path(doc: &mut Value, path: &str, v: Value) {
+    let mut at = doc;
+    let tokens: Vec<String> = path[1..]
+        .split('/')
+        .map(|t| t.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    let Some((last, parents)) = tokens.split_last() else {
+        return;
+    };
+    for t in parents {
+        if !at.is_object() && !at.is_array() {
+            *at = Value::Object(serde_json::Map::new());
+        }
+        at = match at {
+            Value::Array(a) => match t.parse::<usize>().ok().and_then(|i| a.get_mut(i)) {
+                Some(x) => x,
+                None => return,
+            },
+            Value::Object(m) => m.entry(t.clone()).or_insert(Value::Null),
+            _ => return,
+        };
+    }
+    match at {
+        Value::Object(m) => {
+            m.insert(last.clone(), v);
+        }
+        Value::Array(a) => {
+            if let Some(slot) = last.parse::<usize>().ok().and_then(|i| a.get_mut(i)) {
+                *slot = v;
+            }
+        }
+        other => {
+            let mut m = serde_json::Map::new();
+            m.insert(last.clone(), v);
+            *other = Value::Object(m);
+        }
+    }
+}
+
+/// A press resolved against the surface (decision 0122 §1): its event's name
+/// and `{sourceComponentId, context}`, read from `values` (laid over with the
+/// typed values) as they are now. An action that is no component's
+/// (`open`, `answer`) is given back as it is.
+#[must_use]
+pub fn press(
+    doc: &UiDoc,
+    component: &str,
+    values: &Value,
+    action: String,
+    value: Value,
+) -> (String, Value) {
+    let Some(structure) = doc.components.get(component) else {
+        return (action, value);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    match orrery_bind::action(structure, values, &action, &value, &orrery_bind::BindCtx::new(now)) {
+        Ok(p) => (
+            p.name,
+            serde_json::json!({ "sourceComponentId": p.source_component_id, "context": p.context }),
+        ),
+        Err(_) => (action, value),
+    }
+}
+
+/// The surfaces attached at `place` (`after.tool`, `after.message`, decision
+/// 0124 §3), each bound with `site` at `/site` and drawn under a `⎿` label
+/// naming its mod, in install order. An `after.tool` one is drawn only under
+/// the tools its `match` names (a name, the name's last part, or a `*` glob).
+/// Each row is shortened rather than wrapped, so nothing above it moves.
+#[must_use]
+pub fn attached_lines(doc: &UiDoc, place: orrery_proto::Placement, site: &Value, w: usize, m: bool) -> Vec<Line> {
+    let tool = site.get("tool").and_then(Value::as_str).unwrap_or_default();
+    let mut out = Vec::new();
+    for (id, placed) in &doc.placed {
+        if placed.placement != place {
+            continue;
+        }
+        if place == orrery_proto::Placement::AfterTool
+            && let Some(pat) = &placed.matches
+            && !tool_matches(pat, tool)
+        {
+            continue;
+        }
+        let Some(NodeKind::Component { component, data }) = doc.nodes.get(id).map(|n| &n.kind) else {
+            continue;
+        };
+        let (mut values, _) = scoped_data(id.as_str(), data);
+        if !values.is_object() {
+            values = Value::Object(serde_json::Map::new());
+        }
+        values["site"] = site.clone();
+        let Bound::Node(n) = bound(doc, component, &values) else {
+            continue;
+        };
+        let label = placed.title.clone().unwrap_or_else(|| owner(component).to_owned());
+        let body = draw(&n, &View::default(), false, w.saturating_sub(4).max(1), m);
+        for (i, row) in body.into_iter().enumerate() {
+            let mut line = vec![t(if i == 0 { "  ⎿ " } else { "    " }, "dd")];
+            line.extend(row);
+            if i == 0 {
+                line.push(t(format!("  {label}"), "dd"));
+            }
+            out.push(hfit(line, w));
+        }
+    }
+    out
+}
+
+/// Whether an `after.tool` `match` names `tool`: the name, its last part
+/// (`bash` for `builtin.bash`), or a `*` glob of either.
+fn tool_matches(pat: &str, tool: &str) -> bool {
+    let last = tool.rsplit('.').next().unwrap_or(tool);
+    let glob = |name: &str| {
+        let parts: Vec<&str> = pat.split('*').collect();
+        if parts.len() == 1 {
+            return pat == name;
+        }
+        let mut rest = name;
+        for (i, part) in parts.iter().enumerate() {
+            if i == 0 {
+                match rest.strip_prefix(part) {
+                    Some(r) => rest = r,
+                    None => return false,
+                }
+            } else if i == parts.len() - 1 {
+                return rest.ends_with(part);
+            } else if let Some(at) = rest.find(part) {
+                rest = &rest[at + part.len()..];
+            } else {
+                return false;
+            }
+        }
+        true
+    };
+    glob(tool) || glob(last)
+}
+
 /// The component's owner, from its name: `ci-watch.panel` is `ci-watch`'s.
 fn owner(component: &str) -> &str {
-    component.split(['.', '#']).next().unwrap_or(component)
+    let c = component.strip_prefix("ext:").unwrap_or(component);
+    c.split(['.', '#']).next().unwrap_or(c)
 }
 
 /// A component node of the UI document as rows (board H2-39 for its states).
@@ -211,6 +371,7 @@ pub fn component_lines(
     m: bool,
 ) -> Vec<Line> {
     let (values, good) = scoped_data(id.as_str(), data);
+    let values = overlay(&values, &scoped(id.as_str()).0);
     match bound(doc, component, &values) {
         Bound::Waiting => vec![vec![
             spin("lv"),
@@ -356,9 +517,10 @@ fn focusable(n: &Node) -> bool {
         }
         Component::Collapsible { .. }
         | Component::Link { .. }
-        | Component::Form { .. }
-        | Component::Textarea { .. }
+        | Component::TextField { .. }
+        | Component::CheckBox { .. }
         | Component::Question { .. } => true,
+        Component::ChoicePicker { options, .. } => !options.is_empty(),
         Component::Tabs { tabs, .. } => tabs.len() > 1,
         Component::Table {
             rows, row_action, ..
@@ -469,12 +631,9 @@ pub fn key(root: &Node, view: &mut View, k: Key) -> Reply {
         view.focus = Some(ctl[j].0.clone());
         Reply::Moved
     };
+    let vk = value_key(n, &h);
     // Typing is an inner mode: it takes every key but Tab, Esc and Submit.
-    if let Some(tk) = view
-        .typing
-        .clone()
-        .filter(|tk| *tk == h || tk.starts_with(&format!("{h}/")))
-    {
+    if let Some(tk) = view.typing.clone().filter(|tk| *tk == h || *tk == vk) {
         let mut text = view
             .values
             .get(&tk)
@@ -487,8 +646,22 @@ pub fn key(root: &Node, view: &mut View, k: Key) -> Reply {
             Key::Backspace => {
                 text.pop();
             }
-            Key::Enter if matches!(n.component, Component::Textarea { .. }) => text.push('\n'),
+            Key::Enter
+                if matches!(
+                    n.component,
+                    Component::TextField {
+                        variant: Some(TextFieldVariant::LongText),
+                        ..
+                    }
+                ) =>
+            {
+                text.push('\n')
+            }
             Key::Enter | Key::Esc => {
+                view.typing = None;
+                return Reply::Moved;
+            }
+            Key::Submit if matches!(n.component, Component::TextField { .. }) => {
                 view.typing = None;
                 return Reply::Moved;
             }
@@ -505,17 +678,66 @@ pub fn key(root: &Node, view: &mut View, k: Key) -> Reply {
         (_, Key::Tab) => step(view, false),
         (_, Key::BackTab) => step(view, true),
         (_, Key::Esc | Key::Backspace) => Reply::Pass,
-        (
-            Component::Textarea { .. } | Component::Form { .. } | Component::Question { .. },
-            Key::Submit,
-        ) => submit(n, &h, view),
-        (Component::Textarea { .. }, Key::Enter | Key::Char(_)) => {
+        (Component::Question { .. }, Key::Submit) => submit(n, &h, view),
+        (Component::TextField { .. }, Key::Enter | Key::Char(_)) => {
             if let Key::Char(c) = k {
-                let mut text = start_text(n, &h, &h, view);
+                let mut text = start_text(n, &h, &vk, view);
                 text.push(c);
-                view.values.insert(h.clone(), Value::String(text));
+                view.values.insert(vk.clone(), Value::String(text));
             }
-            view.typing = Some(h);
+            view.typing = Some(vk);
+            Reply::Moved
+        }
+        (Component::CheckBox { value, .. }, Key::Enter | Key::Space | Key::Left | Key::Right) => {
+            let now = view.values.get(&vk).and_then(Value::as_bool).unwrap_or(*value);
+            view.values.insert(vk, Value::Bool(!now));
+            Reply::Moved
+        }
+        (
+            Component::ChoicePicker {
+                options,
+                value,
+                multi: true,
+                ..
+            },
+            Key::Left | Key::Right | Key::Space | Key::Enter,
+        ) => {
+            let oc = format!("{h}#");
+            let o = at(view, &oc, options.len());
+            match k {
+                Key::Left => {
+                    view.cursor.insert(oc, o.saturating_sub(1));
+                }
+                Key::Right => {
+                    view.cursor.insert(oc, (o + 1).min(options.len() - 1));
+                }
+                _ => {
+                    let mut picks = view
+                        .values
+                        .get(&vk)
+                        .cloned()
+                        .unwrap_or_else(|| Value::Array(value.iter().map(|v| Value::String(v.clone())).collect()));
+                    toggle(&mut picks, &options[o].value);
+                    view.values.insert(vk, picks);
+                }
+            }
+            Reply::Moved
+        }
+        (Component::ChoicePicker { options, value, .. }, Key::Left | Key::Right | Key::Enter) => {
+            let now_v = view
+                .values
+                .get(&vk)
+                .and_then(|v| v.as_array().and_then(|a| a.first()).and_then(Value::as_str).map(str::to_owned))
+                .or_else(|| value.first().cloned());
+            let now = now_v.and_then(|v| options.iter().position(|o| o.value == v));
+            let j = match (now, k) {
+                (None, _) => 0,
+                (Some(i), Key::Left) => i.saturating_sub(1),
+                (Some(i), Key::Enter) => (i + 1) % options.len(),
+                (Some(i), _) => (i + 1).min(options.len() - 1),
+            };
+            view.values
+                .insert(vk, Value::Array(vec![Value::String(options[j].value.clone())]));
             Reply::Moved
         }
         (Component::Link { href, .. }, Key::Enter) => Reply::Act {
@@ -619,15 +841,6 @@ pub fn key(root: &Node, view: &mut View, k: Key) -> Reply {
             view.typing = Some(h);
             Reply::Moved
         }
-        (Component::Form { fields, .. }, _) => match form_key(fields, &h, view, k) {
-            Some(r) => r,
-            None if k == Key::Enter => submit(n, &h, view),
-            None => match k {
-                Key::Up => step(view, true),
-                Key::Down => step(view, false),
-                _ => Reply::Pass,
-            },
-        },
         (Component::List { items, .. }, Key::Up | Key::Down) => {
             let at = cursor_at(n, &h, view);
             let next = if k == Key::Up {
@@ -719,203 +932,37 @@ fn picked(v: Option<&Value>, value: &str) -> bool {
         .is_some_and(|a| a.iter().any(|x| x.as_str() == Some(value)))
 }
 
-/// What a value key starts as before anything is typed: the node's own value.
-fn start_text(n: &Node, h: &str, tk: &str, view: &View) -> String {
+/// Where an input's typed value is kept: `$<path>` (laid over the data
+/// model), or `$#<handle>` for one whose value is a literal.
+fn value_key(n: &Node, h: &str) -> String {
     match &n.component {
-        Component::Textarea { value, .. } => value.clone().unwrap_or_default(),
-        Component::Form { fields, .. } => fields
-            .iter()
-            .find(|f| format!("{h}/{}", f.field.name) == tk)
-            .and_then(|f| field_value(f, tk, view).as_str().map(str::to_owned))
-            .unwrap_or_default(),
+        Component::TextField { path, .. }
+        | Component::CheckBox { path, .. }
+        | Component::ChoicePicker { path, .. }
+            if !path.is_empty() =>
+        {
+            format!("${path}")
+        }
+        _ => format!("$#{h}"),
+    }
+}
+
+/// What a value key starts as before anything is typed: the node's own value.
+fn start_text(n: &Node, _h: &str, tk: &str, view: &View) -> String {
+    match &n.component {
+        Component::TextField { value, .. } => view
+            .values
+            .get(tk)
+            .and_then(Value::as_str)
+            .map_or_else(|| value.clone(), str::to_owned),
         _ => String::new(),
     }
 }
 
-/// A form field's value now: what was typed or chosen, else its default.
-fn field_value(f: &FormField, fk: &str, view: &View) -> Value {
-    if let Some(v) = view.values.get(fk) {
-        return v.clone();
-    }
-    let d = f.field.default.clone();
-    match &f.field.kind {
-        FieldKind::Bool {} => Value::Bool(d.as_deref() == Some("true")),
-        FieldKind::Choice { .. } if f.multi => Value::Array(
-            d.iter()
-                .flat_map(|s| s.split(','))
-                .map(str::trim)
-                .filter(|x| !x.is_empty())
-                .map(|x| Value::String(x.into()))
-                .collect(),
-        ),
-        _ => Value::String(d.unwrap_or_default()),
-    }
-}
-
-fn num_text(v: f64) -> String {
-    if v.fract() == 0.0 && v.abs() < 1e15 {
-        format!("{}", v as i64)
-    } else {
-        v.to_string()
-    }
-}
-
-/// A key on a form's field (its cursor: the field, or `fields.len()` for the
-/// submit row). `None`: not the field's, the form's own meaning applies.
-fn form_key(fields: &[FormField], h: &str, view: &mut View, k: Key) -> Option<Reply> {
-    let c = view.cursor.get(h).copied().unwrap_or(0).min(fields.len());
-    match k {
-        Key::Up if c > 0 => {
-            view.cursor.insert(h.into(), c - 1);
-            return Some(Reply::Moved);
-        }
-        Key::Down if c < fields.len() => {
-            view.cursor.insert(h.into(), c + 1);
-            return Some(Reply::Moved);
-        }
-        _ => {}
-    }
-    let f = fields.get(c)?;
-    let fk = format!("{h}/{}", f.field.name);
-    let v = field_value(f, &fk, view);
-    let new = match (&f.field.kind, k) {
-        (
-            FieldKind::Text {} | FieldKind::Secret {} | FieldKind::Number {},
-            Key::Enter | Key::Char(_),
-        ) => {
-            view.typing = Some(fk.clone());
-            match k {
-                Key::Char(ch) => Value::String(format!("{}{ch}", v.as_str().unwrap_or(""))),
-                _ => v,
-            }
-        }
-        (FieldKind::Number {}, Key::Left | Key::Right) => {
-            let step = f.step.unwrap_or(1.0);
-            let x = v
-                .as_str()
-                .and_then(|s| s.trim().parse::<f64>().ok())
-                .or(f.min)
-                .unwrap_or(0.0);
-            let mut x = if k == Key::Left { x - step } else { x + step };
-            if let Some(lo) = f.min {
-                x = x.max(lo);
-            }
-            if let Some(hi) = f.max {
-                x = x.min(hi);
-            }
-            Value::String(num_text(x))
-        }
-        (FieldKind::Bool {}, Key::Enter | Key::Space | Key::Left | Key::Right) => {
-            Value::Bool(!v.as_bool().unwrap_or(false))
-        }
-        (FieldKind::Choice { choices }, Key::Left | Key::Right)
-            if !choices.is_empty() && f.multi =>
-        {
-            let oc = format!("{fk}#");
-            let o = at(view, &oc, choices.len());
-            view.cursor.insert(
-                oc,
-                if k == Key::Left {
-                    o.saturating_sub(1)
-                } else {
-                    (o + 1).min(choices.len() - 1)
-                },
-            );
-            return Some(Reply::Moved);
-        }
-        (FieldKind::Choice { choices }, Key::Space | Key::Enter)
-            if !choices.is_empty() && f.multi =>
-        {
-            let mut v = v;
-            toggle(
-                &mut v,
-                &choices[at(view, &format!("{fk}#"), choices.len())].value,
-            );
-            v
-        }
-        (FieldKind::Choice { choices }, Key::Left | Key::Right | Key::Enter)
-            if !choices.is_empty() =>
-        {
-            let now = choices
-                .iter()
-                .position(|ch| Some(ch.value.as_str()) == v.as_str());
-            let j = match (now, k) {
-                (None, _) => 0,
-                (Some(i), Key::Left) => i.saturating_sub(1),
-                (Some(i), Key::Enter) => (i + 1) % choices.len(),
-                (Some(i), _) => (i + 1).min(choices.len() - 1),
-            };
-            Value::String(choices[j].value.clone())
-        }
-        // Enter on a field never submits: only on the submit row.
-        _ if k == Key::Enter => return Some(Reply::Moved),
-        _ => return None,
-    };
-    view.errors.remove(&fk);
-    view.values.insert(fk, new);
-    Some(Reply::Moved)
-}
-
-/// Send what the focused input holds: a textarea's text, a form's values, an
-/// answer. A form with an empty required field moves to it and sends nothing.
+/// Send what the focused input holds: an answer.
 fn submit(n: &Node, h: &str, view: &mut View) -> Reply {
     view.typing = None;
     match &n.component {
-        Component::Textarea { name, action, .. } => {
-            let text = view
-                .values
-                .get(h)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| start_text(n, h, h, view));
-            let mut o = serde_json::Map::new();
-            o.insert(name.clone(), Value::String(text));
-            Reply::Act {
-                action: action.0.clone(),
-                value: Value::Object(o),
-            }
-        }
-        Component::Form { fields, action, .. } => {
-            let mut out = serde_json::Map::new();
-            for f in fields {
-                view.errors.remove(&format!("{h}/{}", f.field.name));
-            }
-            for (i, f) in fields.iter().enumerate() {
-                let fk = format!("{h}/{}", f.field.name);
-                let v = field_value(f, &fk, view);
-                let empty = v.as_str().is_some_and(|s| s.trim().is_empty())
-                    || v.as_array().is_some_and(Vec::is_empty);
-                if f.field.required && empty {
-                    view.cursor.insert(h.into(), i);
-                    return Reply::Moved;
-                }
-                if let (Some(p), Some(text)) = (&f.pattern, v.as_str())
-                    && !empty
-                    && let Some(why) = pattern_error(p, text, f.error.as_deref())
-                {
-                    view.errors.insert(fk, why);
-                    view.cursor.insert(h.into(), i);
-                    return Reply::Moved;
-                }
-                let v = match (&f.field.kind, v.as_str().map(|s| s.trim().parse::<f64>())) {
-                    (FieldKind::Number {}, Some(Ok(x))) if x.fract() == 0.0 && x.abs() < 1e15 => {
-                        Value::from(x as i64)
-                    }
-                    (FieldKind::Number {}, Some(Ok(x))) => {
-                        serde_json::Number::from_f64(x).map_or(v, Value::Number)
-                    }
-                    _ => v,
-                };
-                out.insert(f.field.name.clone(), v);
-            }
-            Reply::Act {
-                action: action
-                    .as_ref()
-                    .map_or("submit", |a| a.0.as_str())
-                    .to_owned(),
-                value: Value::Object(out),
-            }
-        }
         Component::Question { choices, multi, .. } => {
             let value = if choices.is_empty() {
                 view.values
@@ -1585,81 +1632,92 @@ fn node(n: &Node, path: &str, cx: &Cx, w: usize) -> Vec<Line> {
             }
             o
         }
-        Component::Form { fields, submit, .. } => form(fields, submit, &h, cx, w, m),
-        Component::Textarea {
+        Component::TextField {
             label,
-            placeholder,
             value,
+            placeholder,
+            variant,
             rows,
+            pattern,
+            error,
             ..
         } => {
-            let on = cx.on(&h);
-            let typing = on && cx.view.typing.as_deref() == Some(h.as_str());
+            let vk = value_key(n, &h);
             let text = cx
                 .view
                 .values
-                .get(&h)
+                .get(&vk)
                 .and_then(Value::as_str)
-                .map_or_else(|| value.clone().unwrap_or_default(), str::to_owned);
-            let iw = w.saturating_sub(4).max(1);
-            let mut body: Vec<Line> = if text.is_empty() && !typing {
-                vec![vec![t(tr(placeholder.as_deref().unwrap_or(""), iw), "d")]]
-            } else {
-                text.split('\n')
-                    .flat_map(|l| {
-                        if l.is_empty() {
-                            vec![vec![]]
-                        } else {
-                            para(vec![], l, iw, "i", None)
-                        }
-                    })
-                    .collect()
-            };
-            if typing && let Some(last) = body.last_mut() {
-                if len(last) < iw {
-                    last.push(t(" ", "cur"));
-                } else {
-                    body.push(vec![t(" ", "cur")]);
+                .map_or_else(|| value.clone(), str::to_owned);
+            let err = cx.view.errors.get(&vk).cloned().or_else(|| error.clone()).or_else(|| {
+                pattern
+                    .as_deref()
+                    .filter(|_| !text.is_empty())
+                    .and_then(|p| pattern_error(p, &text, None))
+            });
+            if *variant == Some(TextFieldVariant::LongText) {
+                let mut o = area(label.as_deref(), placeholder.as_deref(), &text, *rows, &h, &vk, cx, w);
+                if let Some(e) = err {
+                    o.extend(crate::el::err_lines(&e, w, m));
                 }
+                return o;
             }
-            let tall = rows.map_or(3, usize::from).max(1);
-            // Taller than its rows: the end stays in view, the rest is counted.
-            if body.len() > tall {
-                let cut = body.len() - tall + 1;
-                body.drain(..cut);
-                body.insert(0, vec![t(format!("↑ {cut} more"), "d")]);
+            let typing = cx.on(&h) && cx.view.typing.as_deref() == Some(vk.as_str());
+            let kind = if *variant == Some(TextFieldVariant::Obscured) { "secret" } else { "text" };
+            let mut shown = text;
+            if typing {
+                shown.push('▏');
             }
-            body.resize(tall, Vec::new());
-            let k = if on {
-                BoxKind::Heavy
-            } else if cx.depth > 0 {
-                BoxKind::Square
-            } else {
-                BoxKind::Round
+            one_field(label.clone().unwrap_or_default(), kind, shown, placeholder.clone().unwrap_or_default(), err, &h, cx, w, m)
+        }
+        Component::CheckBox {
+            label,
+            value,
+            style,
+            ..
+        } => {
+            let b = cx.view.values.get(&value_key(n, &h)).and_then(Value::as_bool).unwrap_or(*value);
+            let text = match (style, m) {
+                (Some(FieldStyle::Toggle), true) => if b { "[on]" } else { "[off]" }.to_owned(),
+                (Some(FieldStyle::Toggle), false) => if b { "◉ on" } else { "○ off" }.to_owned(),
+                _ => choice_text(&[(String::new(), b)], None, false, m).trim_end().to_owned(),
             };
-            let c = if on { if m { "i" } else { "ac" } } else { "dd" };
-            let mut o = boxed(
-                body,
-                w,
-                &BoxOpts {
-                    k,
-                    c: c.into(),
-                    t: label.as_ref().map(|l| vec![t(l, "b")]),
-                    ..Default::default()
-                },
-            );
-            if on {
-                o.push(crate::keys(
-                    if typing {
-                        "esc done|enter new line"
-                    } else {
-                        "enter type"
-                    },
-                    w,
-                    2,
-                ));
-            }
-            o
+            one_field(label.clone(), "text", text, String::new(), None, &h, cx, w, m)
+        }
+        Component::ChoicePicker {
+            label,
+            options,
+            value,
+            multi,
+            style,
+            ..
+        } => {
+            let vk = value_key(n, &h);
+            let picks: Vec<String> = cx
+                .view
+                .values
+                .get(&vk)
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                .unwrap_or_else(|| value.clone());
+            let opts: Vec<(String, bool)> =
+                options.iter().map(|o| (o.label.clone(), picks.contains(&o.value))).collect();
+            let (kind, text) = if *multi {
+                let cur = cx.on(&h).then(|| at(cx.view, &format!("{h}#"), options.len()));
+                ("text", choice_text(&opts, cur, false, m))
+            } else if *style == Some(FieldStyle::Radio) {
+                ("text", choice_text(&opts, None, true, m))
+            } else {
+                (
+                    "select",
+                    options
+                        .iter()
+                        .find(|o| picks.first() == Some(&o.value))
+                        .map(|o| o.label.clone())
+                        .unwrap_or_default(),
+                )
+            };
+            one_field(label.clone().unwrap_or_default(), kind, text, String::new(), None, &h, cx, w, m)
         }
         Component::Question {
             prompt,
@@ -2110,100 +2168,113 @@ fn choice_text(opts: &[(String, bool)], cur: Option<usize>, radio: bool, m: bool
         .join("  ")
 }
 
-/// A catalog form through the form element; the cursor's row is the field,
-/// or the submit row after the last.
-fn form(fields: &[FormField], submit: &str, h: &str, cx: &Cx, w: usize, m: bool) -> Vec<Line> {
-    let on = cx.on(h);
-    let c = cx
-        .view
-        .cursor
-        .get(h)
-        .copied()
-        .unwrap_or(0)
-        .min(fields.len());
-    let fv = fields
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            let fk = format!("{h}/{}", f.field.name);
-            let v = field_value(f, &fk, cx.view);
-            let s = v.as_str().unwrap_or("").to_owned();
-            let (kind, value) = match &f.field.kind {
-                FieldKind::Secret {} => ("secret", s),
-                FieldKind::Bool {} => {
-                    let b = v.as_bool().unwrap_or(false);
-                    let text = match (f.style, m) {
-                        (Some(FieldStyle::Toggle), true) => {
-                            if b { "[on]" } else { "[off]" }.to_owned()
-                        }
-                        (Some(FieldStyle::Toggle), false) => {
-                            if b { "◉ on" } else { "○ off" }.to_owned()
-                        }
-                        _ => choice_text(&[(String::new(), b)], None, false, m)
-                            .trim_end()
-                            .to_owned(),
-                    };
-                    ("text", text)
-                }
-                FieldKind::Choice { choices } if f.multi => {
-                    let opts: Vec<(String, bool)> = choices
-                        .iter()
-                        .map(|ch| (ch.label.clone(), picked(Some(&v), &ch.value)))
-                        .collect();
-                    let cur = (on && c == i).then(|| at(cx.view, &format!("{fk}#"), choices.len()));
-                    ("text", choice_text(&opts, cur, false, m))
-                }
-                FieldKind::Choice { choices } if f.style == Some(FieldStyle::Radio) => {
-                    let opts: Vec<(String, bool)> = choices
-                        .iter()
-                        .map(|ch| (ch.label.clone(), v.as_str() == Some(&ch.value)))
-                        .collect();
-                    ("text", choice_text(&opts, None, true, m))
-                }
-                FieldKind::Choice { choices } => (
-                    "select",
-                    choices
-                        .iter()
-                        .find(|ch| v.as_str() == Some(&ch.value))
-                        .map_or(s, |ch| ch.label.clone()),
-                ),
-                _ => ("text", s),
-            };
-            let range = match (f.min, f.max) {
-                (Some(a), Some(b)) => Some(format!("{}–{}", num_text(a), num_text(b))),
-                (Some(a), None) => Some(format!("≥ {}", num_text(a))),
-                (None, Some(b)) => Some(format!("≤ {}", num_text(b))),
-                _ => None,
-            };
-            content::FieldV {
-                label: f.field.label.clone(),
-                kind: kind.into(),
-                value,
-                options: vec![],
-                placeholder: f.placeholder.clone().or(range).unwrap_or_default(),
-                short: None,
-                // The client's own after a refused submit, else the sender's.
-                error: cx.view.errors.get(&fk).cloned().or_else(|| f.error.clone()),
-            }
-        })
-        .collect();
+/// One input through the form element, with no submit row: what the old
+/// form drew per field, so a standalone input looks the same.
+#[allow(clippy::too_many_arguments)]
+fn one_field(
+    label: String,
+    kind: &str,
+    value: String,
+    placeholder: String,
+    error: Option<String>,
+    h: &str,
+    cx: &Cx,
+    w: usize,
+    m: bool,
+) -> Vec<Line> {
     let p = content::FormView {
-        fields: fv,
-        focused: (on && c < fields.len()).then_some(c),
+        fields: vec![content::FieldV {
+            label,
+            kind: kind.into(),
+            value,
+            options: vec![],
+            placeholder,
+            short: None,
+            error,
+        }],
+        focused: cx.on(h).then_some(0),
         state: "editing".into(),
-        submit: submit.to_owned(),
+        submit: String::new(),
         busy: None,
         reason: None,
     };
-    let mut o: Vec<Line> = content::form_lines(&p, w, m, true)
+    content::form_lines(&p, w, m, false)
         .into_iter()
         .map(|l| hfit(l, w))
-        .collect();
-    if on
-        && c == fields.len()
-        && let Some(last) = o.pop()
-    {
-        o.push(sel(last));
+        .collect()
+}
+
+/// A `longText` field: a box of `rows` lines, the end kept in view.
+#[allow(clippy::too_many_arguments)]
+fn area(
+    label: Option<&str>,
+    placeholder: Option<&str>,
+    text: &str,
+    rows: Option<u16>,
+    h: &str,
+    vk: &str,
+    cx: &Cx,
+    w: usize,
+) -> Vec<Line> {
+    let on = cx.on(h);
+    let typing = on && cx.view.typing.as_deref() == Some(vk);
+    let iw = w.saturating_sub(4).max(1);
+    let mut body: Vec<Line> = if text.is_empty() && !typing {
+        vec![vec![t(tr(placeholder.unwrap_or(""), iw), "d")]]
+    } else {
+        text.split('\n')
+            .flat_map(|l| {
+                if l.is_empty() {
+                    vec![vec![]]
+                } else {
+                    para(vec![], l, iw, "i", None)
+                }
+            })
+            .collect()
+    };
+    if typing && let Some(last) = body.last_mut() {
+        if len(last) < iw {
+            last.push(t(" ", "cur"));
+        } else {
+            body.push(vec![t(" ", "cur")]);
+        }
+    }
+    let tall = rows.map_or(3, usize::from).max(1);
+    // Taller than its rows: the end stays in view, the rest is counted.
+    if body.len() > tall {
+        let cut = body.len() - tall + 1;
+        body.drain(..cut);
+        body.insert(0, vec![t(format!("↑ {cut} more"), "d")]);
+    }
+    body.resize(tall, Vec::new());
+    let k = if on {
+        BoxKind::Heavy
+    } else if cx.depth > 0 {
+        BoxKind::Square
+    } else {
+        BoxKind::Round
+    };
+    let c = if on { if cx.m { "i" } else { "ac" } } else { "dd" };
+    let mut o = boxed(
+        body,
+        w,
+        &BoxOpts {
+            k,
+            c: c.into(),
+            t: label.map(|l| vec![t(l, "b")]),
+            ..Default::default()
+        },
+    );
+    if on {
+        o.push(crate::keys(
+            if typing {
+                "esc done|enter new line"
+            } else {
+                "enter type"
+            },
+            w,
+            2,
+        ));
     }
     o
 }
@@ -2722,50 +2793,74 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_is_checked_before_submit_and_its_error_shows_under_the_field() {
-        let f = n(
-            json!({"type": "form", "key": "f", "submit": "Go", "action": "go", "fields": [
-            {"name": "ticket", "label": "Ticket", "kind": {"t": "text"}, "required": false, "pattern": "[A-Z]+-\\d+", "error": "like ENG-12"},
-            {"name": "tag", "label": "Tag", "kind": {"t": "text"}, "required": false, "pattern": "v\\d+"}]}),
-        );
+    fn a_pattern_is_checked_as_typed_and_its_error_shows_under_the_field() {
+        let f = n(json!({"type": "textfield", "key": "t", "path": "/form/ticket", "label": "Ticket",
+                         "pattern": "[A-Z]+-\\d+", "value": ""}));
         let mut v = View::default();
         enter(&f, &mut v);
         for c in "eng-1".chars() {
             key(&f, &mut v, Key::Char(c));
         }
-        assert_eq!(
-            key(&f, &mut v, Key::Submit),
-            Reply::Moved,
-            "a mismatch sends nothing"
-        );
-        assert_eq!(
-            v.errors.get("f/ticket").map(String::as_str),
-            Some("like ENG-12")
-        );
+        assert_eq!(v.values.get("$/form/ticket"), Some(&json!("eng-1")));
         let drawn = rows(&draw(&f, &v, true, 60, false));
-        assert!(drawn.iter().any(|r| r.contains("like ENG-12")), "{drawn:?}");
-        // Editing clears it; a whole match passes; the second field's own default text.
-        v.values.insert("f/ticket".into(), json!("ENG-1"));
-        v.errors.clear();
-        v.values.insert("f/tag".into(), json!("x1"));
-        assert_eq!(key(&f, &mut v, Key::Submit), Reply::Moved);
-        assert_eq!(v.cursor.get("f"), Some(&1));
-        assert_eq!(
-            v.errors.get("f/tag").map(String::as_str),
-            Some("must match `v\\d+`")
-        );
-        v.values.insert("f/tag".into(), json!("v2"));
-        assert_eq!(
-            key(&f, &mut v, Key::Submit),
-            Reply::Act {
-                action: "go".into(),
-                value: json!({"ticket": "ENG-1", "tag": "v2"})
-            }
-        );
-        assert!(v.errors.is_empty());
-        // Not a regex: refused with the fix, never passed.
-        assert!(pattern_error("(", "anything", None).is_some_and(|e| e.contains("fix `pattern`")));
+        assert!(drawn.iter().any(|r| r.contains("must match")), "{drawn:?}");
+        v.values.insert("$/form/ticket".into(), json!("ENG-1"));
+        let drawn = rows(&draw(&f, &v, true, 60, false));
+        assert!(!drawn.iter().any(|r| r.contains("must match")), "{drawn:?}");
+        // Not a regex: shown with the fix, never passed.
+        assert!(pattern_error("(", "anything", None).is_some_and(|e| e.contains("validationRegexp")));
         assert!(pattern_error("a", "ab", None).is_some(), "the whole value");
+    }
+
+    /// Decision 0122 §4: what is typed or chosen lands under `$<path>`, is
+    /// laid over the data model, and a press reads it; nothing is sent until
+    /// a button is pressed.
+    #[test]
+    fn inputs_write_the_data_model_a_press_reads() {
+        let structure = json!({"catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+            {"id": "root", "component": "Column", "children": ["name", "draft", "sev", "go"]},
+            {"id": "name", "component": "TextField", "label": "Name", "value": {"@path": "/form/name"}},
+            {"id": "draft", "component": "CheckBox", "label": "Draft", "value": {"@path": "/form/draft"}},
+            {"id": "sev", "component": "ChoicePicker", "label": "Severity", "value": {"@path": "/form/sev"},
+             "options": [{"label": "low", "value": "low"}, {"label": "high", "value": "high"}]},
+            {"id": "go", "component": "Button", "child": "go_l", "action": {"event": {"name": "create", "context": {
+                "name": {"@path": "/form/name"}, "draft": {"@path": "/form/draft"}, "sev": {"@path": "/form/sev"}}}}},
+            {"id": "go_l", "component": "Text", "text": "Create"}
+        ]});
+        let data = json!({"form": {"name": "", "draft": false, "sev": ["low"]}});
+        let doc: UiDoc = serde_json::from_value(json!({
+            "root": "root", "nodes": {}, "components": {"x#s": structure}
+        }))
+        .expect("a document");
+        let mut v = View::default();
+        let tree = |v: &View| match bound(&doc, "x#s", &overlay(&data, v)) {
+            Bound::Node(n) => n,
+            other => panic!("{other:?}"),
+        };
+        enter(&tree(&v), &mut v);
+        for c in "ann".chars() {
+            assert_eq!(key(&tree(&v), &mut v, Key::Char(c)), Reply::Moved);
+        }
+        key(&tree(&v), &mut v, Key::Tab);
+        assert_eq!(key(&tree(&v), &mut v, Key::Space), Reply::Moved);
+        key(&tree(&v), &mut v, Key::Tab);
+        assert_eq!(key(&tree(&v), &mut v, Key::Right), Reply::Moved);
+        key(&tree(&v), &mut v, Key::Tab);
+        let Reply::Act { action, value } = key(&tree(&v), &mut v, Key::Enter) else {
+            panic!("the button presses");
+        };
+        let typed = overlay(&data, &v);
+        assert_eq!(typed["form"], json!({"name": "ann", "draft": true, "sev": ["high"]}));
+        let drawn = rows(&draw(&tree(&v), &v, false, 60, false)).join("\n");
+        assert!(drawn.contains("ann") && drawn.contains("high"), "{drawn}");
+        let (name, sent) = press(&doc, "x#s", &typed, action, value);
+        assert_eq!(name, "create");
+        assert_eq!(
+            sent,
+            json!({"sourceComponentId": "go", "context": {"name": "ann", "draft": true, "sev": ["high"]}})
+        );
+        // An action that is no component's is given back as it is.
+        assert_eq!(press(&doc, "x#s", &typed, "open".into(), json!("u")), ("open".into(), json!("u")));
     }
 
     #[test]
@@ -2801,10 +2896,9 @@ mod tests {
     }
 
     #[test]
-    fn a_textarea_types_only_after_enter_and_esc_leaves_typing_first() {
-        let ta = n(
-            json!({"type": "textarea", "name": "body", "label": "Commit message", "action": "commit", "value": "fix"}),
-        );
+    fn a_long_text_field_types_only_after_enter_and_esc_leaves_typing_first() {
+        let ta = n(json!({"type": "textfield", "key": "msg", "path": "/body", "label": "Commit message",
+                          "variant": "longText", "value": "fix"}));
         let mut v = View::default();
         enter(&ta, &mut v);
         assert_eq!(key(&ta, &mut v, Key::Enter), Reply::Moved);
@@ -2815,66 +2909,34 @@ mod tests {
         key(&ta, &mut v, Key::Enter);
         key(&ta, &mut v, Key::Char('x'));
         key(&ta, &mut v, Key::Backspace);
-        assert_eq!(
-            key(&ta, &mut v, Key::Esc),
-            Reply::Moved,
-            "Esc leaves typing first"
-        );
+        assert_eq!(key(&ta, &mut v, Key::Esc), Reply::Moved, "Esc leaves typing first");
         assert!(!typing(&v));
-        assert_eq!(
-            key(&ta, &mut v, Key::Esc),
-            Reply::Pass,
-            "then Esc is the host's"
-        );
-        assert_eq!(
-            key(&ta, &mut v, Key::Submit),
-            Reply::Act {
-                action: "commit".into(),
-                value: json!({"body": "fix: retry\n"})
-            }
-        );
+        assert_eq!(key(&ta, &mut v, Key::Esc), Reply::Pass, "then Esc is the host's");
+        assert_eq!(v.values.get("$/body"), Some(&json!("fix: retry\n")));
+        // A literal value is kept by its handle, never laid over the model.
+        let lit = n(json!({"type": "textfield", "key": "t", "label": "Tag", "value": "v1"}));
+        let mut w = View::default();
+        enter(&lit, &mut w);
+        key(&lit, &mut w, Key::Char('2'));
+        assert_eq!(w.values.get("$#t"), Some(&json!("v12")));
+        assert_eq!(overlay(&json!({}), &w), json!({}));
     }
 
     #[test]
-    fn a_form_steps_toggles_picks_and_refuses_an_empty_required_field() {
-        let f = n(
-            json!({"type": "form", "key": "f", "submit": "Create", "action": "create", "fields": [
-                {"name": "title", "label": "Title", "kind": {"t": "text"}, "required": true, "placeholder": "what broke"},
-                {"name": "retries", "label": "Retries", "kind": {"t": "number"}, "required": false, "min": 0, "max": 3, "step": 2},
-                {"name": "draft", "label": "Draft", "kind": {"t": "bool"}, "required": false, "style": "toggle"},
-                {"name": "labels", "label": "Labels", "kind": {"t": "choice", "choices": [
-                    {"value": "bug", "label": "bug"}, {"value": "ci", "label": "ci"}]}, "required": false, "multi": true}
-            ]}),
-        );
+    fn a_picker_and_a_checkbox_toggle_in_place_and_stay_inside_the_width() {
+        let f = n(json!({"type": "column", "children": [
+            {"type": "checkbox", "key": "d", "path": "/d", "label": "Draft", "value": false, "style": "toggle"},
+            {"type": "choicepicker", "key": "l", "path": "/l", "label": "Labels", "multi": true,
+             "options": [{"value": "bug", "label": "bug"}, {"value": "ci", "label": "ci"}], "value": []}
+        ]}));
         let mut v = View::default();
         enter(&f, &mut v);
-        for _ in 0..4 {
-            key(&f, &mut v, Key::Down);
-        }
-        assert_eq!(
-            key(&f, &mut v, Key::Enter),
-            Reply::Moved,
-            "an empty required field refuses"
-        );
-        assert_eq!(v.cursor.get("f"), Some(&0));
-        key(&f, &mut v, Key::Enter);
-        key(&f, &mut v, Key::Char('x'));
-        key(&f, &mut v, Key::Enter);
-        key(&f, &mut v, Key::Down);
-        key(&f, &mut v, Key::Right);
-        key(&f, &mut v, Key::Right);
-        key(&f, &mut v, Key::Down);
         key(&f, &mut v, Key::Space);
-        key(&f, &mut v, Key::Down);
+        assert_eq!(v.values.get("$/d"), Some(&json!(true)));
+        key(&f, &mut v, Key::Tab);
         key(&f, &mut v, Key::Right);
         key(&f, &mut v, Key::Space);
-        assert_eq!(
-            key(&f, &mut v, Key::Submit),
-            Reply::Act {
-                action: "create".into(),
-                value: json!({"title": "x", "retries": 3, "draft": true, "labels": ["ci"]})
-            }
-        );
+        assert_eq!(v.values.get("$/l"), Some(&json!(["ci"])));
         for (w, m) in [(80, false), (40, true)] {
             for l in draw(&f, &v, true, w, m) {
                 assert!(len(&l) <= w, "{w}: {}", crate::plain(&l));
@@ -2970,7 +3032,7 @@ mod tests {
             {"type": "task", "style": "pipeline", "items": [{"label": "build", "status": "done"}, {"label": "deploy to the preview host", "status": "running"}]},
             {"type": "progress", "label": "uploading artifacts", "done": 3, "total": 8},
             {"type": "progress", "label": "waiting for a runner"},
-            {"type": "textarea", "name": "b", "action": "s", "rows": 2, "value": "a long line that has to wrap inside the box at forty columns\nand more\nand more"}
+            {"type": "textfield", "variant": "longText", "rows": 2, "value": "a long line that has to wrap inside the box at forty columns\nand more\nand more"}
         ]}));
         for (w, m) in [(80, false), (40, false), (40, true)] {
             for l in draw(&all, &View::default(), false, w, m) {

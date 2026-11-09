@@ -1,0 +1,36 @@
+{
+  "name": "key-value-from-data",
+  "about": "Any prop takes an expression: KeyValue items straight from the data model.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "KeyValue",
+        "items": {
+          "@path": "/kv"
+        }
+      }
+    ]
+  },
+  "data": {
+    "kv": [
+      {
+        "label": "branch",
+        "value": "main"
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "kv",
+    "key": "root",
+    "items": [
+      {
+        "label": "branch",
+        "value": "main"
+      }
+    ]
+  },
+  "text": "branch: main"
+}

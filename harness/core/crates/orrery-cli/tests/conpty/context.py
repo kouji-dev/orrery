@@ -144,6 +144,20 @@ def scenario(out, exe, staged, url, cols, mono, fails):
         check("/context names the load", tui.wait_for("skill review", 15), tui.text())
         tui.pump(1)
 
+        # Decision 0128: `/mods:create` loads the built-in skill `builtin` ships.
+        before = len(Stub.seen)
+        type_line("/mods:create a PR board")
+        # The typed line scrolls off a 40-row screen; the load row stays in view.
+        check("/mods:create shows the skill's load row", tui.wait_for("create-mod", 15), tui.text())
+        tui.pump(2)
+        check(
+            "and sends the built-in create-mod skill with the words",
+            len(Stub.seen) > before
+            and "Make a mod with the person" in json.dumps(Stub.seen[-1])
+            and "a PR board" in json.dumps(Stub.seen[-1]),
+        )
+        tui.pump(1)
+
         before = len(Stub.seen)
         type_line("/compact keep the retry")
         marker = "summarized"
@@ -190,6 +204,61 @@ def scenario(out, exe, staged, url, cols, mono, fails):
             pass
 
 
+def ink_mods(out, exe, staged, url, fails):
+    """`/mods:create` typed in Ink: the host loads the built-in skill (decision 0128)."""
+    ink_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../../clients/ink")
+    if not os.path.isfile(os.path.join(ink_src, "dist", "index.js")):
+        print("FAIL  ink  no Ink build: pnpm -C harness/clients/ink run build")
+        fails.append("ink: no build")
+        return
+    Stub.seen.clear()
+    d = os.path.join(out, "ink")
+    shutil.rmtree(d, ignore_errors=True)
+    home, ws = os.path.join(d, "home"), os.path.join(d, "repo")
+    for p in (os.path.join(home, ".orrery"), os.path.join(home, "ProgramData"), os.path.join(ws, ".git")):
+        os.makedirs(p)
+    env = dict(os.environ, ORRERY_SHIPPED_DIR=staged, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"))
+    env.pop("ORRERY_HOME", None)
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        env.pop(key, None)
+    pkg = os.path.join(d, "ink-pkg")
+    os.makedirs(os.path.join(pkg, "dist"))
+    shutil.copy2(os.path.join(ink_src, "orrery.toml"), pkg)
+    shutil.copy2(os.path.join(ink_src, "dist", "index.js"), os.path.join(pkg, "dist"))
+
+    def check(label, ok, detail=""):
+        print(f"{'PASS' if ok else 'FAIL'}  ink  {label}")
+        if not ok:
+            fails.append(f"ink: {label}")
+            if detail:
+                print(detail)
+
+    r = subprocess.run([exe, "install", pkg, "--yes"], env=env, capture_output=True, text=True)
+    check("Ink installs", r.returncode == 0, r.stdout + r.stderr)
+    subprocess.run([exe, "trust", "grant"], cwd=ws, env=env, capture_output=True, text=True)
+    tui = Tui([exe, "--provider", f"openai-compat:stub@{url}", "--ui", "ink"], dict(env), 80, 40, cwd=ws)
+    try:
+        check("Ink opens", tui.wait_for("Ask anything", 40), tui.text())
+        tui.pump(1)
+        tui.proc.write("/mods:create a PR board")
+        tui.pump(0.4)
+        tui.proc.write("\r")
+        check("/mods:create is echoed as typed", tui.wait_for("/mods:create a PR board", 15), tui.text())
+        tui.pump(2)
+        check(
+            "and sends the built-in create-mod skill with the words",
+            bool(Stub.seen)
+            and "Make a mod with the person" in json.dumps(Stub.seen[-1])
+            and "a PR board" in json.dumps(Stub.seen[-1]),
+        )
+        check("and the answer is drawn", tui.wait_for("done", 15), tui.text())
+    finally:
+        try:
+            tui.proc.terminate(force=True)
+        except Exception:
+            pass
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", required=True)
@@ -207,6 +276,7 @@ def main():
     fails = []
     for cols, mono in ((80, False), (40, False), (40, True)):
         scenario(out, exe, staged, url, cols, mono, fails)
+    ink_mods(out, exe, staged, url, fails)
     server.shutdown()
     print(f"{len(fails)} failure(s)")
     for fail in fails:

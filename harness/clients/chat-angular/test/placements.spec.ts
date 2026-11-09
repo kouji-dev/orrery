@@ -223,12 +223,42 @@ describe("panes and the band in the chat", () => {
         "placed:ext:b:y": [pl("y", "ext:b", "pane.right", { state: "stopped" }), text("old")],
       },
     });
-    const { el } = await mountChat(ui);
-    const [loading, stopped] = [...el.querySelectorAll("aside.pane orrery-placed")];
+    const { f, el } = await mountChat(ui);
+    // Two in one pane are tabs (decision 0124 §4): the first shows, the second is a click away.
+    const loading = el.querySelector("aside.pane orrery-placed");
     expect(loading!.getAttribute("aria-busy")).toBe("true");
     expect(loading!.textContent).toContain("a · loading");
+    el.querySelectorAll<HTMLElement>('aside.pane [role="tab"]')[1]!.click();
+    f.detectChanges();
+    const stopped = el.querySelector("aside.pane orrery-placed");
     expect(stopped!.getAttribute("data-state")).toBe("stopped");
     expect(stopped!.querySelector(".stop")?.textContent).toContain("/ext restart b");
+  });
+
+  it("PR board and Standup are tabs in the right pane; its toggle hides the whole pane and brings it back on the same tab", async () => {
+    const ui = doc({
+      right: ["placed:ext:pr-board:board", "placed:ext:pr-board:standup"],
+      placed: {
+        "placed:ext:pr-board:board": [pl("board", "ext:pr-board", "pane.right", { title: "PR board" }), text("20 open")],
+        "placed:ext:pr-board:standup": [pl("standup", "ext:pr-board", "pane.right", { title: "Standup" }), text("Today · 2026-11-08.md")],
+      },
+    });
+    const { f, el } = await mountChat(ui);
+    const tabs = () => [...el.querySelectorAll<HTMLElement>('aside.pane.right [role="tab"]')].map((t) => t.textContent!.trim());
+    expect(tabs()).toEqual(["PR board", "Standup"]);
+    el.querySelectorAll<HTMLElement>('aside.pane.right [role="tab"]')[1]!.click();
+    f.detectChanges();
+    expect(el.querySelector("aside.pane.right orrery-placed")!.textContent).toContain("Today · 2026-11-08.md");
+    const toggle = () => el.querySelector<HTMLButtonElement>(".pane-toggle")!;
+    expect(toggle().textContent).toBe("Right pane · 2");
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    toggle().click();
+    f.detectChanges();
+    expect(el.querySelector("aside.pane.right")).toBeNull();
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    toggle().click();
+    f.detectChanges();
+    expect(el.querySelector("aside.pane.right orrery-placed")!.textContent).toContain("Today · 2026-11-08.md");
   });
 
   it(`the band shows ${BAND_ROWS} rows, then +N more`, async () => {
@@ -276,5 +306,25 @@ describe("the phone", () => {
     expect(component).toBe(OrreryPlacedSheetComponent);
     expect(opts.data.id).toBe("placed:ext:ci-watch:ci");
     expect(opts.data.doc()?.placed?.["placed:ext:ci-watch:ci"]?.title).toBe("CI 2/4");
+  });
+
+  it("PR board and Standup are a chip each, and each opens its own sheet; no pane toggle on the phone", async () => {
+    const open = vi.fn();
+    TestBed.configureTestingModule({ providers: [{ provide: KjSheetService, useValue: { open } }] });
+    const ui = doc({
+      right: ["placed:ext:pr-board:board", "placed:ext:pr-board:standup"],
+      placed: {
+        "placed:ext:pr-board:board": [pl("board", "ext:pr-board", "pane.right", { title: "PR board" }), text("30 open")],
+        "placed:ext:pr-board:standup": [pl("standup", "ext:pr-board", "pane.right", { title: "Standup" }), text("Today · 2026-11-08.md")],
+      },
+    });
+    const { el } = await mountChat(ui, "phone");
+    const chips = [...el.querySelectorAll<HTMLElement>(".pane-chips kj-button")];
+    expect(chips.map((c) => c.textContent!.replace("◧", "").trim())).toEqual(["PR board", "Standup"]);
+    expect(el.querySelector(".pane-toggle")).toBeNull();
+    chips[1]!.click();
+    expect(open.mock.calls[0]![1].data.id).toBe("placed:ext:pr-board:standup");
+    chips[0]!.click();
+    expect(open.mock.calls[1]![1].data.id).toBe("placed:ext:pr-board:board");
   });
 });

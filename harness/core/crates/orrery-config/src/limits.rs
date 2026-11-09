@@ -24,7 +24,7 @@ pub const INTERCEPTOR_PHASES: [(&str, u64); 6] = [
 ];
 
 /// The `[limits]` keys that take one value, rather than one per phase.
-const SCALARS: [&str; 8] = [
+const SCALARS: [&str; 12] = [
     "extensionRuns",
     "holdMs",
     "interceptorsPerPhase",
@@ -33,6 +33,10 @@ const SCALARS: [&str; 8] = [
     "componentBytes",
     "dataBytes",
     "dataUpdatesPerSec",
+    "feedBytes",
+    "feedRows",
+    "feedEverySecs",
+    "rulesPerExtension",
 ];
 
 /// What a `maxUsd` must be, in a refusal.
@@ -67,6 +71,17 @@ pub struct Limits {
     /// wins. Never 0 (refused at start, since 0 would coalesce every update forever); a
     /// managed layer can only lower it. No upper bound is checked here.
     pub data_updates_per_sec: u64,
+    /// `limits.feedBytes`: the most bytes one fetch or read of a mod's feed
+    /// takes (decision 0124 §6); a bigger answer is an error, its last rows kept.
+    pub feed_bytes: u64,
+    /// `limits.feedRows`: the most rows a feed keeps, after its own `limit`.
+    pub feed_rows: u64,
+    /// `limits.feedEverySecs`: the least seconds between two fetches of a
+    /// remote feed. Never under 15 (decision 0124 §6); `localhost` takes 3.
+    pub feed_every_secs: u64,
+    /// `limits.rulesPerExtension`: the most rules (`on`) one extension's mods
+    /// hold together; more are refused at load.
+    pub rules_per_extension: u64,
     /// `limits.interceptorMs.<phase>`: one interceptor's answer, per phase.
     pub interceptor_ms: BTreeMap<String, u64>,
     /// `limits.phaseMs.<phase>`: all of a phase's interceptors together, per phase.
@@ -88,6 +103,10 @@ impl Default for Limits {
             component_bytes: 65_536,
             data_bytes: 262_144,
             data_updates_per_sec: 10,
+            feed_bytes: 1_048_576,
+            feed_rows: 500,
+            feed_every_secs: 15,
+            rules_per_extension: 32,
             phase_ms: interceptor_ms
                 .iter()
                 .map(|(p, ms)| (p.clone(), 3 * ms))
@@ -138,6 +157,19 @@ pub fn read(values: &Provenanced) -> Result<Limits, ConfigError> {
     }
     if let Some(n) = in_force(values, "limits.dataUpdatesPerSec", positive_int, positive)? {
         out.data_updates_per_sec = n;
+    }
+    if let Some(n) = in_force(values, "limits.feedBytes", positive_int, positive)? {
+        out.feed_bytes = n;
+    }
+    if let Some(n) = in_force(values, "limits.feedRows", positive_int, positive)? {
+        out.feed_rows = n;
+    }
+    if let Some(n) = in_force(values, "limits.feedEverySecs", positive_int, positive)? {
+        // Never under the floor: a lower value would poll a remote host too often.
+        out.feed_every_secs = n.max(15);
+    }
+    if let Some(n) = in_force(values, "limits.rulesPerExtension", positive_int, positive)? {
+        out.rules_per_extension = n;
     }
     for (phase, _) in INTERCEPTOR_PHASES {
         if let Some(ms) = in_force(

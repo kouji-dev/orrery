@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BindError, CATALOG_IDS, type Json, applyDefaults, bind, catalogIds, checkStructure, matchPattern, ready, text } from "../src/index.js";
+import { BindError, CATALOG_ID, CATALOG_IDS, type Json, action, bind, catalog, catalogIds, checkStructure, matchPattern, ready, text } from "../src/index.js";
 
 const root = join(import.meta.dirname, "../../..");
 const dir = join(root, "clients/conformance/binding");
@@ -18,7 +18,7 @@ describe("binding fixtures", () => {
   for (const file of files) {
     it(file, () => {
       const f = JSON.parse(readFileSync(join(dir, file), "utf8"));
-      const data: Json = f.schema ? applyDefaults(f.schema, f.data ?? null) : (f.data ?? null);
+      const data: Json = f.data ?? null;
       const ctx = { nowMs: f.now ?? 0 };
       if (f.error) {
         let e: unknown;
@@ -29,6 +29,7 @@ describe("binding fixtures", () => {
         expect(bind(f.structure, data, ctx)).toEqual(f.bound);
         if (f.text !== undefined) expect(text(f.structure, data, ctx)).toBe(f.text);
       }
+      if (f.press) expect(action(f.structure, data, f.press.handle, f.press.value, ctx)).toEqual(f.press.pressed);
     });
   }
 });
@@ -38,18 +39,26 @@ describe("catalog ids", () => {
     expect([...CATALOG_IDS].sort()).toEqual(catalogIds().sort());
   });
 
-  it("checkStructure refuses an unknown type at its path", () => {
+  it("checkStructure refuses an unknown component at its path", () => {
+    const surf = (component: string): Json => ({ catalogId: CATALOG_ID, components: [
+      { id: "root", component: "Row", children: ["t"] }, { id: "t", component, text: "x" }] });
     let e: unknown;
-    try { checkStructure({ type: "row", children: [{ type: "nope" }] }); } catch (x) { e = x; }
+    try { checkStructure(surf("Nope")); } catch (x) { e = x; }
     expect(e).toBeInstanceOf(BindError);
-    expect((e as BindError).path).toBe("/children/0/type");
-    expect(() => checkStructure({ type: "row", children: [{ type: "text", value: "x" }] })).not.toThrow();
+    expect((e as BindError).path).toBe("/components/1/component");
+    expect(() => checkStructure(surf("Text"))).not.toThrow();
   });
 
   it("refuses past the limits", () => {
-    const deep = { type: "row", children: [{ type: "row", children: [{ type: "text", value: "x" }] }] };
-    expect(() => checkStructure(deep, CATALOG_IDS, { maxDepth: 2, maxNodes: 100 })).toThrow(/deeper than 2/);
-    expect(() => bind(deep, null, { nowMs: 0, limits: { maxDepth: 64, maxNodes: 2 } })).toThrow(/more than 2 nodes/);
+    const many: Json = { catalogId: CATALOG_ID, components: [
+      { id: "root", component: "Column", children: { componentId: "t", path: "/xs" } }, { id: "t", component: "Text", text: "x" }] };
+    expect(() => bind(many, { xs: [1, 2, 3] }, { nowMs: 0, limits: { maxDepth: 64, maxNodes: 2 } })).toThrow(/more than 2 nodes/);
+  });
+
+  it("gives the catalog in A2UI's format", () => {
+    const c = catalog() as { catalogId: string; components: Record<string, unknown> };
+    expect(c.catalogId).toBe(CATALOG_ID);
+    expect(Object.keys(c.components).sort()).toEqual([...CATALOG_IDS].sort());
   });
 });
 
@@ -57,6 +66,6 @@ describe("matchPattern", () => {
   it("matches the whole value, in Rust regex syntax", () => {
     expect(matchPattern(String.raw`[A-Z]+-\d+`, "ENG-12")).toBe(true);
     expect(matchPattern("a", "ab")).toBe(false);
-    expect(() => matchPattern("(", "x")).toThrow(/fix `pattern`/);
+    expect(() => matchPattern("(", "x")).toThrow(/validationRegexp/);
   });
 });

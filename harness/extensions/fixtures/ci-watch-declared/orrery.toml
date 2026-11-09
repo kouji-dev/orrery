@@ -1,8 +1,9 @@
-# A declared extension (decision 0092 §3): no process. The host shows its
-# placements as components, reads `.ci/status.json` from the workspace, and
-# runs its actions. Used by orrery-harness's `declared` tests.
+# A declared mod extension (decision 0124): no process. One mod reads
+# `.ci/status.json` with a file feed into the right pane; a second shows the
+# session's turns in the footer from `/host`, and counts presses in `/state`.
+# Used by orrery-harness's `mods` tests.
 [extension]
-api     = "orrery-ext/1"
+api     = "orrery-ext/2"
 name    = "ci-watch-declared"
 version = "0.1.0"
 runtime = "none"
@@ -11,34 +12,8 @@ runtime = "none"
 read = ["$WORKSPACE/.ci/**"]
 "run.send" = true
 
-[[provides.components]]
-name    = "ci"
-summary = "The last CI run: its status, what failed, and buttons to explain or rerun it"
-file    = "ci.json"
-schema  = { type = "object", properties = { workflow = { type = "string", default = "CI" }, status = { type = "string", default = "unknown" }, failed = { type = "integer", default = 0 }, total = { type = "integer", default = 0 } } }
+[surface.ci]
+path = "./ci.json"
 
-[[provides.components]]
-name      = "session"
-summary   = "The session's turns"
-structure = { type = "text", value = "${/title} · ${/turns} turns" }
-schema    = { type = "object", properties = { title = { type = "string", default = "" }, turns = { type = "integer", default = 0 } } }
-
-[[provides.placements]]
-id        = "ci"
-placement = "pane.right"
-title     = "CI"
-component = "ci"
-data      = { file = ".ci/status.json" }
-
-[[provides.placements]]
-id        = "turns"
-placement = "footer"
-title     = "Session"
-component = "session"
-data      = "$session"
-
-[provides.actions.explain]
-send = "Explain why CI failed, from .ci/status.json"
-
-[provides.actions.rerun]
-command = "/ci rerun"
+[surface.turns]
+path = "./turns.json"

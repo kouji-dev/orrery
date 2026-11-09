@@ -1,0 +1,94 @@
+{
+  "name": "conditions",
+  "about": "if, not, empty, eq and or choose values; truthiness: false, 0, null, \"\", [] and {} are false.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Badge",
+        "text": {
+          "@call": "if",
+          "args": {
+            "cond": {
+              "@call": "or",
+              "args": {
+                "values": [
+                  {
+                    "@call": "eq",
+                    "args": {
+                      "value": {
+                        "@path": "/state"
+                      },
+                      "to": "ok"
+                    }
+                  },
+                  {
+                    "@path": "/forced"
+                  }
+                ]
+              }
+            },
+            "then": "green",
+            "else": "red"
+          }
+        }
+      },
+      {
+        "id": "b",
+        "component": "Text",
+        "text": {
+          "@call": "if",
+          "args": {
+            "cond": {
+              "@call": "not",
+              "args": {
+                "value": {
+                  "@call": "empty",
+                  "args": {
+                    "value": {
+                      "@path": "/runs"
+                    }
+                  }
+                }
+              }
+            },
+            "then": "has runs",
+            "else": "no runs"
+          }
+        }
+      }
+    ]
+  },
+  "data": {
+    "state": "failing",
+    "forced": 0,
+    "runs": []
+  },
+  "now": 0,
+  "bound": {
+    "type": "row",
+    "key": "root",
+    "children": [
+      {
+        "type": "badge",
+        "key": "a",
+        "text": "red"
+      },
+      {
+        "type": "text",
+        "key": "b",
+        "value": "no runs"
+      }
+    ]
+  },
+  "text": "[red]\nno runs"
+}

@@ -26,6 +26,8 @@ tokio-util = { workspace = true }
 interprocess = { workspace = true }
 
 [dev-dependencies]
+# The built surface checked by the binder, in tests/catalog.rs. Path only: dev-dependencies leave on publish.
+orrery-bind = { path = "../orrery-bind" }
 # The host's half of the workflow wire, for the round trip in tests/workflow.rs.
 orrery-host-rpc = { path = "../orrery-host-rpc" }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "io-util"] }

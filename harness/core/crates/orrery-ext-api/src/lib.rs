@@ -96,9 +96,10 @@ pub use intercept::{
 };
 pub use ledger::Ledger;
 pub use manifest::{
-    ActionDecl, ApiVersion, ClientDecl, ClientGrant, ClientRole, ComponentDecl, DataSource,
-    ElementDecl, ExtensionListing, ExtensionManifest, Grants, ManifestError, PlacementDecl,
-    ProcessSpec, Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot,
+    ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionListing,
+    ExtensionManifest, Grants, ManifestError, OLDEST_API_MAJOR, PlacementDecl, ProcessSpec,
+    Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot, SurfaceDecl,
+    removed_ui_key,
 };
 pub use sink::SurfaceBuilders;
 pub use tool::{NativeExtension, ToolDef};

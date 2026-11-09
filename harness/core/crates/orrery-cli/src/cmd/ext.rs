@@ -1596,23 +1596,21 @@ impl Granting for SelfGranted {
 struct Policed {
     engine: orrery_policy::PolicyEngine,
     scope: orrery_proto::AgentScope,
+    /// Each `[extensions.<id>]`: what its install kept (`granted`, `official`).
+    params: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 impl Granting for Policed {
     fn granted(&self, manifest: &ExtensionManifest, shipped: bool) -> Vec<Capability> {
-        let grant = if shipped {
+        // The record the loader reads, read the same way (audit #7).
+        let params = self.params.get(manifest.name.as_str()).cloned().unwrap_or_default();
+        let (wants, keeps_name) = orrery_registry::recorded_wants(&manifest.capabilities(), &params);
+        let grant = if shipped && keeps_name {
             orrery_broker::grant_for_shipped
         } else {
             orrery_broker::grant_for
         };
-        grant(
-            &self.engine,
-            &manifest.name,
-            &manifest.capabilities(),
-            Consent::Always,
-            &self.scope,
-        )
-        .capabilities
+        grant(&self.engine, &manifest.name, &wants, Consent::Always, &self.scope).capabilities
     }
 }
 
@@ -1630,6 +1628,7 @@ fn engine(cli: &Cli) -> Policed {
             // The main agent narrows nothing; only the rules decide here.
             grant: Grant::nothing(),
         },
+        params: orrery_harness::extension_params(&resolved.values),
     }
 }
 

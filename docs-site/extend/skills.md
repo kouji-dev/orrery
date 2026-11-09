@@ -21,6 +21,8 @@ Put each skill in its own folder:
 | `<root>/.orrery/skills/<name>/SKILL.md` | This project. | Yes |
 | `.agents/skills/<name>/SKILL.md` in each folder from the project root down to the working folder | This project, shared with other agents. | Yes |
 
+An extension can ship skills too: each name its `orrery.toml` lists in `[provides] skills`, at `<package>/skills/<name>/SKILL.md`. They come after every folder above, so a skill of yours with the same name wins. Orrery's own `builtin` ships `create-mod` ([Mods](mods.md#make-one-with-the-agent)).
+
 The closest wins when two have one name. `<root>` is the [project root](../use/instructions.md#the-project-root). No config file is needed.
 
 ```markdown
@@ -79,6 +81,8 @@ skills = ["review-checklist"]
 ```
 
 ## Limits
+
+- **An extension's skills are read only when listed** in its `[provides] skills`, and not while it is turned off. Its skill is text: what the model does with it runs under your rules.
 
 - **A model given only an index can miss a skill it should have read.** Say when to use it in the description: that is all the model has to go on. A small local model skipped it in most of our runs, whatever the wording; Claude loaded it first thing in each of ours. Use `/skill:<name>` when it has to apply.
 - **A load is one more model call,** and a loaded skill stays until the next compaction, even after it stops mattering. Skills are not unloaded one at a time, since that would be an edit in the middle of the conversation.

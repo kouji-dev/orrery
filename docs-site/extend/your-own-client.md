@@ -1,7 +1,7 @@
 ---
 title: Build your own client
 section: Extend
-order: 18
+order: 19
 ---
 
 # Build your own client
@@ -138,7 +138,7 @@ The worked example is [`harness/extensions/examples/acme-client`](https://github
 
 ## Typing in a component
 
-While a placed component has the keys (`F6`) and is typing into a `textarea`, a form field or a free `question`: characters, `Backspace` and `Esc` are its own, `Enter` sends (the prompt's submit chord), and `Shift+Enter` or `Alt+Enter` is a newline. The first `Esc` leaves typing; the next one dismisses the surface.
+While a placed surface has the keys (`F6`) and is typing into a `TextField` or a free `question`: characters, `Backspace` and `Esc` are its own, `Enter` (the prompt's submit chord) leaves typing in a field and answers a question, and `Shift+Enter` or `Alt+Enter` is a newline. The first `Esc` leaves typing; the next one dismisses the surface.
 
 ## Limits
 

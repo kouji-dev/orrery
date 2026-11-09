@@ -38,13 +38,13 @@ const IDS: &[&str] = &[
     "markdown",
     "stat",
     "files",
-    "textarea",
+    "textfield",
 ];
 
 /// The kinds new to the TUI, with a props fixture each.
 const NEW: &[&str] = &[
     "row", "column", "box", "divider", "tabs", "heading", "link", "badge", "callout", "kv", "code",
-    "stat", "files", "textarea",
+    "stat", "files", "textfield", "checkbox", "choicepicker",
 ];
 
 fn conformance() -> std::path::PathBuf {
@@ -126,7 +126,8 @@ fn every_state_of_the_new_kinds_draws() {
 fn focus_open_and_cursor_are_the_clients() {
     let list = bound(&structure("list"));
     let view = View {
-        focus: Some("flaky".into()),
+        // An A2UI surface draws the component called `root` (the old `flaky`).
+        focus: Some("root".into()),
         ..View::default()
     };
     let s = three(&list, &view, true);
@@ -135,8 +136,8 @@ fn focus_open_and_cursor_are_the_clients() {
 
     let fold = bound(&structure("collapsible"));
     let open = View {
-        focus: Some("failed".into()),
-        open: [("failed".to_owned(), true)].into(),
+        focus: Some("root".into()),
+        open: [("root".to_owned(), true)].into(),
         ..View::default()
     };
     let s = three(&fold, &open, true);
@@ -260,19 +261,15 @@ fn every_widened_kind_draws_from_a_catalog_node() {
             false,
         ),
         (
-            "form",
-            n(
-                json!({"type": "form", "key": "f", "submit": "Create issue", "action": "create", "fields": [
-            {"name": "title", "label": "Title", "kind": {"t": "text"}, "required": true, "placeholder": "what broke", "error": "a title is needed"},
-            {"name": "retries", "label": "Retries", "kind": {"t": "number"}, "required": false, "min": 0, "max": 5, "step": 1},
-            {"name": "draft", "label": "Draft", "kind": {"t": "bool"}, "required": false, "style": "toggle", "default": "true"},
-            {"name": "sev", "label": "Severity", "kind": {"t": "choice", "choices": [{"value": "low", "label": "low"}, {"value": "high", "label": "high"}]}, "required": false, "style": "radio", "default": "high"},
-            {"name": "labels", "label": "Labels", "kind": {"t": "choice", "choices": [{"value": "bug", "label": "bug"}, {"value": "ci", "label": "ci"}]}, "required": false, "multi": true, "default": "ci"}]}),
-            ),
-            View {
-                cursor: [("f".to_owned(), 4)].into(),
-                ..focus("f")
-            },
+            "inputs",
+            n(json!({"type": "column", "children": [
+                {"type": "textfield", "key": "title", "path": "/f/title", "label": "Title", "placeholder": "what broke", "error": "a title is needed", "value": ""},
+                {"type": "checkbox", "key": "draft", "path": "/f/draft", "label": "Draft", "style": "toggle", "value": true},
+                {"type": "choicepicker", "key": "sev", "path": "/f/sev", "label": "Severity", "style": "radio",
+                 "options": [{"value": "low", "label": "low"}, {"value": "high", "label": "high"}], "value": ["high"]},
+                {"type": "choicepicker", "key": "labels", "path": "/f/labels", "label": "Labels", "multi": true,
+                 "options": [{"value": "bug", "label": "bug"}, {"value": "ci", "label": "ci"}], "value": ["ci"]}]})),
+            focus("labels"),
             true,
         ),
         (
@@ -355,15 +352,19 @@ fn frame(seq: u64, mut value: Value) -> Frame {
 
 /// ci-watch's panel placed in the right pane at 120 columns.
 fn placed_panel() -> App {
-    let structure = json!({"type": "box", "title": "Pipeline #1482", "children": [
-        {"type": "list", "key": "jobs", "style": "select", "action": "open", "items": [
-            {"value": "lint", "label": "lint"}, {"value": "e2e", "label": "e2e"}]},
-        {"type": "tabs", "key": "views", "tabs": [
-            {"key": "runs", "label": "Runs", "children": [{"type": "text", "value": "runs"}]},
-            {"key": "logs", "label": "Logs", "children": [{"type": "text", "value": "logs"}]}]},
-        {"type": "row", "children": [
-            {"type": "button", "key": "rerun", "label": "Rerun", "action": "rerun", "tone": "primary"},
-            {"type": "button", "label": "Cancel", "action": "cancel", "tone": "danger", "disabled": true}]}]});
+    let structure = json!({"catalogId": orrery_proto::a2ui::CATALOG_ID, "components": [
+        {"id": "root", "component": "Card", "title": "Pipeline #1482", "children": ["jobs", "views", "buttons"]},
+        {"id": "jobs", "component": "List", "style": "select", "action": {"event": {"name": "open"}},
+         "items": [{"value": "lint", "label": "lint"}, {"value": "e2e", "label": "e2e"}]},
+        {"id": "views", "component": "Tabs", "tabs": [
+            {"key": "runs", "title": "Runs", "child": "runs_t"}, {"key": "logs", "title": "Logs", "child": "logs_t"}]},
+        {"id": "runs_t", "component": "Text", "text": "runs"},
+        {"id": "logs_t", "component": "Text", "text": "logs"},
+        {"id": "buttons", "component": "Row", "children": ["rerun", "cancel"]},
+        {"id": "rerun", "component": "Button", "child": "rerun_l", "variant": "primary", "action": {"event": {"name": "rerun"}}},
+        {"id": "rerun_l", "component": "Text", "text": "Rerun"},
+        {"id": "cancel", "component": "Button", "child": "cancel_l", "variant": "danger", "disabled": true, "action": {"event": {"name": "cancel"}}},
+        {"id": "cancel_l", "component": "Text", "text": "Cancel"}]});
     let ui = json!({
         "root": "root",
         "nodes": {
@@ -409,7 +410,7 @@ fn a_placed_component_takes_keys_only_after_f6_and_sends_only_actions() {
         vec![Outgoing::UiIntent {
             node: "ci".into(),
             action: "open".into(),
-            value: json!("e2e")
+            value: json!({"sourceComponentId": "jobs", "context": {"value": "e2e"}})
         }]
     );
     // Tab to the tabs, → switches locally; Tab to the button, Space presses.
@@ -424,7 +425,7 @@ fn a_placed_component_takes_keys_only_after_f6_and_sends_only_actions() {
         vec![Outgoing::UiIntent {
             node: "ci".into(),
             action: "rerun".into(),
-            value: Value::Null
+            value: json!({"sourceComponentId": "rerun", "context": {}})
         }]
     );
     // The disabled button is skipped: Tab wraps to the list.
@@ -434,7 +435,7 @@ fn a_placed_component_takes_keys_only_after_f6_and_sends_only_actions() {
         vec![Outgoing::UiIntent {
             node: "ci".into(),
             action: "open".into(),
-            value: json!("e2e")
+            value: json!({"sourceComponentId": "jobs", "context": {"value": "e2e"}})
         }],
         "the cursor stayed where it was moved"
     );

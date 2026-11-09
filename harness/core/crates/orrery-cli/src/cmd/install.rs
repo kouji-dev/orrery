@@ -60,7 +60,7 @@ use std::str::FromStr;
 
 use orrery_proto::{LoadOutcome, SurfaceKind};
 use orrery_registry::{
-    Chosen, Decision, GrantDiff, Hosts, Http, Index, InstallOptions, Installer, Keyring, Layout,
+    Chosen, Consent, Decision, GrantDiff, Hosts, Http, Index, InstallOptions, Installer, Keyring, Layout,
     ManagedRegistry, PackageHooks, RegistryError, Reply, Source, SystemGit, Target, Timestamp,
     UserRegistry,
 };
@@ -154,13 +154,30 @@ pub fn install(
         allow_all: yes,
     };
 
+    // At a terminal, without --yes, the person is asked once the package is
+    // verified, before anything is placed or started (audit #7): what it asks
+    // for and each mod's reach card. Elsewhere the defaults answer, and deny.
+    let asking = !yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    // A copy that only takes one of Orrery's own names never replaces the official one
+    // unasked (audit #7): it is refused before anything is placed, unless --force.
+    let impostor = std::cell::Cell::new(false);
     let installed = installing(
         cli,
         managed.as_ref(),
         index_doc.as_ref(),
         index_url,
         &keyring,
-        |installer| installer.install(&source, &options),
+        |installer| {
+            installer.install_asking(&source, &options, &|_| {}, &|manifest, dir, diff| {
+                let id = manifest.name.as_str();
+                // Only for one of our names: deciding reads the layers, which may ask about the workspace.
+                if !force && is_builtin(id) && replaces_official(&layout, options.target, id, &source) && !official_source(cli, &source) {
+                    impostor.set(true);
+                    return Consent::Declined;
+                }
+                if asking { ask_consent(manifest, dir, diff) } else { Consent::AsOptions }
+            })
+        },
     );
     let record = match installed {
         Ok(record) => record,
@@ -177,11 +194,31 @@ pub fn install(
             record_refusal(&state, &source, &e);
             fail(Exit::Denied, e)
         }
+        Err(RegistryError::Declined { id }) if impostor.get() => fail_with(
+            Exit::Denied,
+            &Report::failure(format!("`{id}` is one of Orrery's own, installed here as Orrery's; this copy from {} would replace it", source.label()))
+                .step("keep Orrery's own", "nothing to do: nothing was changed")
+                .step("replace it anyway (it then loads as a third party's)", "orrery install <source> --force"),
+        ),
+        Err(e @ RegistryError::Declined { .. }) => fail_with(
+            Exit::Denied,
+            &Report::failure(e.to_string()).step("install it without the question", "orrery install <source> --yes"),
+        ),
         Err(e) => fail(Exit::Usage, e),
     };
 
-    print_diff(&record.diff, yes);
-    record_in_config(&record, &layout);
+    // Asked already: the question showed it.
+    if !asking {
+        print_diff(&record.diff, yes);
+    }
+    let official = is_builtin(record.ext.as_str()).then(|| official_source(cli, &source));
+    if official == Some(false) {
+        Report::warning(format!("`{}` is one of Orrery's own names, but this copy comes from {}", record.ext, source.label()))
+            .note("it loads as a third party's: it gets nothing for its name")
+            .step("install Orrery's own instead", format!("orrery install {} --force", record.ext))
+            .eprint();
+    }
+    record_in_config(&record, &layout, official, false);
     // What was installed, what version, and where it landed — in that order,
     // with the name and the path in their own colours. It was one sentence with
     // four facts buried in it.
@@ -217,7 +254,17 @@ pub fn install(
         };
         println!("{} {}", style::quiet(what), style::id(sha));
     }
-    if let Err(why) = capture_offers(&record.path) {
+    if !asking {
+        print_reach(&record.path);
+    }
+    // Its program starts once, to learn what it offers, only after a yes.
+    let said_yes = yes || asking;
+    if !said_yes && starts(&record.path) {
+        Report::warning(format!("{} was not started: nobody said yes", record.ext))
+            .note("its first session starts it, with only what was granted")
+            .step("grant everything it asks for", "orrery install <source> --yes")
+            .eprint();
+    } else if let Err(why) = capture_offers(&record.path) {
         Report::warning(format!("could not learn what {} offers", record.ext))
             .note(why)
             .note("the package is installed; its first session starts it to find out")
@@ -356,7 +403,8 @@ fn install_own(
     let record = installing(cli, managed.as_ref(), None, String::new(), &keyring, |i| {
         i.install_reporting(&source, &options, on_step)
     })?;
-    record_in_config(&record, &layout(cli));
+    // From orrery-releases or `extensionSources`: official. An update (no one asked) keeps the old answers.
+    record_in_config(&record, &layout(cli), Some(true), !allow_all);
     Ok(record)
 }
 
@@ -401,7 +449,7 @@ pub(crate) fn install_fetched(
         |i| i.install(&fetched, &options),
     )?;
     record.source = source.clone();
-    record_in_config(&record, layout);
+    record_in_config(&record, layout, is_builtin(record.ext.as_str()).then_some(true), false);
     // Best effort, as `orrery install`: its first session learns it otherwise.
     let _ = capture_offers(&record.path);
     Ok(record)
@@ -436,12 +484,25 @@ pub fn extension_sources(cli: &Cli) -> Option<Vec<PathBuf>> {
 /// `[extensions.<id>] source` and `version` in the layer it was installed
 /// into (decision 0104 §8): where it came from, readable and reproducible from
 /// the file (decision 0003). Best effort: the extension is installed either way.
-fn record_in_config(record: &orrery_registry::InstallRecord, layout: &Layout) {
+fn record_in_config(record: &orrery_registry::InstallRecord, layout: &Layout, official: Option<bool>, keep_previous: bool) {
     let path = layout
         .layer_root(record.target)
         .join(orrery_config::CONFIG_FILE);
     let id = record.ext.to_string();
     let quoted = |s: String| toml::Value::String(s).to_string();
+    // What the person granted (audit #7): a load asks for nothing else. An update
+    // nobody was asked about keeps the old answers: what it newly asks for waits.
+    let mut granted = orrery_registry::record_of(&record.approval.granted);
+    if keep_previous && let Some(before) = recorded(layout, record.target, &id).and_then(|t| t.get("granted").cloned()) {
+        let before: Vec<String> = before.as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        let more = keep_answers(&mut granted, &before);
+        if !more.is_empty() {
+            Report::warning(format!("{id} {} asks for more than you granted: {}", record.version, more.join(", ")))
+                .note("it runs without them until you say yes")
+                .step("review and grant them", format!("orrery install {id}"))
+                .eprint();
+        }
+    }
     let written = orrery_config::UserConfig::open(&path).and_then(|user| {
         let mut user = user.tagged(orrery_config::journal::FLOW);
         let source = match &record.source {
@@ -453,6 +514,11 @@ fn record_in_config(record: &orrery_registry::InstallRecord, layout: &Layout) {
             &format!("extensions.{id}.version"),
             &quoted(record.version.to_string()),
         )?;
+        let list = toml::Value::Array(granted.into_iter().map(toml::Value::String).collect()).to_string();
+        user.set_key(&format!("extensions.{id}.granted"), &list)?;
+        if let Some(official) = official {
+            user.set_key(&format!("extensions.{id}.official"), &official.to_string())?;
+        }
         user.save()
     });
     if let Err(e) = written {
@@ -502,6 +568,12 @@ fn capture_offers(dir: &Path) -> Result<(), String> {
             _ => Ok(()),
         }
     })
+}
+
+/// Whether the package has a program a session starts (what [`capture_offers`] would run).
+fn starts(dir: &Path) -> bool {
+    orrery_ext_api::ExtensionManifest::from_path(dir.join(orrery_registry::install::MANIFEST_FILE))
+        .is_ok_and(|m| !m.is_client_only() && !m.is_program_only())
 }
 
 /// What an install may run once a package is verified and placed: nothing
@@ -561,6 +633,56 @@ fn record_refusal(state: &Path, source: &Source, why: &RegistryError) {
             problems: vec![why.to_string()],
         },
     );
+}
+
+/// Whether `source` is where Orrery's own come from: orrery-releases, or a folder of
+/// `[registry] extensionSources` (a local build). Anything else is a third party's.
+fn official_source(cli: &Cli, source: &Source) -> bool {
+    match source {
+        Source::GitHub { owner, repo, .. } => (owner.as_str(), repo.as_str()) == orrery_registry::github::RELEASES,
+        Source::Path { path } => extension_sources(cli)
+            .unwrap_or_default()
+            .iter()
+            .any(|dir| orrery_config::layer::encloses(dir, path)),
+        _ => false,
+    }
+}
+
+/// An update nobody was asked about keeps the answers given `before`: `granted` is cut to
+/// them, and what it newly asks for is returned, to say so.
+fn keep_answers(granted: &mut Vec<String>, before: &[String]) -> Vec<String> {
+    let more: Vec<String> = granted.iter().filter(|g| !before.contains(g)).cloned().collect();
+    granted.retain(|g| before.contains(g));
+    more
+}
+
+/// `[extensions.<id>]` as the layer's config file holds it now.
+fn recorded(layout: &Layout, target: Target, id: &str) -> Option<toml::Table> {
+    let text = std::fs::read_to_string(layout.layer_root(target).join(orrery_config::CONFIG_FILE)).ok()?;
+    let table: toml::Table = text.parse().ok()?;
+    table.get("extensions")?.get(id)?.as_table().cloned()
+}
+
+/// Whether an official copy of `id` is installed at `target` (one with no record
+/// counts: it came before records did) and `source` is not the one it was installed
+/// from: installing from the same source again is an update.
+fn replaces_official(layout: &Layout, target: Target, id: &str, source: &Source) -> bool {
+    let record = recorded(layout, target, id);
+    layout.dir_for(target, id).join(orrery_registry::install::MANIFEST_FILE).is_file()
+        && record.as_ref().and_then(|t| t.get("official").and_then(toml::Value::as_bool)) != Some(false)
+        && !record.as_ref().and_then(|t| t.get("source")?.as_str().map(str::to_owned)).is_some_and(|was| same_source(&was, source))
+}
+
+/// Whether a recorded `source` key names `source`: a path by the folder it resolves to.
+fn same_source(recorded: &str, source: &Source) -> bool {
+    match (recorded.strip_prefix("path:"), source) {
+        (Some(was), Source::Path { path }) => {
+            let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            canon(std::path::Path::new(was)) == canon(path)
+        }
+        (None, other) => recorded == other.label(),
+        _ => false,
+    }
 }
 
 /// One of Orrery's own: shipped with it, the relay (hidden, decision 0104 §4), or
@@ -753,6 +875,69 @@ pub(crate) fn write_enabled(
 /// Rendering the `Surface` rather than the rows keeps one description of the
 /// prompt: what a ratatui client draws and what this prints come from the same
 /// value.
+/// The reach card of each mod the package declares (decision 0124 §11): the
+/// hosts, files and credentials its files use, and whether it sends prompts,
+/// worked out from the files. A file the host would refuse says so here.
+fn print_reach(dir: &Path) {
+    for card in reach_cards(dir) {
+        match card {
+            Ok((head, lines)) => lines.into_iter().fold(Report::success(head), |r, line| r.note(line)).eprint(),
+            Err(why) => Report::warning(why)
+                .note("the package is installed; this surface is refused when a session starts")
+                .eprint(),
+        }
+    }
+}
+
+/// Each mod's reach card, worked out from the package's files: `[surface.<id>]
+/// reaches` and its lines, or why a session would refuse that file.
+pub(crate) fn reach_cards(dir: &Path) -> Vec<Result<(String, Vec<String>), String>> {
+    let Ok(manifest) = orrery_ext_api::ExtensionManifest::from_path(dir.join("orrery.toml")) else {
+        return Vec::new();
+    };
+    let ext = manifest.name.to_string();
+    manifest
+        .surfaces
+        .iter()
+        .map(|(id, decl)| {
+            orrery_harness::load_mod(dir, &ext, id, &decl.path, &manifest.runtime, &orrery_config::Limits::default())
+                .map(|file| (format!("[surface.{id}] reaches"), file.reach().lines()))
+        })
+        .collect()
+}
+
+/// A reach card's lines on one line: `fetches from api.github.com · reads nothing · …`.
+pub(crate) fn one_line(lines: &[String]) -> String {
+    lines
+        .iter()
+        .map(|l| {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            // The column's label `prompts` reads twice on one line: its value says it.
+            let words = if words.first() == Some(&"prompts") { &words[1..] } else { &words[..] };
+            words.join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// The install's question at a terminal: what it asks for, each mod's reach
+/// card, then `Install it? [y/N]`. Anything but y or yes is a no.
+fn ask_consent(manifest: &orrery_ext_api::ExtensionManifest, dir: &Path, diff: &GrantDiff) -> Consent {
+    println!("{} {}", style::id(manifest.name.as_str()), style::strong(&manifest.version.to_string()));
+    print_diff(diff, true);
+    for card in reach_cards(dir) {
+        match card {
+            Ok((head, lines)) => println!("{} {}", style::strong(&head), one_line(&lines)),
+            Err(why) => println!("{} {why}", style::quiet("refused at load:")),
+        }
+    }
+    print!("Install it? [y/N] ");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().read_line(&mut answer);
+    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") { Consent::Allow } else { Consent::Declined }
+}
+
 fn print_diff(diff: &GrantDiff, granted: bool) {
     let surface = diff.surface();
     let SurfaceKind::Stack { children, .. } = &surface.kind else {
@@ -1166,5 +1351,18 @@ mod tests {
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
         // 2026-09-18T12:00:00Z
         assert_eq!(rfc3339(1_789_732_800), "2026-09-18T12:00:00Z");
+    }
+}
+
+#[cfg(test)]
+mod answers_tests {
+    /// Decision 0121 §3: an update of ours that asks for a new host gets only what was granted.
+    #[test]
+    fn an_update_keeps_the_answers_and_names_what_it_newly_asks_for() {
+        let mut granted = vec!["creds(anthropic)".to_owned(), "net(api.anthropic.com)".to_owned(), "net(new.example)".to_owned()];
+        let before = ["creds(anthropic)".to_owned(), "net(api.anthropic.com)".to_owned()];
+        let more = super::keep_answers(&mut granted, &before);
+        assert_eq!(granted, before);
+        assert_eq!(more, ["net(new.example)"]);
     }
 }

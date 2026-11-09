@@ -57,7 +57,8 @@ use orrery_proto::{BranchId, InputSource, SendTarget, SessionId, TurnId, UserInp
 use orrery_session::SessionStore;
 use parking_lot::{Mutex, RwLock};
 
-pub use components::{COMPONENT_KIND, ExtEvents, Routed, check_schema};
+pub use components::{COMPONENT_KIND, ExtEvents, HOST_EVENTS, ModEvents, Routed};
+pub(crate) use components::set_at;
 pub use timers::TimerHost;
 pub use ui::{Screen, follow_life};
 
@@ -132,6 +133,12 @@ pub trait UiPort: Send + Sync {
     /// Remove what `owner` placed under `id`, and publish `ui.unplaced`.
     fn unplace(&self, owner: &str, id: &str) {
         let _ = (owner, id);
+    }
+    /// `prompt.stage` (decision 0124 §7): put `text` in the person's input,
+    /// labelled as `by`'s; the person sends it. Default: nothing, as a client
+    /// with no input has nowhere to put it.
+    fn stage(&self, by: &str, text: &str) {
+        let _ = (by, text);
     }
     /// An extension crashed (`Stopped`) or came back (`Live`): what it
     /// placed and its status segments say so (decision 0089 §2).
@@ -229,6 +236,14 @@ impl Ports {
         }
         for (ext, level, text) in std::mem::take(&mut *self.early_notes.lock()) {
             port.notify(&ext, level, &text);
+        }
+    }
+
+    /// `prompt.stage`: `text` into the person's input, as `by`'s. Nothing
+    /// when no client is there to take it.
+    pub fn stage(&self, by: &str, text: &str) {
+        if let Some(ui) = self.ui() {
+            ui.stage(by, text);
         }
     }
 

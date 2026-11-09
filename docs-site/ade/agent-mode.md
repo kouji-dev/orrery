@@ -68,6 +68,16 @@ See [Orrery Cloud and your machines](../use/cloud.md) for joining, config histor
 
 A turn typed in the ADE shows in an attached TUI, and the other way round.
 
+### Mods in the panes
+
+- A mod placed in `pane.left` or `pane.right` (the [PR board and Standup](../extend/mods.md), say) is a column beside the thread; several in one pane are tabs, and a click on a tab shows that mod.
+- **Left pane · N** and **Right pane · N**, beside the model under the input, show or hide a whole pane. Hidden, its mods keep running and it comes back on the tab it showed.
+
+**Limits**
+
+- Hiding lasts for this session in this window; a new session shows the panes again. The ADE's top bar has no toggle.
+- A pane's ✕ closes one mod for the session, not the pane.
+
 ## Keys
 
 `Ctrl+K` shows every command. `j` / `k` walk the sessions; `Alt+N` jumps to the next blocked one. Settings → Keymap lists every binding, with a VS Code and an IntelliJ preset.

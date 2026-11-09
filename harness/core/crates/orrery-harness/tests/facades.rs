@@ -528,8 +528,8 @@ fn show(id: &str, placement: orrery_proto::Placement) -> UiShowParams {
         id: id.into(),
         placement,
         surface: Some(text("3 green")),
-        component: None,
-        structure: None,
+        a2ui: None,
+        declared: None,
         data: None,
         fallback: None,
         title: None,
@@ -697,6 +697,7 @@ async fn a_saved_move_wins_over_the_log_on_resume() {
     .await;
     s.ports.restore(vec![(
         orrery_proto::Placed {
+            matches: None,
             id: "flaky".into(),
             placement: orrery_proto::Placement::PaneRight,
             owner: "agent".into(),
@@ -718,6 +719,7 @@ async fn default_placements_are_drawn_loading() {
     let s = setup(|_| {}).await;
     s.ports.restore(vec![(
         orrery_proto::Placed {
+            matches: None,
             id: "kept".into(),
             placement: orrery_proto::Placement::Band,
             owner: "ext:ci-watch".into(),
@@ -731,8 +733,6 @@ async fn default_placements_are_drawn_loading() {
         id: id.into(),
         placement: orrery_proto::Placement::PaneRight,
         title: "CI".into(),
-        component: None,
-        data: None,
     };
     s.ports.loading(vec![
         ("ci-watch".into(), decl("kept")),
@@ -837,8 +837,8 @@ async fn the_agents_ui_tools_place_as_agent_and_refusals_say_the_fix() {
         id: id.into(),
         placement: orrery_proto::Placement::Band,
         surface: Some(text("3 green")),
-        component: None,
-        structure: None,
+        a2ui: None,
+        declared: None,
         data: None,
         fallback: None,
         title: None,
@@ -890,9 +890,9 @@ async fn session_read_ends_with_the_placed_surfaces_text() {
     panic!("the placement never reached `session/read`");
 }
 
-// ── Components (decision 0092, plan 42 W2.1, W2.3, W2.5) ─────────────────
+// ── A2UI surfaces (decision 0122, plan 50 step 3) ───────────────────────────
 
-/// What a binding client heard: structures, components (text form and the
+/// What a binding client heard: structures, surfaces (text form and the
 /// data ops' paths), removals.
 #[derive(Default)]
 struct Bound(Mutex<Vec<String>>);
@@ -920,7 +920,7 @@ impl UiPort for Bound {
         ops: Vec<orrery_proto::UiOp>,
     ) {
         let orrery_proto::SurfaceKind::Custom { kind, payload, .. } = &surface.kind else {
-            panic!("a component travels as a custom surface: {surface:?}");
+            panic!("a surface travels as a custom surface: {surface:?}");
         };
         assert_eq!(kind, orrery_harness::facades::COMPONENT_KIND);
         let ops: Vec<String> = ops
@@ -943,223 +943,115 @@ impl UiPort for Bound {
     }
 }
 
-fn runs_decl() -> orrery_ext_api::manifest::ComponentDecl {
-    orrery_ext_api::manifest::ComponentDecl {
-        name: "runs".into(),
-        summary: "CI runs".into(),
-        structure: Some(serde_json::json!({"type": "text", "value": "${/failed} failed"})),
-        file: None,
-        schema: Some(
-            serde_json::json!({"type": "object", "properties": {"failed": {"type": "integer", "default": 0}}}),
-        ),
-    }
+/// `createSurface` for `id`: a `Text` reading `${/failed} failed` (or
+/// `text`), with `data` as its model.
+fn create(id: &str, text: serde_json::Value, data: serde_json::Value) -> orrery_ext_api::wire::UiA2uiParams {
+    serde_json::from_value(serde_json::json!({
+        "version": "1.0",
+        "createSurface": {
+            "surfaceId": id,
+            "catalogId": orrery_proto::a2ui::CATALOG_ID,
+            "components": [{ "id": "root", "component": "Text", "text": text }],
+            "dataModel": data,
+            "metadata": { "extensions": { "dev_getorrery": { "place": "pane.right" } } }
+        }
+    }))
+    .unwrap()
 }
 
-fn show_component(
-    id: &str,
-    component: Option<&str>,
-    structure: Option<serde_json::Value>,
-) -> UiShowParams {
-    UiShowParams {
-        id: id.into(),
-        placement: orrery_proto::Placement::PaneRight,
-        surface: None,
-        component: component.map(str::to_owned),
-        structure,
-        data: None,
-        fallback: None,
-        title: None,
-    }
+fn failed_text() -> serde_json::Value {
+    serde_json::json!({ "@call": "formatString", "args": { "value": "${/failed} failed" } })
 }
 
-fn set(id: &str, data: serde_json::Value) -> orrery_ext_api::wire::UiDataParams {
-    orrery_ext_api::wire::UiDataParams {
-        id: id.into(),
-        set: data.as_object().cloned(),
-        patch: None,
-    }
+/// `updateDataModel` of `id`'s `/failed`.
+fn failed(id: &str, n: i64) -> orrery_ext_api::wire::UiA2uiParams {
+    serde_json::from_value(serde_json::json!({
+        "version": "1.0",
+        "updateDataModel": { "surfaceId": id, "path": "/failed", "value": n }
+    }))
+    .unwrap()
 }
 
-/// Decision 0092 §3–4: a declared component is shown by its bare name,
-/// its structure sent once, its data stored at `/data/<owner>/<id>` with the
-/// schema's defaults, and a `set` reaches the client as the smallest patch.
-/// An inline structure is registered as `<owner>#<id>`.
+/// Decision 0122 §3: a surface is created, its structure sent once, its
+/// model stored at `/data/<owner>/<id>`, and an update reaches the client as
+/// the smallest patch; `deleteSurface` takes it away.
 #[tokio::test]
-async fn a_component_is_shown_its_data_set_and_hidden() {
+async fn a_surface_is_created_its_model_updated_and_deleted() {
     let s = setup(|_| {}).await;
-    s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
     let bound = Arc::new(Bound::default());
     s.ports.set_ui(bound.clone());
     let ui = s.offers.ui_facade().unwrap();
 
-    ui.show(EXT, show_component("ci", Some("runs"), None))
+    ui.a2ui(EXT, create("ci", failed_text(), serde_json::json!({"failed": 0})))
         .await
         .unwrap();
     // Past the rate's gap, so the next update is sent at once.
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    ui.data(EXT, set("ci", serde_json::json!({"failed": 2})))
-        .await
-        .unwrap();
-    ui.show(
-        EXT,
-        show_component(
-            "x",
-            None,
-            Some(serde_json::json!({"type": "text", "value": "hi"})),
-        ),
+    ui.a2ui(EXT, failed("ci", 2)).await.unwrap();
+    let delete: orrery_ext_api::wire::UiA2uiParams = serde_json::from_value(
+        serde_json::json!({"version": "1.0", "deleteSurface": {"surfaceId": "ci"}}),
     )
-    .await
     .unwrap();
-    ui.hide(EXT, UiHideParams { id: "ci".into() })
-        .await
-        .unwrap();
+    ui.a2ui(EXT, delete).await.unwrap();
     assert_eq!(
         *bound.0.lock(),
         [
-            "structure notes.runs",
-            "component ext:notes ci notes.runs [0 failed] /data/ext:notes/ci",
-            "component ext:notes ci notes.runs [2 failed] /data/ext:notes/ci/failed",
-            "structure ext:notes#x",
-            "component ext:notes x ext:notes#x [hi] /data/ext:notes/x",
+            "structure ext:notes#ci",
+            "component ext:notes ci ext:notes#ci [0 failed] /data/ext:notes/ci",
+            "component ext:notes ci ext:notes#ci [2 failed] /data/ext:notes/ci/failed",
             "unplace ext:notes ci",
         ]
     );
-    let gone = ui
-        .data(EXT, set("ci", serde_json::json!({"failed": 3})))
-        .await
-        .unwrap_err();
-    assert!(
-        gone.contains("nothing is shown") && gone.contains("ui.show"),
-        "{gone}"
-    );
-    // Shown again: the structure stays cached, so it is not sent twice.
-    ui.show(EXT, show_component("ci", Some("runs"), None))
+    let gone = ui.a2ui(EXT, failed("ci", 3)).await.unwrap_err();
+    assert!(gone.contains("createSurface first"), "{gone}");
+    // Created again with the same components: the structure is not sent twice.
+    ui.a2ui(EXT, create("ci", failed_text(), serde_json::json!({"failed": 1})))
         .await
         .unwrap();
-    assert!(
-        bound
-            .0
-            .lock()
-            .last()
-            .unwrap()
-            .starts_with("component ext:notes ci")
-    );
     assert_eq!(
         bound
             .0
             .lock()
             .iter()
-            .filter(|l| *l == "structure notes.runs")
+            .filter(|l| *l == "structure ext:notes#ci")
             .count(),
         1
     );
 }
 
-/// Decision 0092 §7: each refusal names the path and the fix, and a
-/// refused update keeps the last good data.
+/// Decision 0122 §3: each refusal names the JSON path and the fix, and a
+/// refused update keeps the last good surface.
 #[tokio::test]
-async fn bad_components_and_updates_are_refused_with_the_fix() {
-    let s = setup(|d| d.limits.data_bytes = 64).await;
-    s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
-    let bound = Arc::new(Bound::default());
-    s.ports.set_ui(bound.clone());
+async fn bad_surfaces_and_updates_are_refused_with_the_fix() {
+    let s = setup(|_| {}).await;
+    s.ports.set_ui(Arc::new(Bound::default()));
     let ui = s.offers.ui_facade().unwrap();
-
-    let unknown = ui
-        .show(EXT, show_component("ci", Some("graph"), None))
+    let blink = ui
+        .a2ui(EXT, {
+            let mut m = create("x", serde_json::json!("hi"), serde_json::json!({}));
+            m.create_surface.as_mut().unwrap().components[0]["component"] = serde_json::json!("Blink");
+            m
+        })
         .await
         .unwrap_err();
-    assert!(
-        unknown.contains("no component `graph`") && unknown.contains("[[provides.components]]"),
-        "{unknown}"
-    );
-    let bad = serde_json::json!({"type": "column", "children": [{"type": "blink"}]});
-    let refused = ui
-        .show(EXT, show_component("x", None, Some(bad)))
-        .await
-        .unwrap_err();
-    assert!(refused.contains("/children/0"), "names the path: {refused}");
-
-    ui.show(EXT, show_component("ci", Some("runs"), None))
+    assert!(blink.contains("/components/0/component") && blink.contains("Text"), "{blink}");
+    ui.a2ui(EXT, create("ci", failed_text(), serde_json::json!({"failed": 0})))
         .await
         .unwrap();
-    let big = ui
-        .data(
-            EXT,
-            set("ci", serde_json::json!({"failed": "x".repeat(100)})),
-        )
-        .await
-        .unwrap_err();
-    assert!(
-        big.contains("limits.dataBytes") && big.contains("last good data"),
-        "{big}"
-    );
-    let patch: orrery_ext_api::wire::UiDataParams = serde_json::from_value(serde_json::json!({
-        "id": "ci", "patch": [{"op": "remove", "path": "/missing"}]
+    // A number into a text prop: refused naming the bound path; the last good model stays.
+    let raw: orrery_ext_api::wire::UiA2uiParams = serde_json::from_value(serde_json::json!({
+        "version": "1.0", "updateComponents": {"surfaceId": "ci", "components": [
+            {"id": "root", "component": "Stat", "label": "failed", "value": {"@path": "/failed"}}]}
     }))
     .unwrap();
-    let missed = ui.data(EXT, patch).await.unwrap_err();
-    assert!(
-        missed.contains("`/missing`") && missed.contains("last good data"),
-        "{missed}"
-    );
-    let typed = ui
-        .data(EXT, set("ci", serde_json::json!({"failed": "two"})))
-        .await
-        .unwrap_err();
-    assert!(
-        typed.contains("`/failed`") && typed.contains("schema") && typed.contains("last good data"),
-        "{typed}"
-    );
-    let mut wrong = show_component("ci2", Some("runs"), None);
-    wrong.data = Some(serde_json::json!({"failed": 1.5}));
-    let first = ui.show(EXT, wrong).await.unwrap_err();
-    assert!(
-        first.contains("ui.show `ci2`") && first.contains("`/failed`"),
-        "{first}"
-    );
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    assert_eq!(
-        *bound.0.lock(),
-        [
-            "structure notes.runs",
-            "component ext:notes ci notes.runs [0 failed] /data/ext:notes/ci"
-        ],
-        "nothing refused was drawn"
-    );
-}
-
-/// Plan 42 audit: an extension shows only its own components (`<name>` or
-/// `<own-ext>.<name>`); another's, or any declared one from the agent, is
-/// refused with the fix.
-#[tokio::test]
-async fn only_the_owner_shows_its_declared_component() {
-    let s = setup(|_| {}).await;
-    s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
-    s.ports
-        .show("ext:notes", show_component("a", Some("runs"), None))
-        .unwrap();
-    s.ports
-        .show("ext:notes", show_component("b", Some("notes.runs"), None))
-        .unwrap();
-    for owner in ["ext:other", "agent"] {
-        let why = s
-            .ports
-            .show(owner, show_component("c", Some("notes.runs"), None))
-            .unwrap_err();
-        assert!(
-            why.contains("`runs` belongs to `notes`")
-                && why.contains("[[provides.components]]")
-                && why.contains("inline `structure`"),
-            "{owner}: {why}"
-        );
-    }
-    // Another's bare name is not theirs to borrow either: it is simply not declared.
-    let bare = s
-        .ports
-        .show("ext:other", show_component("c", Some("runs"), None))
-        .unwrap_err();
-    assert!(bare.contains("no component `runs`"), "{bare}");
+    let bad = ui.a2ui(EXT, raw).await.unwrap_err();
+    assert!(bad.contains("last good surface"), "{bad}");
+    assert_eq!(s.ports.surface_data("ext:notes", "ci").unwrap()["failed"], 0);
+    let version: orrery_ext_api::wire::UiA2uiParams = serde_json::from_value(
+        serde_json::json!({"version": "0.9", "deleteSurface": {"surfaceId": "ci"}}),
+    )
+    .unwrap();
+    assert!(ui.a2ui(EXT, version).await.unwrap_err().contains("\"version\": \"1.0\""));
 }
 
 /// `limits.dataUpdatesPerSec`: updates inside one tick coalesce, the latest
@@ -1167,41 +1059,28 @@ async fn only_the_owner_shows_its_declared_component() {
 #[tokio::test]
 async fn updates_over_the_rate_coalesce_and_the_last_is_sent() {
     let s = setup(|d| d.limits.data_updates_per_sec = 5).await;
-    s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
     let bound = Arc::new(Bound::default());
     s.ports.set_ui(bound.clone());
     let ui = s.offers.ui_facade().unwrap();
-    ui.show(EXT, show_component("ci", Some("runs"), None))
+    ui.a2ui(EXT, create("ci", failed_text(), serde_json::json!({"failed": 0})))
         .await
         .unwrap();
     for n in 1..=5 {
-        ui.data(EXT, set("ci", serde_json::json!({"failed": n})))
-            .await
-            .unwrap();
+        ui.a2ui(EXT, failed("ci", n)).await.unwrap();
     }
-    assert_eq!(
-        bound.0.lock().len(),
-        2,
-        "held for the next tick: {:?}",
-        bound.0.lock()
-    );
+    assert_eq!(bound.0.lock().len(), 2, "held for the next tick: {:?}", bound.0.lock());
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let lines = bound.0.lock().clone();
     assert_eq!(lines.len(), 3, "one coalesced send: {lines:?}");
-    assert!(
-        lines[2].contains("[5 failed]"),
-        "the latest wins: {lines:?}"
-    );
+    assert!(lines[2].contains("[5 failed]"), "the latest wins: {lines:?}");
 }
 
-/// Decision 0092 §8 (plan 42 W2.4): the agent's `ui.show` takes a declared
-/// component or an inline structure with data, owner `agent`; data the
-/// schema refuses names the path.
+/// Decision 0122 §6: the agent's `ui.show` takes a whole A2UI surface, or a
+/// declared one by `<ext>.<id>` with data; a refusal names the path.
 #[tokio::test]
-async fn the_agent_shows_components_with_data() {
+async fn the_agent_shows_a2ui_surfaces() {
     use orrery_tools::UiTools;
     let s = setup(|_| {}).await;
-    s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
     let bound = Arc::new(Bound::default());
     s.ports.set_ui(bound.clone());
     let screen = orrery_harness::facades::Screen::default();
@@ -1218,43 +1097,19 @@ async fn the_agent_shows_components_with_data() {
         },
         orrery_tools::ToolBudget::new(1_000, 1 << 16),
     );
-    let request = |id: &str,
-                   component: Option<&str>,
-                   structure: Option<serde_json::Value>,
-                   data: serde_json::Value| {
-        orrery_tools::ShowRequest {
-            id: id.into(),
-            placement: orrery_proto::Placement::PaneRight,
-            surface: None,
-            component: component.map(str::to_owned),
-            structure,
-            data: Some(data),
-            fallback: None,
-            title: None,
-        }
+    let request = |id: &str, a2ui: Option<serde_json::Value>, declared: Option<&str>, data: Option<serde_json::Value>| {
+        serde_json::from_value::<orrery_tools::ShowRequest>(serde_json::json!({
+            "id": id, "placement": "pane.right", "a2ui": a2ui, "declared": declared, "data": data
+        }))
+        .unwrap()
     };
-    // An extension's declared component belongs to it: the agent sends its own structure.
-    let theirs = ui
-        .show(
-            &ctx,
-            request(
-                "ci",
-                Some("notes.runs"),
-                None,
-                serde_json::json!({"failed": 1}),
-            ),
-        )
-        .unwrap_err();
-    assert!(
-        theirs.contains("belongs to `notes`") && theirs.contains("inline `structure`"),
-        "{theirs}"
-    );
-    let inline = serde_json::json!({"type": "text", "value": "${/n} left"});
-    ui.show(
-        &ctx,
-        request("todo", None, Some(inline), serde_json::json!({"n": 3})),
-    )
-    .unwrap();
+    let surface = |text: serde_json::Value, data: serde_json::Value| {
+        serde_json::json!({ "surfaceId": "x", "catalogId": orrery_proto::a2ui::CATALOG_ID,
+            "components": [{ "id": "root", "component": "Text", "text": text }], "dataModel": data })
+    };
+    let left = serde_json::json!({ "@call": "formatString", "args": { "value": "${/n} left" } });
+    ui.show(&ctx, request("todo", Some(surface(left, serde_json::json!({"n": 3}))), None, None))
+        .unwrap();
     assert_eq!(
         *bound.0.lock(),
         [
@@ -1262,21 +1117,20 @@ async fn the_agent_shows_components_with_data() {
             "component agent todo agent#todo [3 left] /data/agent/todo",
         ]
     );
-    let bad = serde_json::json!({"type": "column", "children": [{"type": "blink"}]});
-    let refused = ui
-        .show(&ctx, request("x", None, Some(bad), serde_json::json!({})))
-        .unwrap_err();
-    assert!(refused.contains("/children/0"), "names the path: {refused}");
-    let unknown = ui
-        .show(
-            &ctx,
-            request("x", Some("graph"), None, serde_json::json!({})),
-        )
-        .unwrap_err();
-    assert!(
-        unknown.contains("no component `graph`") && unknown.contains("structure"),
-        "{unknown}"
-    );
+    let blink = serde_json::json!({ "surfaceId": "x", "catalogId": orrery_proto::a2ui::CATALOG_ID,
+        "components": [{ "id": "root", "component": "Column", "children": ["b"] }, { "id": "b", "component": "Blink" }] });
+    let refused = ui.show(&ctx, request("x", Some(blink), None, None)).unwrap_err();
+    assert!(refused.contains("/components/1/component"), "names the path: {refused}");
+    // A declared surface, by `<ext>.<id>`, with data laid over its model.
+    let declared = create("board", failed_text(), serde_json::json!({"failed": 0}))
+        .create_surface
+        .unwrap();
+    s.ports.declare_surface("pr-board.board", declared);
+    ui.show(&ctx, request("mine", None, Some("pr-board.board"), Some(serde_json::json!({"failed": 7}))))
+        .unwrap();
+    assert!(bound.0.lock().last().unwrap().contains("[7 failed]"), "{:?}", bound.0.lock());
+    let unknown = ui.show(&ctx, request("x", None, Some("graph.g"), None)).unwrap_err();
+    assert!(unknown.contains("pr-board.board"), "{unknown}");
 }
 
 /// What the process side was told.
@@ -1295,21 +1149,21 @@ impl orrery_harness::facades::ExtEvents for Door {
     }
 }
 
-/// Decision 0092 §3, §6 (W2.3): an intent on a component's node reaches its
-/// owner as `ui/event {id, action, value}`; an owner that is gone is a
-/// refusal with the fix; a node that is no component is not ours.
+/// Decision 0122 §1: a press on a surface's node that is not one of the
+/// host's events reaches its owner as a `ui/a2ui` action, its context as the
+/// client resolved it; an owner that is gone is a refusal with the fix; a
+/// node that is no surface is not ours.
 #[tokio::test]
-async fn an_intent_on_a_component_reaches_its_owner() {
+async fn a_press_reaches_its_owner_as_an_a2ui_action() {
     let s = setup(|_| {}).await;
-    s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
     s.ports.set_ui(Arc::new(Bound::default()));
     s.ports
-        .show("ext:notes", show_component("ci", Some("runs"), None))
+        .a2ui("ext:notes", create("ci", failed_text(), serde_json::json!({"failed": 1})))
         .unwrap();
-
+    let pressed = serde_json::json!({ "sourceComponentId": "go", "context": { "run": 2 } });
     let none = s
         .ports
-        .ui_intent("placed:ext:notes:ci", "rerun", serde_json::json!(2))
+        .ui_intent("placed:ext:notes:ci", "rerun", pressed.clone())
         .unwrap_err();
     assert!(none.contains("process"), "{none}");
 
@@ -1320,42 +1174,50 @@ async fn an_intent_on_a_component_reaches_its_owner() {
     s.ports.set_events(door.clone());
     assert_eq!(
         s.ports
-            .ui_intent("placed:ext:notes:ci", "rerun", serde_json::json!(2))
+            .ui_intent("placed:ext:notes:ci", "rerun", pressed.clone())
             .unwrap(),
         Routed::Sent
     );
     let told = door.told.lock().clone();
     assert_eq!(told.len(), 1);
-    assert_eq!(told[0].0, "notes");
-    assert_eq!(told[0].1, orrery_ext_api::wire::UI_EVENT);
+    assert_eq!((told[0].0.as_str(), told[0].1.as_str()), ("notes", orrery_ext_api::wire::UI_A2UI));
+    let mut sent = told[0].2.clone();
+    // A2UI v1.0 requires the time it was pressed, ISO 8601 in UTC.
+    let at = sent["action"].as_object_mut().unwrap().remove("timestamp").expect("a timestamp");
+    assert!(at.as_str().is_some_and(|t| t.ends_with('Z') && t.len() == 24), "{at}");
     assert_eq!(
-        told[0].2,
-        serde_json::json!({"id": "ci", "action": "rerun", "value": 2})
+        sent,
+        serde_json::json!({"version": "1.0", "action": {
+            "name": "rerun", "surfaceId": "ci", "sourceComponentId": "go", "context": {"run": 2}}})
     );
+    // The host's own events never reach the owner.
     assert_eq!(
         s.ports
-            .ui_intent("tasks", "stop", serde_json::Value::Null)
+            .ui_intent("placed:ext:notes:ci", "state.set", serde_json::json!({"context": {"path": "/seen", "value": true}}))
             .unwrap(),
+        Routed::Done
+    );
+    assert_eq!(s.ports.surface_data("ext:notes", "ci").unwrap()["state"]["seen"], true);
+    assert_eq!(door.told.lock().len(), 1);
+    assert_eq!(
+        s.ports.ui_intent("tasks", "stop", serde_json::Value::Null).unwrap(),
         Routed::Unknown,
-        "not a component"
+        "not a surface"
     );
 
     s.ports.set_events(Arc::new(Door::default()));
     let gone = s
         .ports
-        .ui_intent("placed:ext:notes:ci", "rerun", serde_json::Value::Null)
+        .ui_intent("placed:ext:notes:ci", "rerun", pressed)
         .unwrap_err();
-    assert!(
-        gone.contains("not running") && gone.contains("/ext restart notes"),
-        "{gone}"
-    );
+    assert!(gone.contains("not running") && gone.contains("/ext restart notes"), "{gone}");
 }
 
-/// Plan 42 W2.3: an action on the agent's own component is a note for the
-/// model, never an event; `open` on a link the component shows is the
-/// host's, whoever owns it, and only for an href the tree holds.
+/// A press on the agent's own surface is a note for the model, never an
+/// event; `open` on a link the surface shows is the host's, whoever owns it,
+/// and only for an href the tree holds.
 #[tokio::test]
-async fn an_intent_on_the_agents_component_is_a_note_and_a_link_opens_through_the_host() {
+async fn a_press_on_the_agents_surface_is_a_note_and_a_link_opens_through_the_host() {
     let s = setup(|_| {}).await;
     s.ports.set_ui(Arc::new(Bound::default()));
     let door = Arc::new(Door {
@@ -1363,71 +1225,61 @@ async fn an_intent_on_the_agents_component_is_a_note_and_a_link_opens_through_th
         ..Door::default()
     });
     s.ports.set_events(door.clone());
-    let link = serde_json::json!({"type": "link", "label": "PR", "href": "${/href}"});
-    let mut agent = show_component("pr", None, Some(link.clone()));
-    agent.data = Some(serde_json::json!({"href": "https://example.com/pr/1"}));
-    s.ports.show("agent", agent).unwrap();
-
+    let link = |owner: &str, id: &str, href: &str| {
+        let m: orrery_ext_api::wire::UiA2uiParams = serde_json::from_value(serde_json::json!({
+            "version": "1.0", "createSurface": { "surfaceId": id, "catalogId": orrery_proto::a2ui::CATALOG_ID,
+              "components": [{ "id": "root", "component": "Link", "label": "PR", "href": { "@path": "/href" } }],
+              "dataModel": { "href": href } }
+        }))
+        .unwrap();
+        let create = m.create_surface.unwrap();
+        s.ports
+            .show(
+                owner,
+                serde_json::from_value(serde_json::json!({ "id": id, "placement": "pane.right", "a2ui": create }))
+                    .unwrap(),
+            )
+            .unwrap();
+    };
+    link("agent", "pr", "https://example.com/pr/1");
     assert_eq!(
         s.ports
-            .ui_intent("placed:agent:pr", "select", serde_json::json!("row-3"))
+            .ui_intent("placed:agent:pr", "select", serde_json::json!({"context": {"value": "row-3"}}))
             .unwrap(),
         Routed::Agent("pr: select \"row-3\"".into())
     );
     assert_eq!(
         s.ports
-            .ui_intent(
-                "placed:agent:pr",
-                "open",
-                serde_json::json!("https://example.com/pr/1")
-            )
+            .ui_intent("placed:agent:pr", "open", serde_json::json!("https://example.com/pr/1"))
             .unwrap(),
         Routed::Open("https://example.com/pr/1".into())
     );
-    // An href the component never showed is no link: it is only a note.
-    assert!(matches!(
-        s.ports
-            .ui_intent(
-                "placed:agent:pr",
-                "open",
-                serde_json::json!("https://evil.example")
-            )
-            .unwrap(),
-        Routed::Agent(_)
-    ));
+    // An href the surface never showed is not opened.
+    assert!(s
+        .ports
+        .ui_intent("placed:agent:pr", "open", serde_json::json!("https://evil.example"))
+        .is_err());
 
     // An extension's link opens through the host too, and never reaches it.
-    let mut ext = show_component("doc", None, Some(link));
-    ext.data = Some(serde_json::json!({"href": "docs/a.md"}));
-    s.ports.show("ext:notes", ext).unwrap();
+    link("ext:notes", "doc", "docs/a.md");
     assert_eq!(
         s.ports
-            .ui_intent(
-                "placed:ext:notes:doc",
-                "open",
-                serde_json::json!("docs/a.md")
-            )
+            .ui_intent("placed:ext:notes:doc", "open", serde_json::json!("docs/a.md"))
             .unwrap(),
         Routed::Open("docs/a.md".into())
     );
-    assert!(
-        door.told.lock().is_empty(),
-        "the owner is not told of an open"
-    );
+    assert!(door.told.lock().is_empty(), "the owner is not told of an open");
 }
 
-/// Data changes are session content: a resumed session gets the latest data
-/// back as a component, and `session/read` reads its text form.
+/// Data changes are session content: a resumed session gets the latest
+/// model back as a surface, and `session/read` reads its text form.
 #[tokio::test]
-async fn a_resumed_session_gets_its_components_latest_data() {
+async fn a_resumed_session_gets_its_surfaces_latest_model() {
     let s = setup(|_| {}).await;
-    s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
     s.ports
-        .show("ext:notes", show_component("ci", Some("runs"), None))
+        .a2ui("ext:notes", create("ci", failed_text(), serde_json::json!({"failed": 0})))
         .unwrap();
-    s.ports
-        .data("ext:notes", set("ci", serde_json::json!({"failed": 4})))
-        .unwrap();
+    s.ports.a2ui("ext:notes", failed("ci", 4)).unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     for _ in 0..200 {
         let plan = orrery_harness::resume::plan(&s.rig.store, s.rig.session, s.rig.branch)
@@ -1445,8 +1297,8 @@ async fn a_resumed_session_gets_its_components_latest_data() {
             assert_eq!(
                 lines,
                 [
-                    "structure notes.runs",
-                    "component ext:notes ci notes.runs [4 failed] /data/ext:notes/ci"
+                    "structure ext:notes#ci",
+                    "component ext:notes ci ext:notes#ci [4 failed] /data/ext:notes/ci"
                 ]
             );
             let read = SessionReadParams {
@@ -1471,5 +1323,42 @@ async fn a_resumed_session_gets_its_components_latest_data() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
-    panic!("the latest data never reached the log");
+    panic!("the latest model never reached the log");
+}
+
+/// Decision 0127: a surface holding a secret `TextField` sends its presses to its
+/// owner only; the host's own events refuse it, and the agent cannot show one.
+#[tokio::test]
+async fn a_secret_goes_to_its_owner_only() {
+    let s = setup(|_| {}).await;
+    s.ports.set_ui(Arc::new(Bound::default()));
+    let door = Arc::new(Door { running: true, ..Door::default() });
+    s.ports.set_events(door.clone());
+    let surface = serde_json::json!({
+        "version": "1.0", "createSurface": { "surfaceId": "key", "catalogId": orrery_proto::a2ui::CATALOG_ID,
+          "components": [
+            { "id": "root", "component": "Column", "children": ["field", "save"] },
+            { "id": "field", "component": "TextField", "label": "API key", "value": { "@path": "/key" },
+              "metadata": { "extensions": { "dev_getorrery": { "secret": true } } } },
+            { "id": "save", "component": "Button", "child": "l",
+              "action": { "event": { "name": "save", "context": { "key": { "@path": "/key" } } } } },
+            { "id": "l", "component": "Text", "text": "Save" } ],
+          "metadata": { "extensions": { "dev_getorrery": { "place": "pane.right" } } } }
+    });
+    s.ports.a2ui("ext:keys", serde_json::from_value(surface.clone()).unwrap()).unwrap();
+    let pressed = serde_json::json!({ "sourceComponentId": "save", "context": { "key": "sk-live-123", "text": "sk-live-123" } });
+    for host_event in ["prompt.send", "prompt.stage", "notify", "state.set"] {
+        let refused = s.ports.ui_intent("placed:ext:keys:key", host_event, pressed.clone()).unwrap_err();
+        assert!(refused.contains("holds a secret") && refused.contains("0127"), "{host_event}: {refused}");
+    }
+    assert!(door.told.lock().is_empty(), "nothing went anywhere");
+    assert_eq!(s.ports.ui_intent("placed:ext:keys:key", "save", pressed).unwrap(), Routed::Sent);
+    assert_eq!(door.told.lock()[0].2["action"]["context"]["key"], "sk-live-123", "the owner gets it");
+
+    let create = surface["createSurface"].clone();
+    let refused = s
+        .ports
+        .show("agent", serde_json::from_value(serde_json::json!({ "id": "key", "placement": "pane.right", "a2ui": create })).unwrap())
+        .unwrap_err();
+    assert!(refused.contains("cannot ask for a secret"), "{refused}");
 }

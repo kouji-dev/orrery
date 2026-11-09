@@ -165,6 +165,15 @@ fn terms(aspect: Aspect, inner: &str, whole: &str) -> Result<Selector, ParseErro
                 continue;
             }
         }
+        if aspect == Aspect::Spawn
+            && let Some(rest) = term.strip_prefix("cmd:")
+        {
+            // Read as `cmd` with a specifier, it matched no command ever started (audit #2).
+            return Err(ParseError::bare(
+                format!("a spawn rule matches the command line itself: write `spawn({0} *)` for `{0}` with any arguments", rest.trim()),
+                whole,
+            ));
+        }
         if matches!(aspect, Aspect::Tool | Aspect::Mcp | Aspect::Spawn) {
             if let Some((head, tail)) = split_id_specifier(term) {
                 selector.primary = Some(head.to_owned());

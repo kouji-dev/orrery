@@ -39,7 +39,7 @@ fn list_shows_the_discovered_skills() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let rows = jsonl(&out.stdout);
+    let rows = own(jsonl(&out.stdout));
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["name"], "commit-style");
     assert_eq!(
@@ -132,7 +132,7 @@ fn a_scoped_skill_is_absent_from_another_agent() {
         ),
     );
     assert!(mine.status.success());
-    assert_eq!(jsonl(&mine.stdout).len(), 1, "the reviewer sees it");
+    assert_eq!(own(jsonl(&mine.stdout)).len(), 1, "the reviewer sees it");
 
     let theirs = orrery_in(
         home.path(),
@@ -143,7 +143,7 @@ fn a_scoped_skill_is_absent_from_another_agent() {
     );
     assert!(theirs.status.success());
     assert!(
-        theirs.stdout.is_empty(),
+        own(jsonl(&theirs.stdout)).is_empty(),
         "and nobody else does: {}",
         String::from_utf8_lossy(&theirs.stdout)
     );
@@ -155,10 +155,12 @@ fn nothing_found_and_no_such_skill() {
     let home = home_with("");
     let ws = tempfile::tempdir().expect("a workspace");
 
-    let empty = orrery_in(home.path(), &args(&quiet(ws.path()), &["skills", "list"]));
+    // Only what Orrery ships: `create-mod`, yours alone to start (decision 0128).
+    let empty = orrery_in(home.path(), &args(&quiet(ws.path()), &["--json", "skills", "list"]));
     assert!(empty.status.success());
-    assert!(empty.stdout.is_empty(), "stdout is data, and there is none");
-    assert!(String::from_utf8_lossy(&empty.stderr).contains("no skills found"));
+    let rows = jsonl(&empty.stdout);
+    assert!(own(rows.clone()).is_empty(), "nothing of yours: {rows:?}");
+    assert_eq!(rows.len(), 1, "the built-in one: {rows:?}");
 
     let missing = orrery_in(
         home.path(),
@@ -166,4 +168,9 @@ fn nothing_found_and_no_such_skill() {
     );
     assert_eq!(missing.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("nope"));
+}
+
+/// The rows a test wrote: the built-in `create-mod` (decision 0128) set aside.
+fn own(rows: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    rows.into_iter().filter(|r| r["name"] != "create-mod").collect()
 }

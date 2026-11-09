@@ -9,9 +9,9 @@
 //! with a kind — is on [`RpcHost`] itself, reached with [`host`]. A fired
 //! timer reaches every handler given to [`on_timer`].
 //!
-//! Code mode (decision 0092 §3): show a declared component or an inline
-//! structure with [`component`] / [`structure`] through `ctx.ui_show`, change
-//! its data with [`RpcHost::ui_data`], hear its actions with [`on_ui_event`].
+//! Surfaces (decision 0122): build one with [`crate::catalog::Surface`], send
+//! it and every change with `ctx.ui_a2ui` (or [`RpcHost::a2ui`]), hear its
+//! presses with [`on_action`].
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,105 +47,17 @@ static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 pub type TimerHandler = Arc<dyn Fn(wire::TimerFiredParams) + Send + Sync>;
 static TIMERS: RwLock<Vec<TimerHandler>> = RwLock::new(Vec::new());
 
-/// Told of each `ui/event`: an action a person took in a component it showed.
-pub type UiEventHandler = Arc<dyn Fn(wire::UiEventParams) + Send + Sync>;
-static UI_EVENTS: RwLock<Vec<UiEventHandler>> = RwLock::new(Vec::new());
+/// Told of each press on a surface it owns that is not one of the host's own
+/// events: an A2UI `action`, its context already resolved.
+pub type ActionHandler = Arc<dyn Fn(orrery_proto::a2ui::Action) + Send + Sync>;
+static ACTIONS: RwLock<Vec<ActionHandler>> = RwLock::new(Vec::new());
 
-/// Be told of every action in a component this extension showed (`ui/event`,
-/// `{id, action, value}`); match on `id` to tell components apart. Runs on
-/// the connection's task: keep it short, and spawn anything that waits.
-pub fn on_ui_event(handler: UiEventHandler) {
-    if let Ok(mut all) = UI_EVENTS.write() {
+/// Be told of every press on a surface this extension owns (`ui/a2ui` with an
+/// `action`); match on `surface_id` and `name`. Runs on the connection's task:
+/// keep it short, and spawn anything that waits.
+pub fn on_action(handler: ActionHandler) {
+    if let Ok(mut all) = ACTIONS.write() {
         all.push(handler);
-    }
-}
-
-/// `ui.show` params for a component it declared (`[[provides.components]]`),
-/// with its first data, one JSON object.
-#[must_use]
-pub fn component(
-    id: impl Into<String>,
-    placement: orrery_ext_api::Placement,
-    name: impl Into<String>,
-    data: Value,
-) -> wire::UiShowParams {
-    wire::UiShowParams {
-        id: id.into(),
-        placement,
-        surface: None,
-        component: Some(name.into()),
-        structure: None,
-        data: Some(data),
-        fallback: None,
-        title: None,
-    }
-}
-
-/// `ui.show` params for an inline structure over the catalog (checked by the
-/// host against `orrery/1`), with its first data.
-#[must_use]
-pub fn structure(
-    id: impl Into<String>,
-    placement: orrery_ext_api::Placement,
-    structure: Value,
-    data: Value,
-) -> wire::UiShowParams {
-    wire::UiShowParams {
-        structure: Some(structure),
-        component: None,
-        ..component(id, placement, String::new(), data)
-    }
-}
-
-/// The data of one component it showed, by id: [`set`](Self::set) the whole
-/// object or [`patch`](Self::patch) it (`ui/data`).
-#[derive(Clone, Debug)]
-pub struct UiData {
-    host: RpcHost,
-    id: String,
-}
-
-impl UiData {
-    /// Replace the whole data object; the host diffs it.
-    ///
-    /// # Errors
-    ///
-    /// Not an object, or the host's refusal (the schema, the size, an unknown
-    /// id); the last good data stays drawn.
-    pub async fn set(&self, value: Value) -> Result<(), String> {
-        let Value::Object(set) = value else {
-            return Err(format!(
-                "ui.data `{}`: `set` takes one JSON object, like {{\"failed\": 0}}",
-                self.id
-            ));
-        };
-        self.send(wire::UiDataParams {
-            id: self.id.clone(),
-            set: Some(set),
-            patch: None,
-        })
-        .await
-    }
-
-    /// Apply RFC 6902 operations, in order, all or none.
-    ///
-    /// # Errors
-    ///
-    /// The host's refusal; the last good data stays drawn.
-    pub async fn patch(&self, ops: Vec<wire::PatchOp>) -> Result<(), String> {
-        self.send(wire::UiDataParams {
-            id: self.id.clone(),
-            set: None,
-            patch: Some(ops),
-        })
-        .await
-    }
-
-    async fn send(&self, params: wire::UiDataParams) -> Result<(), String> {
-        self.host
-            .request::<Value>(wire::UI_DATA, json!(params))
-            .await
-            .map(|_| ())
     }
 }
 
@@ -181,7 +93,7 @@ pub struct ModelStream {
     pub reply: tokio::task::JoinHandle<Result<wire::ModelCallReply, String>>,
 }
 
-/// `model/event`, `ui/event` and `timer/fired`, if `method` is one: handled here.
+/// `model/event`, `ui/a2ui` and `timer/fired`, if `method` is one: handled here.
 pub(crate) fn notification(method: &str, params: &Value) -> bool {
     match method {
         wire::MODEL_EVENT => {
@@ -192,11 +104,14 @@ pub(crate) fn notification(method: &str, params: &Value) -> bool {
             }
             true
         }
-        wire::UI_EVENT => {
-            if let Ok(p) = serde_json::from_value::<wire::UiEventParams>(params.clone()) {
-                let handlers = UI_EVENTS.read().map(|h| h.clone()).unwrap_or_default();
+        wire::UI_A2UI => {
+            if let Ok(wire::UiA2uiParams {
+                action: Some(a), ..
+            }) = serde_json::from_value::<wire::UiA2uiParams>(params.clone())
+            {
+                let handlers = ACTIONS.read().map(|h| h.clone()).unwrap_or_default();
                 for handler in handlers {
-                    handler(p.clone());
+                    handler(a.clone());
                 }
             }
             true
@@ -221,13 +136,14 @@ impl RpcHost {
         Self { peer }
     }
 
-    /// The data of the component it showed under `id` (`ui/data`).
-    #[must_use]
-    pub fn ui_data(&self, id: impl Into<String>) -> UiData {
-        UiData {
-            host: self.clone(),
-            id: id.into(),
-        }
+    /// One A2UI message for a surface it owns (`ui/a2ui`).
+    ///
+    /// # Errors
+    ///
+    /// The host's refusal, naming the JSON path; the last good surface stays
+    /// drawn.
+    pub async fn a2ui(&self, msg: wire::UiA2uiParams) -> Result<(), String> {
+        self.request::<Value>(wire::UI_A2UI, json!(msg)).await.map(|_| ())
     }
 
     /// One request, under the current tool call's cancel token.
@@ -380,6 +296,10 @@ impl UiFacade for RpcHost {
         self.request::<Value>(wire::UI_HIDE, json!(params))
             .await
             .map(|_| ())
+    }
+
+    async fn a2ui(&self, _ext: &str, params: wire::UiA2uiParams) -> Result<(), String> {
+        self.a2ui(params).await
     }
 }
 

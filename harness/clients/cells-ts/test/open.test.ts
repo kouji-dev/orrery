@@ -250,9 +250,16 @@ describe("panes", () => {
     for (const l of paneLines([view()], 28, false, draw)) expect(len(l)).toBeLessThanOrEqual(28);
   });
 
-  it("stack in arrival order", () => {
-    const rows = txt(paneLines([view(), view({ id: "two", title: "Second", owner: "agent" })], 28, false, draw));
-    expect(rows.indexOf("agent")).toBeGreaterThan(rows.indexOf("ci-watch"));
+  it("several are tabs in arrival order: both titles, only the shown one drawn (decision 0124 §4)", () => {
+    const two = [view(), view({ id: "two", title: "Second", owner: "agent" })];
+    const first = txt(paneLines(two, 40, false, draw));
+    expect(first[0]).toContain("Second");
+    expect(first[0]!.indexOf("Second")).toBeGreaterThan(0);
+    expect(first).toContain("ci-watch");
+    expect(first).not.toContain("agent");
+    const second = txt(paneLines(two, 40, false, draw, 1));
+    expect(second).toContain("agent");
+    expect(second).not.toContain("ci-watch");
   });
 
   it("draw loading with a spinner in the owner's name", () => {

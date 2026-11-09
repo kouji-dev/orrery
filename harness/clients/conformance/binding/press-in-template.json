@@ -1,0 +1,87 @@
+{
+  "name": "press-in-template",
+  "about": "A press inside a template reads its own item; an input's typed value (laid over the model) is read too.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": {
+          "componentId": "go",
+          "path": "/prs"
+        }
+      },
+      {
+        "id": "go",
+        "component": "Button",
+        "child": "l",
+        "action": {
+          "event": {
+            "name": "prompt.send",
+            "context": {
+              "text": {
+                "@call": "formatString",
+                "args": {
+                  "value": "Review PR #${number}."
+                }
+              },
+              "note": {
+                "@path": "/form/note"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "l",
+        "component": "Text",
+        "text": "Review"
+      }
+    ]
+  },
+  "data": {
+    "prs": [
+      {
+        "number": 7
+      },
+      {
+        "number": 8
+      }
+    ],
+    "form": {
+      "note": "typed"
+    }
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "key": "root",
+    "children": [
+      {
+        "type": "button",
+        "key": "go@/prs/0",
+        "label": "Review",
+        "action": "go@/prs/0"
+      },
+      {
+        "type": "button",
+        "key": "go@/prs/1",
+        "label": "Review",
+        "action": "go@/prs/1"
+      }
+    ]
+  },
+  "press": {
+    "handle": "go@/prs/1",
+    "value": null,
+    "pressed": {
+      "name": "prompt.send",
+      "sourceComponentId": "go",
+      "context": {
+        "text": "Review PR #8.",
+        "note": "typed"
+      }
+    }
+  }
+}

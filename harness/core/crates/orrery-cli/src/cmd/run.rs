@@ -113,6 +113,9 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
         let input = expand_mcp(&harness, input)
             .await
             .unwrap_or_else(|e| fail(Exit::Usage, e));
+        // `/skill:<name> [words]` and `/mods:create [words]` (decisions 0128, 0130): the
+        // skill loaded as the TUI loads it, the words as the message.
+        let input = expand_skill(&harness, &publisher, input).unwrap_or_else(|e| fail(Exit::Usage, e));
         let (total_tx, total) = tokio::sync::watch::channel(None);
         let running = tokio::spawn(runs(
             harness,
@@ -211,6 +214,36 @@ fn mcp_line(text: &str) -> Option<(&str, &str)> {
     let line = text.trim().strip_prefix('/')?;
     let (name, typed) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     name.starts_with("mcp.").then(|| (name, typed.trim()))
+}
+
+/// `/skill:<name> [words]` or `/mods:create [words]` as a person's skill load: the
+/// skill's text queued for the model, its load shown, the words (or "use the skill") as
+/// the message. Anything else is sent as typed; a skill that is not there is refused.
+fn expand_skill(
+    harness: &orrery_harness::Harness,
+    publisher: &crate::session::Publisher,
+    input: UserInput,
+) -> Result<UserInput, String> {
+    let Some(line) = input.text.trim().strip_prefix('/') else {
+        return Ok(input);
+    };
+    let (name, typed) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    let (skill, typed) = match (name, typed.trim()) {
+        ("mods:create", rest) => ("create-mod", rest),
+        (n, rest) if n.starts_with("skill:") => (&n["skill:".len()..], rest),
+        _ => return Ok(input),
+    };
+    let agent = harness.scope().agent.clone();
+    let loaded = harness.skills().load_for(&agent, skill).map_err(|why| format!("`/{name}`: {why}"))?;
+    if let Some(body) = &loaded.body {
+        harness
+            .skills()
+            .queue_for_log(&agent, &loaded.name, format!("Skill {} (its folder: {}):
+{body}", loaded.name, loaded.folder));
+    }
+    let text = crate::session::skill_message(&loaded, typed);
+    publisher.load_with_next_run(loaded);
+    Ok(UserInput { text, ..input })
 }
 
 /// The prompt, filled in by its MCP server when it names one; a name no

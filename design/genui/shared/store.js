@@ -44,7 +44,7 @@
     { number: 482, title: 'Fix the flaky watcher test', author: 'kouji-dev', ci: 'pass', checks: '12/12', review: 'approved', size: '+3 −1', age: '2h' },
     { number: 481, title: 'A2UI binder: formatString', author: 'mira-l', ci: 'run', checks: '7/12', review: 'needs review', size: '+412 −88', age: '5h' },
     { number: 479, title: 'Docs: mods and places', author: 'kouji-dev', ci: 'fail', checks: '11/12', review: 'changes requested', size: '+156 −40', age: '1d' },
-    { number: 476, title: 'ACP fixture agent', author: 'sam-k', ci: 'pass', checks: '12/12', review: 'needs review', size: '+230 −0', age: '2d' },
+    { number: 476, title: 'ACP fixture agent', author: 'sam-k', ci: 'pass', checks: '12/12', review: 'needs review', size: '+230 −0', age: '2d', draft: true },
   ]);
   const incoming = [
     { number: 483, title: 'Pane tabs for mods', author: 'mira-l', ci: 'run', checks: '2/12', review: 'needs review', size: '+96 −12', age: 'now' },
@@ -140,7 +140,8 @@
   const streamItem = threads['fix-ci'].find((it) => it.stream);
   const consents = ds.persisted('genui:consents', {}); // id → the answer chosen
   const paneTab = ds.persisted('genui:paneTab', { left: 'tickets', right: 'pr-board' });
-  const leftOpen = ds.persisted('genui:leftOpen', false); // the ADE's pane.left, opened from the top bar
+  const leftOpen = ds.persisted('genui:leftOpen', false); // pane.left, shown from its toggle beside the model or ctrl+p
+  const rightOpen = ds.persisted('genui:rightOpen', true); // pane.right, hidden from its toggle beside the model or ctrl+p
   const newOpen = ds.signal(false);                       // the ADE's New session dialog
   const newAgent = ds.signal('claude-agent-acp');         // its Agent step's choice
   const staged = ds.signal('');                           // what a prompt.stage put in the input
@@ -196,7 +197,7 @@
 
   ds.provide('genui', {
     mods, examples, prs, reviewed, standups, standupToday, tickets, scratch, release, ci, ciRuns, feedAt, now,
-    sessions, current, threads, consents, paneTab, streamed, leftOpen, newOpen, newAgent, staged,
+    sessions, current, threads, consents, paneTab, streamed, leftOpen, rightOpen, newOpen, newAgent, staged,
     // "4 s ago" for a feed's `at`
     ago: (at) => { const s = Math.max(0, Math.round((now.value - at) / 1000)); return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`; },
     log, emit,

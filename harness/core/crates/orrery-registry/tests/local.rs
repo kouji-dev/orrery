@@ -175,3 +175,26 @@ fn a_folder_of_extensions_takes_an_id() {
         }
     );
 }
+
+/// Audit #7: the consent comes after the package is verified and its asks are
+/// known, and before anything is placed. A no places nothing; a yes grants all.
+#[test]
+fn the_consent_is_asked_before_placing_and_a_no_places_nothing() {
+    let fixture = common::Fixture::new();
+    let src = tempfile::tempdir().unwrap();
+    let dir = folder(src.path(), "jira", "orrery-ext/1", true);
+    let source = Source::Path { path: dir };
+    let asked = std::cell::RefCell::new(Vec::new());
+    let no = fixture.installer().install_asking(&source, &InstallOptions::to(Target::User), &|_| {}, &|m, staged, _diff| {
+        asked.borrow_mut().push((m.name.to_string(), staged.join("orrery.toml").is_file()));
+        orrery_registry::Consent::Declined
+    });
+    assert!(matches!(no, Err(orrery_registry::RegistryError::Declined { ref id }) if id == "jira"), "{no:?}");
+    assert_eq!(asked.borrow().as_slice(), &[("jira".to_owned(), true)], "asked once, with the staged files to read");
+    assert!(!fixture.installer().layout.dir_for(Target::User, "jira").exists(), "a no places nothing");
+    let yes = fixture
+        .installer()
+        .install_asking(&source, &InstallOptions::to(Target::User), &|_| {}, &|_, _, _| orrery_registry::Consent::Allow)
+        .unwrap();
+    assert!(yes.path.join("orrery.toml").is_file());
+}

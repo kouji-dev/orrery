@@ -78,9 +78,45 @@ Installing shows what the extension asks for, as a list of capabilities:
    spawn    java
 ```
 
-A request you do not grant is denied, and the extension installs anyway with less: the tools that need it are disabled, and the ledger records `degraded`. Without a terminal, requests are denied by default; pass `--yes` to grant them.
+At a terminal, without `--yes`, the install asks once the package is downloaded and verified, before anything is placed or started. The question lists what it requests and, for each mod it declares, its reach card (the hosts it fetches from, the files it reads, the keys it sends, whether it sends prompts):
+
+```text
+pr-board 0.1.0
+ pr-board 0.1.0 requests:
+   run.send
+[surface.board] reaches fetches from api.github.com · reads nothing · sends keys nothing · sends prompts to the agent, labelled as its own
+Install it? [y/N]
+```
+
+`y` grants everything it requests and installs it. Anything else is a no: nothing is placed or started, and the command exits 4 with `orrery install <source> --yes` as the way to skip the question. `/extensions` asks the same, once for the whole batch, with the same reach cards.
+
+Without a terminal, nobody is asked: requests are denied by default, and the extension installs anyway with less: the tools that need it are disabled, and the ledger records `degraded`. Its program is not started at install (it starts in its first session, with only what was granted). Pass `--yes` to grant everything.
 
 On an upgrade, a capability the old version did not ask for is marked new and defaults to deny.
+
+**What you granted is kept.** The install writes it to the layer's config, beside where the
+extension came from, and a session grants it nothing else:
+
+```toml
+[extensions.anthropic]
+source = "github:kouji-dev/orrery-releases"
+version = "0.3.6"
+granted = ["creds(anthropic)", "net(api.anthropic.com)"]
+official = true
+```
+
+- `granted` lists what you said yes to, one `aspect(target)` each. A `net`, `creds`, `model` or `run.send`
+  missing from it is not granted at load, whatever the rules say. (`tool`, `read`, `write` and `spawn` are always
+  the rules'.) An install from before this has no `granted` and gets what it declares, as before.
+- `official` is written for Orrery's own names: `true` when it came from orrery-releases or a folder of
+  `[registry] extensionSources`. A copy that only takes one of those names, from anywhere else, is
+  `official = false`: it loads as a third party's and gets nothing for its name.
+- **Such a copy never replaces Orrery's own unasked:** the install refuses before placing anything,
+  and `--force` replaces it, as a third party's. Installing again from the source its record names
+  is an update, not a replacement; a record from before `official` existed counts as Orrery's own.
+- **An update of one of Orrery's own that you were not asked about** (the one a start does) keeps your
+  old answers. If it asks for a new host or key, it says so, runs without it, and `orrery install <id>`
+  asks you.
 
 ## Remove
 
@@ -257,6 +293,9 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 
 - **Orrery's list is not signed and not reviewed.** It is trusted because only maintainers push to `kouji-dev/orrery-releases` `main`, and it is read over HTTPS. A listed extension is as trusted as its source: read the grants before you say yes.
 - **A bare name from the list is unpinned.** It installs the entry's source; nothing checks a hash. A git source on a branch or tag can change under the same name.
+- **The question is all or nothing.** `y` grants every request; there is no per-request answer at the terminal yet. An install run again asks again and replaces `granted`.
+- **`granted` and `official` are in your config file:** whoever can edit it can widen them, as with any other key. A trusted workspace's config is merged too.
+- **The program never starts before a yes.** With no terminal and no `--yes`, what it offers is learned in its first session instead of at install, so that first start is slower.
 - **Delisting does not uninstall.** An extension removed from the list keeps working where it is installed.
 - **The first fetch needs the network.** With no cached copy, a bare name fails offline and names the URL; install by source instead.
 - **A git source ignores `@version`.** The entry's `#ref` decides.

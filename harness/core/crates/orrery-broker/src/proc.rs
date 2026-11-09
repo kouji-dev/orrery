@@ -81,9 +81,16 @@ impl SpawnSpec {
         self
     }
 
-    /// The command text a rule would have matched, for the audit and the ledger.
+    /// The command text a rule matches, and the audit and the ledger show (audit #2): for a
+    /// shell line, the line as written (`rm -rf x`), never the shell wrapping it
+    /// (`cmd /C rm -rf x`, `/bin/sh -c …`), which no `spawn(rm *)` would ever match.
     #[must_use]
     pub fn command_text(&self) -> String {
+        if self.shell_line
+            && let Some(line) = self.args.last()
+        {
+            return line.clone();
+        }
         std::iter::once(self.program.clone())
             .chain(self.args.iter().cloned())
             .collect::<Vec<_>>()

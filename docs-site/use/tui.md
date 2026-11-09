@@ -56,6 +56,7 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `/` | Commands, with a popup: `↑↓` move, `tab` complete, `enter` run. |
 | `?` on an empty input | Every key, filtered as you type. |
 | `ctrl+k` | The palette: commands and settings. |
+| `ctrl+p` | The panes: each one that holds a mod, shown `◉` or hidden `○`. `↑↓` move, `space` shows or hides it, `esc` closes the list. |
 | `ctrl+r` | Search what you sent before. |
 | `shift+↑` | Select your last prompt: `c` copy, `r` retry, `e` edit. |
 | `ctrl+o` · a click | Open or fold the last tool call, agent result or reasoning. |
@@ -89,14 +90,28 @@ Something shown with a placement (by an extension, by the agent, or by your conf
 - `F6` moves the keys into the placed surfaces, one at a time; `F6` past the last gives them back to the input without closing anything.
 - Esc closes the focused one for this session and gives the keys back. `x` (or Delete in the Rust TUI) is its ✕: it closes it and moves to the next.
 - `/ui` lists what is placed and moves, hides or saves it ([CLI reference](../reference/cli.md#slash-commands)).
+- `ctrl+p` hides a whole pane, every tab in it: the thread takes its width, its mods keep running, and it comes back on the tab it showed.
 
 **Limits**
 
+- A pane hidden with `ctrl+p` is hidden for this session and this client only; a new session shows it again. `/ui hide <id>` hides one mod for good.
 - Dismissing is this client's own. Another client attached to the same session still draws the surface, and it comes back in a new session.
 - The Ink client focuses a whole pane, not one surface: closing it closes every surface stacked in that pane. It has no Delete key and `F6` does not reach the band.
 - A pane takes its width from the thread, so the fold rule above decides how many screens get a pane at all.
 - A surface that stopped (its extension crashed) is drawn dimmed, labelled `stopped`, with the fix the screen names: `/ext restart <id>` ([CLI reference](../reference/cli.md#slash-commands)).
 - A terminal with no graphics protocol shows an image as its text alternative.
+
+## Text it did not write
+
+What a model, a tool, a feed or an extension prints is drawn, never obeyed. A control character
+(an escape code, a bell, a carriage return) shows as `�` and a tab as a space, on the screen, in the
+scrollback, in the window title and in a notification. A printed file cannot set your clipboard,
+move the cursor or redraw the permission prompt. Both terminal clients, ratatui and Ink, do the same.
+
+**Limits**
+
+- A tab is one space: output that lines up its columns with tabs loses them.
+- The colours a command prints itself (its own escape codes) show as `�[31m` text, not as colour.
 
 ## Look
 

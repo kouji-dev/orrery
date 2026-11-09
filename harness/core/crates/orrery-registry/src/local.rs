@@ -321,7 +321,7 @@ pub fn kinds_of(m: &ExtensionManifest) -> Vec<String> {
     let ui = !p.views.is_empty()
         || !p.renderers.is_empty()
         || !p.elements.is_empty()
-        || !p.components.is_empty()
+        || !m.surfaces.is_empty()
         || !p.placements.is_empty();
     [
         ("provider", !p.providers.is_empty()),

@@ -1,0 +1,108 @@
+{
+  "name": "inputs",
+  "about": "TextField, CheckBox and ChoicePicker carry the data model path they write and their value now.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": [
+          "n",
+          "d",
+          "p"
+        ]
+      },
+      {
+        "id": "n",
+        "component": "TextField",
+        "label": "Name",
+        "value": {
+          "@path": "/form/name"
+        },
+        "placeholder": "your name",
+        "validationRegexp": "[a-z]+"
+      },
+      {
+        "id": "d",
+        "component": "CheckBox",
+        "label": "Draft",
+        "value": {
+          "@path": "/form/draft"
+        }
+      },
+      {
+        "id": "p",
+        "component": "ChoicePicker",
+        "label": "Reviewers",
+        "variant": "multipleSelection",
+        "options": [
+          {
+            "label": "Ann",
+            "value": "ann"
+          },
+          {
+            "label": "Bo",
+            "value": "bo"
+          }
+        ],
+        "value": {
+          "@path": "/form/who"
+        }
+      }
+    ]
+  },
+  "data": {
+    "form": {
+      "name": "ann",
+      "draft": false,
+      "who": [
+        "bo"
+      ]
+    }
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "key": "root",
+    "children": [
+      {
+        "type": "textfield",
+        "key": "n",
+        "label": "Name",
+        "path": "/form/name",
+        "value": "ann",
+        "placeholder": "your name",
+        "pattern": "[a-z]+"
+      },
+      {
+        "type": "checkbox",
+        "key": "d",
+        "label": "Draft",
+        "path": "/form/draft",
+        "value": false
+      },
+      {
+        "type": "choicepicker",
+        "key": "p",
+        "label": "Reviewers",
+        "path": "/form/who",
+        "multi": true,
+        "options": [
+          {
+            "label": "Ann",
+            "value": "ann"
+          },
+          {
+            "label": "Bo",
+            "value": "bo"
+          }
+        ],
+        "value": [
+          "bo"
+        ]
+      }
+    ]
+  },
+  "text": "Name: ann\n[ ] Draft\nReviewers: Bo"
+}

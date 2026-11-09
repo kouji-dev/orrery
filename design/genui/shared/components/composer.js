@@ -15,6 +15,11 @@
         <div class="o-composer__bar">
           <button type="button" class="o-composer__chip">${s.external ? 'model · from the agent' : s.model}</button>
           <button type="button" class="o-composer__chip">${s.external ? 'mode · Ask before edits' : 'mode · Default'}</button>
+          ${[['left', g.leftOpen], ['right', g.rightOpen]].map(([side, open]) => {
+            const mods = g.mods.filter((m) => m.place === `pane.${side}`);
+            return ds.html`<button type="button" class="o-composer__chip pane-toggle" data-side="${side}" aria-pressed="${open.value ? 'true' : 'false'}"
+              title="pane.${side} holds ${mods.map((m) => m.title).join(' and ')}; hidden, its mods keep running">${side === 'left' ? 'Left' : 'Right'} pane · ${mods.length}</button>`;
+          })}
           <span class="o-composer__spacer"></span>
           ${staged ? ds.html`<button type="button" class="o-btn o-btn--ghost o-btn--sm clear">Clear</button>` : ''}
           <button type="button" class="o-btn o-btn--sm">Send</button>
@@ -29,6 +34,11 @@
       const g = ds.use('genui');
       const c = this.$('.clear');
       if (g && c) c.addEventListener('click', () => { g.staged.value = ''; });
+      // The pane toggles (plan 50, built): beside the model, as @getorrery/chat draws them.
+      if (g) this.shadowRoot.querySelectorAll('.pane-toggle').forEach((b) => b.addEventListener('click', () => {
+        const sig = b.dataset.side === 'left' ? g.leftOpen : g.rightOpen;
+        sig.value = !sig.value;
+      }));
     }
   }
   ds.define('genui-composer', Composer);

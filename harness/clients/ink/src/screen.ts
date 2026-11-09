@@ -138,7 +138,9 @@ export type Overlay =
   /** `/cost`: per turn, per model, the session (element L2·19). */
   | { t: "cost" }
   /** ctrl+r: prompt history, searched in the input (element L2·4). */
-  | { t: "history"; query: string; back: number };
+  | { t: "history"; query: string; back: number }
+  /** ctrl+p: show or hide each pane for this session (plan 50). */
+  | { t: "panes"; at: number };
 
 /** An entry in the palette: what it says, its detail, what enter does. */
 interface PaletteEntry {
@@ -164,6 +166,7 @@ export const KEYS: [string, string][] = [
   ["shift+tab", "mode"],
   ["ctrl+o", "reasoning"],
   ["ctrl+k", "palette"],
+  ["ctrl+p", "panes"],
   ["pgup/pgdn", "scroll"],
   ["ctrl+c", "interrupt · quit"],
 ];
@@ -270,12 +273,18 @@ export class Screen {
   paneFocus: "left" | "right" | null = null;
   /** Placed surfaces closed for this session (Esc or x on one; decision 0088 §1): this client's own. */
   readonly dismissed = new Set<string>();
+  /** Panes hidden for this session (`ctrl+p`); their mods keep running. */
+  readonly panesHidden = { left: false, right: false };
   /** Rows each pane is scrolled from its top: its own, never the thread's. */
   paneScroll = { left: 0, right: 0 };
   /** The panes drawn last, and their height: what F6 cycles through and a page. */
   private paneSides: ("left" | "right")[] = [];
   /** The surfaces each pane drew last: what closing it dismisses. */
   private paneIds: Record<"left" | "right", string[]> = { left: [], right: [] };
+  /** Each pane's shown tab, when it holds several surfaces (decision 0124 §4). */
+  private paneTab: Record<"left" | "right", number> = { left: 0, right: 0 };
+  /** The last `prompt.stage` put in the composer, by its `seq` (decision 0124 §7). */
+  private stagedSeq = 0;
   private paneRows = 1;
   threadFocus = false;
   /** Rows the thread had at the last draw: a page. */
@@ -1127,6 +1136,14 @@ export class Screen {
     }
     const took = this.componentKey(k);
     if (took) return took;
+    // A pane of tabs: ← → switch, when its surface did not take them.
+    const n = this.paneIds[side].length;
+    if (n > 1 && (k.code === "left" || k.code === "right")) {
+      this.paneTab[side] = (this.paneTab[side] + (k.code === "left" ? n - 1 : 1)) % n;
+      const c = this.focusedComponent();
+      if (c) catalog.enter(c[1], this.viewOf(c[0]));
+      return [];
+    }
     const page = Math.max(this.paneRows - 2, 1);
     const by = (n: number): Out[] => {
       this.paneScroll[side] = Math.max(this.paneScroll[side] + n, 0);
@@ -1171,11 +1188,39 @@ export class Screen {
     return v;
   }
 
+  /**
+   * The surfaces attached at `place` (decision 0124 §3), each bound with `site`
+   * at `/site` and drawn under a `⎿` label naming its mod, as ratatui's
+   * `attached_lines`; an `after.tool` one only under the tools its `match` names.
+   */
+  private attached(doc: UiDoc, place: "after.tool" | "after.message", site: Record<string, unknown>, w: number, m: boolean): Line[] {
+    const tool = typeof site["tool"] === "string" ? (site["tool"] as string) : "";
+    const out: Line[] = [];
+    for (const [id, p] of Object.entries(doc.placed ?? {})) {
+      if (p.placement !== place) continue;
+      if (place === "after.tool" && p.match != null && !from.toolMatches(p.match, tool)) continue;
+      const n = doc.nodes[id];
+      if (n?.type !== "component") continue;
+      const d = dataAt(this.store, n.data);
+      const values = { ...(d !== null && typeof d === "object" && !Array.isArray(d) ? d : {}), site } as Parameters<typeof catalog.bound>[2];
+      const b = catalog.bound(doc, n.component, values, this.now);
+      if (b.k !== "node") continue;
+      const label = p.title ?? n.component.replace(/^ext:/, "").split(/[.#]/)[0]!;
+      catalog.draw(b.node, {}, false, Math.max(w - 4, 1), m).forEach((row, i) => {
+        const line: Line = [t(i === 0 ? "  ⎿ " : "    ", "dd"), ...row];
+        if (i === 0) line.push(t(`  ${label}`, "dd"));
+        out.push(hfit(line, w));
+      });
+    }
+    return out;
+  }
+
   /** A component node, bound to its data (plan 42 W4.1). */
   private boundAt(doc: UiDoc, id: string): catalog.Bound | null {
     const n = doc.nodes[id];
     if (n?.type !== "component") return null;
-    return catalog.bound(doc, n.component, dataAt(this.store, n.data), this.now);
+    // What was typed into its inputs, laid over the model (decision 0122 §4).
+    return catalog.bound(doc, n.component, catalog.overlay(dataAt(this.store, n.data), this.viewOf(id)), this.now);
   }
 
   /** A component node's rows; the one with the keys draws its focus. */
@@ -1190,7 +1235,10 @@ export class Screen {
   private focusedComponent(): [string, catalog.Node] | null {
     const doc = this.doc();
     if (!doc || this.paneFocus === null) return null;
-    for (const id of this.paneIds[this.paneFocus]) {
+    const ids = this.paneIds[this.paneFocus];
+    // A pane of tabs: the shown tab's surface has the keys.
+    const shown = ids.length > 1 ? [ids[Math.min(this.paneTab[this.paneFocus], ids.length - 1)]!] : ids;
+    for (const id of shown) {
       const b = this.boundAt(doc, id);
       if (b?.k === "node") return [id, b.node];
     }
@@ -1228,7 +1276,15 @@ export class Screen {
     if (ck === null) return null;
     const r = catalog.key(c[1], this.viewOf(c[0]), ck);
     if (r.k === "pass") return null;
-    return r.k === "moved" ? [] : [{ t: "ui", node: c[0], action: r.action, value: r.value }];
+    if (r.k === "moved") return [];
+    // A press is resolved here, against the model with what was typed laid over it.
+    const doc = this.doc();
+    const n = doc?.nodes[c[0]];
+    const p =
+      doc && n?.type === "component"
+        ? catalog.press(doc, n.component, catalog.overlay(dataAt(this.store, n.data), this.viewOf(c[0])), r.action, r.value, this.now)
+        : { action: r.action, value: r.value };
+    return [{ t: "ui", node: c[0], action: p.action, value: p.value }];
   }
 
   /** A component's moving keys; any other character may start typing into the focused input. */
@@ -1255,8 +1311,16 @@ export class Screen {
                       : null;
   }
 
+  /** The `ctrl+p` list: each pane that holds a mod, whether it shows, its mods' titles (as ratatui's `pane_toggles`). */
+  paneToggles(doc: UiDoc): open.PaneToggle[] {
+    const pl = this.placedViews(doc, false);
+    return (["left", "right"] as const)
+      .filter((side) => pl[side].length > 0)
+      .map((side) => ({ side, shown: !this.panesHidden[side], names: pl[side].map((v) => v.placed.title ?? v.node).join(" · ") }));
+  }
+
   /** What is placed in the panes and the band (decision 0087): `hidden` is not drawn, and neither is an empty placement. */
-  placedViews(doc: UiDoc): { left: open.PlacedView[]; right: open.PlacedView[]; band: open.PlacedView[] } {
+  placedViews(doc: UiDoc, hide = true): { left: open.PlacedView[]; right: open.PlacedView[]; band: open.PlacedView[] } {
     const view = (id: string): open.PlacedView | null => {
       const placed = doc.placed?.[id];
       const node = doc.nodes[id];
@@ -1272,7 +1336,9 @@ export class Screen {
     const ids = (xs: string[] | undefined) => (xs ?? []).map(view).filter((v): v is open.PlacedView => v !== null);
     const root = doc.nodes[doc.root];
     const layout = root?.type === "layout" ? root : null;
-    return { left: ids(layout?.left), right: ids(layout?.right), band: ids(nodeOf(doc, "dock")?.band) };
+    // A pane hidden with ctrl+p gives its width to the thread.
+    const pane = (side: "left" | "right") => (hide && this.panesHidden[side] ? [] : ids(layout?.[side]));
+    return { left: pane("left"), right: pane("right"), band: ids(nodeOf(doc, "dock")?.band) };
   }
 
   /**
@@ -1442,6 +1508,11 @@ export class Screen {
       this.overlay = { t: "palette", query: "", at: 0 };
       return [];
     }
+    // ctrl+p: show or hide each pane for this session (plan 50).
+    if (k.ctrl && k.ch === "p" && this.takesTyping()) {
+      this.overlay = { t: "panes", at: 0 };
+      return [];
+    }
     if (k.ctrl && k.ch === "r" && this.takesTyping() && this.history.length > 0) {
       this.overlay = { t: "history", query: "", back: 0 };
       return [];
@@ -1598,6 +1669,20 @@ export class Screen {
       return [];
     }
     if (o.t === "cost") return [];
+    if (o.t === "panes") {
+      const doc = this.doc();
+      const rows = doc ? this.paneToggles(doc) : [];
+      const n = rows.length;
+      let at = o.at;
+      if (k.code === "up") at = at > 0 ? at - 1 : Math.max(n - 1, 0);
+      else if (k.code === "down") at = n === 0 ? 0 : (at + 1) % n;
+      else if ((k.code === "char" && k.ch === " " && !k.ctrl) || k.code === "enter") {
+        const row = rows[at];
+        if (row) this.panesHidden[row.side] = !this.panesHidden[row.side];
+      } else return [];
+      this.overlay = { t: "panes", at };
+      return [];
+    }
     if (o.t === "history") {
       let { query, back } = o;
       if (k.code === "char" && k.ctrl && k.ch === "r") back += 1;
@@ -2085,6 +2170,7 @@ export class Screen {
               local: (id) => ({ expanded: expanded.has(id), dur: this.toolDur(id) }),
               selected,
               outcome: echo !== null && !echo.startsWith("/"),
+              attach: (place, site) => this.attached(doc, place, site, cw, m),
             },
             cw,
             m,
@@ -2325,6 +2411,8 @@ export class Screen {
         return "esc close";
       case "history":
         return "ctrl+r older|enter use|esc cancel";
+      case "panes":
+        return "↑↓ move|space show/hide|esc close";
       default:
     }
     if (consent) return "y allow|a always|n deny|d never|esc deny & stop";
@@ -2408,6 +2496,7 @@ export class Screen {
       const v: el.input.PaletteView = { query: o.query, groups, selected: entries[o.at]?.label ?? null };
       return linesOf(soft(() => el.input.palette(v, w, m)));
     }
+    if (o?.t === "panes") return open.panesList(this.paneToggles(doc), o.at, w, m);
     if (o?.t === "cost") {
       const inner = linesOf(soft(() => el.context.cost(this.costView(doc), Math.max(w - 4, 0), m)));
       return boxed(inner, w, { t: [t("cost", "b")], r: [t("esc", "d")], c: m ? "i" : "ac", k: m ? "heavy" : "round" });
@@ -2500,6 +2589,12 @@ export class Screen {
   draw(w: number, h: number): Line[] {
     const doc = this.doc();
     if (!doc) return [];
+    // Text an extension staged goes in the composer once; the person sends it.
+    const staged = nodeOf(doc, "input")?.staged;
+    if (staged && staged.seq > this.stagedSeq) {
+      this.stagedSeq = staged.seq;
+      this.text = staged.text;
+    }
     const m = this.mono();
     // Panes (decision 0087, W0.2): a column at 25% beside everything but the
     // footer, folded into a band row when it or the thread would be too narrow.
@@ -2686,7 +2781,7 @@ export class Screen {
     const iw = pw - 2;
     const pane = (side: "left" | "right"): Line[] => {
       if (pl[side].length === 0) return [];
-      const rows = open.paneLines(pl[side], iw, m, drawSurface);
+      const rows = open.paneLines(pl[side], iw, m, drawSurface, this.paneTab[side]);
       const top = Math.min(this.paneScroll[side], Math.max(rows.length - ph, 0));
       this.paneScroll[side] = top;
       const lit = this.paneFocus === side;
