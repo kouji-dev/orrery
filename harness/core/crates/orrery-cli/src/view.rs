@@ -243,6 +243,7 @@ impl View {
                 hint: None,
                 multiline: false,
                 keys: Vec::new(),
+                staged: None,
             }),
         );
         nodes.insert(
@@ -564,6 +565,7 @@ impl View {
                 label,
                 hint,
                 multiline,
+                staged,
                 ..
             }) => self.set(
                 INPUT,
@@ -575,6 +577,7 @@ impl View {
                     hint,
                     multiline,
                     keys,
+                    staged,
                 },
             ),
             _ => Vec::new(),
@@ -592,6 +595,7 @@ impl View {
                 label,
                 hint,
                 keys,
+                staged,
                 ..
             }) => self.set(
                 INPUT,
@@ -603,6 +607,7 @@ impl View {
                     hint,
                     multiline: on,
                     keys,
+                    staged,
                 },
             ),
             _ => Vec::new(),
@@ -716,7 +721,12 @@ impl View {
         hint: Option<&str>,
     ) -> Vec<UiOp> {
         match self.kind(INPUT) {
-            Some(NodeKind::Input { commands, keys, .. }) => self.set(
+            Some(NodeKind::Input {
+                commands,
+                keys,
+                staged,
+                ..
+            }) => self.set(
                 INPUT,
                 NodeKind::Input {
                     placeholder: placeholder.to_owned(),
@@ -726,10 +736,47 @@ impl View {
                     hint: hint.map(str::to_owned),
                     multiline: false,
                     keys,
+                    staged,
                 },
             ),
             _ => Vec::new(),
         }
+    }
+
+    /// `prompt.stage` (decision 0124 §7): `text` goes in the box, once, as
+    /// `by`'s; the person sends it. Everything else about the input is kept.
+    pub fn stage(&mut self, by: &str, text: &str) -> Vec<UiOp> {
+        let Some(NodeKind::Input {
+            placeholder,
+            mode,
+            commands,
+            label,
+            hint,
+            multiline,
+            keys,
+            staged,
+        }) = self.kind(INPUT)
+        else {
+            return Vec::new();
+        };
+        let seq = staged.map_or(1, |s| s.seq + 1);
+        self.set(
+            INPUT,
+            NodeKind::Input {
+                placeholder,
+                mode,
+                commands,
+                label,
+                hint,
+                multiline,
+                keys,
+                staged: Some(orrery_proto::ui::Staged {
+                    text: text.to_owned(),
+                    by: by.to_owned(),
+                    seq,
+                }),
+            },
+        )
     }
 
     /// The commands the input offers, everything else about it kept.
@@ -742,6 +789,7 @@ impl View {
                 hint,
                 multiline,
                 keys,
+                staged,
                 ..
             }) => self.set(
                 INPUT,
@@ -753,6 +801,7 @@ impl View {
                     hint,
                     multiline,
                     keys,
+                    staged,
                 },
             ),
             _ => Vec::new(),
@@ -1532,6 +1581,7 @@ mod tests {
 
     fn placed(owner: &str, at: &str, placement: Placement) -> Placed {
         Placed {
+            matches: None,
             id: at.into(),
             placement,
             owner: owner.into(),

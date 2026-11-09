@@ -6,6 +6,8 @@
  */
 
 import type { Status, TextStyle } from "@getorrery/protocol";
+import { printable } from "@getorrery/cells";
+
 import { GRAPHITE, type Palette } from "./palette.js";
 
 /** Ink colour names. `undefined` means "the terminal's own foreground". */
@@ -121,8 +123,9 @@ export function styleProps(style: TextStyle | null | undefined): TextProps {
 }
 
 /** Cut a string to `width` columns, with an ellipsis when it did not fit. */
-export function clip(text: string, width: number): string {
+export function clip(raw: string, width: number): string {
   if (width <= 0) return "";
+  const text = printable(raw);
   if (text.length <= width) return text;
   if (width === 1) return "…";
   return `${text.slice(0, width - 1)}…`;
@@ -136,11 +139,19 @@ export function extStatusRow(segs: readonly { ext: string; text: string }[], wid
   let out = "";
   for (const s of segs) {
     if (s.text === "") continue;
-    const next = `${out}${out === "" ? "" : "  "}${s.ext} · ${s.text}`;
+    const next = `${out}${out === "" ? "" : "  "}${s.ext} · ${printable(s.text)}`;
     if ([...next].length > width) break;
     out = next;
   }
   return out;
+}
+
+/**
+ * Text from a model or an extension that may run over lines: each line
+ * `printable`, so no control code reaches the terminal, line breaks kept.
+ */
+export function safe(text: string): string {
+  return text.split("\n").map(printable).join("\n");
 }
 
 /** Pad to `width`, clipping first. Table columns and tree rows both want this. */

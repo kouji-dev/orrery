@@ -98,7 +98,8 @@
       const s = g.sessions.find((x) => x.id === (this.attr('session') || 'fix-ci'));
       const F = this.attr('focus') || '', open = this.flag('band-open');
       const tab = (side, a) => loc[side] || this.attr(a) || g.paneTab.value[side];
-      const folded = W < 60, left = !folded && (this.flag('left') || !!this.attr('ltab')), R = folded ? 0 : W < 100 ? 20 : left ? 26 : 30;
+      const shut = !this.attr('tab') && !g.rightOpen.value; // pane.right hidden (ctrl+p, not built)
+      const folded = W < 60, left = !folded && (this.flag('left') || !!this.attr('ltab')), R = folded || shut ? 0 : W < 100 ? 20 : left ? 26 : 30;
       const asking = g.threads[s.id].find((it) => it.kind === 'consent' && !g.consents.value[it.id]);
       const c = g.ci.value, hidden = g.mods.filter((m) => m.place === 'pane.right' || ((this.flag('left') || this.attr('ltab')) && m.place === 'pane.left')).length;
       const foot = (f) => (F === 'footer' ? X.ring([...X.runs(g.ciRuns, W, M), ...f], W, 'CI · footer') : f);
@@ -116,7 +117,7 @@
           tok: s.external && s.cost.startsWith('$') ? s.cost + ' · reported' : s.cost,
           model: s.external ? s.agent : s.model,
           seg: [['CI ', 'd'], ...(c.running ? [['● ' + c.running + ' running', 'lv']] : []), ...(c.failed ? [[(c.running ? ' ' : '') + '✗ ' + c.failed + ' failed', 'er']] : [])],
-          fold: folded ? hidden + ' panes ▸ ctrl+p' : null,
+          fold: folded ? hidden + ' panes ▸ ctrl+p' : shut ? 'pane.right hidden ▸ ctrl+p' : null,
         })),
       });
       this._html = cells(T.html(lines.map((l) => T.pad(l, W)), W, M));

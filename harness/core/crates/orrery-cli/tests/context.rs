@@ -1085,3 +1085,107 @@ fn the_model_is_refused_a_hidden_skill_naming_the_persons_route() {
     assert!(sent.contains("/skill:deploy"), "{sent}");
     assert!(!sent.contains("THE RELEASE STEPS"), "{sent}");
 }
+
+/// Decisions 0128, 0130: `/mods:create <words>` loads the built-in `create-mod` skill that
+/// `builtin` ships, with the words as its arguments.
+#[test]
+fn mods_create_loads_the_built_in_skill_with_its_words() {
+    let p = Project::new("");
+    p.trust();
+    let served = p.serve();
+    served.command("/mods:create", "a PR board");
+    eventually("a turn with the skill", || {
+        p.stub.requests().iter().any(|r| {
+            r["messages"]
+                .to_string()
+                .contains("Make a mod with the person")
+        })
+    });
+    let sent = p.stub.requests().last().unwrap()["messages"].to_string();
+    assert!(sent.contains("a PR board"), "the words are added: {sent}");
+}
+
+/// A project's own `create-mod` wins over the one Orrery ships.
+#[test]
+fn a_projects_create_mod_skill_wins_over_the_built_in_one() {
+    let p = Project::new("");
+    p.write(
+        ".orrery/skills/create-mod/SKILL.md",
+        "---\nname: create-mod\ndescription: Our house way of making mods\n---\nOUR HOUSE MOD STEPS\n",
+    );
+    p.trust();
+    let served = p.serve();
+    served.command("/mods:create", "");
+    eventually("a turn with the project's skill", || {
+        p.stub
+            .requests()
+            .iter()
+            .any(|r| r["messages"].to_string().contains("OUR HOUSE MOD STEPS"))
+    });
+    assert!(
+        !p.stub.requests().last().unwrap()["messages"]
+            .to_string()
+            .contains("Make a mod with the person")
+    );
+}
+
+/// Non-interactive too: `orrery run -p "/mods:create <words>"` loads the skill and sends
+/// the words; a skill that is not there is refused before any request.
+#[test]
+fn run_p_mods_create_loads_the_skill_and_a_missing_one_is_refused() {
+    let p = Project::new("");
+    p.trust();
+    let out = p.run(&p.root, "/mods:create a PR board");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let sent = p.stub.requests().last().unwrap()["messages"].to_string();
+    assert!(sent.contains("Make a mod with the person"), "{sent}");
+    assert!(sent.contains("a PR board"), "{sent}");
+    let frames = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        frames.contains("skill.load"),
+        "the load is a frame, as in the TUI: {frames}"
+    );
+    let (started, load) = (
+        frames.find("RUN_STARTED").unwrap(),
+        frames.find("skill.load").unwrap(),
+    );
+    assert!(
+        load > started,
+        "the load is drawn inside the run, never before it: {frames}"
+    );
+    let asked = p.stub.requests().len();
+    let missing = p.run(&p.root, "/skill:nope");
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("there is no skill `nope`"));
+    assert_eq!(
+        p.stub.requests().len(),
+        asked,
+        "no request for a refused skill"
+    );
+}
+
+/// What `@getorrery/chat` (the ADE, Cloud web) sends: the typed line as `run.send`.
+#[test]
+fn mods_create_typed_as_a_message_loads_the_skill() {
+    let p = Project::new("");
+    p.trust();
+    let served = p.serve();
+    served.send("/mods:create a CI board");
+    eventually("a turn with the skill", || {
+        p.stub.requests().iter().any(|r| {
+            r["messages"]
+                .to_string()
+                .contains("Make a mod with the person")
+        })
+    });
+    let sent = p.stub.requests().last().unwrap()["messages"].to_string();
+    assert!(sent.contains("a CI board"), "{sent}");
+    assert!(
+        !sent.contains("/mods:create"),
+        "the line is a command, not a prompt: {sent}"
+    );
+}

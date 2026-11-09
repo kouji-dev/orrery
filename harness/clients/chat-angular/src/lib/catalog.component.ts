@@ -110,7 +110,7 @@ import {
 import { kjColumn } from "@kouji-ui/core";
 import * as bindApi from "@getorrery/bind";
 import { BindError, type Json, bindChecked, catalogIds, ready, textForm } from "@getorrery/bind";
-import type { CatalogNode, Column, FormField, SurfaceKind, TableRow, TreeNode, UiDoc } from "@getorrery/protocol";
+import type { CatalogNode, Column, SurfaceKind, TableRow, TreeNode, UiDoc } from "@getorrery/protocol";
 
 import { type DataRoot, dataAt } from "./data";
 import { OrreryMarkdownComponent } from "./markdown.component";
@@ -170,7 +170,43 @@ export function bindComponent(doc: UiDoc, component: string, data: Json, nowMs =
 
 /** The owner of a component, from its name: `ci-watch.panel` is `ci-watch`'s, `agent#x` the agent's. */
 export function componentOwner(component: string): string {
-  return component.split(/[.#]/)[0] || component;
+  const c = component.startsWith("ext:") ? component.slice(4) : component;
+  return c.split(/[.#]/)[0] || c;
+}
+
+/** `data` with the inputs' typed values (`$<path>` in the view's values) laid over it: what binding and a press read (decision 0122 §4). */
+export function overlay(data: Json, values: Readonly<Record<string, unknown>>): Json {
+  const out = (data !== null && typeof data === "object" && !Array.isArray(data) ? structuredClone(data) : {}) as Record<string, Json>;
+  for (const [k, v] of Object.entries(values)) {
+    if (!k.startsWith("$/")) continue;
+    const tokens = k.slice(2).split("/").map((x) => x.replaceAll("~1", "/").replaceAll("~0", "~"));
+    const last = tokens.pop()!;
+    let at: Json = out;
+    for (const tk of tokens) {
+      if (at === null || typeof at !== "object") break;
+      if (Array.isArray(at)) at = at[Number(tk)] ?? null;
+      else {
+        const o = at as Record<string, Json>;
+        if (o[tk] === null || typeof o[tk] !== "object") o[tk] = {};
+        at = o[tk]!;
+      }
+    }
+    if (Array.isArray(at)) at[Number(last)] = v as Json;
+    else if (at !== null && typeof at === "object") (at as Record<string, Json>)[last] = v as Json;
+  }
+  return out;
+}
+
+/** A press resolved against the surface (decision 0122 §1): its event and `{sourceComponentId, context}`; an action that is no component's (`open`, `answer`) as it is. */
+export function resolvePress(doc: UiDoc, component: string, data: Json, action: string, value: unknown): { action: string; value: unknown } {
+  const structure = doc.components?.[component];
+  if (structure === undefined) return { action, value };
+  try {
+    const p = bindApi.action(structure as Json, data, action, (value ?? null) as Json, { nowMs: Date.now() });
+    return { action: p.name, value: { sourceComponentId: p.sourceComponentId, context: p.context } };
+  } catch {
+    return { action, value };
+  }
 }
 
 /** `14s ago`, `2m ago`, `1h ago`: how old the drawn data is. */
@@ -287,9 +323,9 @@ export class CatalogView {
   readonly tabs = signal<Readonly<Record<string, string>>>({});
   readonly open = signal<Readonly<Record<string, boolean>>>({});
   readonly cursor = signal<Readonly<Record<string, string>>>({});
-  /** What was typed or chosen and not sent: a textarea's text, a form field's (`<form>/<name>`), a question's. */
+  /** What was typed or chosen: an input's value under `$<path>` (laid over the data model) or `$#<handle>`, a question's answer. */
   readonly values = signal<Readonly<Record<string, unknown>>>({});
-  /** What the last submit found wrong with a form field, until it is edited. */
+  /** What was found wrong with an input, by its value key. */
   readonly errors = signal<Readonly<Record<string, string | null>>>({});
 
   set(which: "tabs" | "cursor", h: string, v: string): void;
@@ -630,53 +666,39 @@ const TONE_INK: Record<string, string> = { success: "var(--sem-add)", warning: "
           @if (nd("task").loading) {<ng-container [ngTemplateOutlet]="loadingRow" />}
         }
       }
-      @case ("form") {
-        <form class="form" novalidate (submit)="$event.preventDefault(); submitForm()">
-          @for (f of nd("form").fields; track f.name) {
-            <kj-field [kjInvalid]="!!fieldError(f)" [kjRequired]="f.required" [attr.data-field]="f.name">
-              @if (kindOf(f) !== "bool" || f.style === "toggle") {
-                <kj-field-label>{{ f.label }}</kj-field-label>
-              }
-              @switch (kindOf(f)) {
-                @case ("bool") {
-                  @if (f.style === "toggle") {
-                    <kj-toggle appearance="switch" size="sm" [pressed]="fieldVal(f) === true" [ariaLabel]="f.label" (pressedChange)="setField(f, $event)" />
-                  } @else {
-                    <kj-checkbox [checked]="fieldVal(f) === true" (checkedChange)="setField(f, $event)">{{ f.label }}</kj-checkbox>
-                  }
-                }
-                @case ("choice") {
-                  @if (f.style === "radio" && !f.multi) {
-                    <kj-radio-group [value]="fieldVal(f)" [ariaLabel]="f.label" (valueChange)="setField(f, $event)">
-                      @for (c of choicesOf(f); track c.value) {<kj-radio [value]="c.value">{{ c.label }}</kj-radio>}
-                    </kj-radio-group>
-                  } @else {
-                    <kj-select [multiple]="!!f.multi" [placeholder]="f.placeholder ?? ''" kjSize="sm" [value]="fieldVal(f)" (valueChange)="setField(f, $event)">
-                      @for (c of choicesOf(f); track c.value) {<kj-option [value]="c.value" [kjLabel]="c.label">{{ c.label }}</kj-option>}
-                    </kj-select>
-                  }
-                }
-                @case ("number") {
-                  <kj-number-input kjSize="sm" [kjValue]="numVal(f)" [kjMin]="f.min ?? minNum" [kjMax]="f.max ?? maxNum" [kjStep]="f.step ?? 1" [kjAllowEmpty]="true" [kjAllowDecimals]="decimals(f)" [kjPlaceholder]="f.placeholder ?? ''" [kjAriaLabel]="f.label" (kjValueChange)="setField(f, $event)" />
-                }
-                @default {
-                  <kj-input size="sm" [type]="kindOf(f) === 'secret' ? 'password' : 'text'" [value]="strVal(f)" [placeholder]="f.placeholder ?? ''" [ariaLabel]="f.label" [invalid]="!!fieldError(f)" [autocomplete]="kindOf(f) === 'secret' ? 'off' : 'on'" (input)="setField(f, $any($event.target).value)" />
-                }
-              }
-              @if (fieldError(f); as e) {<kj-field-error>{{ e }}</kj-field-error>}
-            </kj-field>
+      @case ("textfield") {
+        <kj-field [kjInvalid]="!!tfError()" [attr.data-field]="nd('textfield').path">
+          @if (nd("textfield").label) {<kj-field-label>{{ nd("textfield").label }}</kj-field-label>}
+          @if (nd("textfield").variant === "longText") {
+            <kj-textarea [kjValue]="tfText()" [kjPlaceholder]="nd('textfield').placeholder ?? ''" [kjRows]="nd('textfield').rows ?? 3" (input)="setInput($any($event.target).value)" />
+          } @else {
+            <kj-input size="sm" [type]="nd('textfield').variant === 'obscured' ? 'password' : 'text'" [value]="tfText()" [placeholder]="nd('textfield').placeholder ?? ''" [ariaLabel]="nd('textfield').label ?? ''" [invalid]="!!tfError()" [autocomplete]="nd('textfield').variant === 'obscured' ? 'off' : 'on'" (input)="setInput($any($event.target).value)" />
           }
-          <div><kj-button kjType="submit" kjVariant="default" [kjSize]="touch() ? 'lg' : 'sm'">{{ nd("form").submit || "Submit" }}</kj-button></div>
-        </form>
+          @if (tfError(); as e) {<kj-field-error>{{ e }}</kj-field-error>}
+        </kj-field>
       }
-      @case ("textarea") {
-        <kj-field class="ta">
-          @if (nd("textarea").label) {<kj-field-label>{{ nd("textarea").label }}</kj-field-label>}
-          <kj-textarea [kjValue]="taText()" [kjPlaceholder]="nd('textarea').placeholder ?? ''" [kjRows]="nd('textarea').rows ?? 3" (input)="view().set('values', handle(), $any($event.target).value)" (keydown)="taKey($event)" />
-          <div class="ta-f">
-            <span class="dim">{{ chord }} sends</span>
-            <kj-button kjVariant="default" [kjSize]="touch() ? 'lg' : 'sm'" (click)="sendText()">Send</kj-button>
-          </div>
+      @case ("checkbox") {
+        @if (nd("checkbox").style === "toggle") {
+          <kj-field>
+            <kj-field-label>{{ nd("checkbox").label }}</kj-field-label>
+            <kj-toggle appearance="switch" size="sm" [pressed]="cbVal()" [ariaLabel]="nd('checkbox').label" (pressedChange)="setInput($event)" />
+          </kj-field>
+        } @else {
+          <kj-checkbox [checked]="cbVal()" (checkedChange)="setInput($event)">{{ nd("checkbox").label }}</kj-checkbox>
+        }
+      }
+      @case ("choicepicker") {
+        <kj-field>
+          @if (nd("choicepicker").label) {<kj-field-label>{{ nd("choicepicker").label }}</kj-field-label>}
+          @if (nd("choicepicker").style === "radio" && !nd("choicepicker").multi) {
+            <kj-radio-group [value]="cpVal()[0] ?? ''" [ariaLabel]="nd('choicepicker').label ?? ''" (valueChange)="setInput([$event])">
+              @for (c of nd("choicepicker").options; track c.value) {<kj-radio [value]="c.value">{{ c.label }}</kj-radio>}
+            </kj-radio-group>
+          } @else {
+            <kj-select [multiple]="!!nd('choicepicker').multi" kjSize="sm" [value]="nd('choicepicker').multi ? cpVal() : (cpVal()[0] ?? '')" (valueChange)="setInput(nd('choicepicker').multi ? $event : [$event])">
+              @for (c of nd("choicepicker").options; track c.value) {<kj-option [value]="c.value" [kjLabel]="c.label">{{ c.label }}</kj-option>}
+            </kj-select>
+          }
         </kj-field>
       }
       @case ("question") {
@@ -1081,75 +1103,35 @@ export class OrreryCatalogNodeComponent {
     return { kind: { ...rest, t: type } as SurfaceKind };
   });
 
-  // ── form ──
+  // ── inputs (decision 0122 §4) ──
 
-  protected readonly minNum = Number.NEGATIVE_INFINITY;
-  protected readonly maxNum = Number.POSITIVE_INFINITY;
-  private fk(f: FormField): string {
-    return `${this.handle()}/${f.name}`;
+  /** Where this input's value is kept: `$<path>` (laid over the model), or `$#<handle>` for a literal. */
+  private readonly vk = computed(() => {
+    const n = this.n() as { path?: string };
+    return n.path ? `$${n.path}` : `$#${this.handle()}`;
+  });
+  protected setInput(v: unknown): void {
+    this.view().set("values", this.vk(), v);
   }
-  protected kindOf(f: FormField): "bool" | "secret" | "choice" | "number" | "text" {
-    const t = f.kind.t;
-    return t === "bool" || t === "secret" || t === "choice" || t === "number" ? t : "text";
-  }
-  protected choicesOf(f: FormField): { label: string; value: string }[] {
-    return f.kind.t === "choice" ? (f.kind as { choices: { label: string; value: string }[] }).choices : [];
-  }
-  protected decimals(f: FormField): boolean {
-    return !Number.isInteger(f.step ?? 1);
-  }
-  /** What the field holds: typed, else its `default` read for its kind. */
-  protected fieldVal(f: FormField): unknown {
-    const v = this.view().values()[this.fk(f)];
-    if (v !== undefined) return v;
-    const d = f.default ?? null;
-    switch (this.kindOf(f)) {
-      case "bool":
-        return d === "true";
-      case "number":
-        return d === null || d === "" ? null : Number(d);
-      case "choice":
-        return f.multi ? (d ? [d] : []) : (d ?? "");
-      default:
-        return d ?? "";
-    }
-  }
-  protected strVal(f: FormField): string {
-    const v = this.fieldVal(f);
-    return typeof v === "string" ? v : "";
-  }
-  protected numVal(f: FormField): number {
-    const v = this.fieldVal(f);
-    return typeof v === "number" ? v : Number.NaN;
-  }
-  protected setField(f: FormField, v: unknown): void {
-    this.view().set("values", this.fk(f), v);
-    if (this.view().errors()[this.fk(f)]) this.view().set("errors", this.fk(f), null);
-  }
-  /** This client's finding from the last submit, else the owner's `error`. */
-  protected fieldError(f: FormField): string | null {
-    return this.view().errors()[this.fk(f)] ?? f.error ?? null;
-  }
-  /** `{name: value}` for every field; an empty required field, or one that misses its pattern, stops it and takes focus. */
-  protected submitForm(): void {
-    const n = this.n() as N<"form">;
-    const out: Record<string, unknown> = {};
-    for (const f of n.fields) {
-      let v = this.fieldVal(f);
-      const empty = v === null || (typeof v === "number" && Number.isNaN(v)) || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
-      const bad = f.required && empty ? "required" : f.pattern != null && typeof v === "string" && !empty && !matchesPattern(f.pattern, v) ? (f.error ?? `must match ${f.pattern}`) : null;
-      if (bad) {
-        this.view().set("errors", this.fk(f), bad);
-        // Matched by value, not a selector built from the name: no escaping to get wrong.
-        const field = [...this.host.nativeElement.querySelectorAll<HTMLElement>("[data-field]")].find((el) => el.dataset["field"] === f.name);
-        field?.querySelector<HTMLElement>("input, button")?.focus();
-        return;
-      }
-      if (this.kindOf(f) === "number") v = empty ? null : Number(v);
-      out[f.name] = v;
-    }
-    this.act(n.action ?? "submit", out);
-  }
+  protected readonly tfText = computed(() => {
+    const v = this.view().values()[this.vk()];
+    return typeof v === "string" ? v : ((this.n() as N<"textfield">).value ?? "");
+  });
+  /** The sender's `error`, else the pattern's, matched as it is typed. */
+  protected readonly tfError = computed(() => {
+    const n = this.n() as N<"textfield">;
+    const text = this.tfText();
+    if (n.error) return n.error;
+    return n.pattern && text !== "" && !matchesPattern(n.pattern, text) ? `must match ${n.pattern}` : null;
+  });
+  protected readonly cbVal = computed(() => {
+    const v = this.view().values()[this.vk()];
+    return typeof v === "boolean" ? v : !!(this.n() as N<"checkbox">).value;
+  });
+  protected readonly cpVal = computed((): string[] => {
+    const v = this.view().values()[this.vk()];
+    return Array.isArray(v) ? (v as string[]) : ((this.n() as N<"choicepicker">).value ?? []);
+  });
 
   // ── textarea, question ──
 
@@ -1157,21 +1139,6 @@ export class OrreryCatalogNodeComponent {
   protected strAt(h: string): string {
     const v = this.view().values()[h];
     return typeof v === "string" ? v : "";
-  }
-  protected readonly taText = computed(() => {
-    const v = this.view().values()[this.handle()];
-    return typeof v === "string" ? v : ((this.n() as N<"textarea">).value ?? "");
-  });
-  /** The submit chord sends; Enter alone is a new line. */
-  protected taKey(e: KeyboardEvent): void {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      this.sendText();
-    }
-  }
-  protected sendText(): void {
-    const t = this.n() as N<"textarea">;
-    this.act(t.action, { [t.name]: this.taText() });
   }
   protected picked(v: string): boolean {
     const p = this.view().values()[this.handle()];
@@ -1247,10 +1214,10 @@ export class OrreryCatalogNodeComponent {
       @case ("node") {
         @if (row()) {
           <!-- a band row: the component's first 3 rows, then +N more (plan 42 W0.2) -->
-          <orrery-catalog-node [n]="clipped()!.node" [view]="view" (act)="act$.emit({ node: id(), action: $event.action, value: $event.value })" />
+          <orrery-catalog-node [n]="clipped()!.node" [view]="view" (act)="press($event)" />
           @if (clipped()!.more > 0) {<span class="more">+{{ clipped()!.more }} more</span>}
         } @else {
-          <orrery-catalog-node [n]="node()!" [view]="view" (act)="act$.emit({ node: id(), action: $event.action, value: $event.value })" />
+          <orrery-catalog-node [n]="node()!" [view]="view" (act)="press($event)" />
           @if (stale(); as s) {
             <div class="stale" role="status"><span aria-hidden="true">!</span> update refused · {{ s.why }} · showing data from {{ s.age }}</div>
           }
@@ -1281,6 +1248,8 @@ export class OrreryComponentComponent {
   readonly row = input(false);
   /** Show who placed it above it (inline in the thread; a pane's header already says). */
   readonly owner = input(false);
+  /** An attached surface's host part (`after.tool`, `after.message`, decision 0124 §3): laid over its data at `/site`. */
+  readonly site = input<Record<string, unknown> | null>(null);
   /** A committed action, for `ChatConnection.uiIntent`. */
   readonly act$ = output<{ node: string; action: string; value: unknown }>({ alias: "act" });
 
@@ -1304,8 +1273,20 @@ export class OrreryComponentComponent {
   });
   private readonly myData = computed(() => {
     const r = this.ref();
-    return r && this.data ? dataAt(this.data(), r.data) : null;
+    if (!r || !this.data) return null;
+    let model = dataAt(this.data(), r.data);
+    const site = this.site();
+    if (site) model = { ...(model !== null && typeof model === "object" && !Array.isArray(model) ? model : {}), site: site as Json };
+    // What was typed into its inputs, laid over the model (decision 0122 §4).
+    return overlay(model, this.view.values());
   });
+
+  /** A press, resolved against the model with what was typed laid over it, then sent. */
+  protected press(e: { action: string; value: unknown }): void {
+    const r = this.ref();
+    const p = r ? resolvePress(this.doc(), r.component, this.myData(), e.action, e.value) : e;
+    this.act$.emit({ node: this.id(), action: p.action, value: p.value });
+  }
   protected readonly binderError = computed(() => (binder() !== "ready" && binder() !== "loading" ? binder() : null));
 
   /** Bound now; a refused update keeps the last good tree, with its age (board ADE-16 §07). */

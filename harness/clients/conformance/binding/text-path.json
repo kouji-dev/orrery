@@ -1,0 +1,54 @@
+{
+  "name": "text-path",
+  "about": "A Text's value from @path; a missing path is null, drawn as nothing.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Text",
+        "text": {
+          "@path": "/run/name"
+        }
+      },
+      {
+        "id": "b",
+        "component": "Text",
+        "text": {
+          "@path": "/run/missing"
+        }
+      }
+    ]
+  },
+  "data": {
+    "run": {
+      "name": "build"
+    }
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "key": "root",
+    "children": [
+      {
+        "type": "text",
+        "key": "a",
+        "value": "build"
+      },
+      {
+        "type": "text",
+        "key": "b",
+        "value": ""
+      }
+    ]
+  },
+  "text": "build"
+}

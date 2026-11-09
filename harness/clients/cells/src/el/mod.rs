@@ -126,7 +126,10 @@ pub const ELEMENTS: &[&str] = &[
     // Rows 20, 21, 23.
     "stat",
     "files",
-    "textarea",
+    // Plan 50: the standalone inputs (decision 0123 §3).
+    "textfield",
+    "checkbox",
+    "choicepicker",
 ];
 
 /// An element's props did not match its view model.
@@ -249,7 +252,8 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
         "raster" => el!(chart::raster),
         "image" => el!(chart::image),
         "row" | "column" | "box" | "tabs" | "divider" | "heading" | "link" | "badge"
-        | "callout" | "kv" | "code" | "stat" | "files" | "textarea" => {
+        | "callout" | "kv" | "code" | "stat" | "files" | "textfield" | "checkbox"
+        | "choicepicker" => {
             el!(crate::catalog::element)
         }
         // Host chrome from decision 0027, which the design sheet does not

@@ -103,12 +103,24 @@ pub fn install(
     }
     let launch = launch_of(entry, local)
         .unwrap_or_else(|why| fail_with(Exit::Usage, &Report::failure(format!("`{id}`: {why}"))));
+    let registry_id = id;
+    let id = &installed_id(id);
+    if id != registry_id {
+        Report::warning(format!(
+            "`{registry_id}` is one of Orrery's own extensions: this agent is installed as `{id}`"
+        ))
+        .note(format!("pick it with `--provider {id}`"))
+        .eprint();
+    }
     let program = program(cli).unwrap_or_else(|| {
         fail_with(
             Exit::Usage,
             &Report::failure("the ACP extension is not installed: it runs every ACP agent")
                 .step("install it", "orrery install acp")
-                .step("then this agent", format!("orrery install acp:{id}")),
+                .step(
+                    "then this agent",
+                    format!("orrery install acp:{registry_id}"),
+                ),
         )
     });
     let dir = std::env::temp_dir().join(format!("orrery-acp-{id}-{}", std::process::id()));
@@ -125,6 +137,17 @@ pub fn install(
     .note(format!("it starts as `{}`", line(&launch)))
     .eprint();
     crate::cmd::install::install(cli, &dir.display().to_string(), to, false, yes, force, None)
+}
+
+/// The extension id an ACP agent installs as: its registry id, unless that is
+/// one of Orrery's own (`gemini`), which a look-alike may never take: then
+/// `<id>-acp`, so both can be installed and neither is mistaken for the other.
+pub(crate) fn installed_id(registry_id: &str) -> String {
+    if crate::cmd::install::is_builtin(registry_id) {
+        format!("{registry_id}-acp")
+    } else {
+        registry_id.to_owned()
+    }
 }
 
 fn line(launch: &Launch) -> String {
@@ -322,9 +345,11 @@ pub(crate) fn manifest(id: &str, entry: &Value, launch: &Launch) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or(&launch.command)
         .to_owned();
+    // The registry's id: `gemini` installs as `gemini-acp`.
+    let source = entry["id"].as_str().unwrap_or(id);
     format!(
-        r#"# Written by `orrery install acp:{id}` (decision 0126): the ACP agent
-# `{id}`, run by the `acp` extension's program as the provider `{id}`.
+        r#"# Written by `orrery install acp:{source}` (decision 0126): the ACP agent
+# `{source}`, run by the `acp` extension's program as the provider `{id}`.
 api = "orrery-ext/1"
 runtime = "process"
 
@@ -479,6 +504,14 @@ mod tests {
         let tgz = json!({ "distribution": { "binary": { here: {
             "archive": "https://x/goose.tar.gz", "cmd": "./goose" } } } });
         assert!(launch_of(&tgz, false).unwrap().command.ends_with("/goose"));
+    }
+
+    /// An agent named like one of Orrery's own installs beside it, never as it.
+    #[test]
+    fn an_agent_named_like_one_of_ours_installs_under_its_own_id() {
+        assert_eq!(installed_id("gemini"), "gemini-acp");
+        assert_eq!(installed_id("claude-code"), "claude-code-acp");
+        assert_eq!(installed_id("goose"), "goose");
     }
 
     #[test]

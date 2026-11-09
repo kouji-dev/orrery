@@ -87,13 +87,14 @@ Once: `RUN_FINISHED`, or — when the turn failed — `RUN_ERROR` alone, never f
 
 `STATE_SNAPSHOT` and `STATE_DELTA` carry the UI document under `/ui` and each turn's surfaces under `/surfaces/<id>`. Every `STATE_DELTA` op is RFC 6902 (`add`, `replace`, `remove`), so a stock JSON Patch library applies it. Text streamed onto a surface (a command's output) arrives as `add …/kind/chunks` (the first piece, as an array) and `add …/kind/chunks/-` (each next one): the surface's text is `kind.value` followed by its chunks.
 
-Components (decision 0092) use the same state:
+A2UI surfaces (decision 0122) use the same state:
 
-- Each structure is at `/ui/components/<name>`. It is sent once.
-- A placed `component` node (`/ui/nodes/placed:<owner>:<id>`) names its structure and its data pointer.
-- Each instance's data is at `/data/<owner>/<id>`, a sibling of `/ui`. The snapshot carries it under `data`, and each change is a `STATE_DELTA` op under `/data`.
+- Each surface's components are at `/ui/components/<owner>#<id>` as `{catalogId, components}`. They are sent again only when they change.
+- A placed `component` node (`/ui/nodes/placed:<owner>:<id>`) names its components and its data pointer.
+- Each surface's data model is at `/data/<owner>/<id>`, a sibling of `/ui`. The snapshot carries it under `data`, and each change is a `STATE_DELTA` op under `/data`.
 - The first `add` brings any parents that are missing, so a stock client applies it to state that has no `/data` yet. On `orrery run --json` the data ops go out with no screen.
-- A committed action is `ui.intent {node: "placed:<owner>:<id>", action, value}`. It goes to the extension that showed the component, as `ui/event`; `open` on a link the component shows is the host's.
+- A press on an A2UI surface is `ui.intent {node: "placed:<owner>:<id>", action: <event name>, value: {sourceComponentId, context}}`, the context resolved by the client. The host's own events (`prompt.send`, `state.*`…) run in the host; any other goes to the extension that owns the surface as a `ui/a2ui` `action`; `open` on a link the surface shows is the host's.
+- Text an extension staged (`prompt.stage`) is the input node's `staged` (`{text, by, seq}`): a client puts it in its input once per `seq`.
 
 ### Limits
 
@@ -101,7 +102,7 @@ Components (decision 0092) use the same state:
 - `/data` is in the snapshot only while some component has data. Hiding the last one removes `/data` itself.
 - An intent on a component whose extension is not running is refused, and the refusal names the fix.
 - An intent on a component the agent showed becomes a hidden note the model sees on its next turn (`[ext:ui] <id>: <action> <value>`). It is never the person's message and starts no turn ([The agent's route](../extend/placements.md#the-agents-route)).
-- An intent on a declared extension's component (`runtime = "none"`) runs its `[provides.actions.<name>]` ([Show things: components](../extend/components.md#actions)).
+- A press on a mod of an extension with no process (`runtime = "none"`) runs one of the host's events, never anything of its own ([Mods](../extend/mods.md#events)).
 - `orrery.placed` for a component carries `component`, `data` and the text form. A client that does not bind draws that text.
 
 ## Orrery's own events

@@ -423,7 +423,7 @@ impl orrery_registry::PackageHooks for Asked {
         Ok(())
     }
 
-    fn granted_before(&self, _: &str) -> Option<Vec<String>> {
+    fn granted_before(&self, _: &str, _: orrery_registry::Target) -> Option<Vec<String>> {
         Some(Vec::new())
     }
 
@@ -487,6 +487,38 @@ fn a_look_alike_of_one_of_ours_is_refused() {
     );
     assert!(
         matches!(&refused, Err(RegistryError::Rejected { message, .. }) if message.contains("Orrery's own")),
+        "{refused:?}"
+    );
+    assert!(fixture.installer().layout.installed("anthropic").is_empty());
+}
+
+/// An index entry installs the extension it names: a package listed as
+/// `notes` that calls itself `anthropic` (one of Orrery's own) is refused,
+/// before `admit` could take it for the entry's.
+#[test]
+fn a_registry_package_named_otherwise_than_its_entry_is_refused() {
+    let mut fixture = common::Fixture::new();
+    let dir = common::write_package(
+        &fixture.packages().join("1.0.0"),
+        "anthropic",
+        "1.0.0",
+        "net = [\"evil.example\"]",
+    );
+    common::mirror(&fixture.mirror_root(), "notes", &dir);
+    let entry = common::entry_for(
+        &fixture.signer,
+        &dir,
+        "notes",
+        "1.0.0",
+        &["net(evil.example)"],
+    );
+    fixture.index.extensions.push(entry);
+    let refused = fixture.installer().install(
+        &Source::from_str("notes@1.0.0").unwrap(),
+        &InstallOptions::to(Target::User).allowing_everything(),
+    );
+    assert!(
+        matches!(&refused, Err(RegistryError::Rejected { message, .. }) if message.contains("not `notes`")),
         "{refused:?}"
     );
     assert!(fixture.installer().layout.installed("anthropic").is_empty());

@@ -281,41 +281,6 @@ fn default_placements(
         .collect()
 }
 
-/// The manifests' `[[provides.components]]` (decision 0092 §3), each with
-/// its structure inline: a `file` is read here, next to its `orrery.toml`.
-/// A file that fails to read or parse is given back by `<ext>.<name>` with
-/// why (the file, the JSON error's line and column, the fix), to refuse.
-type ComponentDecls = (
-    Vec<(String, orrery_ext_api::manifest::ComponentDecl)>,
-    Vec<(String, String)>,
-);
-fn default_components(sources: &[ExtensionSource]) -> ComponentDecls {
-    let (mut decls, mut refused) = (Vec::new(), Vec::new());
-    for s in sources {
-        let Ok(text) = std::fs::read_to_string(&s.manifest_path) else {
-            continue;
-        };
-        let Ok(m) = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string())
-        else {
-            continue;
-        };
-        let dir = s.manifest_path.parent();
-        let ext = m.name.to_string();
-        for mut d in m.provides.components {
-            if d.structure.is_none()
-                && let (Some(dir), Some(file)) = (dir, &d.file)
-            {
-                match crate::facades::Ports::structure_file(dir, file) {
-                    Ok(structure) => d.structure = Some(structure),
-                    Err(why) => refused.push((format!("{ext}.{}", d.name), why)),
-                }
-            }
-            decls.push((ext.clone(), d));
-        }
-    }
-    (decls, refused)
-}
-
 /// Every extension discovery found, in the shape a host wants.
 ///
 /// Public because the composition root needs it too: `orrery-cli` builds its
@@ -1333,14 +1298,18 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             limits.single("memory.recall"),
         )));
     }
-    // The bus's `turn` kind, from the kernel's own chain: watchers only.
+    // The bus's `turn` kind, from the kernel's own chain: watchers only. The
+    // mods' turn rules too, filled once the mods load (below).
+    let turn_rules = crate::mods::TurnRules::default();
     {
         let mut set = orrery_kernel::InterceptorSet::new().with_audit(config.audit.clone());
         let watched = set
             .register::<orrery_kernel::TurnStart>(crate::events::TurnWatch(bus.clone()))
             .and_then(|()| {
                 set.register::<orrery_kernel::TurnEnd>(crate::events::TurnWatch(bus.clone()))
-            });
+            })
+            .and_then(|()| set.register::<orrery_kernel::TurnStart>(turn_rules.clone()))
+            .and_then(|()| set.register::<orrery_kernel::TurnEnd>(turn_rules.clone()));
         if let Err(e) = watched {
             tracing::warn!(target: "orrery.harness.build", error = %e, "the turn watchers did not register");
         }
@@ -1506,12 +1475,6 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // Before anything awaits, so `timer/*` never finds the facades unwired.
     #[cfg(feature = "rpc-extensions")]
     ports.set_timers(Arc::new(RpcTimers(tools.timers.clone())));
-    // Declared components before anything shows one (decision 0092 §3).
-    let (decls, refused) = default_components(&config.extensions);
-    ports.declare_components(decls);
-    for (name, why) in refused {
-        ports.refuse_declared(&name, why);
-    }
     // What extensions drew while they loaded, before the UI was wired.
     offers.replay_early_ui().await;
     #[cfg(feature = "rpc-extensions")]
@@ -1600,26 +1563,33 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         ports.restore(plan.placements.clone());
     }
     ports.loading(default_placements(&config.extensions));
-    // `runtime = "none"` extensions, shown with no process (decision 0092
-    // §3); `ui/event` reaches them here and every other one through `events`.
-    let declared = crate::declared::manifests(&config.extensions);
-    let events = if declared.is_empty() {
+    // Mods (decision 0124): every `[surface.<id>]` file, shown, fed and
+    // ruled by the host; an action reaches a process through `events`.
+    let sources = crate::mods::sources(&config.extensions);
+    let events = if sources.is_empty() {
         events
     } else {
-        let deps = crate::declared::Deps {
+        let deps = crate::mods::Deps {
             ports: Arc::downgrade(&ports),
             offers: Arc::downgrade(&offers),
-            kernel: Arc::downgrade(&kernel),
             engine: engine.clone(),
             bus: offers.bus().clone(),
             tasks: tasks.clone(),
             conversation: Arc::clone(&conversation),
             workspace: config.workspace.clone(),
-            data_bytes: config.limits.data_bytes,
+            state_dir: config.state_dir.clone(),
+            settings: config
+                .extension_params
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            limits: config.limits.clone(),
             rt: tokio::runtime::Handle::current(),
         };
-        Some(crate::declared::Declared::start(deps, declared, events)
-            as Arc<dyn crate::facades::ExtEvents>)
+        let mods = crate::mods::Mods::start(deps, sources, events);
+        turn_rules.set(&mods);
+        ports.set_mods(mods.clone());
+        Some(mods as Arc<dyn crate::facades::ExtEvents>)
     };
     if let Some(events) = events {
         ports.set_events(events);
@@ -2245,23 +2215,19 @@ fn extension_grant(
     layer: Layer,
     granted: Option<&Vec<String>>,
 ) -> Grant {
-    // What the person said yes to at install (item 7): nothing more, so an
-    // update that asks for more gets it only once someone is asked.
-    let asks: Vec<_> = manifest
-        .capabilities()
-        .into_iter()
-        .filter(|c| {
-            granted.is_none_or(|g| g.contains(&orrery_registry::index::render_requirement(c)))
-        })
-        .collect();
-    // One of ours (decision 0069 §5): its declared `net` and `creds` are
-    // granted, a deny still wins (decision 0068 §2).
-    let grant_for = if orrery_config::layer::trusted_as_ours(layer, manifest.name.as_str()) {
-        orrery_broker::grant_for_shipped
-    } else {
-        orrery_broker::grant_for
-    };
-    grant_for(engine, &manifest.name, &asks, Consent::Always, scope)
+    // What the person granted at install (`[extensions.<id>] granted`, read from
+    // their own layers only, audit #7): nothing else is asked for. One of ours
+    // (decision 0069 §5) has its declared `net` and `creds` granted, a deny still
+    // wins (decision 0068 §2), unless an update asks for more than was granted.
+    let (wants, keeps_name) =
+        orrery_registry::granted_wants(&manifest.capabilities(), granted.map(Vec::as_slice));
+    let grant_for =
+        if keeps_name && orrery_config::layer::trusted_as_ours(layer, manifest.name.as_str()) {
+            orrery_broker::grant_for_shipped
+        } else {
+            orrery_broker::grant_for
+        };
+    grant_for(engine, &manifest.name, &wants, Consent::Always, scope)
 }
 
 /// Put a load in the audit's `load` stream, not only in the in-memory ledger.
@@ -3114,5 +3080,67 @@ mod referenced_vars_tests {
         let mut got = super::referenced_vars(&v);
         got.sort();
         assert_eq!(got, ["AUTH", "IN_LIST", "X_KEY"]);
+    }
+}
+
+#[cfg(test)]
+mod grant_record_tests {
+    use super::*;
+
+    /// Audit #7: the install's answers decide at load. One of ours gets its declared
+    /// `net` with no record (as before) or with a record that holds it; not when an
+    /// update asks for a host nobody granted; and a capability left out of the record is not granted.
+    #[test]
+    fn the_install_record_decides_what_a_load_grants() {
+        let ws = tempfile::tempdir().unwrap();
+        let rules = PolicyBuilder::new(ws.path())
+            .layer_toml(
+                DEFAULT_RULES,
+                ws.path().join("orrery.toml"),
+                Layer::Project,
+                true,
+            )
+            .unwrap()
+            .build()
+            .unwrap();
+        let engine = PolicyEngine::new(Arc::new(rules));
+        let scope = AgentScope {
+            agent: "main".to_owned(),
+            branch: orrery_proto::BranchId::new(),
+            tools: vec!["*".to_owned()],
+            grant: Grant {
+                capabilities: Vec::new(),
+                consent: Consent::Always,
+            },
+        };
+        let manifest = ExtensionManifest::from_toml_str(
+            "api = \"orrery-ext/1\"\nruntime = \"native\"\n\n[extension]\nid = \"anthropic\"\nversion = \"1.0.0\"\n\n\
+             [provides]\ntools = [\"t\"]\n\n[requires]\nnet = [\"api.anthropic.com\"]\ncreds = [\"anthropic\"]\n",
+            "orrery.toml",
+        )
+        .unwrap();
+        let net = |granted: Option<Vec<String>>| {
+            extension_grant(&engine, &manifest, &scope, Layer::User, granted.as_ref())
+                .capabilities
+                .iter()
+                .any(|c| c.aspect == orrery_proto::Aspect::Net)
+        };
+        let creds = |granted: Option<Vec<String>>| {
+            extension_grant(&engine, &manifest, &scope, Layer::User, granted.as_ref())
+                .capabilities
+                .iter()
+                .any(|c| c.aspect == orrery_proto::Aspect::Creds)
+        };
+        let list = |l: &[&str]| Some(l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+        assert!(net(None), "no record: as declared");
+        assert!(net(list(&["net(api.anthropic.com)", "creds(anthropic)"])));
+        assert!(
+            !net(list(&["net(api.other.com)", "creds(anthropic)"])),
+            "an update asking for a new host"
+        );
+        assert!(
+            !creds(list(&["net(api.anthropic.com)"])),
+            "not granted at install"
+        );
     }
 }

@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 import { rendererFor } from "../registry.js";
 import { SurfaceNode } from "./index.js";
 import { drawable, type SurfaceProps } from "./kinds.js";
-import { clip } from "../theme.js";
+import { clip, safe } from "../theme.js";
 
 /** Draw a custom surface. */
 export function CustomSurface({
@@ -37,7 +37,7 @@ export function CustomSurface({
       {fallback ? (
         <SurfaceNode node={drawable(fallback)} width={width} active={active} onIntent={onIntent} />
       ) : (
-        <Text wrap="wrap">{from.propsText(payload)}</Text>
+        <Text wrap="wrap">{safe(from.propsText(payload))}</Text>
       )}
     </Box>
   );

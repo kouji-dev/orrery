@@ -8,7 +8,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 
 import { Decoder, encode } from "../src/framing.mjs";
-import { ExtCallError, channel, defineExtension, outcome, pipePath, serve } from "../src/index.mjs";
+import { ExtCallError, a2ui, channel, defineExtension, outcome, pipePath, serve } from "../src/index.mjs";
 import { STRIPPED, resolve } from "../src/loader.mjs";
 
 /** A host on a pair of pipes: sends requests, collects replies. */
@@ -1213,11 +1213,11 @@ test("a hook that would fail when first asked is refused at definition, saying w
   assert.throws(() => defineExtension({ serve: false, onEvent() {} }), /`onEvent` needs `subscribes`/);
 });
 
-// Decision 0092 §3: code mode. Show a component with its data, set and patch
-// the data by id, hear its actions through `ui.onEvent`.
-test("ui.show a component, ui.data set and patch, ui.onEvent hears ui/event", async () => {
+// Decision 0122: a surface in code. Create it, update its data model, hear
+// its presses through `ui.onAction`.
+test("ui.a2ui creates and updates a surface, ui.onAction hears its presses", async () => {
   let heard;
-  const event = new Promise((resolve) => {
+  const pressed = new Promise((resolve) => {
     heard = resolve;
   });
   const others = [];
@@ -1225,16 +1225,15 @@ test("ui.show a component, ui.data set and patch, ui.onEvent hears ui/event", as
   const ready = new Promise((resolve) => {
     loaded = resolve;
   });
+  const { c, path, surface, set } = a2ui;
   const ext = defineExtension({
     serve: false,
     onLoad: async (h) => {
-      h.ui.onEvent("ci", heard);
-      const stop = h.ui.onEvent("other", (e) => others.push(e));
+      h.ui.onAction("ci", heard);
+      const stop = h.ui.onAction("other", (e) => others.push(e));
       stop();
-      await h.ui.show({ id: "ci", placement: "pane.right", component: "runs", data: { failed: 0 } });
-      await h.ui.show({ id: "note", placement: "band", structure: { type: "text", bind: "/msg" }, data: { msg: "hi" } });
-      await h.ui.data("ci").set({ failed: 2 });
-      await h.ui.data("ci").patch([{ op: "replace", path: "/failed", value: 3 }]);
+      await h.ui.a2ui(surface({ id: "ci", place: "pane.right", data: { failed: 0 }, components: [c("root", "Text", { text: path("/failed") })] }));
+      await h.ui.a2ui(set("ci", "/failed", 2));
       loaded();
     },
   });
@@ -1243,15 +1242,17 @@ test("ui.show a component, ui.data set and patch, ui.onEvent hears ui/event", as
   await ready;
   const ui = h.requests.filter((r) => r.method.startsWith("ui/")).map((r) => [r.method, r.params]);
   assert.deepEqual(ui, [
-    ["ui/show", { id: "ci", placement: "pane.right", component: "runs", data: { failed: 0 } }],
-    ["ui/show", { id: "note", placement: "band", structure: { type: "text", bind: "/msg" }, data: { msg: "hi" } }],
-    ["ui/data", { id: "ci", set: { failed: 2 } }],
-    ["ui/data", { id: "ci", patch: [{ op: "replace", path: "/failed", value: 3 }] }],
+    ["ui/a2ui", { version: "1.0", createSurface: { surfaceId: "ci", catalogId: a2ui.CATALOG_ID,
+      components: [{ id: "root", component: "Text", text: { "@path": "/failed" } }], dataModel: { failed: 0 },
+      metadata: { extensions: { dev_getorrery: { place: "pane.right" } } } } }],
+    ["ui/a2ui", { version: "1.0", updateDataModel: { surfaceId: "ci", path: "/failed", value: 2 } }],
   ]);
-  h.tell("ui/event", { id: "other", action: "x" });
-  h.tell("ui/event", { id: "ci", action: "rerun", value: 7 });
-  assert.deepEqual(await event, { id: "ci", action: "rerun", value: 7 });
+  const action = (surfaceId) => ({ version: "1.0", action: { name: "rerun", surfaceId, sourceComponentId: "go", context: { run: 7 } } });
+  h.tell("ui/a2ui", action("other"));
+  h.tell("ui/a2ui", action("ci"));
+  assert.deepEqual(await pressed, action("ci").action);
   assert.deepEqual(others, [], "a stopped handler hears nothing");
+  assert.throws(() => c("x", "Form"), /not in our catalog/);
   h.close();
   await h.served;
 });

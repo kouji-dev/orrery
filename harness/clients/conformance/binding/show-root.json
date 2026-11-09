@@ -1,0 +1,36 @@
+{
+  "name": "show-root",
+  "about": "A hidden root Show binds to null and its text form is empty.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Show",
+        "when": {
+          "@call": "and",
+          "args": {
+            "values": [
+              true,
+              {
+                "@path": "/on"
+              }
+            ]
+          }
+        },
+        "child": "x"
+      },
+      {
+        "id": "x",
+        "component": "Text",
+        "text": "x"
+      }
+    ]
+  },
+  "data": {
+    "on": false
+  },
+  "now": 0,
+  "bound": null,
+  "text": ""
+}

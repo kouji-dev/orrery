@@ -10,7 +10,7 @@ import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
 import type { SurfaceProps } from "./kinds.js";
-import { pad, styleProps } from "../theme.js";
+import { pad, safe, styleProps } from "../theme.js";
 
 /** How wide each column wants to be, before the budget is applied. */
 export function widths(columns: string[], rows: Array<Array<{ text: string }>>): number[] {
@@ -49,7 +49,7 @@ export function TableSurface({ node, width }: SurfaceProps<"table">): ReactEleme
             {columns.map((name, j) => (
               <Text key={name} wrap="truncate-end">
                 <Text dimColor>{name}: </Text>
-                <Text {...styleProps(row[j]?.style)}>{row[j]?.text ?? ""}</Text>
+                <Text {...styleProps(row[j]?.style)}>{safe(row[j]?.text ?? "")}</Text>
               </Text>
             ))}
           </Box>

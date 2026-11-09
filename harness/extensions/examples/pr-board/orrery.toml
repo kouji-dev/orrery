@@ -1,0 +1,35 @@
+# PR board and Standup (plan 50 step 7; decision 0124): a declared mod extension,
+# no process, no code, drawn as the design/genui mockups draw them. Both sit in
+# the right pane, as two tabs.
+#
+# - `pr_board.json`: the repository's open pull requests (`https` feeds): open,
+#   need review and CI failing counts, the All / Needs review / Mine filter,
+#   Review (a prompt) and Open per row, reviewed today in `/state`.
+# - `standup.json`: today's note from `notes/standup/<day>.md` (Done, Next,
+#   Blocked) and the last days; Draft today's note fills the input.
+# - `exit_code.json`: a line under each finished `bash` call.
+#
+# Settings under [extensions.pr-board] in config.toml: `repo = "owner/name"`,
+# and `me = "<your GitHub login>"` for Mine. Without one, the board says which.
+[extension]
+api     = "orrery-ext/2"
+name    = "pr-board"
+version = "0.1.0"
+runtime = "none"
+
+[listing]
+title       = "PR board"
+description = "Open pull requests and your standup notes in a pane, and exit codes under shell calls."
+
+[requires]
+read = ["$WORKSPACE/notes/standup/**"]
+"run.send" = true
+
+[surface.board]
+path = "./pr_board.json"
+
+[surface.standup]
+path = "./standup.json"
+
+[surface.exit-code]
+path = "./exit_code.json"

@@ -1,0 +1,19 @@
+{
+  "name": "error-no-root",
+  "about": "Nothing has the id `root`.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "a",
+        "component": "Text",
+        "text": "x"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components"
+  }
+}

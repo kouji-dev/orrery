@@ -1,14 +1,26 @@
 {
-  "type": "column",
-  "children": [
-    { "type": "text", "value": "${/workflow} · ${/status}" },
-    { "type": "text", "value": "${/failed} failed of ${/total}" },
-    {
-      "type": "row",
-      "children": [
-        { "type": "button", "label": "Explain", "action": "explain" },
-        { "type": "button", "label": "Rerun", "action": "rerun" }
+  "place": "pane.right",
+  "title": "CI",
+  "feeds": { "status": { "file": ".ci/status.json" } },
+  "a2ui": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "ci",
+      "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["head", "counts", "buttons"] },
+        { "id": "head", "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "${/feeds/status/rows/0/workflow} · ${/feeds/status/rows/0/status}" } } },
+        { "id": "counts", "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "${/feeds/status/rows/0/failed} failed of ${/feeds/status/rows/0/total}" } } },
+        { "id": "buttons", "component": "Row", "children": ["explain", "rerun"] },
+        { "id": "explain", "component": "Button", "child": "explain_l",
+          "action": { "event": { "name": "prompt.send", "context": { "text": "Explain why CI failed, from .ci/status.json" } } } },
+        { "id": "explain_l", "component": "Text", "text": "Explain" },
+        { "id": "rerun", "component": "Button", "child": "rerun_l",
+          "action": { "event": { "name": "prompt.stage", "context": { "text": "/ci rerun" } } } },
+        { "id": "rerun_l", "component": "Text", "text": "Rerun" }
       ]
     }
-  ]
+  }
 }

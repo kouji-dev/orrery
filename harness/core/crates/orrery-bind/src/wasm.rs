@@ -1,4 +1,4 @@
-//! The JSON-in, JSON-out surface `@getorrery/bind` loads as WebAssembly (decision 0095).
+//! The JSON-in, JSON-out surface `@getorrery/bind` loads as WebAssembly (decisions 0095, 0122).
 //!
 //! Every function takes JSON text and returns JSON text: `{"ok": <value>}` or
 //! `{"err": {"path": "...", "message": "..."}}`. Nothing throws across the boundary; the
@@ -109,15 +109,35 @@ pub fn check_bound_json(bound: &str) -> String {
     })())
 }
 
-/// [`crate::apply_defaults`]; never fails but on bad JSON.
-#[wasm_bindgen(js_name = applyDefaults)]
-pub fn apply_defaults_json(schema: &str, data: &str) -> String {
+/// [`crate::action`]: `{name, sourceComponentId, context}` for a press of `handle` (what the
+/// bound tree carries in `action`), read from `data` as it is now; `value` is what was chosen
+/// (`null` for a press).
+#[wasm_bindgen(js_name = action)]
+pub fn action_json(
+    structure: &str,
+    data: &str,
+    handle: &str,
+    value: &str,
+    ctx_json: &str,
+) -> String {
     reply((|| {
-        Ok(crate::apply_defaults(
-            &parse("schema", schema)?,
+        let p = crate::action(
+            &parse("structure", structure)?,
             &parse("data", data)?,
-        ))
+            handle,
+            &parse("value", value)?,
+            &ctx(ctx_json)?,
+        )?;
+        Ok(
+            json!({ "name": p.name, "sourceComponentId": p.source_component_id, "context": p.context }),
+        )
     })())
+}
+
+/// [`crate::catalog::definition`]: our catalog in A2UI's format.
+#[wasm_bindgen(js_name = catalog)]
+pub fn catalog_json() -> String {
+    reply(Ok(crate::catalog::definition()))
 }
 
 /// [`crate::text`]: the text form of the bound structure, `""` when hidden.
@@ -174,7 +194,9 @@ mod tests {
         serde_json::from_str(&s).unwrap()
     }
 
-    const ROW: &str = r#"{"type":"row","children":[{"type":"text","value":{"$data":"/name"}}]}"#;
+    const ROW: &str = r#"{"catalogId":"https://getorrery.dev/a2ui/catalog/v1.json","components":[
+        {"id":"root","component":"Row","children":["t"]},
+        {"id":"t","component":"Text","text":{"@path":"/name"}}]}"#;
 
     #[test]
     fn binds_and_checks() {
@@ -196,25 +218,13 @@ mod tests {
 
     #[test]
     fn errors_carry_the_path() {
-        let ids = catalog_ids_json();
-        let ids = v(ids)["ok"].to_string();
-        let e = v(check_structure_json(
-            r#"{"type":"row","children":[{"type":"nope"}]}"#,
-            &ids,
-            "null",
-        ));
-        assert_eq!(e["err"]["path"], "/children/0/type");
+        let ids = v(catalog_ids_json())["ok"].to_string();
+        let bad = ROW.replace(r#""component":"Text""#, r#""component":"Nope""#);
+        let e = v(check_structure_json(&bad, &ids, "null"));
+        assert_eq!(e["err"]["path"], "/components/1/component");
         assert_eq!(
             v(check_structure_json(ROW, &ids, "null"))["ok"],
             Value::Null
-        );
-        let e = v(check_structure_json(ROW, &ids, r#"{"maxDepth":2}"#));
-        assert!(
-            e["err"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("deeper than 2"),
-            "{e}"
         );
         let e = v(bind_json("{", "null", "{}"));
         assert_eq!(e["err"]["path"], "");
@@ -243,7 +253,19 @@ mod tests {
     }
 
     #[test]
-    fn matches_a_pattern() {
+    fn resolves_a_press() {
+        let s = r#"{"catalogId":"https://getorrery.dev/a2ui/catalog/v1.json","components":[
+            {"id":"root","component":"Button","child":"l",
+             "action":{"event":{"name":"save","context":{"name":{"@path":"/name"}}}}},
+            {"id":"l","component":"Text","text":"Save"}]}"#;
+        let p = v(action_json(s, r#"{"name":"typed"}"#, "root", "null", "{}"));
+        assert_eq!(p["ok"]["name"], "save");
+        assert_eq!(p["ok"]["sourceComponentId"], "root");
+        assert_eq!(p["ok"]["context"]["name"], "typed");
+    }
+
+    #[test]
+    fn matches_a_pattern_and_gives_the_catalog() {
         assert_eq!(v(match_pattern_json(r"v\d+", "v2"))["ok"], true);
         assert!(
             v(match_pattern_json("(", "x"))["err"]["message"]
@@ -251,11 +273,9 @@ mod tests {
                 .unwrap()
                 .contains("not a valid regex")
         );
-    }
-
-    #[test]
-    fn fills_defaults() {
-        let s = r#"{"type":"object","properties":{"n":{"default":3}}}"#;
-        assert_eq!(v(apply_defaults_json(s, "{}"))["ok"]["n"], 3);
+        assert_eq!(
+            v(catalog_json())["ok"]["catalogId"],
+            orrery_proto::a2ui::CATALOG_ID
+        );
     }
 }

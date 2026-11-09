@@ -36,7 +36,6 @@ pub mod config;
 pub mod context_parts;
 pub mod core_tools;
 pub mod creds;
-mod declared;
 mod events;
 pub mod facades;
 pub mod features;
@@ -46,6 +45,7 @@ pub mod instance;
 pub mod mcp;
 pub mod memory;
 pub mod models;
+mod mods;
 pub mod net;
 pub mod plan;
 pub mod resume;
@@ -78,13 +78,13 @@ pub use config::{
     tree_limits, with_agent_files,
 };
 pub use creds::{FileGrants, UserGrants};
-/// The load-time action check, for `orrery ui preview` (plan 42).
-pub use declared::missing_actions;
 /// The local session store and its Cloud outbox, for the node's replication
 /// (platform decision 0013): `orrery-cli` reaches them through this facade
 /// (`cargo xtask deps-check` rule 1), by a name that is not the vendor's.
 pub use features::session_store;
 pub use memory::KernelMemory;
+/// The load-time action check, for `orrery ui preview` (plan 42).
+pub use mods::{check as check_mod, load as load_mod};
 /// The catalog drawer the TUI draws with, for `orrery ui preview` (plan 42):
 /// `orrery-cli` reaches a client crate only through this facade
 /// (`cargo xtask deps-check` rule 1).

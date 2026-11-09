@@ -24,12 +24,12 @@ net   = false
 
 #[test]
 fn unknown_major_is_refused() {
-    let src = CANONICAL.replace("orrery-ext/1", "orrery-ext/2");
+    let src = CANONICAL.replace("orrery-ext/1", "orrery-ext/3");
     let err = ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
         .expect_err("an api major this build does not know must not load");
 
     assert!(
-        matches!(err, ManifestError::UnknownApi { found: 2, .. }),
+        matches!(err, ManifestError::UnknownApi { found: 3, .. }),
         "expected UnknownApi, got {err:?}"
     );
     assert_eq!(
@@ -570,10 +570,11 @@ fn renderers_parse_with_a_note() {
     assert!(notes[0].starts_with("renderers is unused"), "{}", notes[0]);
 }
 
-/// Decision 0092 §3: a declared extension, with no process.
+/// Decision 0124: a declared extension, with no process: its mods are
+/// `[surface.<id>] path` lines, everything else in the JSON files.
 const DECLARED: &str = r#"
 [extension]
-api     = "orrery-ext/1"
+api     = "orrery-ext/2"
 name    = "ci-board"
 version = "0.1.0"
 runtime = "none"
@@ -581,36 +582,16 @@ runtime = "none"
 [requires]
 read = ["$WORKSPACE/.ci/**"]
 
-[[provides.components]]
-name      = "runs"
-summary   = "The last CI runs"
-structure = { type = "table", columns = ["run", "status"], rows = { "$data" = "/runs" } }
-schema    = { type = "object" }
-
-[[provides.components]]
-name    = "cost"
-summary = "What this session cost"
-file    = "cost.json"
-
 [[provides.placements]]
 id        = "ci"
 placement = "pane.right"
 title     = "CI"
-component = "runs"
-data      = { file = ".ci/runs.json" }
 
-[[provides.placements]]
-id        = "spend"
-placement = "footer"
-title     = "Cost"
-component = "cost"
-data      = "$cost"
+[surface.board]
+path = "./board.json"
 
-[provides.actions.rerun]
-command = "/ci rerun"
-
-[provides.actions.explain]
-send = "Explain the failing run"
+[surface.exit-code]
+path = "exit_code.json"
 "#;
 
 fn declared_err(src: &str) -> String {
@@ -620,35 +601,14 @@ fn declared_err(src: &str) -> String {
 }
 
 #[test]
-fn a_declared_extension_parses_with_components_placements_and_actions() {
-    use orrery_ext_api::manifest::DataSource;
+fn a_declared_extension_parses_with_its_surfaces() {
     let m = ExtensionManifest::from_toml_str(DECLARED, "ci-board/orrery.toml").unwrap();
     assert_eq!(m.runtime, RuntimeKind::Declared);
     assert_eq!(m.runtime.to_string(), "none");
-    assert_eq!(m.provides.components.len(), 2);
-    assert_eq!(
-        m.provides.components[0].structure.as_ref().unwrap()["type"],
-        "table"
-    );
-    assert_eq!(
-        m.provides.placements[0].data,
-        Some(DataSource::File {
-            file: ".ci/runs.json".into()
-        })
-    );
-    assert_eq!(
-        m.provides.placements[1].data,
-        Some(DataSource::Host("$cost".into()))
-    );
-    assert_eq!(
-        m.provides.actions["rerun"].command.as_deref(),
-        Some("/ci rerun")
-    );
-    assert_eq!(
-        m.provides.actions["explain"].send.as_deref(),
-        Some("Explain the failing run")
-    );
-    assert!(!m.provides.is_empty());
+    assert_eq!(m.api.major, 2);
+    assert_eq!(m.surfaces["board"].path, "./board.json");
+    assert_eq!(m.surfaces["exit-code"].path, "exit_code.json");
+    assert_eq!(m.provides.placements[0].id, "ci");
 }
 
 #[test]
@@ -669,62 +629,65 @@ fn a_declared_extension_refuses_what_needs_code() {
 }
 
 #[test]
-fn a_placement_naming_an_unknown_component_is_refused_with_the_fix() {
-    let err = declared_err(&DECLARED.replacen("component = \"runs\"", "component = \"nope\"", 1));
-    assert!(
-        err.contains("`nope`") && err.contains("[[provides.components]]"),
-        "{err}"
-    );
+fn a_surface_path_stays_in_the_package_and_is_json() {
+    for bad in ["../x.json", "/etc/x.json", "C:/x.json", "board.toml", ""] {
+        let src = DECLARED.replacen("\"./board.json\"", &format!("\"{bad}\""), 1);
+        let err = declared_err(&src);
+        assert!(
+            err.contains("[surface.board]") && err.contains("inside the package"),
+            "{bad}: {err}"
+        );
+    }
+    let id = DECLARED.replacen("[surface.board]", "[surface.Board_1]", 1);
+    assert!(declared_err(&id).contains("lowercase"));
 }
 
+/// Decision 0122 §8: an `orrery-ext/1` manifest that uses what `orrery/1`
+/// took is refused naming the key, what replaces it and the docs page; one
+/// that uses none of it still loads.
 #[test]
-fn data_without_a_component_or_from_an_unknown_host_value_is_refused() {
-    let no_comp = DECLARED.replacen("component = \"runs\"\n", "", 1);
-    assert!(declared_err(&no_comp).contains("no `component`"));
-    let host = DECLARED.replacen("\"$cost\"", "\"$weather\"", 1);
-    let err = declared_err(&host);
-    assert!(
-        err.contains("$weather") && err.contains("$session"),
-        "{err}"
-    );
-}
-
-#[test]
-fn an_action_needs_exactly_one_of_send_or_command() {
-    let both = DECLARED.replacen(
-        "command = \"/ci rerun\"",
-        "command = \"/ci rerun\"\nsend = \"hi\"",
-        1,
-    );
-    assert!(declared_err(&both).contains("exactly one"));
-    let neither = format!("{DECLARED}\n[provides.actions.empty]\n");
-    assert!(declared_err(&neither).contains("exactly one"));
-    let slashless = DECLARED.replacen("\"/ci rerun\"", "\"ci rerun\"", 1);
-    assert!(declared_err(&slashless).contains("starts with `/`"));
-}
-
-#[test]
-fn a_component_needs_one_structure_source_and_a_unique_name() {
-    let both = DECLARED.replacen(
-        "file    = \"cost.json\"",
-        "file = \"cost.json\"\nstructure = { type = \"text\" }",
-        1,
-    );
-    assert!(declared_err(&both).contains("exactly one of `structure`"));
-    let dup = DECLARED.replacen("name    = \"cost\"", "name    = \"runs\"", 1);
-    assert!(declared_err(&dup).contains("twice"));
-}
-
-#[test]
-fn a_file_data_source_needs_a_read_grant_over_it() {
-    let none = DECLARED.replacen("[requires]\nread = [\"$WORKSPACE/.ci/**\"]\n", "", 1);
-    let err = declared_err(&none);
-    assert!(
-        err.contains("`[requires] read`") && err.contains(".ci/runs.json"),
-        "{err}"
-    );
-    let elsewhere = DECLARED.replacen("$WORKSPACE/.ci/**", "$WORKSPACE/docs/**", 1);
-    assert!(declared_err(&elsewhere).contains("does not cover"));
+fn orrery_1_keys_are_refused_with_their_replacement() {
+    let v1 = |extra: &str| {
+        format!(
+            "[extension]\napi = \"orrery-ext/1\"\nname = \"old\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n{extra}"
+        )
+    };
+    let cases = [
+        (
+            "[[provides.components]]\nname = \"c\"\nsummary = \"s\"\nfile = \"c.json\"\n",
+            "[[provides.components]]",
+            "[surface.<id>]",
+        ),
+        (
+            "[provides.actions.go]\nsend = \"hi\"\n",
+            "[provides.actions]",
+            "prompt.send",
+        ),
+        (
+            "[[provides.placements]]\nid = \"ci\"\nplacement = \"band\"\ntitle = \"CI\"\ncomponent = \"c\"\n",
+            "`component`",
+            "place",
+        ),
+        (
+            "[[provides.placements]]\nid = \"ci\"\nplacement = \"band\"\ntitle = \"CI\"\ndata = \"$cost\"\n",
+            "`data`",
+            "feed",
+        ),
+    ];
+    for (extra, key, fix) in cases {
+        let err = declared_err(&v1(extra));
+        assert!(
+            err.contains(key) && err.contains(fix) && err.contains("getorrery.dev/extend/mods"),
+            "{key}: {err}"
+        );
+    }
+    // Nothing removed: an `orrery-ext/1` manifest still loads.
+    let ok = v1("[[provides.placements]]\nid = \"ci\"\nplacement = \"band\"\ntitle = \"CI\"\n");
+    let m = ExtensionManifest::from_toml_str(&ok, "old/orrery.toml").unwrap();
+    assert_eq!(m.api.major, 1);
+    // A major past this build's is still refused, with the update as the fix.
+    let three = ok.replace("orrery-ext/1", "orrery-ext/3");
+    assert!(declared_err(&three).contains("update Orrery"));
 }
 
 // Decision 0104 §1, §4, §10: `[lang.*]`, `hidden`, and manifests that evolve.

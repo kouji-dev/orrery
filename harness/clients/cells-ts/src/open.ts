@@ -14,7 +14,7 @@
 
 import type { Placed, Surface, SurfaceKind } from "@getorrery/protocol";
 
-import { type Line, type Seg, chars, dim, g, hfit, len, lr, para, pr, ps, sp, spin, t, tr } from "./cells";
+import { type Line, type Seg, boxed, chars, dim, g, hfit, len, lr, para, pr, ps, sel, sp, spin, t, tr } from "./cells";
 
 type Chart = Extract<SurfaceKind, { t: "chart" }>;
 type Raster = Extract<SurfaceKind, { t: "raster" }>;
@@ -621,8 +621,19 @@ function body(v: PlacedView, w: number, m: boolean, draw: Draw, bare: boolean): 
  * order under its head (title and `✕`, then its owner), a stopped one dimmed
  * with the fix.
  */
-export function paneLines(vs: PlacedView[], iw: number, m: boolean, draw: Draw): Line[] {
+export function paneLines(vs: PlacedView[], iw: number, m: boolean, draw: Draw, shown?: number): Line[] {
   const out: Line[] = [];
+  // Several surfaces in one pane are tabs (decision 0124 §4): their titles, the shown one marked, then only it.
+  if (vs.length > 1) {
+    const at = Math.min(Math.max(shown ?? 0, 0), vs.length - 1);
+    const strip: Line = [];
+    vs.forEach((v, i) => {
+      if (strip.length > 0) strip.push(t(" ", "dd"));
+      strip.push(i === at ? t(`[${titleOf(v)}]`, m ? "b" : "b ac") : t(` ${titleOf(v)} `, "d"));
+    });
+    out.push(hfit(strip, iw));
+    vs = [vs[at]!];
+  }
   vs.forEach((v, i) => {
     const owner = ownerName(v.placed.owner);
     const stopped = v.placed.state === "stopped";
@@ -679,4 +690,23 @@ export function bandLines(rows: BandRow[], w: number): Line[] {
   const out = rows.slice(0, BAND_MAX).map((r): Line => [t(ps(r.owner, ow), "d"), sp(2), ...hfit(r.body(iw), iw)]);
   if (rows.length > BAND_MAX) out.push([t(`+${rows.length - BAND_MAX} more · `, "d"), t("/ui", "b"), t(" lists every placement", "d")]);
   return out.map((l) => hfit(l, w));
+}
+
+/** One row of the `ctrl+p` panes list: a side, whether it shows, its mods' titles. */
+export interface PaneToggle {
+  side: "left" | "right";
+  shown: boolean;
+  names: string;
+}
+
+/** `ctrl+p` (plan 50, "show and hide each pane"): each pane that holds a mod, the cursor on `at`, in a box. Matches orrery-cells `panes_list`. */
+export function panesList(rows: readonly PaneToggle[], at: number, w: number, m: boolean): Line[] {
+  const inner: Line[] =
+    rows.length === 0
+      ? [[t("no pane holds a mod", "d")]]
+      : rows.map((r, i) => {
+          const l: Line = [t(r.shown ? "◉ " : "○ ", r.shown ? "ac" : "d"), t(`pane.${r.side.padEnd(6)}`, "b"), sp(1), t(r.names, r.shown ? "i" : "d")];
+          return i === at ? sel(l) : l;
+        });
+  return boxed(inner, w, { t: [t("panes", "b")], r: [t("ctrl+p", "d")], c: m ? "i" : "ac", k: m ? "heavy" : "round" });
 }

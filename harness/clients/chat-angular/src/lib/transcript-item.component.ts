@@ -19,6 +19,7 @@ import type { AnimDef } from "@getorrery/protocol";
 import { OrrDiffComponent } from "@getorrery/ui";
 
 import type { ConsentAnswer } from "./connection";
+import { OrreryAttachedComponent } from "./attached.component";
 import { OrreryConsentComponent } from "./consent.component";
 import { OrreryMarkComponent } from "./mark.component";
 import { OrreryMarkdownComponent } from "./markdown.component";
@@ -44,7 +45,7 @@ export const EDIT_CHIPS = 4;
 @Component({
   selector: "orrery-transcript-item",
   standalone: true,
-  imports: [OrreryConsentComponent, OrreryMarkComponent, OrreryMarkdownComponent, OrrerySurfaceComponent, OrreryUiNodeComponent, OrrDiffComponent],
+  imports: [OrreryAttachedComponent, OrreryConsentComponent, OrreryMarkComponent, OrreryMarkdownComponent, OrrerySurfaceComponent, OrreryUiNodeComponent, OrrDiffComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[attr.data-kind]": "item().kind", "[attr.data-variant]": "variant()" },
   template: `
@@ -99,6 +100,9 @@ export const EDIT_CHIPS = 4;
             </span>
           </div>
           <div class="bubble o-bubble"><orrery-markdown [source]="it.markdown" [streaming]="it.streaming" /></div>
+          @if (doc() && it.site) {
+            <orrery-attached [doc]="doc()!" place="after.message" [site]="it.site" (act)="act.emit($event)" />
+          }
         </article>
       }
       @case ("reason") {
@@ -128,6 +132,9 @@ export const EDIT_CHIPS = 4;
                 @if (openRows().has(r.id) && r.note) {
                   <div class="o-tool__body">{{ r.note }}</div>
                 }
+                @if (doc() && r.site) {
+                  <orrery-attached [doc]="doc()!" place="after.tool" [site]="r.site" (act)="act.emit($event)" />
+                }
               </div>
             }
           </div>
@@ -148,8 +155,18 @@ export const EDIT_CHIPS = 4;
                     <span class="cmd" [title]="r.cmd">{{ r.cmd }}</span>
                     <span class="m">{{ r.meta }}</span>
                   </div>
+                  @if (doc() && r.site) {
+                    <orrery-attached [doc]="doc()!" place="after.tool" [site]="r.site" (act)="act.emit($event)" />
+                  }
                 }
               </div>
+            } @else if (doc()) {
+              <!-- folded: what is attached under its rows still shows, under the head -->
+              @for (r of it.rows; track r.id) {
+                @if (r.site) {
+                  <orrery-attached [doc]="doc()!" place="after.tool" [site]="r.site" (act)="act.emit($event)" />
+                }
+              }
             }
           </section>
         }

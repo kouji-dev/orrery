@@ -1,0 +1,91 @@
+{
+  "name": "template-nested",
+  "about": "A template inside a template: relative paths read the inner item, absolute ones the top.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": {
+          "componentId": "g",
+          "path": "/groups"
+        }
+      },
+      {
+        "id": "g",
+        "component": "Column",
+        "children": {
+          "componentId": "j",
+          "path": "jobs"
+        }
+      },
+      {
+        "id": "j",
+        "component": "Text",
+        "text": {
+          "@call": "formatString",
+          "args": {
+            "value": "${name}: ${/total}"
+          }
+        }
+      }
+    ]
+  },
+  "data": {
+    "total": 3,
+    "groups": [
+      {
+        "jobs": [
+          {
+            "name": "a"
+          },
+          {
+            "name": "b"
+          }
+        ]
+      },
+      {
+        "jobs": [
+          {
+            "name": "c"
+          }
+        ]
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "key": "root",
+    "children": [
+      {
+        "type": "column",
+        "key": "g@/groups/0",
+        "children": [
+          {
+            "type": "text",
+            "key": "j@/groups/0/jobs/0",
+            "value": "a: 3"
+          },
+          {
+            "type": "text",
+            "key": "j@/groups/0/jobs/1",
+            "value": "b: 3"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "key": "g@/groups/1",
+        "children": [
+          {
+            "type": "text",
+            "key": "j@/groups/1/jobs/0",
+            "value": "c: 3"
+          }
+        ]
+      }
+    ]
+  }
+}

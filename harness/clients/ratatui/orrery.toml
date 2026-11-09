@@ -26,7 +26,7 @@ entry = "ratatui"
 draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen", "overlay",
          "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode", "chart", "raster", "image",
          "row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code",
-         "stat", "files", "textarea"]
+         "stat", "files", "textfield", "checkbox", "choicepicker"]
 
 [grants]
 client = ["draw", "consent", "tty"]

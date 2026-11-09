@@ -142,11 +142,27 @@ impl Compiled {
                 };
             }
         }
+        // A deny or an ask on a tool's specifier (`tool(builtin.bash: rm *)`)
+        // catches any part of a chained line too, as a spawn rule does.
+        if self.rule.list != RuleList::Allow
+            && self.specifier.is_some()
+            && let Some(parts) = call.specifier.as_deref().and_then(chained)
+        {
+            return self.matches_target(call, &call.target)
+                || parts
+                    .iter()
+                    .any(|p| self.matches_with(call, &call.target, Some(p)));
+        }
         self.matches_target(call, &call.target)
     }
 
     /// The main pattern, the specifier and the params, against one target.
     fn matches_target(&self, call: &PendingCall, target: &str) -> bool {
+        self.matches_with(call, target, call.specifier.as_deref())
+    }
+
+    /// [`Self::matches_target`] with the call's specifier as `written`.
+    fn matches_with(&self, call: &PendingCall, target: &str, written: Option<&str>) -> bool {
         let target = match self.rule.kind {
             SelectorKind::Path => normalise_path(target, &self.root),
             _ => fold(target),
@@ -155,7 +171,7 @@ impl Compiled {
             return false;
         }
         if let Some(spec) = &self.specifier {
-            let Some(written) = call.specifier.as_deref() else {
+            let Some(written) = written else {
                 return false;
             };
             if !spec.is_match(&fold(written)) {
@@ -175,23 +191,21 @@ impl Compiled {
 }
 
 /// The parts of a command line that does more than run one command: chained
-/// (`;`, `&`, `&&`, `|`, `||`, a newline), or with a substitution or a
-/// redirect. `None` for a plain command. Quotes are not read, so
-/// `git commit -m "a; b"` counts as chained: it is asked about, never let
-/// through.
+/// (`;`, `&`, `&&`, `|`, `||`, a newline), grouped or substituted (`( )`,
+/// `{ }`, `$( )`, backticks), or with a redirect. `None` for a plain command.
+/// What a group or a substitution runs is a part of its own, so a deny sees
+/// `rm x` in `echo $(rm x)`. Quotes are not read, so `git commit -m "a; b"`
+/// counts as chained: it is asked about, never let through.
 #[must_use]
 pub fn chained(line: &str) -> Option<Vec<&str>> {
-    const CHAIN: [char; 5] = [';', '&', '|', '\n', '\r'];
+    const CHAIN: [char; 10] = [';', '&', '|', '\n', '\r', '(', ')', '{', '}', '`'];
     let parts: Vec<&str> = line
         .split(CHAIN)
-        .map(str::trim)
+        // `$(` and `<(` leave their `$` and `<` on the part before.
+        .map(|p| p.trim().trim_end_matches(['$', '<']).trim())
         .filter(|p| !p.is_empty())
         .collect();
-    let plain = parts.len() <= 1
-        && !line.contains(CHAIN)
-        && !line.contains(['`', '>'])
-        && !line.contains("$(")
-        && !line.contains("<(");
+    let plain = parts.len() <= 1 && !line.contains(CHAIN) && !line.contains('>');
     (!plain).then_some(parts)
 }
 

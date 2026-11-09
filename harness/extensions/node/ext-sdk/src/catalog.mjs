@@ -1,55 +1,59 @@
-// Build a structure over the catalog `orrery/1` in code (decisions 0092,
-// 0094): `catalog.<id>(props)` gives `{type: "<id>", ...props}`, plain JSON
-// for `ui.show({structure})`. The types in types/index.d.ts make a wrong id
-// or prop a type error; values are the host's to check, naming the path.
+// Build an A2UI surface over our catalog in code (decisions 0122, 0123),
+// instead of writing its JSON by hand. `c(id, "Text", props)` is one
+// component; `surface({ id, components, data, place, title })` is the
+// `createSurface` message for `ctx.ui.a2ui`. Values are literals or
+// expressions (`path`, `call`, `text`); the host checks names and props
+// against the catalog and names the JSON path.
 
-const IDS = [
-  "row", "column", "box", "tabs", "collapsible", "divider", "text", "heading", "link", "badge",
-  "callout", "kv", "code", "markdown", "table", "list", "tree", "stream", "chart", "stat", "task",
-  "button", "form", "textarea", "question", "progress", "image", "raster", "files", "diff",
-  "command", "custom",
-];
+export const CATALOG_ID = "https://getorrery.dev/a2ui/catalog/v1.json";
 
-// `c.text("${/x}")`: the prop a lone string or binding fills, per id.
-const PRIMARY = { text: "value", heading: "text", badge: "text", markdown: "value", divider: "label", code: "code" };
-const HOLDS_NODES = new Set(["row", "column", "box", "collapsible"]);
+/** Our catalog's 33 components (decision 0123 §3). */
+export const COMPONENTS = Object.freeze([
+  "Row", "Column", "Card", "Tabs", "Collapsible", "Divider", "Show",
+  "Text", "Heading", "Link", "Badge", "Callout", "KeyValue", "Code", "Markdown",
+  "Table", "List", "Tree", "Stream", "Chart", "Stat", "Task",
+  "Button", "TextField", "CheckBox", "ChoicePicker", "Question", "Progress",
+  "Image", "Raster", "Files", "Diff", "Command",
+]);
 
-const isBinding = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && ("$data" in v || "all" in v || "any" in v);
+/** `{"@path": p}`: a value from the data model (relative inside a template). */
+export const path = (p) => ({ "@path": p });
 
-function build(type, first, second) {
-  if (HOLDS_NODES.has(type) && (Array.isArray(first) || isBinding(first))) return { type, children: first };
-  if (type in PRIMARY && (typeof first === "string" || isBinding(first))) {
-    return { type, [PRIMARY[type]]: first, ...second };
+/** `{"@call": f, "args": args}`: one of the catalog's functions. */
+export const call = (f, args = {}) => ({ "@call": f, args });
+
+/** Text with values in it: `formatString` over `t`. */
+export const text = (t) => call("formatString", { value: t });
+
+/** One component: its id, its catalog name, its props. */
+export function c(id, component, props = {}) {
+  if (!COMPONENTS.includes(component)) {
+    throw new TypeError(`\`${component}\` is not in our catalog: use one of ${COMPONENTS.join(", ")}`);
   }
-  const node = { type, ...first };
-  if (second !== undefined) node.children = second;
-  return node;
+  return { id: String(id), component, ...props };
 }
 
-/** One builder per catalog id. */
-export const catalog = Object.freeze(Object.fromEntries(IDS.map((id) => [id, (a, b) => build(id, a, b)])));
+/** A press: `{event: {name, context}}`. */
+export const event = (name, context = {}) => ({ event: { name, context } });
 
-const op = (name) => (pointer, value) => ({ $data: pointer, [name]: value });
-const combine = (name) => (...conditions) => ({ [name]: conditions });
+/** `createSurface` for `ui.a2ui`. */
+export function surface({ id, components, data, place, title }) {
+  const ours = { ...(place ? { place } : {}), ...(title ? { title } : {}) };
+  const meta = place || title ? { metadata: { extensions: { dev_getorrery: ours } } } : {};
+  return {
+    version: "1.0",
+    createSurface: { surfaceId: String(id), catalogId: CATALOG_ID, components, ...(data ? { dataModel: data } : {}), ...meta },
+  };
+}
 
-/** Bindings (decision 0092 §2): values read from the data; no code runs. */
-export const bind = Object.freeze({
-  data: (pointer, options) => ({ $data: pointer, ...options }),
-  // `${/ptr}` is already a binding in any string; this only names the intent.
-  fmt: (template) => template,
-  each: (pointer, template) => ({ $data: pointer, each: typeof template === "function" ? template(bind) : template }),
-  when(condition, then, otherwise) {
-    const base = typeof condition === "boolean" ? { all: [condition] } : condition;
-    return otherwise === undefined ? { ...base, then } : { ...base, then, else: otherwise };
-  },
-  eq: op("eq"),
-  ne: op("ne"),
-  gt: op("gt"),
-  ge: op("ge"),
-  lt: op("lt"),
-  le: op("le"),
-  in: op("in"),
-  empty: (pointer, is = true) => ({ $data: pointer, empty: is }),
-  all: combine("all"),
-  any: combine("any"),
-});
+/** `updateDataModel`: `value` at `pointer` (`/` for the whole) of surface `id`. */
+export const set = (id, pointer, value) => ({ version: "1.0", updateDataModel: { surfaceId: String(id), path: pointer, value } });
+
+/** `updateComponents`: these replace the ones with their ids. */
+export const update = (id, components) => ({ version: "1.0", updateComponents: { surfaceId: String(id), components } });
+
+/** `deleteSurface`. */
+export const remove = (id) => ({ version: "1.0", deleteSurface: { surfaceId: String(id) } });
+
+/** The builder, as one object. */
+export const a2ui = Object.freeze({ c, path, call, text, event, surface, set, update, remove, CATALOG_ID, COMPONENTS });

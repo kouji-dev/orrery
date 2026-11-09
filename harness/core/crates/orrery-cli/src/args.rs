@@ -892,7 +892,7 @@ pub enum PermissionsCommand {
         // parser rejects — as this line did, with
         // `builtin.write:$WORKSPACE/src/**` — is its own defect.
         /// One call in the rule grammar: `read(./src/main.rs)`,
-        /// `write(./src/main.rs)`, `spawn(cmd: git)` or `net(domain: docs.rs)`.
+        /// `write(./src/main.rs)`, `spawn(git status)` or `net(domain: docs.rs)`.
         /// A call names one thing; it is not a pattern.
         #[arg(value_name = "CALL")]
         call: String,

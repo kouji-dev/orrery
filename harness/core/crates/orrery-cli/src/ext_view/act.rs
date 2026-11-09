@@ -499,6 +499,13 @@ fn verify(id: &str, mut f: Fetched) -> Result<Fetched, String> {
         .iter()
         .map(orrery_registry::GrantRow::text)
         .collect();
+    // Each mod's reach card, in the same consent (decision 0124 §11).
+    for card in crate::cmd::install::reach_cards(&f.dir) {
+        f.ask.grants.push(match card {
+            Ok((head, lines)) => format!("{head}: {}", crate::cmd::install::one_line(&lines)),
+            Err(why) => format!("refused at load: {why}"),
+        });
+    }
     Ok(f)
 }
 
@@ -629,6 +636,64 @@ mod tests {
                 .contains("\"do\": \"install\"")
         );
         assert!(Act::parse(&serde_json::json!({ "do": "load", "ids": [] })).is_err());
+    }
+
+    /// A mod's reach card, worked out from its files, is in the batch consent
+    /// with what it requests (decision 0124 §11, audit #7).
+    #[test]
+    fn the_consent_lists_each_mods_reach_card() {
+        let root = tempfile::tempdir().unwrap();
+        let env = env(root.path());
+        let dir = env.sources[0].join("board");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]
+api = \"orrery-ext/2\"
+name = \"board\"
+version = \"0.1.0\"
+runtime = \"none\"
+
+             [listing]
+title = \"Board\"
+
+[surface.list]
+path = \"./list.json\"
+",
+        )
+        .unwrap();
+        let surface = serde_json::json!({
+            "place": "pane.right",
+            "feeds": { "items": { "http": { "url": "https://api.example.com/items" }, "every": 60 } },
+            "a2ui": { "version": "1.0", "createSurface": { "surfaceId": "list", "catalogId": orrery_proto::a2ui::CATALOG_ID,
+                "components": [{ "id": "root", "component": "Text", "text": "items" }] } }
+        });
+        std::fs::write(dir.join("list.json"), surface.to_string()).unwrap();
+        let asked = RefCell::new(Vec::new());
+        run(
+            &env,
+            &act(Do::Install, &["board"]),
+            &[],
+            |asks| {
+                asked.borrow_mut().extend(asks.to_vec());
+                Err("cancelled".into())
+            },
+            &|_| {},
+        );
+        let asked = asked.into_inner();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        let card = asked[0]
+            .grants
+            .iter()
+            .find(|g| g.starts_with("[surface.list] reaches"))
+            .expect("the card");
+        assert!(
+            card.contains("fetches from api.example.com") && card.contains("never sends a prompt"),
+            "{card}"
+        );
+        assert!(
+            consent_text(&asked).contains("[surface.list] reaches: fetches from api.example.com")
+        );
     }
 
     /// Fetched and verified first, one consent for both, then each installed

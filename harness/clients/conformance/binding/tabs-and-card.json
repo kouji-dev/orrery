@@ -1,0 +1,80 @@
+{
+  "name": "tabs-and-card",
+  "about": "Tabs take {title, child}; a Card is the clients' box; Text variant h1 is a heading.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Tabs",
+        "tabs": [
+          {
+            "title": "Runs",
+            "child": "c"
+          },
+          {
+            "title": "About",
+            "key": "about",
+            "child": "h"
+          }
+        ]
+      },
+      {
+        "id": "c",
+        "component": "Card",
+        "title": "CI",
+        "child": "t"
+      },
+      {
+        "id": "t",
+        "component": "Text",
+        "text": "green"
+      },
+      {
+        "id": "h",
+        "component": "Text",
+        "text": "CI watch",
+        "variant": "h1"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "bound": {
+    "type": "tabs",
+    "key": "root",
+    "tabs": [
+      {
+        "key": "c",
+        "label": "Runs",
+        "children": [
+          {
+            "type": "box",
+            "key": "c",
+            "title": "CI",
+            "children": [
+              {
+                "type": "text",
+                "key": "t",
+                "value": "green"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "about",
+        "label": "About",
+        "children": [
+          {
+            "type": "heading",
+            "key": "h",
+            "text": "CI watch",
+            "level": 1
+          }
+        ]
+      }
+    ]
+  },
+  "text": "Runs\nCI\ngreen\nAbout\nCI watch"
+}

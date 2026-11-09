@@ -852,14 +852,21 @@ fn a_shipped_extension_is_listed_and_loaded_under_managed_refuse() {
     // `orrery` links no provider (plan 39 P9), and a first run installs `builtin`
     // unless something fills that role: the run below needs both shipped beside
     // the one under test.
-    for id in ["fixture", "builtin"] {
-        let to = shipped.join(id);
-        std::fs::create_dir_all(&to).expect("the shipped folder");
-        for entry in std::fs::read_dir(common::shipped().join(id)).expect("the staged extension") {
-            let from = entry.expect("a directory entry").path();
-            std::fs::copy(&from, to.join(from.file_name().expect("a file name")))
-                .expect("the staged extension is copied");
+    // `builtin` ships its skills in a folder of its own (decision 0128).
+    fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).expect("the shipped folder");
+        for entry in std::fs::read_dir(from).expect("the staged extension") {
+            let entry = entry.expect("a directory entry");
+            let target = to.join(entry.file_name());
+            if entry.file_type().expect("a file type").is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).expect("the staged extension is copied");
+            }
         }
+    }
+    for id in ["fixture", "builtin"] {
+        copy_tree(&common::shipped().join(id), &shipped.join(id));
     }
 
     let managed = home.path().join("ProgramData").join("Orrery");

@@ -151,18 +151,18 @@ pub struct ShowRequest {
     pub id: String,
     /// Where it goes: `inline`, `footer`, `band`, `pane.left`, `pane.right` or `hidden`.
     pub placement: Placement,
-    /// What it shows: a fixed tree. Exactly one of `surface`, `component`
-    /// or `structure`.
+    /// What it shows: a fixed tree. Exactly one of `surface`, `a2ui` or
+    /// `declared`.
     #[serde(default)]
     pub surface: Option<Surface>,
-    /// Or a component an extension declared, by `<ext>.<name>`, filled with `data`.
+    /// Or a whole A2UI surface (decision 0122): `createSurface`'s body, its
+    /// components from our catalog and its `dataModel`.
     #[serde(default)]
-    pub component: Option<String>,
-    /// Or an inline structure over the catalog (decision 0092), filled with `data`.
+    pub a2ui: Option<orrery_proto::a2ui::CreateSurface>,
+    /// Or a surface an extension declared, by `<ext>.<id>`, with `data`.
     #[serde(default)]
-    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
-    pub structure: Option<Value>,
-    /// The data a `component` or `structure` binds: one JSON object.
+    pub declared: Option<String>,
+    /// With `declared`: values laid over its data model, one JSON object.
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Map<String, Value>>")]
     pub data: Option<Value>,
@@ -686,7 +686,7 @@ impl CoreTools {
                         Err(e) => failed(
                             "ui",
                             format!(
-                                "ui.show: {e}. Send {{id, placement, title?}} and one of: `surface` ({{\"kind\": {{\"t\": \"text\", \"value\": \"...\"}}}}, fallback?), `component` + `data`, or `structure` + `data`"
+                                "ui.show: {e}. Send {{id, placement, title?}} and one of: `a2ui` ({{surfaceId, catalogId, components, dataModel?}}), `declared` (`<ext>.<id>`) + `data`, or `surface`"
                             ),
                         ),
                     },
@@ -750,56 +750,55 @@ impl ToolHost for WithCoreTools {
 }
 
 /// `ui.show`'s description: what `tools.search` answers, the only place the
-/// model reads it (it is never declared), so the catalog's ids and props are
-/// here rather than in every prompt.
+/// model reads it (it is never declared), so the catalog's names, props and
+/// `instructions` are here rather than in every prompt.
 fn show_description() -> String {
     format!(
-        "Put something on the person's screen: in the thread, a pane, the band above the input, or the status line.          The same id replaces it. Keep it small: it stays in your history.
-         Send {{id, placement, title?}} and one of: `surface`; `component` (a declared `<ext>.<name>`) + `data`;          or `structure` + `data`: a tree of catalog nodes {{\"type\": \"<id>\", key?, weight?, visible?, ...props}}          whose values may bind the data: {{\"$data\": \"/ptr\"}}, \"${{/ptr}} text\",          a list from data {{\"$data\": \"/items\", \"each\": <node>}}.
+        "Put something on the person's screen: in the thread, a pane, the band above the input, or the status line.\n\
+         The same id replaces it. Keep it small: it stays in your history.\n\
+         Send {{id, placement, title?}} and `a2ui`: an A2UI v1.0 createSurface body \
+         {{\"surfaceId\": \"<id>\", \"catalogId\": \"{}\", \"components\": [ … ], \"dataModel\": {{ … }}}}; \
+         or `declared` (`<ext>.<id>`, a surface an extension declared) + `data`.\n{}\n\
          Catalog (prop? = optional): {}",
+        orrery_proto::a2ui::CATALOG_ID,
+        orrery_bind::catalog::INSTRUCTIONS,
         catalog_summary()
     )
 }
 
-/// `id(prop, prop?)` per catalog id, read from the catalog's own schema so it
+/// `Name(prop, prop?)` per component, read from the generated catalog so it
 /// never drifts from what the host checks.
 fn catalog_summary() -> String {
-    let schema = serde_json::to_value(schemars::schema_for!(orrery_proto::catalog::Component))
-        .unwrap_or_default();
-    let variants = schema
-        .get("oneOf")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let def = orrery_bind::catalog::definition();
     orrery_proto::CATALOG_IDS
         .iter()
-        .map(|id| {
-            let variant = variants
-                .iter()
-                .find(|v| v.pointer("/properties/type/enum/0").and_then(Value::as_str) == Some(id));
-            let Some(props) = variant
-                .and_then(|v| v.get("properties"))
-                .and_then(Value::as_object)
-            else {
-                return (*id).to_owned();
-            };
-            let required: Vec<&str> = variant
-                .and_then(|v| v.get("required"))
-                .and_then(Value::as_array)
+        .map(|name| {
+            let schema = &def["components"][*name];
+            let required: Vec<&str> = schema["required"]
+                .as_array()
                 .map(|r| r.iter().filter_map(Value::as_str).collect())
                 .unwrap_or_default();
-            let names: Vec<String> = props
-                .keys()
-                .filter(|k| *k != "type")
-                .map(|k| {
-                    if required.contains(&k.as_str()) {
-                        k.clone()
-                    } else {
-                        format!("{k}?")
-                    }
+            let names: Vec<String> = schema["properties"]
+                .as_object()
+                .map(|p| {
+                    p.keys()
+                        .filter(|k| {
+                            !matches!(
+                                k.as_str(),
+                                "id" | "component" | "accessibility" | "metadata" | "weight"
+                            )
+                        })
+                        .map(|k| {
+                            if required.contains(&k.as_str()) {
+                                k.clone()
+                            } else {
+                                format!("{k}?")
+                            }
+                        })
+                        .collect()
                 })
-                .collect();
-            format!("{id}({})", names.join(", "))
+                .unwrap_or_default();
+            format!("{name}({})", names.join(", "))
         })
         .collect::<Vec<_>>()
         .join("; ")

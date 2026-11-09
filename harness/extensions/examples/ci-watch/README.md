@@ -1,39 +1,38 @@
 # `ci-watch`
 
 A resident extension that shows CI status in the TUI, written in Python with raw JSON-RPC
-and no SDK. It shows that any language that speaks the wire can place surfaces and feed a
-catalog component. Plan 41 W4.2 and plan 42 W5.2; decisions
+and no SDK. It shows that any language that speaks the wire can drive an A2UI surface.
+Plan 41 W4.2 and plan 50; decisions
 [0088](../../../docs/decisions/0088-one-call-places-a-surface.md),
 [0089](../../../docs/decisions/0089-extensions-that-show-ui-stay-resident.md) and
-[0092](../../../docs/decisions/0092-components-are-structures-bound-to-data.md).
+[0122](../../../docs/decisions/0122-a2ui-is-the-ui-format.md).
 
-Its `CI` pane is the same component as [`ci-watch-toml`](../ci-watch-toml), the declared
-version with no process. Here code feeds it; there a file does.
+Its `CI` pane is the code-mode twin of [`ci-watch-toml`](../ci-watch-toml), a declared mod
+with no process. Here code feeds it; there a file feed does.
 
 ## What it shows
 
 | Where | What | Drawn as |
 |---|---|---|
-| Right pane, `CI` | The workflow, `1 failed of 3`, the jobs, an `Explain` button | the component `ci` (`ci.json`), fed with `ui/data` |
+| Right pane, `CI` | The workflow, `1 failed of 3`, the jobs, an `Explain` button | the A2UI surface `ci` (components in `ci.json`), fed with `updateDataModel` |
 | Band, `Deploy` | Deploy progress, `deploy web 7/10` | a `progress` surface |
 | Status line | `ci ✓ 2` (jobs passing) | one `ui/status` segment, key `ci` |
 
-- At load it shows the pane from the schema's defaults (`ui/show {component: "ci", data: {}}`),
-  then sends the results (`ui/data {id: "ci", set}`). It redraws every 30 seconds.
+- At load it creates the pane empty (`ui/a2ui {createSurface}`), then sends the results
+  (`ui/a2ui {updateDataModel}`). It redraws every 30 seconds.
 - `/ci refresh`, or F5, redraws it now. The tool is `refresh`, and the agent can call it too.
 - F6 focuses the pane; ↑ ↓ choose a job, Enter reruns it, Tab moves to `Explain`, Esc
   dismisses the pane.
 
-## The component, in code
+## The surface, in code
 
 | Step | Wire |
 |---|---|
-| Declare it | `[[provides.components]] name = "ci"`, `file = "ci.json"`, `schema` in `orrery.toml` |
-| Place it | `ui/show {"id": "ci", "placement": "pane.right", "component": "ci", "data": {}}` |
-| Feed it | `ui/data {"id": "ci", "set": {"workflow": "build", "failed": 1, "jobs": [...]}}`; the host diffs it into the smallest change |
-| Hear it | the host's notification `ui/event {"id": "ci", "action": "rerun", "value": "test"}` |
+| Create it | `ui/a2ui {"version": "1.0", "createSurface": {"surfaceId": "ci", "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json", "components": [...], "dataModel": {...}, "metadata": {"extensions": {"dev_getorrery": {"place": "pane.right", "title": "CI"}}}}}` |
+| Feed it | `ui/a2ui {"version": "1.0", "updateDataModel": {"surfaceId": "ci", "path": "/", "value": {"workflow": "build", "failed": 1, "jobs": [...]}}}`; the host diffs it into the smallest change |
+| Hear it | the host's notification `ui/a2ui {"version": "1.0", "action": {"name": "rerun", "surfaceId": "ci", "sourceComponentId": "jobs", "context": {"value": "test"}}}` |
 
-- `rerun` (a chosen job, its name as `value`) marks the job `rerunning` and sends the new data.
+- `rerun` (a chosen job, its name as `context.value`) marks the job `rerunning` and sends the new data.
   A real rerun would start the job in `event_messages`.
 - `explain` sends `Explain why CI failed` to the agent with `run/send`, as the extension's own
   message.
@@ -80,9 +79,9 @@ From this folder:
 python -m unittest discover -s test
 ```
 
-Checks that the frames read back, that the `ui/show`, `ui/data` and `ui/status` calls carry their
-required fields, that a rerun changes the data, and that the manifest's component, placements,
-key and tool match the code. The manifest checks need Python 3.11+.
+Checks that the frames read back, that the `ui/a2ui` and `ui/status` calls carry their required
+fields, that a rerun changes the data model, and that the manifest's placements, key and tool match
+the code. The manifest checks need Python 3.11+.
 
 Through the binary: `orrery-cli`'s `tests/components.rs` (serve and attach) and the ConPTY proof
 `tests/conpty/components.py`.

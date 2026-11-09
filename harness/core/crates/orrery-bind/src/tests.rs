@@ -1,529 +1,362 @@
 use super::*;
 use serde_json::json;
 
-const IDS: &[&str] = &[
-    "row", "column", "box", "tabs", "text", "badge", "table", "list", "custom", "kv", "stat",
-];
-
-fn b(structure: Value, data: Value) -> Value {
-    bind(&structure, &data, &BindCtx::new(0)).unwrap()
+fn surf(components: Value) -> Value {
+    json!({ "catalogId": CATALOG_ID, "components": components })
 }
 
-fn b_err(structure: Value, data: Value) -> BindError {
-    bind(&structure, &data, &BindCtx::new(0)).unwrap_err()
+fn b(components: Value, data: Value) -> Value {
+    bind(&surf(components), &data, &BindCtx::new(0)).unwrap()
 }
 
-fn text(value: Value) -> Value {
-    json!({ "type": "text", "value": value })
+fn b_err(components: Value, data: Value) -> BindError {
+    bind(&surf(components), &data, &BindCtx::new(0)).unwrap_err()
 }
 
 #[test]
-fn pointer_reads_and_missing_is_null() {
-    let d = json!({ "a": { "b": [10, 20] }, "x/y": 1, "t~": 2 });
-    assert_eq!(
-        b(text(json!({ "$data": "/a/b/1" })), d.clone())["value"],
-        20
+fn a_text_reads_a_path_and_a_plain_string_is_literal() {
+    let got = b(
+        json!([{"id": "root", "component": "Column", "children": ["a", "b"]},
+               {"id": "a", "component": "Text", "text": {"@path": "/name"}},
+               {"id": "b", "component": "Text", "text": "${/name} stays"}]),
+        json!({"name": "build"}),
     );
-    assert_eq!(b(text(json!({ "$data": "/x~1y" })), d.clone())["value"], 1);
-    assert_eq!(b(text(json!({ "$data": "/t~0" })), d.clone())["value"], 2);
     assert_eq!(
-        b(text(json!({ "$data": "/nope/deeper" })), d.clone())["value"],
-        Value::Null
+        got,
+        json!({"type": "column", "key": "root", "children": [
+            {"type": "text", "key": "a", "value": "build"},
+            {"type": "text", "key": "b", "value": "${/name} stays"}]})
     );
-    assert_eq!(b(text(json!({ "$data": "" })), json!(5))["value"], 5);
 }
 
 #[test]
-fn literals_pass_through_untouched() {
-    let s =
-        json!({ "type": "kv", "items": [{ "label": "n", "value": 3 }], "weight": 2, "x": null });
-    assert_eq!(b(s.clone(), json!({})), s);
+fn format_string_places_absolute_and_relative_paths_and_escapes() {
+    let got = b(
+        json!([{"id": "root", "component": "List", "children": {"componentId": "row", "path": "/prs"}},
+               {"id": "row", "component": "Text", "text": {"@call": "formatString",
+                 "args": {"value": "#${number} ${title} of ${/total} \\${x}"}}}]),
+        json!({"total": 2, "prs": [{"number": 7, "title": "fix"}, {"number": 8, "title": "feat"}]}),
+    );
+    assert_eq!(got["type"], "column");
+    assert_eq!(got["children"][0]["value"], "#7 fix of 2 ${x}");
+    assert_eq!(got["children"][1]["value"], "#8 feat of 2 ${x}");
+    assert_eq!(got["children"][1]["key"], "row@/prs/1");
 }
 
 #[test]
-fn interpolation() {
-    let d = json!({ "f": 3, "s": "ok", "n": null, "x": 2.0, "b": false, "o": { "k": 1 } });
+fn functions_format_compare_and_choose() {
+    let s = |call: Value| {
+        eval(
+            &call,
+            &json!({"n": 1234.5, "b": 2048, "ms": 90_000, "xs": [1]}),
+            "",
+            0,
+        )
+    };
     assert_eq!(
-        b(text(json!("${/f} failed")), d.clone())["value"],
-        "3 failed"
+        s(json!({"@call": "formatNumber", "args": {"value": {"@path": "/n"}}})),
+        "1,234.5"
     );
     assert_eq!(
-        b(text(json!("[${/n}] ${/x} ${/b} ${/s}")), d.clone())["value"],
-        "[] 2 false ok"
+        s(json!({"@call": "formatNumber", "args": {"value": {"@path": "/n"}, "decimals": 2}})),
+        "1,234.50"
     );
     assert_eq!(
-        b(text(json!("$${/f} is ${/f}")), d.clone())["value"],
-        "${/f} is 3"
+        s(json!({"@call": "formatBytes", "args": {"value": {"@path": "/b"}}})),
+        "2.0 KB"
     );
     assert_eq!(
-        b(text(json!("$5 and $$ and }")), d.clone())["value"],
-        "$5 and $$ and }"
+        s(json!({"@call": "formatDuration", "args": {"value": {"@path": "/ms"}}})),
+        "1m 30s"
     );
-    assert_eq!(b(text(json!("${/o}")), d.clone())["value"], "{\"k\":1}");
-    assert_eq!(b(text(json!("é${/s}ü")), d)["value"], "éokü");
+    assert_eq!(
+        s(json!({"@call": "gt", "args": {"value": {"@path": "/n"}, "to": 1000}})),
+        true
+    );
+    assert_eq!(
+        s(json!({"@call": "in", "args": {"value": "a", "of": ["a", "b"]}})),
+        true
+    );
+    assert_eq!(
+        s(
+            json!({"@call": "not", "args": {"value": {"@call": "empty", "args": {"value": {"@path": "/xs"}}}}})
+        ),
+        true
+    );
+    assert_eq!(
+        s(json!({"@call": "if", "args": {"cond": false, "then": "y", "else": "n"}})),
+        "n"
+    );
+    assert_eq!(
+        s(json!({"@call": "pluralize", "args": {"count": 3, "one": "# run", "other": "# runs"}})),
+        "3 runs"
+    );
+    assert_eq!(
+        s(json!({"@call": "email", "args": {"value": "a@b.co"}})),
+        true
+    );
+    assert_eq!(
+        s(json!({"@call": "length", "args": {"value": "abc", "max": 2}})),
+        false
+    );
 }
 
 #[test]
-fn interpolation_errors_name_the_path() {
-    let e = b_err(
-        json!({ "type": "row", "children": [text(json!("${/x"))] }),
+fn show_drops_its_child_and_a_hidden_root_is_null() {
+    let comps = json!([{"id": "root", "component": "Column", "children": ["s", "t"]},
+                       {"id": "s", "component": "Show", "when": {"@path": "/open"}, "child": "body"},
+                       {"id": "body", "component": "Text", "text": "shown"},
+                       {"id": "t", "component": "Text", "text": "always"}]);
+    assert_eq!(
+        b(comps.clone(), json!({"open": false}))["children"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        b(comps, json!({"open": true}))["children"][0]["value"],
+        "shown"
+    );
+    let root = json!([{"id": "root", "component": "Show", "when": false, "child": "x"},
+                      {"id": "x", "component": "Text", "text": "x"}]);
+    assert_eq!(b(root.clone(), json!({})), Value::Null);
+    assert_eq!(text(&surf(root), &json!({}), &BindCtx::new(0)).unwrap(), "");
+}
+
+#[test]
+fn a_button_takes_its_childs_text_and_its_action_names_it() {
+    let got = b(
+        json!([{"id": "root", "component": "Button", "child": "l", "variant": "primary",
+                "action": {"event": {"name": "state.inc", "context": {"path": "/n"}}}},
+               {"id": "l", "component": "Text", "text": "Add"}]),
         json!({}),
     );
-    assert_eq!(e.path, "/children/0/value");
-    assert!(e.message.contains("$${"), "{e}");
-    assert_eq!(b_err(text(json!("${x}")), json!({})).path, "/value");
+    assert_eq!(
+        got,
+        json!({"type": "button", "key": "root", "label": "Add", "tone": "primary", "action": "root"})
+    );
+    check_bound(&got).unwrap();
 }
 
 #[test]
-fn formats() {
-    let d = json!({ "ms": 65000, "t": 1000 });
-    let s = text(json!({ "$data": "/ms", "format": "duration" }));
-    assert_eq!(b(s, d.clone())["value"], "1m 05s");
-    let s = text(json!({ "$data": "/t", "format": "relative" }));
-    let got = bind(&s, &d, &BindCtx::new(181_000)).unwrap();
-    assert_eq!(got["value"], "3m ago");
-    let e = b_err(text(json!({ "$data": "/t", "format": "money" })), d);
-    assert_eq!(e.path, "/value/format");
+fn a_press_resolves_its_context_in_its_template_item() {
+    let s = surf(
+        json!([{"id": "root", "component": "List", "children": {"componentId": "go", "path": "/prs"}},
+                        {"id": "go", "component": "Button", "child": "l",
+                         "action": {"event": {"name": "prompt.send", "context": {
+                            "text": {"@call": "formatString", "args": {"value": "Review PR #${number}."}},
+                            "typed": {"@path": "/form/note"}}}}},
+                        {"id": "l", "component": "Text", "text": "Review"}]),
+    );
+    let data = json!({"prs": [{"number": 7}, {"number": 8}], "form": {"note": "soon"}});
+    let tree = bind(&s, &data, &BindCtx::new(0)).unwrap();
+    let handle = tree["children"][1]["action"].as_str().unwrap();
+    let p = action(&s, &data, handle, &Value::Null, &BindCtx::new(0)).unwrap();
+    assert_eq!(p.name, "prompt.send");
+    assert_eq!(p.source_component_id, "go");
+    assert_eq!(p.context, json!({"text": "Review PR #8.", "typed": "soon"}));
+    let chosen = action(&s, &data, handle, &json!("row-3"), &BindCtx::new(0)).unwrap();
+    assert_eq!(chosen.context["value"], "row-3");
+    assert!(action(&s, &data, "gone", &Value::Null, &BindCtx::new(0)).is_err());
 }
 
 #[test]
-fn each_over_nodes_and_values() {
-    let d = json!({ "runs": [{ "n": "a", "ms": 450 }, { "n": "b", "ms": 2000 }] });
-    let s =
-        json!({ "type": "column", "children": { "$data": "/runs", "each": text(json!("${/n}")) } });
-    assert_eq!(
-        b(s, d.clone()),
-        json!({ "type": "column", "children": [text(json!("a")), text(json!("b"))] })
+fn inputs_carry_the_path_they_write_and_their_value() {
+    let got = b(
+        json!([{"id": "root", "component": "Column", "children": ["t", "c", "p"]},
+               {"id": "t", "component": "TextField", "label": "Name", "value": {"@path": "/form/name"},
+                "validationRegexp": "[a-z]+", "variant": "shortText"},
+               {"id": "c", "component": "CheckBox", "label": "Draft", "value": {"@path": "/form/draft"}},
+               {"id": "p", "component": "ChoicePicker", "label": "Pick", "variant": "multipleSelection",
+                "options": [{"label": "A", "value": "a"}, {"label": "B", "value": "b"}],
+                "value": {"@path": "/form/pick"}}]),
+        json!({"form": {"name": "ann", "draft": true, "pick": ["b"]}}),
     );
-    let s = json!({ "type": "table", "columns": ["n"], "rows": { "$data": "/runs", "each": [{ "$data": "/n" }, { "$data": "/ms", "format": "duration" }] } });
+    assert_eq!(got["children"][0]["path"], "/form/name");
+    assert_eq!(got["children"][0]["value"], "ann");
+    assert_eq!(got["children"][0]["pattern"], "[a-z]+");
     assert_eq!(
-        b(s, d.clone())["rows"],
-        json!([["a", "450ms"], ["b", "2s"]])
+        got["children"][1],
+        json!({"type": "checkbox", "key": "c", "label": "Draft", "path": "/form/draft", "value": true})
     );
-    let s = json!({ "type": "list", "items": { "$data": "/runs" } });
-    assert_eq!(b(s, d)["items"][1]["n"], "b");
+    assert_eq!(got["children"][2]["multi"], true);
+    assert_eq!(got["children"][2]["value"], json!(["b"]));
+    let n = check_bound(&got).unwrap();
+    assert_eq!(text_form(&n), "Name: ann\n[x] Draft\nPick: B");
 }
 
 #[test]
-fn each_missing_is_empty_and_non_array_fails() {
-    let s = json!({ "type": "column", "children": { "$data": "/none", "each": text(json!("x")) } });
-    assert_eq!(b(s.clone(), json!({}))["children"], json!([]));
-    let e = b_err(s, json!({ "none": 4 }));
-    assert_eq!(e.path, "/children");
-    assert!(e.message.contains("a number"), "{e}");
+fn a_value_template_makes_table_rows() {
+    let got = b(
+        json!([{"id": "root", "component": "Table", "columns": ["job", "status"],
+                "rows": {"path": "/runs", "template": {"key": {"@path": "id"}, "cells": [{"@path": "name"}, {"@path": "status"}]}}}]),
+        json!({"runs": [{"id": "r1", "name": "lint", "status": "passed"}]}),
+    );
+    assert_eq!(
+        got["rows"],
+        json!([{"key": "r1", "cells": ["lint", "passed"]}])
+    );
+    check_bound(&got).unwrap();
 }
 
 #[test]
-fn nested_each_is_relative_to_the_inner_item() {
-    let d = json!({ "g": [{ "name": "x", "files": [{ "p": "a.rs" }, { "p": "b.rs" }] }] });
-    let s = json!({ "type": "column", "children": { "$data": "/g", "each": {
-        "type": "box", "title": "${/name}", "children": { "$data": "/files", "each": text(json!("${/p} in ${/name}")) } } } });
-    let out = b(s, d);
-    assert_eq!(out["children"][0]["title"], "x");
-    assert_eq!(out["children"][0]["children"][1]["value"], "b.rs in ");
+fn tabs_card_and_heading_variants_bind_to_the_clients_kinds() {
+    let got = b(
+        json!([{"id": "root", "component": "Tabs", "tabs": [{"title": "One", "child": "c"}, {"title": "Two", "child": "h"}]},
+               {"id": "c", "component": "Card", "title": "Box", "child": "t"},
+               {"id": "t", "component": "Text", "text": "in"},
+               {"id": "h", "component": "Text", "text": "Big", "variant": "h1"}]),
+        json!({}),
+    );
+    assert_eq!(got["tabs"][0]["key"], "c");
+    assert_eq!(got["tabs"][0]["children"][0]["type"], "box");
+    assert_eq!(
+        got["tabs"][1]["children"][0],
+        json!({"type": "heading", "key": "h", "text": "Big", "level": 1})
+    );
+    check_bound(&got).unwrap();
 }
 
 #[test]
-fn conditions() {
-    let d = json!({ "n": 3, "s": "run", "e": [], "z": 0, "o": {}, "f": 1.0 });
-    let c = |cond: Value| b(text(cond), d.clone())["value"].clone();
-    assert_eq!(c(json!({ "$data": "/n", "eq": 3 })), true);
-    assert_eq!(c(json!({ "$data": "/f", "eq": 1 })), true);
-    assert_eq!(c(json!({ "$data": "/n", "ne": 3 })), false);
-    assert_eq!(c(json!({ "$data": "/n", "gt": 2, "lt": 4 })), true);
-    assert_eq!(c(json!({ "$data": "/n", "ge": 3 })), true);
-    assert_eq!(c(json!({ "$data": "/n", "le": 2 })), false);
-    assert_eq!(c(json!({ "$data": "/s", "gt": "abc" })), true);
-    assert_eq!(c(json!({ "$data": "/s", "gt": 1 })), false);
-    assert_eq!(c(json!({ "$data": "/missing", "lt": 1 })), false);
-    assert_eq!(c(json!({ "$data": "/s", "in": ["queued", "run"] })), true);
-    assert_eq!(c(json!({ "$data": "/e", "empty": true })), true);
-    assert_eq!(c(json!({ "$data": "/o", "empty": true })), true);
-    assert_eq!(c(json!({ "$data": "/missing", "empty": true })), true);
-    assert_eq!(c(json!({ "$data": "/z", "empty": true })), false);
-    assert_eq!(c(json!({ "$data": "/s", "empty": false })), true);
-    assert_eq!(
-        c(json!({ "all": [{ "$data": "/n", "gt": 0 }, { "$data": "/s", "eq": "run" }] })),
-        true
+fn a_component_not_in_the_catalog_needs_a_fallback() {
+    let e = b_err(
+        json!([{"id": "root", "component": "Gauge", "value": 3}]),
+        json!({}),
     );
-    assert_eq!(
-        c(json!({ "any": [{ "$data": "/n", "gt": 9 }, { "all": [] }] })),
-        true
+    assert_eq!(e.path, "/components/0/component");
+    assert!(e.message.contains("fallback"), "{e}");
+    let got = b(
+        json!([{"id": "root", "component": "Gauge", "value": {"@path": "/v"},
+                "metadata": {"extensions": {"dev_getorrery": {"fallback": "fb"}}}},
+               {"id": "fb", "component": "Text", "text": "3 of 10"}]),
+        json!({"v": 3}),
     );
-    assert_eq!(c(json!({ "any": [] })), false);
-    assert_eq!(c(json!({ "all": [true, false] })), false);
+    assert_eq!(got["type"], "custom");
+    assert_eq!(got["kind"], "Gauge");
+    assert_eq!(got["props"], json!({"value": 3}));
+    assert_eq!(got["fallback"]["value"], "3 of 10");
 }
 
 #[test]
-fn then_else() {
-    let d = json!({ "failed": 2, "ok": 0 });
-    let tone = |c: Value| {
-        b(
-            json!({ "type": "badge", "text": "x", "tone": c }),
-            d.clone(),
-        )["tone"]
-            .clone()
-    };
-    assert_eq!(
-        tone(json!({ "$data": "/failed", "gt": 0, "then": "error", "else": "success" })),
-        "error"
-    );
-    assert_eq!(
-        tone(json!({ "$data": "/ok", "gt": 0, "then": "error", "else": "success" })),
-        "success"
-    );
-    assert_eq!(
-        tone(json!({ "$data": "/ok", "gt": 0, "then": "error" })),
-        Value::Null
-    );
-    assert_eq!(
-        tone(json!({ "$data": "/failed", "then": "${/failed} failed" })),
-        "2 failed"
-    );
-    assert_eq!(
-        tone(json!({ "any": [{ "$data": "/ok" }], "then": 1, "else": { "$data": "/failed" } })),
-        2
-    );
-}
-
-#[test]
-fn visible_drops_nodes() {
-    let s = json!({ "type": "row", "children": [
-        { "type": "text", "value": "a", "visible": false },
-        { "type": "text", "value": "b", "visible": { "$data": "/on" } },
-        { "type": "text", "value": "c", "visible": { "$data": "/n", "gt": 1 } } ] });
-    assert_eq!(
-        b(s.clone(), json!({ "on": true, "n": 0 }))["children"],
-        json!([text(json!("b"))])
-    );
-    assert_eq!(
-        b(s, json!({ "on": 0, "n": 2 }))["children"],
-        json!([text(json!("c"))])
-    );
-    assert_eq!(
-        b(
-            json!({ "type": "text", "value": "a", "visible": false }),
-            json!({})
+fn a_bad_structure_names_its_path_and_the_fix() {
+    let cases = [
+        (
+            json!([{"id": "a", "component": "Text", "text": "x"}]),
+            "/components",
         ),
-        Value::Null
-    );
-    let s = json!({ "type": "custom", "kind": "x.y", "fallback": { "type": "text", "value": "f", "visible": false } });
-    assert_eq!(b(s, json!({})), json!({ "type": "custom", "kind": "x.y" }));
-}
-
-#[test]
-fn tabs_children_are_nodes() {
-    let s = json!({ "type": "tabs", "tabs": { "$data": "/t", "each": { "key": "${/k}", "label": "${/k}",
-        "children": [{ "type": "text", "value": "${/k}", "visible": { "$data": "/show" } }] } } });
-    let out = b(
-        s,
-        json!({ "t": [{ "k": "a", "show": true }, { "k": "b" }] }),
-    );
-    assert_eq!(out["tabs"][0]["children"], json!([text(json!("a"))]));
-    assert_eq!(out["tabs"][1]["children"], json!([]));
-}
-
-#[test]
-fn check_catalog_and_shape() {
-    let ok = json!({ "type": "row", "children": [{ "type": "text", "value": "${/a}" }] });
-    assert!(check_structure(&ok, IDS).is_ok());
-    let e = check_structure(
-        &json!({ "type": "row", "children": [text(json!(1)), { "type": "chartz" }] }),
-        IDS,
-    )
-    .unwrap_err();
-    assert_eq!(e.path, "/children/1/type");
-    assert!(e.message.contains("custom"), "{e}");
-    assert_eq!(
-        check_structure(&json!({ "value": 1 }), IDS)
-            .unwrap_err()
-            .path,
-        ""
-    );
-    assert_eq!(check_structure(&json!([]), IDS).unwrap_err().path, "");
-    assert_eq!(
-        check_structure(&json!({ "type": 3 }), IDS)
-            .unwrap_err()
-            .path,
-        "/type"
-    );
-    let e =
-        check_structure(&json!({ "type": "row", "children": text(json!(1)) }), IDS).unwrap_err();
-    assert_eq!(e.path, "/children");
-    let e = check_structure(&json!({ "type": "row", "children": [1] }), IDS).unwrap_err();
-    assert_eq!(e.path, "/children/0");
-    let e = check_structure(
-        &json!({ "type": "row", "children": { "$data": "/n" } }),
-        IDS,
-    )
-    .unwrap_err();
-    assert_eq!(e.path, "/children");
-    let e = check_structure(
-        &json!({ "type": "row", "children": { "$data": "/n", "each": { "type": "nope" } } }),
-        IDS,
-    )
-    .unwrap_err();
-    assert_eq!(e.path, "/children/each/type");
-}
-
-#[test]
-fn check_bindings() {
-    let path = |v: Value| check_structure(&text(v), IDS).unwrap_err().path;
-    assert_eq!(path(json!({ "$data": "/x", "gte": 1 })), "/value/gte");
-    assert_eq!(path(json!({ "$data": "runs" })), "/value/$data");
-    assert_eq!(path(json!({ "$data": "/a~2" })), "/value/$data");
-    assert_eq!(path(json!({ "$data": 3 })), "/value/$data");
-    assert_eq!(path(json!({ "each": { "x": 1 } })), "/value");
-    assert_eq!(path(json!({ "$data": "/x", "in": "a" })), "/value/in");
-    assert_eq!(path(json!({ "$data": "/x", "empty": 1 })), "/value/empty");
-    assert_eq!(
-        path(json!({ "$data": "/x", "each": 1, "format": "bytes" })),
-        "/value"
-    );
-    assert_eq!(
-        path(json!({ "$data": "/x", "gt": 1, "format": "bytes" })),
-        "/value"
-    );
-    assert_eq!(path(json!({ "$foo": 1 })), "/value/$foo");
-    assert_eq!(
-        path(json!({ "all": [{ "$data": "/x", "then": 1 }] })),
-        "/value/all/0/then"
-    );
-    assert_eq!(path(json!({ "all": 1 })), "/value/all");
-    assert_eq!(path(json!({ "any": ["yes"] })), "/value/any/0");
-    assert_eq!(path(json!({ "$data": "/x", "then": "${/" })), "/value/then");
-    assert_eq!(
-        path(json!({ "$data": "/x", "each": { "$data": "/y", "lt": "z", "le": [] , "bad": 0 } })),
-        "/value/each/bad"
-    );
-    let e = check_structure(
-        &json!({ "type": "text", "value": "", "visible": { "$data": "/x", "format": "bytes" } }),
-        IDS,
-    )
-    .unwrap_err();
-    assert_eq!(e.path, "/visible/format");
-    let e = check_structure(
-        &json!({ "type": "text", "value": "", "visible": "yes" }),
-        IDS,
-    )
-    .unwrap_err();
-    assert_eq!(e.path, "/visible");
-    let e = check_structure(&json!({ "type": "text", "$value": "" }), IDS).unwrap_err();
-    assert_eq!(e.path, "/$value");
-    let e = check_structure(
-        &json!({ "type": "text", "value": { "a/b": { "$x": 1 } } }),
-        IDS,
-    )
-    .unwrap_err();
-    assert_eq!(e.path, "/value/a~1b/$x");
-    assert!(e.to_string().starts_with("/value/a~1b/$x: "));
-}
-
-#[test]
-fn bind_checks_shape_but_not_catalog() {
-    assert_eq!(
-        b(json!({ "type": "anything" }), json!({})),
-        json!({ "type": "anything" })
-    );
-    assert_eq!(
-        b_err(
-            json!({ "type": "text", "value": { "$data": "/x", "gte": 1 } }),
-            json!({})
-        )
-        .path,
-        "/value/gte"
-    );
-    assert_eq!(b_err(json!("text"), json!({})).path, "");
-}
-
-#[test]
-fn limits_are_enforced_and_overridable() {
-    let mut deep = text(json!("leaf"));
-    for _ in 0..40 {
-        deep = json!({ "type": "column", "children": [deep] });
+        (
+            json!([{"id": "root", "component": "Text", "text": "x"}, {"id": "root", "component": "Text"}]),
+            "/components/1/id",
+        ),
+        (
+            json!([{"id": "root", "component": "Row", "children": ["nope"]}]),
+            "/components/0/children/0",
+        ),
+        (
+            json!([{"id": "root", "component": "Text", "text": {"@path": 3}}]),
+            "/components/0/text/@path",
+        ),
+        (
+            json!([{"id": "root", "component": "Text", "text": {"@call": "eval"}}]),
+            "/components/0/text/@call",
+        ),
+        (
+            json!([{"id": "root", "component": "Text", "text": {"@call": "formatString", "args": {"value": "${/a"}}}]),
+            "/components/0/text/args/value",
+        ),
+        (
+            json!([{"id": "root", "component": "Button", "action": {"go": 1}}]),
+            "/components/0/action",
+        ),
+        (
+            json!([{"id": "root", "component": "Show", "child": "root", "when": true}]),
+            "/components/0",
+        ),
+        (
+            json!([{"id": "a@b", "component": "Text"}]),
+            "/components/0/id",
+        ),
+    ];
+    for (comps, at) in cases {
+        let e = b_err(comps.clone(), json!({}));
+        assert_eq!(e.path, at, "{comps}: {e}");
+        assert!(e.message.len() > 20, "{e}");
     }
-    let e = check_structure(&deep, IDS).unwrap_err();
-    assert!(e.message.contains("deeper than 64"), "{e}");
-    let big = Limits {
-        max_depth: 200,
-        ..Limits::default()
-    };
-    assert!(check_structure_with_limits(&deep, IDS, big).is_ok());
+}
 
-    let wide = json!({ "type": "row", "children": [text(json!(1)), text(json!(2))] });
-    let small = Limits {
-        max_nodes: 2,
-        ..Limits::default()
-    };
-    assert_eq!(
-        check_structure_with_limits(&wide, IDS, small)
-            .unwrap_err()
-            .path,
-        "/children/1"
-    );
+#[test]
+fn children_from_data_need_a_list() {
+    let comps = json!([{"id": "root", "component": "Column", "children": {"componentId": "t", "path": "/xs"}},
+                       {"id": "t", "component": "Text", "text": "x"}]);
+    assert_eq!(b(comps.clone(), json!({}))["children"], json!([]));
+    assert!(b_err(comps, json!({"xs": 3})).message.contains("list"));
+}
 
-    // `each` can blow up a small structure: the bound tree is counted too.
-    let s = json!({ "type": "row", "children": { "$data": "", "each": text(json!(1)) } });
+#[test]
+fn limits_are_enforced() {
+    let comps = json!([{"id": "root", "component": "Column", "children": {"componentId": "t", "path": "/xs"}},
+                       {"id": "t", "component": "Text", "text": "x"}]);
     let ctx = BindCtx {
         now_ms: 0,
         limits: Limits {
-            max_nodes: 3,
-            ..Limits::default()
+            max_depth: 64,
+            max_nodes: 5,
         },
     };
-    assert!(bind(&s, &json!([1, 2]), &ctx).is_ok());
-    assert_eq!(
-        bind(&s, &json!([1, 2, 3]), &ctx).unwrap_err().path,
-        "/children/each"
-    );
+    let e = bind(&surf(comps), &json!({"xs": [1, 2, 3, 4, 5, 6]}), &ctx).unwrap_err();
+    assert!(e.message.contains("page the data"), "{e}");
 }
 
 #[test]
-fn defaults_fill_missing_properties() {
-    let schema = json!({ "type": "object", "properties": {
-        "title": { "type": "string", "default": "Runs" },
-        "kept": { "default": 1 },
-        "nested": { "type": "object", "default": {}, "properties": { "n": { "default": 0 } } },
-        "absent": { "type": "object", "properties": { "n": { "default": 0 } } },
-        "list": { "type": "array", "items": { "properties": { "on": { "default": true } } } } } });
-    let out = apply_defaults(
-        &schema,
-        &json!({ "kept": null, "list": [{}, { "on": false }] }),
-    );
-    assert_eq!(
-        out,
-        json!({ "title": "Runs", "kept": null, "nested": { "n": 0 }, "list": [{ "on": true }, { "on": false }] })
-    );
-    assert_eq!(
-        apply_defaults(&json!({ "default": { "a": 1 } }), &Value::Null),
-        json!({ "a": 1 })
-    );
-    assert_eq!(apply_defaults(&schema, &json!(5)), json!(5));
-}
-
-// The typed catalog. `text` is this file's helper above, so the public one is `crate::text`.
-
-#[test]
-fn check_bound_takes_a_catalog_node() {
-    let node =
-        check_bound(&json!({ "type": "text", "value": "a", "key": "k", "weight": 2 })).unwrap();
-    assert_eq!(node.key.as_deref(), Some("k"));
-    assert_eq!(node.weight, Some(2));
-    assert_eq!(node.id(), "text");
-    assert!(check_bound(&json!({ "type": "column", "children": [{ "type": "divider" }] })).is_ok());
-}
-
-#[test]
-fn check_bound_refuses_a_number_in_a_string_prop_at_its_node() {
-    let e = check_bound(&json!({ "type": "text", "value": 5 })).unwrap_err();
-    assert_eq!(e.path, "", "{e}");
-    assert!(e.message.contains("format"), "{e}");
-    let e = check_bound(&json!({ "type": "chartz" })).unwrap_err();
-    assert_eq!(e.path, "", "{e}");
-}
-
-#[test]
-fn check_bound_runs_validate_with_the_path_into_the_bound_tree() {
-    let e = check_bound(&json!({ "type": "column", "children": [
-        { "type": "heading", "text": "a", "level": 1 },
-        { "type": "heading", "text": "b", "level": 9 } ] }))
-    .unwrap_err();
-    assert_eq!(e.path, "/children/1");
-    assert!(e.message.contains("heading level 9"), "{e}");
-    let e = check_bound(&json!({ "type": "callout", "tone": "neutral", "text": "x" })).unwrap_err();
-    assert_eq!(e.path, "");
-    let e = check_bound(&json!({ "type": "tabs", "tabs": [
-        { "key": "a", "label": "a" }, { "key": "a", "label": "b" } ] }))
-    .unwrap_err();
-    assert_eq!(e.path, "/tabs/1");
-    assert!(e.message.contains("share the key `a`"), "{e}");
-}
-
-#[test]
-fn bind_checked_returns_the_node_or_none_when_hidden() {
-    let s = json!({ "type": "row", "children": [{ "type": "text", "value": { "$data": "/n" } }] });
-    let node = bind_checked(&s, &json!({ "n": "x" }), &BindCtx::new(0))
-        .unwrap()
-        .unwrap();
-    assert_eq!(node.id(), "row");
-    let hidden = json!({ "type": "text", "value": "a", "visible": false });
-    assert_eq!(
-        bind_checked(&hidden, &json!({}), &BindCtx::new(0)).unwrap(),
-        None
-    );
-}
-
-#[test]
-fn bind_checked_checks_the_structure_then_the_bound_tree() {
-    let unknown = json!({ "type": "row", "children": [{ "type": "chartz" }] });
-    assert_eq!(
-        bind_checked(&unknown, &json!({}), &BindCtx::new(0))
-            .unwrap_err()
-            .path,
-        "/children/0/type"
-    );
-    // Shape passes and the catalog is not yet involved; the typed check refuses the number.
-    let number = json!({ "type": "text", "value": { "$data": "/n" } });
-    let e = bind_checked(&number, &json!({ "n": 5 }), &BindCtx::new(0)).unwrap_err();
-    assert_eq!(e.path, "", "{e}");
-    assert_eq!(
-        bind(&number, &json!({ "n": 5 }), &BindCtx::new(0)).unwrap()["value"],
-        5
-    );
-    let formatted = json!({ "type": "text", "value": { "$data": "/n", "format": "number" } });
-    assert!(bind_checked(&formatted, &json!({ "n": 5 }), &BindCtx::new(0)).is_ok());
-}
-
-#[test]
-fn bind_checked_uses_the_ctx_limits() {
-    let s = json!({ "type": "row", "children": [{ "type": "text", "value": "a" }, { "type": "text", "value": "b" }] });
-    let ctx = BindCtx {
-        now_ms: 0,
-        limits: Limits {
-            max_nodes: 2,
-            ..Limits::default()
-        },
-    };
-    assert_eq!(
-        bind_checked(&s, &json!({}), &ctx).unwrap_err().path,
-        "/children/1"
-    );
-}
-
-#[test]
-fn text_is_the_text_form_and_hidden_is_empty() {
-    let ctx = BindCtx::new(0);
-    let s = json!({ "type": "column", "children": [
-        { "type": "heading", "text": "Runs", "level": 2 },
-        { "type": "text", "value": "${/n}" },
-        { "type": "kv", "items": [{ "label": "n", "value": { "$data": "/n", "format": "number" } }] } ] });
-    assert_eq!(
-        crate::text(&s, &json!({ "n": 1234 }), &ctx).unwrap(),
-        "Runs\n1234\nn: 1,234"
-    );
-    let hidden = json!({ "type": "text", "value": "a", "visible": false });
-    assert_eq!(crate::text(&hidden, &json!({}), &ctx).unwrap(), "");
-    assert_eq!(
-        crate::text(
-            &json!({ "type": "row", "children": [{ "type": "nope" }] }),
-            &json!({}),
-            &ctx
-        )
-        .unwrap_err()
-        .path,
-        "/children/0/type"
-    );
+fn check_bound_refuses_a_number_in_a_text_prop() {
+    let e = check_bound(&json!({"type": "stat", "label": "n", "value": 3})).unwrap_err();
+    assert!(e.message.contains("formatNumber"), "{e}");
 }
 
 #[test]
 fn pattern_matches_the_whole_value() {
-    assert_eq!(match_pattern(r"[A-Z]+-\d+", "ENG-12"), Ok(true));
-    assert_eq!(match_pattern("a", "ab"), Ok(false), "the whole value");
-    assert_eq!(
-        match_pattern("a|b", "b"),
-        Ok(true),
-        "alternation stays grouped"
+    assert_eq!(match_pattern("[a-z]+", "abc"), Ok(true));
+    assert_eq!(match_pattern("[a-z]+", "abc1"), Ok(false));
+    assert!(
+        match_pattern("(", "x")
+            .unwrap_err()
+            .contains("validationRegexp")
     );
-    let e = match_pattern("(", "x").unwrap_err();
-    assert!(e.contains("fix `pattern`"), "{e}");
+}
+
+#[test]
+fn a_streams_channel_is_its_bound_id_and_never_the_components() {
+    let got = b(
+        json!([{"id": "root", "component": "Stream", "channel": "deploy", "lines": [{"text": "up"}]}]),
+        json!({}),
+    );
+    assert_eq!(got["id"], "deploy");
+    assert_eq!(got["key"], "root");
+    check_bound(&got).unwrap();
+    let props = &catalog::definition()["components"]["Stream"];
+    assert!(
+        props.to_string().contains("\"channel\""),
+        "the catalog names it `channel`: {props}"
+    );
+}
+
+#[test]
+fn a_secret_text_field_is_drawn_obscured_and_named_secret() {
+    let surface = json!([{"id": "root", "component": "TextField", "label": "API key", "value": {"@path": "/key"},
+        "metadata": {"extensions": {"dev_getorrery": {"secret": true}}}}]);
+    let got = b(surface.clone(), json!({"key": "sk-live-123"}));
+    assert_eq!(got["secret"], true);
+    assert_eq!(got["variant"], "obscured", "whatever its variant says");
+    check_bound(&got).unwrap();
+    let structure = json!({"catalogId": CATALOG_ID, "components": surface});
+    assert!(crate::holds_secret(&structure));
+    let shown = crate::text(&structure, &json!({"key": "sk-live-123"}), &BindCtx::new(0)).unwrap();
+    assert!(
+        !shown.contains("sk-live-123") && shown.contains("•••"),
+        "{shown}"
+    );
+    assert!(!crate::holds_secret(
+        &json!({"components": [{"id": "root", "component": "TextField"}]})
+    ));
 }

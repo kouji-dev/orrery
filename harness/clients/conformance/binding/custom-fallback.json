@@ -1,36 +1,51 @@
 {
   "name": "custom-fallback",
-  "about": "custom keeps its props bound; an invisible fallback is dropped.",
+  "about": "A component outside our catalog binds to `custom` with its props and its fallback (decision 0123 §7).",
   "structure": {
-    "type": "custom",
-    "kind": "acme.gauge",
-    "props": {
-      "v": {
-        "$data": "/v"
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Gauge",
+        "value": {
+          "@path": "/v"
+        },
+        "metadata": {
+          "extensions": {
+            "dev_getorrery": {
+              "fallback": "fb"
+            }
+          }
+        }
+      },
+      {
+        "id": "fb",
+        "component": "Text",
+        "text": {
+          "@call": "formatString",
+          "args": {
+            "value": "${/v} of 10"
+          }
+        }
       }
-    },
-    "fallback": {
-      "type": "text",
-      "value": "${/v}%",
-      "visible": {
-        "$data": "/v",
-        "ne": null
-      }
-    }
+    ]
   },
   "data": {
-    "v": 40
+    "v": 3
   },
   "now": 0,
   "bound": {
     "type": "custom",
-    "kind": "acme.gauge",
+    "key": "root",
+    "kind": "Gauge",
     "props": {
-      "v": 40
+      "value": 3
     },
     "fallback": {
       "type": "text",
-      "value": "40%"
+      "key": "fb",
+      "value": "3 of 10"
     }
-  }
+  },
+  "text": "3 of 10"
 }

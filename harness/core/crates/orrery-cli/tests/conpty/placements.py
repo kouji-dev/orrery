@@ -25,6 +25,8 @@ import psutil
 
 from bare_orrery import REPO, Tui
 
+F6 = "\x1b[17~"
+
 CI_WATCH = os.path.join(REPO, "harness", "extensions", "examples", "ci-watch")
 S1, S2 = "0192f3a0-0000-7000-8000-0000000000a1", "0192f3a0-0000-7000-8000-0000000000a2"
 SHOW = {"id": "flaky", "placement": "pane.right", "title": "Flaky tests",
@@ -73,6 +75,9 @@ def scenario(out, exe, shipped, cols, fails):
         os.makedirs(p)
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"), COLUMNS=str(cols))
     env.pop("ORRERY_ENDPOINT", None)
+    # Orrery's own install only from a folder in `[registry] extensionSources` (decision 0106).
+    with open(os.path.join(home, ".orrery", "config.toml"), "a", encoding="utf-8") as f:
+        f.write(f"\n[registry]\nextensionSources = ['{shipped}']\n")
     for pkg in (os.path.join(shipped, "ratatui"), os.path.join(shipped, "fixture"), CI_WATCH):
         subprocess.run([exe, "install", pkg, "--yes"], env=env, capture_output=True, check=False)
     subprocess.run([exe, "trust", "grant", ws], env=env, capture_output=True, check=False)
@@ -121,7 +126,20 @@ def scenario(out, exe, shipped, cols, fails):
         send("show me the flaky tests")
         check("the agent opens a chart pane", tui.wait_for("Chart placed", 30), tui.text())
         if cols >= 80:
-            check("the agent's pane is drawn", tui.wait_for("Flaky by area", 10), tui.text())
+            # Two surfaces in one pane are tabs (decision 0124 §4): ci-watch's
+            # first; F6 into the pane, F6 again to the agent's, F6 back out.
+            check("the agent's surface is a second tab", "Flaky by area" not in tui.text() and tui.wait_for("1 failed of 3", 5), tui.text())
+            tui.proc.write(F6)
+            tui.pump(0.5)
+            tui.proc.write(F6)
+            check("F6 again shows the agent's tab", tui.wait_for("Flaky by area", 10), tui.text())
+            # On past ci-watch's band row, back to the input.
+            for _ in range(6):
+                if "x close" not in tui.text():
+                    break
+                tui.proc.write(F6)
+                tui.pump(0.5)
+            check("F6 past the last stop gives the input the keys", "x close" not in tui.text(), tui.text())
 
         send("/ui move flaky band")
         tui.pump(2)

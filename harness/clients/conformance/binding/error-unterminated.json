@@ -1,18 +1,24 @@
 {
   "name": "error-unterminated",
-  "about": "An unterminated ${ is refused; write $${ for a literal.",
+  "about": "An unterminated ${ in formatString.",
   "structure": {
-    "type": "row",
-    "children": [
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
       {
-        "type": "text",
-        "value": "${/x"
+        "id": "root",
+        "component": "Text",
+        "text": {
+          "@call": "formatString",
+          "args": {
+            "value": "${/a"
+          }
+        }
       }
     ]
   },
   "data": {},
   "now": 0,
   "error": {
-    "path": "/children/0/value"
+    "path": "/components/0/text/args/value"
   }
 }

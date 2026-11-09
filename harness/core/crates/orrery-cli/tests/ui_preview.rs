@@ -1,34 +1,18 @@
-//! `orrery ui preview` through the binary (plan 42, DX check): a structure and
-//! its data drawn at 80 and 40 columns, an unknown component, data that
-//! misses its schema, an undeclared action, a pointer that never resolves
-//! (a warning, exit 0), and `--fixture` writing a scenario the conformance
-//! loader replays.
+//! `orrery ui preview` through the binary (plan 50, DX check): an A2UI surface
+//! and its data model drawn at 80 and 40 columns, an unknown surface, a
+//! component outside the catalog, a mod from a manifest with its reach card,
+//! a mod a rule makes send a prompt, a path that never resolves (a warning,
+//! exit 0), and `--fixture` writing a scenario the conformance loader replays.
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-const STRUCTURE: &str = r#"{"type":"column","children":{"$data":"/runs","each":{"type":"text","value":"${/name}: ${/status}"}}}"#;
+const SURFACE: &str = r#"{"catalogId":"https://getorrery.dev/a2ui/catalog/v1.json","components":[
+  {"id":"root","component":"Column","children":{"componentId":"run","path":"/runs"}},
+  {"id":"run","component":"Text","text":{"@call":"formatString","args":{"value":"${name}: ${status}"}}}]}"#;
 const DATA: &str =
     r#"{"runs":[{"name":"build","status":"running"},{"name":"test","status":"failed"}]}"#;
-
-const MANIFEST: &str = r#"[extension]
-api     = "orrery-ext/1"
-name    = "panel"
-version = "0.1.0"
-runtime = "none"
-
-[[provides.components]]
-name      = "runs"
-summary   = "The runs"
-structure = { type = "column", children = { "$data" = "/runs", each = { type = "text", value = "${/name}" } } }
-schema    = { type = "object", properties = { runs = { type = "array" } } }
-
-[[provides.components]]
-name      = "rerun"
-summary   = "A button with an action nobody declared"
-structure = { type = "button", label = "Rerun", action = "rerun" }
-"#;
 
 fn write(dir: &Path, name: &str, text: &str) -> String {
     let path = dir.join(name);
@@ -42,13 +26,17 @@ fn preview(rest: &[&str]) -> std::process::Output {
     common::orrery(&args)
 }
 
+fn pr_board() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples/pr-board")
+}
+
 #[test]
-fn a_structure_and_its_data_draw_at_80_and_40_columns() {
+fn a_surface_and_its_data_draw_at_80_and_40_columns() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let structure = write(dir.path(), "runs.json", STRUCTURE);
+    let surface = write(dir.path(), "runs.json", SURFACE);
     let data = write(dir.path(), "data.json", DATA);
     for width in ["80", "40"] {
-        let out = preview(&[&structure, "--data", &data, "--width", width, "--mono"]);
+        let out = preview(&[&surface, "--data", &data, "--width", width, "--mono"]);
         assert!(
             out.status.success(),
             "{}",
@@ -69,46 +57,108 @@ fn a_structure_and_its_data_draw_at_80_and_40_columns() {
 }
 
 #[test]
-fn an_unknown_component_fails_with_the_fix() {
+fn an_unknown_surface_fails_with_the_fix() {
     let out = preview(&["nobody.nothing"]);
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("unknown component `nobody.nothing`") && err.contains("orrery ui preview"),
+        err.contains("unknown surface `nobody.nothing`") && err.contains("orrery ui preview"),
         "{err}"
     );
 }
 
 #[test]
-fn data_that_misses_its_schema_names_the_path() {
+fn a_component_outside_the_catalog_names_its_path() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let manifest = write(dir.path(), "orrery.toml", MANIFEST);
-    let data = write(dir.path(), "data.json", r#"{"runs":"not a list"}"#);
-    let out = preview(&[&manifest, "--name", "runs", "--data", &data]);
-    assert_eq!(out.status.code(), Some(2));
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("`/runs`") && err.contains("schema"), "{err}");
-}
-
-#[test]
-fn an_undeclared_action_names_the_table_to_add() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let manifest = write(dir.path(), "orrery.toml", MANIFEST);
-    let out = preview(&[&manifest, "--name", "rerun"]);
-    assert_eq!(out.status.code(), Some(2));
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("[provides.actions.rerun]"), "{err}");
-}
-
-#[test]
-fn a_pointer_that_never_resolves_is_a_warning() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let structure = write(
+    let surface = write(
         dir.path(),
         "s.json",
-        r#"{"type":"text","value":"CI ${/missing}"}"#,
+        r#"{"catalogId":"https://getorrery.dev/a2ui/catalog/v1.json","components":[{"id":"root","component":"Modal"}]}"#,
     );
-    let out = preview(&[&structure, "--mono"]);
+    let out = preview(&[&surface]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("/components/0/component") && err.contains("Modal"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_mod_from_its_manifest_draws_and_prints_its_reach() {
+    let dir = pr_board();
+    let manifest = dir.join("orrery.toml").display().to_string();
+    let data = dir.join("preview.json").display().to_string();
+    let out = preview(&[&manifest, "--name", "board", "--data", &data, "--mono"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(
+        err.contains("fetches from  api.github.com") && err.contains("prompts"),
+        "the reach card: {err}"
+    );
+    let board = String::from_utf8_lossy(&out.stdout).into_owned();
+    for want in [
+        "need review",
+        "CI failing",
+        "reviewed today",
+        "[ All ]",
+        "#214 A2UI surfaces",
+        "ana · 2 h ago",
+        "[ Review ]",
+        "[ Open ]",
+    ] {
+        assert!(board.contains(want), "the mockup's {want}: {board}");
+    }
+    // Standup, the pane's second tab: today's note, then the last days.
+    let out = preview(&[
+        &manifest, "--name", "standup", "--data", &data, "--mono", "--width", "60",
+    ]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(
+        err.contains("reads         notes/standup/*.md"),
+        "the reach card: {err}"
+    );
+    let standup = String::from_utf8_lossy(&out.stdout);
+    for want in [
+        "Today · 2026-11-08.md",
+        "Done",
+        "Decisions 0122-0126 written",
+        "Blocked",
+        "[ Draft today's note ]",
+        "2026-11-07  next: Plan 49 checks",
+    ] {
+        assert!(standup.contains(want), "the mockup's {want}: {standup}");
+    }
+}
+
+#[test]
+fn a_rule_that_sends_a_prompt_is_refused() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = write(
+        dir.path(),
+        "m.json",
+        r#"{"on":[{"event":"turn.end","do":[{"event":{"name":"prompt.send","context":{"text":"go"}}}]}]}"#,
+    );
+    let out = preview(&[&file]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("/on/0") && err.contains("prompt.stage"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_path_that_never_resolves_is_a_warning() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let surface = write(
+        dir.path(),
+        "s.json",
+        r#"{"catalogId":"https://getorrery.dev/a2ui/catalog/v1.json","components":[
+          {"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":"CI ${/missing}"}}}]}"#,
+    );
+    let out = preview(&[&surface, "--mono"]);
     assert!(
         out.status.success(),
         "{}",
@@ -116,7 +166,7 @@ fn a_pointer_that_never_resolves_is_a_warning() {
     );
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("`/missing`") && err.contains("/value"),
+        err.contains("`/missing`") && err.contains("/components/0/text"),
         "{err}"
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("CI"));
@@ -125,11 +175,11 @@ fn a_pointer_that_never_resolves_is_a_warning() {
 #[test]
 fn fixture_writes_a_scenario_the_conformance_loader_replays() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let structure = write(dir.path(), "runs.json", STRUCTURE);
+    let surface = write(dir.path(), "runs.json", SURFACE);
     let data = write(dir.path(), "data.json", DATA);
     let fixture = dir.path().join("catalog-runs.jsonl");
     let out = preview(&[
-        &structure,
+        &surface,
         "--data",
         &data,
         "--fixture",

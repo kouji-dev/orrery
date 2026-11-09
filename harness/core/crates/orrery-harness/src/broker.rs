@@ -156,6 +156,9 @@ pub struct PolicyBroker {
     granted: orrery_ext_api::Granted,
     /// The answers about where a key may go, shared by every copy.
     endpoints: Arc<Endpoints>,
+    /// The extension asking outside any call (`BrokerFacade::for_ext`): its
+    /// `ext:<id>` denies apply when no call names one.
+    ext: Option<orrery_proto::ExtId>,
 }
 
 /// What this session was told about sending a key to an endpoint its manifest
@@ -214,6 +217,7 @@ impl PolicyBroker {
             renewing: Arc::default(),
             granted: orrery_ext_api::Granted::default(),
             endpoints: Arc::default(),
+            ext: None,
         })
     }
 
@@ -334,6 +338,7 @@ impl PolicyBroker {
             renewing: Arc::clone(&self.renewing),
             granted: orrery_ext_api::Granted::default(),
             endpoints: Arc::clone(&self.endpoints),
+            ext: self.ext.clone(),
         })
     }
 
@@ -375,9 +380,14 @@ impl PolicyBroker {
             _ => (self.subject.clone(), self.scope.clone()),
         };
         // An `ext:<id>` deny narrows what that extension's tool may touch,
-        // whoever called it. Only an explicit deny: an extension's declared
-        // grants are not rules, so "no rule allows it" proves nothing here.
-        let denied = origin.and_then(|o| o.ext).and_then(|ext| {
+        // whoever called it, and what it asks outside a call. Only an explicit
+        // deny: an extension's declared grants are not rules, so "no rule
+        // allows it" proves nothing here.
+        let ext = match origin {
+            Some(o) => o.ext,
+            None => self.ext.clone(),
+        };
+        let denied = ext.and_then(|ext| {
             let explained = self.engine.explain(call, &Subject::Ext(ext));
             let reason = explained.reason;
             explained
@@ -960,6 +970,27 @@ impl BrokerFacade for PolicyBroker {
             renewing: Arc::clone(&self.renewing),
             granted: self.granted,
             endpoints: Arc::clone(&self.endpoints),
+            ext: self.ext.clone(),
+        }))
+    }
+
+    fn for_ext(&self, ext: &orrery_proto::ExtId) -> Option<Arc<dyn BrokerFacade>> {
+        Some(Arc::new(Self {
+            engine: self.engine.clone(),
+            broker: self.broker.clone(),
+            workspace: self.workspace.clone(),
+            subject: self.subject.clone(),
+            scope: self.scope.clone(),
+            budget: self.budget,
+            call: self.call,
+            cancel: self.cancel.clone(),
+            peak_pull: Arc::clone(&self.peak_pull),
+            origins: Arc::clone(&self.origins),
+            secrets: Arc::clone(&self.secrets),
+            renewing: Arc::clone(&self.renewing),
+            granted: self.granted,
+            endpoints: Arc::clone(&self.endpoints),
+            ext: Some(ext.clone()),
         }))
     }
 
@@ -979,6 +1010,7 @@ impl BrokerFacade for PolicyBroker {
             renewing: Arc::clone(&self.renewing),
             granted,
             endpoints: Arc::clone(&self.endpoints),
+            ext: self.ext.clone(),
         }))
     }
 }

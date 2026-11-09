@@ -1,0 +1,16 @@
+{
+  "place": "after.tool",
+  "title": "Exit code",
+  "match": "bash",
+  "a2ui": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "exit",
+      "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+      "components": [
+        { "id": "root", "component": "Text", "variant": "caption",
+          "text": { "@call": "formatString", "args": { "value": "${/site/status} · exit ${/site/exit} · ${/site/took}" } } }
+      ]
+    }
+  }
+}

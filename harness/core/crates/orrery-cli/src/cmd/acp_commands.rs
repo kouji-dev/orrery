@@ -86,6 +86,8 @@ pub(crate) fn offered(skills: &[(String, String)]) -> Vec<AvailableCommand> {
     out.extend(
         skills
             .iter()
+            // `/mods:create` runs it (decision 0130): offered once, by that name.
+            .filter(|(name, _)| name != "create-mod")
             .map(|(name, about)| command(name, about, Some("[what it should work on]"))),
     );
     out
@@ -418,7 +420,11 @@ mod tests {
 
     #[test]
     fn skills_are_commands_by_their_name() {
-        let menu = offered(&[("readme-summary".into(), "Summarise".into())]);
+        let menu = offered(&[
+            ("readme-summary".into(), "Summarise".into()),
+            // Offered as `/mods:create` instead, not twice.
+            ("create-mod".into(), "Make a mod".into()),
+        ]);
         let names: Vec<&str> = menu.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(
             names,

@@ -87,7 +87,8 @@ Beside the model and the mode, **Extensions** lists what is installed (`✓ Name
 
 ## Limits
 
-- **Text only for Orrery's own UI.** Mods, panes, the band and attached lines are not sent; a surface in the thread arrives as its text form.
+- **Text only for Orrery's own UI.** Panes, the band, the footer, hidden surfaces and lines attached under a tool or a message are not sent. A surface in the thread arrives as its text form, in a paragraph of its own, a mod placed `inline` included: once, and again only when its text changes; a reopened thread does not replay it. A mod's rules and `prompt.stage` still run, but nothing it draws elsewhere reaches the editor.
+- **`/mods:create` runs as a turn** in the editor (the `create-mod` skill); the mod it writes shows in a terminal or the ADE; in the editor only as text, and only when it is placed `inline`.
 - **Consent can be asked twice over:** Orrery's rules decide first, then the editor asks for what is left.
 - **Screens with no form are not offered:** `/tasks`, `/ps`, `/context` and the rest of Orrery's screens. `/model`, `/providers` and `/extensions` are, as forms.
 - **Installs are the terminal's `/extensions` batch:** each extension is fetched and verified first, one consent covers them all, and one that fails never stops the others. Remove one with `orrery remove <id>`.

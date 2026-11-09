@@ -169,18 +169,49 @@ pub fn regions(
     (left, right, band)
 }
 
-/// A pane's rows at inner width `iw`: per placed surface its title and `✕`,
-/// its owner, a note (or a blank), then its body; a blank between surfaces.
-/// `focus` is the surface with the keys: its head is selected.
+/// A pane's rows at inner width `iw`: its title and `✕`, its owner, a note
+/// (or a blank), then its body. Several surfaces in one pane are tabs
+/// (decision 0124 §4): a strip of their titles, the shown one marked, then
+/// only that one; the shown one is `focus` when it is in this pane, else
+/// `last` (the tab it showed before), else the first. `focus` is the surface
+/// with the keys: its head is selected.
 #[must_use]
 pub fn pane_rows(
     doc: &UiDoc,
     ids: &[NodeId],
     iw: usize,
     focus: Option<&NodeId>,
+    last: Option<&NodeId>,
     m: bool,
 ) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
+    let mut ids = ids;
+    let one;
+    if ids.len() > 1 {
+        let shown = [focus, last]
+            .into_iter()
+            .flatten()
+            .find(|f| ids.contains(f))
+            .unwrap_or(&ids[0]);
+        let mut strip: Line = Vec::new();
+        for id in ids {
+            let Some(p) = doc.placed.get(id) else {
+                continue;
+            };
+            let name = title_of(p);
+            if !strip.is_empty() {
+                strip.push(t(" ", "dd"));
+            }
+            strip.push(if id == shown {
+                t(format!("[{name}]"), if m { "b" } else { "b ac" })
+            } else {
+                t(format!(" {name} "), "d")
+            });
+        }
+        out.push(hfit(strip, iw));
+        one = [shown.clone()];
+        ids = &one;
+    }
     for (k, id) in ids.iter().enumerate() {
         let Some(p) = doc.placed.get(id) else {
             continue;
@@ -447,5 +478,94 @@ mod tests {
     fn an_owner_is_named_without_its_prefix() {
         assert_eq!(owner_label("ext:ci-watch"), "ci-watch");
         assert_eq!(owner_label("agent"), "agent");
+    }
+}
+
+/// One row of the `ctrl+p` panes list: a side, whether it shows, its mods' titles.
+#[derive(Clone, Debug)]
+pub struct PaneToggle {
+    /// `left` or `right`.
+    pub side: String,
+    /// Shown (◉) or hidden for this session (○).
+    pub shown: bool,
+    /// Its mods' titles, joined by ` · `.
+    pub names: String,
+}
+
+/// `ctrl+p` (plan 50, "show and hide each pane"): each pane that holds a mod, the
+/// cursor on `at`, in a box. A hidden pane's mods keep running.
+#[must_use]
+pub fn panes_list(rows: &[PaneToggle], at: usize, w: usize, m: bool) -> Vec<Line> {
+    let inner: Vec<Line> = if rows.is_empty() {
+        vec![vec![t("no pane holds a mod", "d")]]
+    } else {
+        rows.iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let l = vec![
+                    t(
+                        if r.shown { "◉ " } else { "○ " },
+                        if r.shown { "ac" } else { "d" },
+                    ),
+                    t(format!("pane.{:<6}", r.side), "b"),
+                    sp(1),
+                    t(r.names.clone(), if r.shown { "i" } else { "d" }),
+                ];
+                if i == at { sel(l) } else { l }
+            })
+            .collect()
+    };
+    crate::boxed(
+        inner,
+        w,
+        &crate::BoxOpts {
+            t: Some(vec![t("panes", "b")]),
+            r: Some(vec![t("ctrl+p", "d")]),
+            c: if m { "i".into() } else { "ac".into() },
+            k: if m {
+                crate::BoxKind::Heavy
+            } else {
+                crate::BoxKind::Round
+            },
+            ..Default::default()
+        },
+    )
+}
+
+#[cfg(test)]
+mod panes_list_tests {
+    use super::*;
+
+    #[test]
+    fn the_panes_list_marks_each_pane_and_the_cursor() {
+        let rows = [
+            PaneToggle {
+                side: "left".into(),
+                shown: true,
+                names: "Tickets · Scratchpad".into(),
+            },
+            PaneToggle {
+                side: "right".into(),
+                shown: false,
+                names: "PR board · Standup".into(),
+            },
+        ];
+        let text: Vec<String> = panes_list(&rows, 1, 48, false)
+            .iter()
+            .map(|l| crate::plain(l))
+            .collect();
+        assert_eq!(text.len(), 4);
+        assert!(
+            text[0].contains("panes") && text[0].contains("ctrl+p"),
+            "{text:?}"
+        );
+        assert!(
+            text[1].contains("◉ pane.left   Tickets · Scratchpad"),
+            "{text:?}"
+        );
+        assert!(
+            text[2].contains("○ pane.right  PR board · Standup"),
+            "{text:?}"
+        );
     }
 }

@@ -1,0 +1,79 @@
+{
+  "name": "value-template-rows",
+  "about": "A value template {path, template} makes keyed table rows: rowAction then sends the key.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Table",
+        "columns": [
+          "job",
+          "status"
+        ],
+        "rowAction": {
+          "event": {
+            "name": "open-run"
+          }
+        },
+        "rows": {
+          "path": "/runs",
+          "template": {
+            "key": {
+              "@path": "id"
+            },
+            "cells": [
+              {
+                "@path": "name"
+              },
+              {
+                "@path": "status"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "data": {
+    "runs": [
+      {
+        "id": "run-1481",
+        "name": "lint",
+        "status": "passed"
+      },
+      {
+        "id": "run-1482",
+        "name": "e2e",
+        "status": "failed"
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "table",
+    "key": "root",
+    "columns": [
+      "job",
+      "status"
+    ],
+    "rowAction": "root",
+    "rows": [
+      {
+        "key": "run-1481",
+        "cells": [
+          "lint",
+          "passed"
+        ]
+      },
+      {
+        "key": "run-1482",
+        "cells": [
+          "e2e",
+          "failed"
+        ]
+      }
+    ]
+  },
+  "text": "job | status\nlint | passed\ne2e | failed"
+}

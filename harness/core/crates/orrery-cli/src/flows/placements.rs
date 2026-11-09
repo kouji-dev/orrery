@@ -198,6 +198,7 @@ mod tests {
     #[test]
     fn the_list_names_id_placement_owner_and_state() {
         let placed = orrery_proto::Placed {
+            matches: None,
             id: "ci".into(),
             placement: Placement::PaneRight,
             owner: "ext:ci-watch".into(),

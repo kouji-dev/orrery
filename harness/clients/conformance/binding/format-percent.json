@@ -1,28 +1,52 @@
 {
   "name": "format-percent",
-  "about": "percent: x100, rounded half up (floor(x + 0.5)).",
+  "about": "formatPercent as decision 0123 §5 gives it: rounding is floor(x + 0.5), the same in every binder.",
   "structure": {
-    "type": "row",
-    "children": [
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
       {
-        "type": "text",
-        "value": {
-          "$data": "/a",
-          "format": "percent"
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Text",
+        "text": {
+          "@call": "formatPercent",
+          "args": {
+            "value": {
+              "@path": "/a"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/b",
-          "format": "percent"
+        "id": "b",
+        "component": "Text",
+        "text": {
+          "@call": "formatPercent",
+          "args": {
+            "value": {
+              "@path": "/b"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/c",
-          "format": "percent"
+        "id": "c",
+        "component": "Text",
+        "text": {
+          "@call": "formatPercent",
+          "args": {
+            "value": {
+              "@path": "/c"
+            }
+          }
         }
       }
     ]
@@ -35,17 +59,21 @@
   "now": 0,
   "bound": {
     "type": "row",
+    "key": "root",
     "children": [
       {
         "type": "text",
+        "key": "a",
         "value": "42%"
       },
       {
         "type": "text",
+        "key": "b",
         "value": "100%"
       },
       {
         "type": "text",
+        "key": "c",
         "value": "13%"
       }
     ]

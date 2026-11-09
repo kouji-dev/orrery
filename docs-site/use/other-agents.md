@@ -15,7 +15,7 @@ orrery install acp           # once: the program every ACP agent runs through
 orrery install acp:pi-acp    # an agent, by its id in the ACP registry
 ```
 
-`orrery install acp:<id>` reads the public ACP registry, writes a package for the agent and installs it like any extension: the same consent card, `orrery ext list`, and `orrery remove <id>`. The card says that the agent runs its own tools with your rights.
+`orrery install acp:<id>` reads the public ACP registry, writes a package for the agent and installs it like any extension: the same consent card, `orrery ext list`, and `orrery remove <id>`. The card says that the agent runs its own tools with your rights. An agent whose id is one of Orrery's own (`gemini`) installs as `<id>-acp` (`gemini-acp`), and that is its provider name.
 
 | The registry says | Orrery starts it with |
 |---|---|
@@ -67,12 +67,14 @@ In `/extensions` and `orrery ext browse` an installed agent has the kind `agent`
 
 - **File reads and writes the agent hands to Orrery** (`fs/read_text_file`, `fs/write_text_file`) go through Orrery's broker, under the package's grants (`$WORKSPACE/**`) and your rules, and are audited. A refusal goes back to the agent as an error.
 - **Commands the agent hands to Orrery** (`terminal/create` and the rest) run through the broker as one spawn each, under the package's `spawn` grant and your rules. A command with no arguments that holds a space runs as a shell line.
+- **Your rules for it** are `[permissions]` plus `[permissions."ext:<id>"]` under its id (`ext:gemini-acp`): a deny there refuses its reads, writes, commands and permission requests.
 - **Its permission requests** are checked against your rules (`broker/check`) before you are asked. The steps Orrery recognises: a command (`execute`, from its `command`), a file it edits or reads (from its location or `path`), a host it fetches (from its `url`). Anything else is asked.
 - **Every turn ends:** Esc, the wall clock (`[budget] wallClockMs`) and the cost it reports against `--budget` each send `session/cancel` in the middle of its turn; the agent's process is kept for the next one.
 
 ## Limits
 
 - **The agent's own tools are outside Orrery's policy and budgets.** It runs them with your rights. Only what it hands to Orrery is policed.
+- **A sub-agent's rules do not reach it.** Run as a sub-agent's provider, what it hands to Orrery is checked as the main agent's, and its own tools run as they always do; give it an `ext:<id>` deny instead.
 - **Only what ACP carries.** A vendor's extras need a native extension (Claude Code has one: the `claude-code` provider).
 - **Cost is unknown** for an agent that does not report it, so `--budget` cannot stop it; the wall clock still does.
 - **A turn the agent fails is not tried again.** It may already have changed files or run commands before it failed, so Orrery says what it answered and stops; look, then send again.

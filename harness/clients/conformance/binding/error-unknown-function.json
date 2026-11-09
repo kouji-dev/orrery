@@ -1,0 +1,22 @@
+{
+  "name": "error-unknown-function",
+  "about": "Only the catalog's functions run.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Text",
+        "text": {
+          "@call": "eval",
+          "args": {}
+        }
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components/0/text/@call"
+  }
+}

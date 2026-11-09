@@ -1,15 +1,34 @@
 {
-  "type": "column",
-  "children": [
-    { "type": "text", "value": "${/workflow} · ${/status}" },
-    { "type": "text", "value": "${/failed} failed of ${/total}" },
-    {
-      "type": "list",
-      "style": "select",
-      "action": "rerun",
-      "empty": "No jobs yet",
-      "items": { "$data": "/jobs", "each": { "value": "${/name}", "label": "${/name}", "detail": "${/status}" } }
-    },
-    { "type": "button", "label": "Explain", "action": "explain" }
-  ]
+  "place": "pane.right",
+  "title": "CI",
+  "feeds": {
+    "status": { "file": ".ci/status.json" }
+  },
+  "a2ui": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "ci",
+      "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["head", "counts", "error", "jobs", "explain"] },
+        { "id": "head", "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "${/feeds/status/rows/0/workflow} · ${/feeds/status/rows/0/status}" } } },
+        { "id": "counts", "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "${/feeds/status/rows/0/failed} failed of ${/feeds/status/rows/0/total}" } } },
+        { "id": "error", "component": "Show", "when": { "@path": "/feeds/status/error" }, "child": "error_text" },
+        { "id": "error_text", "component": "Callout", "tone": "error", "text": { "@path": "/feeds/status/error" } },
+        { "id": "jobs", "component": "List", "children": { "componentId": "job", "path": "/feeds/status/rows/0/jobs" }, "empty": "No jobs yet" },
+        { "id": "job", "component": "Row", "children": ["job_text", "rerun"] },
+        { "id": "job_text", "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "${name} · ${status}" } } },
+        { "id": "rerun", "component": "Button", "child": "rerun_label",
+          "action": { "event": { "name": "prompt.send", "context": {
+            "text": { "@call": "formatString", "args": { "value": "Rerun the CI job ${name} and tell me whether it passes now" } } } } } },
+        { "id": "rerun_label", "component": "Text", "text": "Rerun" },
+        { "id": "explain", "component": "Button", "child": "explain_label",
+          "action": { "event": { "name": "prompt.send", "context": { "text": "Explain why CI failed, from .ci/status.json" } } } },
+        { "id": "explain_label", "component": "Text", "text": "Explain" }
+      ]
+    }
+  }
 }

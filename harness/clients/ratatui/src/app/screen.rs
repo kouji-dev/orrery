@@ -84,6 +84,11 @@ pub enum Overlay {
         /// How many matches back from the newest.
         back: usize,
     },
+    /// ctrl+p: show or hide each pane for this session (plan 50).
+    Panes {
+        /// The pane under the cursor, among those listed.
+        at: usize,
+    },
 }
 
 /// An entry in the palette: what it says, its detail, what enter does.
@@ -111,6 +116,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("shift+tab", "mode"),
     ("ctrl+o", "reasoning"),
     ("ctrl+k", "palette"),
+    ("ctrl+p", "panes"),
     ("pgup/pgdn", "scroll"),
     ("ctrl+c", "interrupt · quit"),
 ];
@@ -371,6 +377,7 @@ impl App {
                     local: Some(&local),
                     selected,
                     outcome: echo.as_deref().is_some_and(|e| !e.starts_with('/')),
+                    doc: Some(doc),
                 };
                 let mut rows = orrery_cells::soft(|| from::turn(turn, &opts, cw, m));
                 if rows.is_empty() {
@@ -820,6 +827,7 @@ impl App {
                 Overlay::Palette { .. } => "type filter|↑↓ move|enter run|esc close".into(),
                 Overlay::Cost => "esc close".into(),
                 Overlay::History { .. } => "ctrl+r older|enter use|esc cancel".into(),
+                Overlay::Panes { .. } => "↑↓ move|space show/hide|esc close".into(),
             };
         }
         if consent {
@@ -970,6 +978,29 @@ impl App {
     }
 
     /// The overlay's rows, when one is open.
+    /// The `ctrl+p` list: each pane that holds a mod, whether it shows, its mods' titles.
+    pub(super) fn pane_toggles(&self, doc: &UiDoc) -> Vec<orrery_cells::placed::PaneToggle> {
+        let (lp, rp, _) = orrery_cells::placed::regions(doc, &|id| self.dismissed.contains(id));
+        [("left", lp, 0), ("right", rp, 1)]
+            .into_iter()
+            .filter(|(_, ids, _)| !ids.is_empty())
+            .map(|(side, ids, k)| orrery_cells::placed::PaneToggle {
+                side: side.into(),
+                shown: !self.panes_hidden[k],
+                names: ids
+                    .iter()
+                    .map(|id| {
+                        doc.placed
+                            .get(id)
+                            .and_then(|p| p.title.clone())
+                            .unwrap_or_else(|| id.to_string())
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            })
+            .collect()
+    }
+
     fn overlay_rows(&self, doc: &UiDoc, w: usize, h: usize) -> Vec<Line> {
         let m = self.mono();
         if let Some(o) = &self.overlay {
@@ -994,6 +1025,9 @@ impl App {
                     }))
                 }
                 Overlay::History { .. } => Vec::new(),
+                Overlay::Panes { at } => {
+                    orrery_cells::placed::panes_list(&self.pane_toggles(doc), *at, w, m)
+                }
                 Overlay::Palette { query, at } => {
                     let entries = self.palette_entries(query);
                     let mut groups: Vec<orrery_cells::el::input::PaletteGroup> = Vec::new();
@@ -1303,6 +1337,9 @@ impl App {
         // top row to the footer; folded into band rows when narrow.
         let dismissed = self.dismissed.clone();
         let (lp, rp, bp) = orrery_cells::placed::regions(&doc, &|id| dismissed.contains(id));
+        // A pane hidden with ctrl+p gives its width to the thread; its mods keep running.
+        let lp = if self.panes_hidden[0] { Vec::new() } else { lp };
+        let rp = if self.panes_hidden[1] { Vec::new() } else { rp };
         let split = orrery_cells::placed::split(fw, !lp.is_empty(), !rp.is_empty());
         let folded: Vec<Vec<orrery_proto::NodeId>> = if split.folded {
             [lp.clone(), rp.clone()]
@@ -1746,9 +1783,20 @@ impl App {
                 continue;
             }
             let iw = pw - 2;
-            let focus = self.pane_focus.as_ref().filter(|f| ids.contains(f));
-            let rows = orrery_cells::placed::pane_rows(&doc, ids, iw, focus, m);
             let k = usize::from(!left);
+            let focus = self.pane_focus.clone().filter(|f| ids.contains(f));
+            // A pane of tabs keeps the one last shown, out of focus too (as Ink).
+            if focus.is_some() {
+                self.pane_tab[k].clone_from(&focus);
+            }
+            let rows = orrery_cells::placed::pane_rows(
+                &doc,
+                ids,
+                iw,
+                focus.as_ref(),
+                self.pane_tab[k].as_ref(),
+                m,
+            );
             self.pane_scroll[k] = self.pane_scroll[k].min(rows.len().saturating_sub(ph));
             let top = self.pane_scroll[k];
             let x = if left {

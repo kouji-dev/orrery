@@ -155,6 +155,9 @@ pub struct Publisher {
     segments: std::sync::Mutex<Vec<(String, String, String)>>,
     /// The view bindings' projector (`architecture.md` §6.7), once set.
     views: std::sync::OnceLock<orrery_harness::facades::Projector>,
+    /// A skill a person loaded with the line that starts the next run: drawn inside
+    /// that run, after its line, so no client files it outside a run.
+    pending_load: std::sync::Mutex<Option<orrery_tools::LoadedSkill>>,
     /// The structures components named, by name (`/ui/components`, decision
     /// 0092 §4): drawn into every view this publisher declares.
     structures: std::sync::Mutex<std::collections::BTreeMap<String, serde_json::Value>>,
@@ -415,6 +418,7 @@ impl Publisher {
             chrome_hidden: std::sync::Mutex::default(),
             segments: std::sync::Mutex::default(),
             views: std::sync::OnceLock::new(),
+            pending_load: std::sync::Mutex::new(None),
             structures: std::sync::Mutex::default(),
             data: std::sync::Mutex::new(serde_json::json!({})),
             commands: std::sync::Mutex::default(),
@@ -432,6 +436,15 @@ impl Publisher {
     #[must_use]
     pub fn hub(&self) -> &Hub {
         &self.hub
+    }
+
+    /// Draw `loaded` inside the next run this publisher starts ([`Self::take_pending_load`]).
+    pub(crate) fn load_with_next_run(&self, loaded: orrery_tools::LoadedSkill) {
+        *self.pending_load.lock().expect("pending load") = Some(loaded);
+    }
+
+    pub(crate) fn take_pending_load(&self) -> Option<orrery_tools::LoadedSkill> {
+        self.pending_load.lock().expect("pending load").take()
     }
 
     fn next(&self) -> Seq {
@@ -1870,6 +1883,10 @@ impl orrery_harness::facades::UiPort for Publisher {
         orrery_harness::facades::UiPort::place(self, placed, surface);
     }
 
+    fn stage(&self, by: &str, text: &str) {
+        self.ui(|v| v.stage(by, text));
+    }
+
     fn chrome(&self, hidden: &[String]) {
         hidden.clone_into(&mut self.chrome_hidden.lock().expect("chrome"));
         self.ui(|v| v.hide_chrome(hidden));
@@ -2000,6 +2017,35 @@ fn patch_id(patch: &SurfacePatch) -> SurfaceId {
 struct Narrating {
     inner: Arc<dyn Provider>,
     publisher: Arc<Publisher>,
+    /// The run's bus, once the harness is built: an ACP agent's own calls go
+    /// out on it as a tool's do, so mods' `tool.after` rules see them.
+    bus: Arc<std::sync::OnceLock<orrery_ext_api::events::EventBus>>,
+}
+
+/// An agent's own call, on the bus as the kernel's tool wrapper puts a tool's
+/// (`orrery-harness` `events.rs`), marked `external`.
+fn agent_call_event(
+    what: &str,
+    who: &str,
+    agent: &str,
+    call: orrery_proto::CallId,
+    (kind, title): (&str, &str),
+    ok: Option<bool>,
+) -> orrery_ext_api::events::BusEvent {
+    // ACP's kind names the tool (`claude.execute`), so a rule can match it.
+    let kind = if kind.is_empty() { "other" } else { kind };
+    let mut detail = serde_json::json!({
+        "tool": format!("{agent}.{kind}"),
+        "title": title,
+        "call": call.to_string(),
+        "external": true,
+    });
+    if let Some(ok) = ok {
+        detail["outcome"] = serde_json::json!(if ok { "ok" } else { "failed" });
+    }
+    orrery_ext_api::events::BusEvent::new(orrery_ext_api::events::EventKind::Tool, what)
+        .agent(who)
+        .detail(detail)
 }
 
 impl Provider for Narrating {
@@ -2021,19 +2067,59 @@ impl Provider for Narrating {
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let publisher = self.publisher.clone();
+        let agent = self.inner.id().to_owned();
+        // Whose run this pass is (a sub-agent's, or main's), for the bus.
+        let who = orrery_kernel::current_agent().unwrap_or_else(|| orrery_agents::MAIN.to_owned());
+        let bus = self.bus.clone();
+        // Each open call's ACP kind and title, until it settles.
+        let mut open: std::collections::HashMap<orrery_proto::CallId, (String, String)> =
+            std::collections::HashMap::new();
+        // An ACP agent's own calls go on the bus, a sub-agent's too, so mods'
+        // `tool.after` rules see them wherever the agent runs.
+        let tool = agent.clone();
+        let mut to_bus = move |item: &Result<ModelEvent, ProviderError>| match item {
+            Ok(ModelEvent::AgentCall { call, title, kind }) => {
+                open.insert(*call, (kind.clone(), title.clone()));
+                if let Some(bus) = bus.get() {
+                    bus.publish(agent_call_event(
+                        "started",
+                        &who,
+                        &tool,
+                        *call,
+                        (kind, title),
+                        None,
+                    ));
+                }
+            }
+            Ok(ModelEvent::AgentCallDone { call, ok, .. }) => {
+                let (kind, title) = open.remove(call).unwrap_or_default();
+                if let Some(bus) = bus.get() {
+                    bus.publish(agent_call_event(
+                        "settled",
+                        &who,
+                        &tool,
+                        *call,
+                        (kind.as_str(), title.as_str()),
+                        Some(*ok),
+                    ));
+                }
+            }
+            _ => {}
+        };
         // A sub-agent's stream is not the main agent's message: its block
         // says what it is doing, and its answer reaches the main agent as a
         // report (decision 0008). Its calls and its text live in its own view
         // (decision 0031 §4, answering 0024's first question): main's thread
         // keeps only the block.
-        if let Some(agent) = orrery_kernel::current_agent().filter(|a| a != "main") {
+        if let Some(sub) = orrery_kernel::current_agent().filter(|a| a != "main") {
             let publisher = publisher.clone();
             return self
                 .inner
                 .stream(req, cancel)
                 .map(move |item| {
+                    to_bus(&item);
                     if let Ok(ModelEvent::ToolUseStart { name, .. }) = &item {
-                        publisher.agent_step(&agent, &format!("running {name}"));
+                        publisher.agent_step(&sub, &format!("running {name}"));
                     }
                     item
                 })
@@ -2041,13 +2127,13 @@ impl Provider for Narrating {
         }
         // Each pass is its own message.
         publisher.close_message();
-        let agent = self.inner.id().to_owned();
         // An agent's plan is one task list per pass, replaced as it moves.
         let plan = SurfaceId::new();
         // A leading `<think>` block is reasoning, not answer (decision 0005);
         // split here so the answer published is the answer the kernel keeps.
         orrery_kernel::split_inline_thinking(self.inner.stream(req, cancel))
             .map(move |item| {
+                to_bus(&item);
                 if let Ok(event) = &item {
                     match event {
                         ModelEvent::TextDelta { text } => publisher.text(text),
@@ -3059,9 +3145,11 @@ impl Session {
             None => (None, None),
         };
         let slot = Arc::new(Switchable::new(chosen));
+        let agent_bus = Arc::new(std::sync::OnceLock::new());
         let provider: Arc<dyn Provider> = Arc::new(Narrating {
             inner: slot.clone(),
             publisher: publisher.clone(),
+            bus: agent_bus.clone(),
         });
 
         let audit = Arc::new(SessionAudit::new(audit_dir(&setup.state_dir)));
@@ -3116,6 +3204,7 @@ impl Session {
         let compactor_name = setup.named.compactor.clone();
         let builder_name = setup.named.context.clone();
         let harness = Arc::new(Harness::build(config)?);
+        let _ = agent_bus.set(harness.offers().bus().clone());
         // What happens to the context, in the thread for whoever draws it.
         {
             let publisher = publisher.clone();
@@ -3413,6 +3502,9 @@ impl Session {
         if let Some(lead) = lead.as_deref().filter(|l| !l.is_empty()) {
             publisher.note(lead);
         }
+        if let Some(loaded) = publisher.take_pending_load() {
+            publish_skill_load(&publisher, &loaded);
+        }
         // The store is keyed by turn, which is what makes sealing possible; the
         // harness has no other way to know which turn is running.
         harness.surfaces().begin_turn(turn);
@@ -3533,6 +3625,39 @@ impl Session {
                 Err(e)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod agent_calls_on_the_bus {
+    use super::agent_call_event;
+    use orrery_ext_api::events::EventKind;
+
+    /// An ACP agent's own step reaches the bus as a tool's does, so a mod's
+    /// `tool.after` rule fires on it: named by ACP's kind, marked external.
+    #[test]
+    fn an_agent_step_settles_as_a_tool_named_by_its_kind() {
+        let call = orrery_proto::CallId::new();
+        let done = agent_call_event(
+            "settled",
+            "main",
+            "claude",
+            call,
+            ("execute", "Run make"),
+            Some(true),
+        );
+        assert_eq!(done.kind, EventKind::Tool);
+        assert_eq!(done.what, "settled");
+        assert_eq!(done.detail["tool"], "claude.execute");
+        assert_eq!(done.detail["outcome"], "ok");
+        assert_eq!(done.detail["external"], true);
+        assert_eq!(done.detail["title"], "Run make");
+        let failed = agent_call_event("settled", "main", "claude", call, ("", "x"), Some(false));
+        assert_eq!(failed.detail["tool"], "claude.other", "no kind is `other`");
+        assert_eq!(failed.detail["outcome"], "failed");
+        let started =
+            agent_call_event("started", "sub-1", "claude", call, ("read", "Read a"), None);
+        assert!(started.detail.get("outcome").is_none());
     }
 }
 

@@ -32,7 +32,7 @@ pub(super) const METHODS: &[&str] = &[
     protocol::UI_STATUS,
     protocol::UI_SHOW,
     protocol::UI_HIDE,
-    protocol::UI_DATA,
+    protocol::UI_A2UI,
 ];
 
 /// The code a missing grant travels under, as a broker denial's does.
@@ -224,6 +224,13 @@ impl BrokerBridge {
                 Ok(serde_json::json!({}))
             }
             protocol::UI_SHOW => {
+                if let Some(why) = protocol::UiShowParams::removed_key(&params) {
+                    return Err(RpcError::invalid_params(why));
+                }
+                // A button that sends a prompt is `run/send` by another door (decision 0124 §7).
+                if orrery_proto::mods::names_event(&params, "prompt.send") {
+                    self.require(method, Aspect::RunSend)?;
+                }
                 let p: protocol::UiShowParams =
                     serde_json::from_value(params).map_err(bad_params)?;
                 offers
@@ -245,13 +252,16 @@ impl BrokerBridge {
                     .map_err(failed)?;
                 Ok(serde_json::json!({}))
             }
-            protocol::UI_DATA => {
-                let p: protocol::UiDataParams =
+            protocol::UI_A2UI => {
+                if orrery_proto::mods::names_event(&params, "prompt.send") {
+                    self.require(method, Aspect::RunSend)?;
+                }
+                let p: protocol::UiA2uiParams =
                     serde_json::from_value(params).map_err(bad_params)?;
                 offers
                     .ui_facade()
                     .map_err(failed)?
-                    .data(ext, p)
+                    .a2ui(ext, p)
                     .await
                     .map_err(failed)?;
                 Ok(serde_json::json!({}))

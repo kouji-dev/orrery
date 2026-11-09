@@ -1,0 +1,4844 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "protocolVersion": "1.0",
+  "title": "Orrery",
+  "description": "Orrery's catalog: layout, content, data and inputs that every Orrery client draws, the terminal first.",
+  "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+  "instructions": "Compose a surface from these components with A2UI v1.0. Components are flat, each with a unique `id`; the one with id `root` is drawn. Name children by id (`children: [\"a\", \"b\"]`, `child: \"a\"`), or repeat one over a list in the data model with `children: {\"componentId\": \"row\", \"path\": \"/items\"}` (paths inside it are relative to the item, like `{\"@path\": \"name\"}`). A value is a literal, `{\"@path\": \"/a/b\"}`, or `{\"@call\": \"<function>\", \"args\": {...}}`. A plain string is always literal text: put values in text with `{\"@call\": \"formatString\", \"args\": {\"value\": \"${/count} runs\"}}`. Hide a part with `Show` (`when`, `child`). Inputs (`TextField`, `CheckBox`, `ChoicePicker`) write to the data model at their `value`'s `@path`; a `Button`'s `action` `{\"event\": {\"name\": \"…\", \"context\": {...}}}` reads them when pressed. Prefer few components: a Card or a Column of Text, KeyValue, Table and a Button or two.",
+  "components": {
+    "Row": {
+      "type": "object",
+      "title": "Row",
+      "description": "Children left to right.",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Row"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "children": {
+          "$ref": "#/$defs/ChildList"
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "description": "Cells between children.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "maxRows": {
+          "anyOf": [
+            {
+              "description": "The most lines a wrapped row takes.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "wrap": {
+          "anyOf": [
+            {
+              "description": "Wrap onto the next line when narrow.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Column": {
+      "type": "object",
+      "title": "Column",
+      "description": "Children top to bottom.",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Column"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "children": {
+          "$ref": "#/$defs/ChildList"
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "description": "Cells between children.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "maxRows": {
+          "anyOf": [
+            {
+              "description": "The most rows it takes.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "wrap": {
+          "anyOf": [
+            {
+              "description": "Wrap when narrow.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Card": {
+      "type": "object",
+      "title": "Card",
+      "description": "A titled border around children.",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Card"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "child": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "children": {
+          "$ref": "#/$defs/ChildList"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "description": "Its title.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Tabs": {
+      "type": "object",
+      "title": "Tabs",
+      "description": "Several views in one place; the selected tab is local to each client.",
+      "required": [
+        "id",
+        "component",
+        "tabs"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Tabs"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "description": "The tab shown first, by key.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "key": {
+                "type": "string"
+              },
+              "child": {
+                "$ref": "#/$defs/ComponentId"
+              },
+              "children": {
+                "$ref": "#/$defs/ChildList"
+              }
+            }
+          }
+        }
+      }
+    },
+    "Collapsible": {
+      "type": "object",
+      "title": "Collapsible",
+      "description": "A titled group that opens and closes, locally to each client.",
+      "required": [
+        "id",
+        "component",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Collapsible"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "child": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "children": {
+          "$ref": "#/$defs/ChildList"
+        },
+        "open": {
+          "anyOf": [
+            {
+              "description": "Whether it starts open.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "description": "Its title.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Divider": {
+      "type": "object",
+      "title": "Divider",
+      "description": "One line, with an optional label.",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Divider"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "Its label.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Show": {
+      "type": "object",
+      "title": "Show",
+      "description": "Draws its child only while `when` is true; a hidden child takes no space and keeps its inputs' values.",
+      "required": [
+        "id",
+        "component",
+        "when",
+        "child"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Show"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "child": {
+          "$ref": "#/$defs/ComponentId"
+        }
+      }
+    },
+    "Text": {
+      "type": "object",
+      "title": "Text",
+      "description": "A run of text.",
+      "required": [
+        "id",
+        "component",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Text"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "spans": {
+          "anyOf": [
+            {
+              "description": "Inline runs.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Span"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "description": "The text; `spans` replace it when present.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "enum": [
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "caption",
+                "body"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Heading": {
+      "type": "object",
+      "title": "Heading",
+      "description": "A heading, levels 1 to 3.",
+      "required": [
+        "id",
+        "component",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Heading"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "description": "1, 2 or 3.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "description": "Its text.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Link": {
+      "type": "object",
+      "title": "Link",
+      "description": "A link, opened by the host, which shows the real target.",
+      "required": [
+        "id",
+        "component",
+        "href",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Link"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "href": {
+          "anyOf": [
+            {
+              "description": "Where it goes.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "What it says.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Badge": {
+      "type": "object",
+      "title": "Badge",
+      "description": "Status in a word.",
+      "required": [
+        "id",
+        "component",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Badge"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "description": "The word.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Tone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Callout": {
+      "type": "object",
+      "title": "Callout",
+      "description": "Info, a warning, an error or a success, where the fix is said.",
+      "required": [
+        "id",
+        "component",
+        "text",
+        "tone"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Callout"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "description": "What it says.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "description": "Its title.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "description": "Info, warning, error or success; never neutral.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Tone"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "KeyValue": {
+      "type": "object",
+      "title": "KeyValue",
+      "description": "Key-value pairs.",
+      "required": [
+        "id",
+        "component",
+        "items"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "KeyValue"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "items": {
+          "anyOf": [
+            {
+              "description": "The pairs.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/KvItem"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Code": {
+      "type": "object",
+      "title": "Code",
+      "description": "A snippet.",
+      "required": [
+        "id",
+        "component",
+        "code"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Code"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "description": "The source.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "highlight": {
+          "anyOf": [
+            {
+              "description": "Lines to highlight, by number.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0.0
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "language": {
+          "anyOf": [
+            {
+              "description": "Its language, for highlighting.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "lineNumbers": {
+          "anyOf": [
+            {
+              "description": "Show line numbers.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "start": {
+          "anyOf": [
+            {
+              "description": "The first line's number.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Markdown": {
+      "type": "object",
+      "title": "Markdown",
+      "description": "Markdown.",
+      "required": [
+        "id",
+        "component",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Markdown"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "complete": {
+          "anyOf": [
+            {
+              "description": "False while it still streams. Absent reads as complete.",
+              "default": true,
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "description": "The source.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Table": {
+      "type": "object",
+      "title": "Table",
+      "description": "Rows under headers.",
+      "required": [
+        "id",
+        "component",
+        "columns"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Table"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "description": "The header row.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Column"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are no rows.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "rowAction": {
+          "$ref": "#/$defs/Action"
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "description": "The body.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TableRow"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "List": {
+      "type": "object",
+      "title": "List",
+      "description": "A list to read or choose from.",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "List"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "items": {
+          "anyOf": [
+            {
+              "description": "The entries.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ListItem"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "children": {
+          "$ref": "#/$defs/ChildList"
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "description": "The value the cursor starts on.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "description": "How it is drawn.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Tree": {
+      "type": "object",
+      "title": "Tree",
+      "description": "A hierarchy.",
+      "required": [
+        "id",
+        "component",
+        "nodes"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Tree"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "nodes": {
+          "anyOf": [
+            {
+              "description": "The roots.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TreeNode"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Stream": {
+      "type": "object",
+      "title": "Stream",
+      "description": "Log lines.",
+      "required": [
+        "id",
+        "component",
+        "channel"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Stream"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "description": "Which channel.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "lines": {
+          "anyOf": [
+            {
+              "description": "The lines so far.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StreamLine"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Chart": {
+      "type": "object",
+      "title": "Chart",
+      "description": "Numbers, drawn (decision 0090).",
+      "required": [
+        "id",
+        "component",
+        "kind",
+        "series"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Chart"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are no values.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "description": "Which chart.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ChartKind"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "description": "What each value is.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "series": {
+          "anyOf": [
+            {
+              "description": "The series.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Series"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "description": "A heading.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "description": "The values' unit.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Stat": {
+      "type": "object",
+      "title": "Stat",
+      "description": "The number a panel opens on.",
+      "required": [
+        "id",
+        "component",
+        "label",
+        "value"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Stat"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "change": {
+          "anyOf": [
+            {
+              "description": "How it moved: `+12%`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when `value` is empty.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "What it is.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Tone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "description": "The value, already formatted.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Task": {
+      "type": "object",
+      "title": "Task",
+      "description": "A checklist or a pipeline.",
+      "required": [
+        "id",
+        "component",
+        "items"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Task"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "items": {
+          "anyOf": [
+            {
+              "description": "The entries.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TaskItem"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "description": "How it is drawn.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TaskStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Button": {
+      "type": "object",
+      "title": "Button",
+      "description": "A button.",
+      "required": [
+        "id",
+        "component",
+        "action"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Button"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "disabled": {
+          "anyOf": [
+            {
+              "description": "Shown, but cannot be pressed.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "child": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "enum": [
+                "default",
+                "primary",
+                "borderless",
+                "danger"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "TextField": {
+      "type": "object",
+      "title": "TextField",
+      "description": "Text typed into the data model at `path` (A2UI `TextField`).",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "TextField"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "description": "What is wrong with the value, shown under it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "What is shown next to it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "validationRegexp": {
+          "anyOf": [
+            {
+              "description": "A regex the whole value must match (A2UI's `validationRegexp`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "placeholder": {
+          "anyOf": [
+            {
+              "description": "What the empty field says.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "description": "How many lines a `longText` is tall.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "secret": {
+          "anyOf": [
+            {
+              "description": "A secret (decision 0127): drawn obscured; its press goes to its owner only.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "description": "What it holds now.",
+              "default": "",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "description": "What it takes.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextFieldVariant"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "CheckBox": {
+      "type": "object",
+      "title": "CheckBox",
+      "description": "A bool in the data model at `path` (A2UI `CheckBox`).",
+      "required": [
+        "id",
+        "component",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "CheckBox"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "What it says.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "description": "A box or a switch.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "description": "Checked.",
+              "default": false,
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "ChoicePicker": {
+      "type": "object",
+      "title": "ChoicePicker",
+      "description": "One or several values out of a set, in the data model at `path` as a list (A2UI `ChoicePicker`).",
+      "required": [
+        "id",
+        "component",
+        "options"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "ChoicePicker"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "What is shown next to it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "enum": [
+                "mutuallyExclusive",
+                "multipleSelection"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "maxAllowedSelections": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "options": {
+          "anyOf": [
+            {
+              "description": "The offered values.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Choice"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "description": "A dropdown or radio buttons.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "description": "The values chosen now.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Question": {
+      "type": "object",
+      "title": "Question",
+      "description": "A question: confirm, or pick one.",
+      "required": [
+        "id",
+        "component",
+        "prompt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Question"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "choices": {
+          "anyOf": [
+            {
+              "description": "The offered answers.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Choice"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "deadline_ms": {
+          "anyOf": [
+            {
+              "description": "How long there is to answer.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "default": {
+          "anyOf": [
+            {
+              "description": "Used if the deadline passes.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "free": {
+          "anyOf": [
+            {
+              "description": "An answer outside `choices` is accepted.",
+              "default": false,
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "multi": {
+          "anyOf": [
+            {
+              "description": "More than one may be picked.",
+              "default": false,
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "description": "What is asked.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Progress": {
+      "type": "object",
+      "title": "Progress",
+      "description": "Something taking a while; no `total` is a spinner.",
+      "required": [
+        "id",
+        "component",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Progress"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "done": {
+          "anyOf": [
+            {
+              "description": "How much is done.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "What is happening.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "total": {
+          "anyOf": [
+            {
+              "description": "How much there is.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Image": {
+      "type": "object",
+      "title": "Image",
+      "description": "A picture, inline (decision 0090).",
+      "required": [
+        "id",
+        "component",
+        "alt",
+        "data",
+        "mime"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Image"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "alt": {
+          "anyOf": [
+            {
+              "description": "What it shows, in words.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "data": {
+          "anyOf": [
+            {
+              "description": "The bytes, base64.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "h": {
+          "anyOf": [
+            {
+              "description": "Height in pixels.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "mime": {
+          "anyOf": [
+            {
+              "description": "`image/png`, …",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "description": "A caption.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "w": {
+          "anyOf": [
+            {
+              "description": "Width in pixels.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Raster": {
+      "type": "object",
+      "title": "Raster",
+      "description": "A grid of colours (decision 0090).",
+      "required": [
+        "id",
+        "component",
+        "alt",
+        "cells",
+        "h",
+        "w"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Raster"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "alt": {
+          "anyOf": [
+            {
+              "description": "What it shows, in words.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "cells": {
+          "anyOf": [
+            {
+              "description": "`w * h` colours, row by row, `0xRRGGBB`.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0.0
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "h": {
+          "anyOf": [
+            {
+              "description": "Height, in cells.",
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "description": "Row and column names.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RasterLabels"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "legend": {
+          "anyOf": [
+            {
+              "description": "What the colours mean.",
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/LegendItem"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "w": {
+          "anyOf": [
+            {
+              "description": "Width, in cells.",
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Files": {
+      "type": "object",
+      "title": "Files",
+      "description": "Changed files; choosing one sends `action` with its path.",
+      "required": [
+        "id",
+        "component",
+        "files"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Files"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "empty": {
+          "anyOf": [
+            {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "files": {
+          "anyOf": [
+            {
+              "description": "The files.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FileEntry"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "loading": {
+          "anyOf": [
+            {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Diff": {
+      "type": "object",
+      "title": "Diff",
+      "description": "A change to one file.",
+      "required": [
+        "id",
+        "component"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Diff"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "hunks": {
+          "anyOf": [
+            {
+              "description": "The changed regions.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Hunk"
+              }
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    },
+    "Command": {
+      "type": "object",
+      "title": "Command",
+      "description": "A command, its output, its exit code.",
+      "required": [
+        "id",
+        "component",
+        "line"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ComponentId"
+        },
+        "component": {
+          "const": "Command"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "inside a Row or a Column: this child's share of the space"
+        },
+        "accessibility": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "description": "A2UI metadata; ours in extensions.dev_getorrery"
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "description": "Its exit code.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "line": {
+          "anyOf": [
+            {
+              "description": "What was run.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "output": {
+          "anyOf": [
+            {
+              "description": "What it printed.",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "description": "How far along.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Status"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/DataBinding"
+            },
+            {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "functions": {
+    "formatString": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "formatString"
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "description": "text with ${/path} or ${relative} placed; \\${ is a literal ${"
+            }
+          }
+        }
+      }
+    },
+    "formatNumber": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "formatNumber"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "decimals": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "formatDate": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "formatDate"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "pluralize": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "pluralize"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "count": {},
+            "zero": {
+              "type": "string"
+            },
+            "one": {
+              "type": "string"
+            },
+            "other": {
+              "type": "string",
+              "description": "# is the count"
+            }
+          }
+        }
+      }
+    },
+    "and": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "and"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
+    "or": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "or"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
+    "not": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "not"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "openUrl": {
+      "type": "object",
+      "returnType": "void",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "openUrl"
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "description": "the address, written or bound"
+            }
+          }
+        }
+      }
+    },
+    "required": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "required"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "regex": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "regex"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "pattern": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "length": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "length"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "numeric": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "numeric"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "email": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "email"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "eq": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "eq"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "to": {}
+          }
+        }
+      }
+    },
+    "ne": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "ne"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "to": {}
+          }
+        }
+      }
+    },
+    "gt": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "gt"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "to": {}
+          }
+        }
+      }
+    },
+    "ge": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "ge"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "to": {}
+          }
+        }
+      }
+    },
+    "lt": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "lt"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "to": {}
+          }
+        }
+      }
+    },
+    "le": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "le"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "to": {}
+          }
+        }
+      }
+    },
+    "in": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "in"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "of": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
+    "empty": {
+      "type": "object",
+      "returnType": "boolean",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "empty"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "if": {
+      "type": "object",
+      "returnType": "any",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "if"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "cond": {},
+            "then": {},
+            "else": {}
+          }
+        }
+      }
+    },
+    "formatDuration": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "formatDuration"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "formatBytes": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "formatBytes"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "formatPercent": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "formatPercent"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    },
+    "formatRelative": {
+      "type": "object",
+      "returnType": "string",
+      "required": [
+        "@call"
+      ],
+      "properties": {
+        "@call": {
+          "const": "formatRelative"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Align": {
+      "description": "A column's alignment.",
+      "oneOf": [
+        {
+          "description": "Left.",
+          "type": "string",
+          "enum": [
+            "left"
+          ]
+        },
+        {
+          "description": "Right: numbers.",
+          "type": "string",
+          "enum": [
+            "right"
+          ]
+        },
+        {
+          "description": "Centred.",
+          "type": "string",
+          "enum": [
+            "center"
+          ]
+        }
+      ]
+    },
+    "ButtonTone": {
+      "description": "A button's tone.",
+      "oneOf": [
+        {
+          "description": "Ordinary.",
+          "type": "string",
+          "enum": [
+            "default"
+          ]
+        },
+        {
+          "description": "The one to press.",
+          "type": "string",
+          "enum": [
+            "primary"
+          ]
+        },
+        {
+          "description": "Destroys something.",
+          "type": "string",
+          "enum": [
+            "danger"
+          ]
+        }
+      ]
+    },
+    "TreeNode": {
+      "description": "One node of a [`SurfaceKind::Tree`].",
+      "type": "object",
+      "required": [
+        "label"
+      ],
+      "properties": {
+        "children": {
+          "description": "Its children. A leaf has none.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeNode"
+          }
+        },
+        "expanded": {
+          "description": "Whether the node starts open. Absent reads as closed (decision 0094).",
+          "default": false,
+          "type": "boolean"
+        },
+        "id": {
+          "description": "A stable handle, when the client needs to address this node: what a catalog `tree`'s action sends. Also read as `value` (decision 0094), always written as `id`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "What to show.",
+          "type": "string"
+        }
+      }
+    },
+    "Cell": {
+      "description": "One cell of a [`SurfaceKind::Table`].",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "style": {
+          "description": "How it is meant.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The cell's text, already formatted by whoever knows the units.",
+          "type": "string"
+        }
+      }
+    },
+    "ChartKind": {
+      "description": "Which chart a [`SurfaceKind::Chart`] is (decision 0090).",
+      "oneOf": [
+        {
+          "description": "One value per label, across.",
+          "type": "string",
+          "enum": [
+            "bars"
+          ]
+        },
+        {
+          "description": "One value per label, upright (a histogram).",
+          "type": "string",
+          "enum": [
+            "columns"
+          ]
+        },
+        {
+          "description": "Parts of a whole per label.",
+          "type": "string",
+          "enum": [
+            "stacked"
+          ]
+        },
+        {
+          "description": "One or more series over the labels.",
+          "type": "string",
+          "enum": [
+            "line"
+          ]
+        },
+        {
+          "description": "A line, filled under.",
+          "type": "string",
+          "enum": [
+            "area"
+          ]
+        },
+        {
+          "description": "Points: `values` read as x, y pairs.",
+          "type": "string",
+          "enum": [
+            "scatter"
+          ]
+        },
+        {
+          "description": "One series in one row, no axes.",
+          "type": "string",
+          "enum": [
+            "sparkline"
+          ]
+        },
+        {
+          "description": "Parts of one whole, with a legend.",
+          "type": "string",
+          "enum": [
+            "donut"
+          ]
+        },
+        {
+          "description": "One value against its maximum.",
+          "type": "string",
+          "enum": [
+            "gauge"
+          ]
+        }
+      ]
+    },
+    "Choice": {
+      "description": "One option of a [`SurfaceKind::Question`] or of a choice [`Field`].",
+      "type": "object",
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "label": {
+          "description": "What is shown.",
+          "type": "string"
+        },
+        "value": {
+          "description": "What is sent back on selection.",
+          "type": "string"
+        }
+      }
+    },
+    "Column": {
+      "description": "A `table` column: a title, or a title with its alignment and priority.",
+      "anyOf": [
+        {
+          "description": "Just its title.",
+          "type": "string"
+        },
+        {
+          "description": "With its options.",
+          "type": "object",
+          "required": [
+            "title"
+          ],
+          "properties": {
+            "align": {
+              "description": "How its cells align.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Align"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "priority": {
+              "description": "Lower priority is dropped first when narrow.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "title": {
+              "description": "Its title.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "DiffLine": {
+      "description": "One line inside a [`Hunk`].",
+      "type": "object",
+      "required": [
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "kind": {
+          "description": "Added, removed or unchanged.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/DiffLineKind"
+            }
+          ]
+        },
+        "text": {
+          "description": "The line itself, without its leading marker.",
+          "type": "string"
+        }
+      }
+    },
+    "DiffLineKind": {
+      "description": "What a line of a diff is.",
+      "oneOf": [
+        {
+          "description": "Unchanged.",
+          "type": "string",
+          "enum": [
+            "context"
+          ]
+        },
+        {
+          "description": "Added.",
+          "type": "string",
+          "enum": [
+            "add"
+          ]
+        },
+        {
+          "description": "Removed.",
+          "type": "string",
+          "enum": [
+            "remove"
+          ]
+        }
+      ]
+    },
+    "FieldStyle": {
+      "description": "How a `checkbox` or a `choicepicker` is drawn: `select`/`radio` for a choice, `check`/`toggle` for a bool.",
+      "oneOf": [
+        {
+          "description": "A choice, as a dropdown.",
+          "type": "string",
+          "enum": [
+            "select"
+          ]
+        },
+        {
+          "description": "A choice, as radio buttons.",
+          "type": "string",
+          "enum": [
+            "radio"
+          ]
+        },
+        {
+          "description": "A bool, as a checkbox.",
+          "type": "string",
+          "enum": [
+            "check"
+          ]
+        },
+        {
+          "description": "A bool, as a switch.",
+          "type": "string",
+          "enum": [
+            "toggle"
+          ]
+        }
+      ]
+    },
+    "FileEntry": {
+      "description": "One entry of a `files`.",
+      "type": "object",
+      "required": [
+        "path",
+        "status"
+      ],
+      "properties": {
+        "add": {
+          "description": "Lines added.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "del": {
+          "description": "Lines removed.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "path": {
+          "description": "The path, `/`-separated.",
+          "type": "string"
+        },
+        "status": {
+          "description": "How it changed.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/FileStatus"
+            }
+          ]
+        }
+      }
+    },
+    "FileStatus": {
+      "description": "A changed file's status in a `files`.",
+      "oneOf": [
+        {
+          "description": "New.",
+          "type": "string",
+          "enum": [
+            "added"
+          ]
+        },
+        {
+          "description": "Changed.",
+          "type": "string",
+          "enum": [
+            "modified"
+          ]
+        },
+        {
+          "description": "Gone.",
+          "type": "string",
+          "enum": [
+            "deleted"
+          ]
+        },
+        {
+          "description": "Moved.",
+          "type": "string",
+          "enum": [
+            "renamed"
+          ]
+        }
+      ]
+    },
+    "Hunk": {
+      "description": "One changed region of a file.",
+      "type": "object",
+      "required": [
+        "new_lines",
+        "new_start",
+        "old_lines",
+        "old_start"
+      ],
+      "properties": {
+        "lines": {
+          "description": "The lines.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffLine"
+          }
+        },
+        "new_lines": {
+          "description": "How many lines it covers.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "new_start": {
+          "description": "First line of the region in the new file, 1-based.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "old_lines": {
+          "description": "How many lines it covered.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "old_start": {
+          "description": "First line of the region in the old file, 1-based.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "KvItem": {
+      "description": "One pair of a `kv`.",
+      "type": "object",
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "label": {
+          "description": "The key.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value, already formatted.",
+          "type": "string"
+        }
+      }
+    },
+    "LegendItem": {
+      "description": "One step of a [`SurfaceKind::Raster`]'s legend.",
+      "type": "object",
+      "required": [
+        "colour",
+        "label"
+      ],
+      "properties": {
+        "colour": {
+          "description": "The colour, packed `0xRRGGBB`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "label": {
+          "description": "What it means.",
+          "type": "string"
+        }
+      }
+    },
+    "ListItem": {
+      "description": "One entry of a [`NodeKind::List`].",
+      "type": "object",
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "detail": {
+          "description": "A second, dimmer line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "description": "Shown, but cannot be chosen.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "What is shown.",
+          "type": "string"
+        },
+        "value": {
+          "description": "What comes back when it is chosen.",
+          "type": "string"
+        }
+      }
+    },
+    "ListStyle": {
+      "description": "How a `list` draws its items.",
+      "oneOf": [
+        {
+          "description": "`-` per item.",
+          "type": "string",
+          "enum": [
+            "bullet"
+          ]
+        },
+        {
+          "description": "`1.` per item.",
+          "type": "string",
+          "enum": [
+            "number"
+          ]
+        },
+        {
+          "description": "A cursor; choosing sends `action`.",
+          "type": "string",
+          "enum": [
+            "select"
+          ]
+        }
+      ]
+    },
+    "LogLevel": {
+      "description": "A log line's level.",
+      "oneOf": [
+        {
+          "description": "Debug.",
+          "type": "string",
+          "enum": [
+            "debug"
+          ]
+        },
+        {
+          "description": "Info.",
+          "type": "string",
+          "enum": [
+            "info"
+          ]
+        },
+        {
+          "description": "Warning.",
+          "type": "string",
+          "enum": [
+            "warn"
+          ]
+        },
+        {
+          "description": "Error.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        }
+      ]
+    },
+    "RasterLabels": {
+      "description": "The names of a [`SurfaceKind::Raster`]'s rows and columns.",
+      "type": "object",
+      "properties": {
+        "cols": {
+          "description": "Column names, left first; may be fewer than the columns (ends only).",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "description": "One per row, top first.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Series": {
+      "description": "One series of a [`SurfaceKind::Chart`].",
+      "type": "object",
+      "required": [
+        "label"
+      ],
+      "properties": {
+        "label": {
+          "description": "What it is, in the legend.",
+          "type": "string"
+        },
+        "values": {
+          "description": "Its values, one per label (x, y pairs for `scatter`).",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      }
+    },
+    "Span": {
+      "description": "One run of a `text`.",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "style": {
+          "description": "How it is meant.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpanStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The run.",
+          "type": "string"
+        }
+      }
+    },
+    "SpanStyle": {
+      "description": "How a run inside a `text`'s `spans` is meant.",
+      "oneOf": [
+        {
+          "description": "Bold.",
+          "type": "string",
+          "enum": [
+            "bold"
+          ]
+        },
+        {
+          "description": "Dimmer.",
+          "type": "string",
+          "enum": [
+            "dim"
+          ]
+        },
+        {
+          "description": "Monospace.",
+          "type": "string",
+          "enum": [
+            "code"
+          ]
+        },
+        {
+          "description": "A key to press.",
+          "type": "string",
+          "enum": [
+            "kbd"
+          ]
+        },
+        {
+          "description": "A file reference, opened only through the host.",
+          "type": "string",
+          "enum": [
+            "file"
+          ]
+        },
+        {
+          "description": "An elapsed time.",
+          "type": "string",
+          "enum": [
+            "elapsed"
+          ]
+        }
+      ]
+    },
+    "StackDir": {
+      "description": "Which way a [`SurfaceKind::Stack`] lays its children out.",
+      "oneOf": [
+        {
+          "description": "Left to right.",
+          "type": "string",
+          "enum": [
+            "row"
+          ]
+        },
+        {
+          "description": "Top to bottom.",
+          "type": "string",
+          "enum": [
+            "column"
+          ]
+        }
+      ]
+    },
+    "Status": {
+      "description": "How far along whatever produced this surface is.",
+      "oneOf": [
+        {
+          "description": "Not started.",
+          "type": "string",
+          "enum": [
+            "pending"
+          ]
+        },
+        {
+          "description": "In flight; more patches are coming.",
+          "type": "string",
+          "enum": [
+            "running"
+          ]
+        },
+        {
+          "description": "Finished, successfully.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "Finished, unsuccessfully.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "Stopped before it finished.",
+          "type": "string",
+          "enum": [
+            "cancelled"
+          ]
+        }
+      ]
+    },
+    "StreamLine": {
+      "description": "One line of a `stream`.",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "level": {
+          "description": "Its level.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LogLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The line.",
+          "type": "string"
+        },
+        "ts": {
+          "description": "When, in epoch ms.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Tone": {
+      "description": "A tone: how a badge, a stat or a callout is meant, never a colour.",
+      "oneOf": [
+        {
+          "description": "Nothing to notice. Not a callout's.",
+          "type": "string",
+          "enum": [
+            "neutral"
+          ]
+        },
+        {
+          "description": "For information.",
+          "type": "string",
+          "enum": [
+            "info"
+          ]
+        },
+        {
+          "description": "Went right.",
+          "type": "string",
+          "enum": [
+            "success"
+          ]
+        },
+        {
+          "description": "Might go wrong.",
+          "type": "string",
+          "enum": [
+            "warning"
+          ]
+        },
+        {
+          "description": "Went wrong.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        }
+      ]
+    },
+    "TableCell": {
+      "description": "A `table` cell: a string, or a [`Cell`] with its style.",
+      "anyOf": [
+        {
+          "description": "Just the text.",
+          "type": "string"
+        },
+        {
+          "description": "With its style.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/Cell"
+            }
+          ]
+        }
+      ]
+    },
+    "TableRow": {
+      "description": "A `table` row: its cells, or its cells with a key that names it.",
+      "anyOf": [
+        {
+          "description": "Just its cells: `rowAction` sends its index.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableCell"
+          }
+        },
+        {
+          "description": "With a key: `rowAction` sends the key.",
+          "type": "object",
+          "required": [
+            "cells",
+            "key"
+          ],
+          "properties": {
+            "cells": {
+              "description": "Its cells.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TableCell"
+              }
+            },
+            "key": {
+              "description": "What names the row: sent as `value` when it is chosen.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "TaskItem": {
+      "description": "One entry of a [`SurfaceKind::Task`] list.",
+      "type": "object",
+      "required": [
+        "label",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "description": "A stable handle, so a patch can update one item. Absent reads as empty (a catalog `task` names none, decision 0094).",
+          "default": "",
+          "type": "string"
+        },
+        "label": {
+          "description": "What to show.",
+          "type": "string"
+        },
+        "status": {
+          "description": "How far along it is.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/Status"
+            }
+          ]
+        }
+      }
+    },
+    "TaskStyle": {
+      "description": "How a `task` is drawn.",
+      "oneOf": [
+        {
+          "description": "A checklist.",
+          "type": "string",
+          "enum": [
+            "list"
+          ]
+        },
+        {
+          "description": "A vertical pipeline.",
+          "type": "string",
+          "enum": [
+            "pipeline"
+          ]
+        }
+      ]
+    },
+    "TextFieldVariant": {
+      "description": "What a `textfield` takes (A2UI's `TextField.variant`).",
+      "oneOf": [
+        {
+          "description": "One line.",
+          "type": "string",
+          "enum": [
+            "shortText"
+          ]
+        },
+        {
+          "description": "Several lines.",
+          "type": "string",
+          "enum": [
+            "longText"
+          ]
+        },
+        {
+          "description": "A number.",
+          "type": "string",
+          "enum": [
+            "number"
+          ]
+        },
+        {
+          "description": "A line never echoed: a token, a password.",
+          "type": "string",
+          "enum": [
+            "obscured"
+          ]
+        }
+      ]
+    },
+    "TextStyle": {
+      "description": "A hint about how a run of text is meant, never a colour.",
+      "oneOf": [
+        {
+          "description": "Ordinary prose.",
+          "type": "string",
+          "enum": [
+            "plain"
+          ]
+        },
+        {
+          "description": "Secondary: a count, a path, a timing.",
+          "type": "string",
+          "enum": [
+            "muted"
+          ]
+        },
+        {
+          "description": "Worth noticing.",
+          "type": "string",
+          "enum": [
+            "emphasis"
+          ]
+        },
+        {
+          "description": "Monospace: an identifier, a command.",
+          "type": "string",
+          "enum": [
+            "code"
+          ]
+        },
+        {
+          "description": "Something went wrong.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        },
+        {
+          "description": "Something went right.",
+          "type": "string",
+          "enum": [
+            "success"
+          ]
+        },
+        {
+          "description": "Something might go wrong.",
+          "type": "string",
+          "enum": [
+            "warning"
+          ]
+        }
+      ]
+    },
+    "ComponentId": {
+      "type": "string",
+      "description": "a component's id in this surface"
+    },
+    "DataBinding": {
+      "type": "object",
+      "required": [
+        "@path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "@path": {
+          "type": "string",
+          "description": "a JSON Pointer into the data model; without a leading / it is relative to the template item"
+        }
+      }
+    },
+    "FunctionCall": {
+      "type": "object",
+      "required": [
+        "@call"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "@call": {
+          "enum": [
+            "formatString",
+            "formatNumber",
+            "formatDate",
+            "pluralize",
+            "and",
+            "or",
+            "not",
+            "openUrl",
+            "required",
+            "regex",
+            "length",
+            "numeric",
+            "email",
+            "eq",
+            "ne",
+            "gt",
+            "ge",
+            "lt",
+            "le",
+            "in",
+            "empty",
+            "if",
+            "formatDuration",
+            "formatBytes",
+            "formatPercent",
+            "formatRelative"
+          ]
+        },
+        "args": {
+          "type": "object"
+        }
+      }
+    },
+    "ChildList": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ComponentId"
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "componentId",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "componentId": {
+              "$ref": "#/$defs/ComponentId"
+            },
+            "path": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "Action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "event"
+          ],
+          "properties": {
+            "event": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "context": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "functionCall"
+          ],
+          "properties": {
+            "functionCall": {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          }
+        }
+      ]
+    },
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Row"
+        },
+        {
+          "$ref": "#/components/Column"
+        },
+        {
+          "$ref": "#/components/Card"
+        },
+        {
+          "$ref": "#/components/Tabs"
+        },
+        {
+          "$ref": "#/components/Collapsible"
+        },
+        {
+          "$ref": "#/components/Divider"
+        },
+        {
+          "$ref": "#/components/Show"
+        },
+        {
+          "$ref": "#/components/Text"
+        },
+        {
+          "$ref": "#/components/Heading"
+        },
+        {
+          "$ref": "#/components/Link"
+        },
+        {
+          "$ref": "#/components/Badge"
+        },
+        {
+          "$ref": "#/components/Callout"
+        },
+        {
+          "$ref": "#/components/KeyValue"
+        },
+        {
+          "$ref": "#/components/Code"
+        },
+        {
+          "$ref": "#/components/Markdown"
+        },
+        {
+          "$ref": "#/components/Table"
+        },
+        {
+          "$ref": "#/components/List"
+        },
+        {
+          "$ref": "#/components/Tree"
+        },
+        {
+          "$ref": "#/components/Stream"
+        },
+        {
+          "$ref": "#/components/Chart"
+        },
+        {
+          "$ref": "#/components/Stat"
+        },
+        {
+          "$ref": "#/components/Task"
+        },
+        {
+          "$ref": "#/components/Button"
+        },
+        {
+          "$ref": "#/components/TextField"
+        },
+        {
+          "$ref": "#/components/CheckBox"
+        },
+        {
+          "$ref": "#/components/ChoicePicker"
+        },
+        {
+          "$ref": "#/components/Question"
+        },
+        {
+          "$ref": "#/components/Progress"
+        },
+        {
+          "$ref": "#/components/Image"
+        },
+        {
+          "$ref": "#/components/Raster"
+        },
+        {
+          "$ref": "#/components/Files"
+        },
+        {
+          "$ref": "#/components/Diff"
+        },
+        {
+          "$ref": "#/components/Command"
+        }
+      ]
+    },
+    "anyFunction": {
+      "oneOf": [
+        {
+          "$ref": "#/functions/formatString"
+        },
+        {
+          "$ref": "#/functions/formatNumber"
+        },
+        {
+          "$ref": "#/functions/formatDate"
+        },
+        {
+          "$ref": "#/functions/pluralize"
+        },
+        {
+          "$ref": "#/functions/and"
+        },
+        {
+          "$ref": "#/functions/or"
+        },
+        {
+          "$ref": "#/functions/not"
+        },
+        {
+          "$ref": "#/functions/openUrl"
+        },
+        {
+          "$ref": "#/functions/required"
+        },
+        {
+          "$ref": "#/functions/regex"
+        },
+        {
+          "$ref": "#/functions/length"
+        },
+        {
+          "$ref": "#/functions/numeric"
+        },
+        {
+          "$ref": "#/functions/email"
+        },
+        {
+          "$ref": "#/functions/eq"
+        },
+        {
+          "$ref": "#/functions/ne"
+        },
+        {
+          "$ref": "#/functions/gt"
+        },
+        {
+          "$ref": "#/functions/ge"
+        },
+        {
+          "$ref": "#/functions/lt"
+        },
+        {
+          "$ref": "#/functions/le"
+        },
+        {
+          "$ref": "#/functions/in"
+        },
+        {
+          "$ref": "#/functions/empty"
+        },
+        {
+          "$ref": "#/functions/if"
+        },
+        {
+          "$ref": "#/functions/formatDuration"
+        },
+        {
+          "$ref": "#/functions/formatBytes"
+        },
+        {
+          "$ref": "#/functions/formatPercent"
+        },
+        {
+          "$ref": "#/functions/formatRelative"
+        }
+      ]
+    }
+  }
+}

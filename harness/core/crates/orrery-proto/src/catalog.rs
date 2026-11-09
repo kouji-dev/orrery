@@ -1,81 +1,118 @@
-//! The catalog `orrery/1` (decision 0094): what an extension can compose.
+//! Our catalog (decision 0123): what an extension or the agent composes, in
+//! A2UI's format ([`crate::a2ui`]).
 //!
-//! A structure (decision 0092) is a tree of catalog nodes whose values may be
-//! bindings; the binder resolves them against the data. What it gives back is
-//! a **bound** tree, typed here as [`Node`]: every value concrete, every
-//! `visible: false` node already dropped. Clients draw a bound [`Node`];
-//! `text_form` gives its plain text where nothing draws.
+//! What a sender writes is an A2UI surface: flat components with ids, named
+//! by [`CATALOG_IDS`] (PascalCase, A2UI's basic catalog's names where they
+//! overlap), and a data model. The binder (`orrery-bind`) resolves it into a
+//! **bound** tree, typed here as [`Node`]: every value concrete, every hidden
+//! `Show` already dropped. Clients draw a bound [`Node`]; [`text_form`] gives
+//! its plain text where nothing draws.
 //!
-//! Wire shape: `{"type": "<id>", "key": …, "weight": …, …props}`. Props are
-//! camelCase (decision 0092 §9); the shapes reused from the surface library
-//! ([`Hunk`], [`Field`], [`Question`](Component::Question)'s `deadline_ms`)
-//! keep their snake_case names, so old payloads keep parsing (invariant 10).
+//! The bound tree is the clients' own shape, not what a sender writes:
+//! `{"type": "<kind>", "key": …, "weight": …, …props}` with lowercase kinds
+//! (`box` is A2UI's `Card`, `kv` its `KeyValue`), so the drawing code of every
+//! kept component is unchanged (plan 50 step 4).
 //!
 //! # Limits
 //!
 //! - Bound values are typed: a prop that is a string must be a string after
-//!   binding. A binding that resolves a number into `stat.value` or
-//!   `kv.items[].value` must be formatted (or interpolated) by the binder; a
-//!   raw number is refused at deserialization.
-//! - `stack` (the old name for `row`/`column`) still parses and round-trips as
-//!   [`Component::Stack`]; it is not one of [`CATALOG_IDS`], so new senders use
-//!   `row` and `column`.
-//! - A `tree` node's handle is written as `id` (the surface library's name);
-//!   `value` is read as an alias.
-//! - `validate` checks what can be checked without the client: the rules the
-//!   surface library already has (custom namespaced, raster and image caps,
-//!   `alt`), heading levels, callout tones and tab keys. Sizes and update
-//!   rates are `[limits]` keys, checked by the host, not here.
+//!   binding. A number bound into `Stat.value` or a `KeyValue` item's `value`
+//!   must be formatted (`formatNumber`, `formatString`); a raw number is
+//!   refused at deserialization.
+//! - `stack` (the old name for `row`/`column`) still parses as
+//!   [`Component::Stack`] in the bound tree; no sender can write it.
+//! - `custom` is the bound form of a component outside this catalog (decision
+//!   0123 §7): drawn by a client that knows its kind, else its fallback, else
+//!   its props as text. It is not in [`CATALOG_IDS`].
+//! - An input (`textfield`, `checkbox`, `choicepicker`) carries the data model
+//!   `path` it writes to; `""` when its value is a literal, which a client keeps
+//!   locally and never sends.
+//! - `validate` checks what can be checked without the client: raster and
+//!   image caps, `alt`, heading levels, callout tones and tab keys. Sizes and
+//!   update rates are `[limits]` keys, checked by the host, not here.
 //! - A table row is `[cell…]` or `{key, cells}`: `rowAction` sends the row's
-//!   `key` as `value` when it has one, else its index (decision 0092 §6).
+//!   `key` as `value` when it has one, else its index.
 //! - A `stat` is empty when its `value` is `""`; a `task` when it has no items.
 
 use serde::{Deserialize, Serialize};
 
 use crate::surface::{
-    self, Cell, ChartKind, Choice, Field, Hunk, LegendItem, RasterLabels, Series, Status,
-    SurfaceError, TaskItem, TextStyle, TreeNode,
+    self, Cell, ChartKind, Choice, Hunk, LegendItem, RasterLabels, Series, Status, SurfaceError,
+    TaskItem, TextStyle, TreeNode,
 };
 use crate::ui::{ActionId, ListItem};
 
-/// The catalog this crate speaks. A client says which catalog it draws.
-pub const CATALOG_VERSION: &str = "orrery/1";
+/// The catalog this crate speaks, by its A2UI `catalogId`. A client says
+/// which catalogs it draws.
+pub const CATALOG_VERSION: &str = crate::a2ui::CATALOG_ID;
 
-/// The 32 component ids of `orrery/1`, in decision 0094's order. The one
+/// The 33 components of our catalog (decision 0123 §3), in its order. The one
 /// catalog list; `orrery-ext-api` re-exports it.
 pub const CATALOG_IDS: &[&str] = &[
-    "row",
-    "column",
-    "box",
-    "tabs",
-    "collapsible",
-    "divider",
-    "text",
-    "heading",
-    "link",
-    "badge",
-    "callout",
-    "kv",
-    "code",
-    "markdown",
-    "table",
-    "list",
-    "tree",
-    "stream",
-    "chart",
-    "stat",
-    "task",
-    "button",
-    "form",
-    "textarea",
-    "question",
-    "progress",
-    "image",
-    "raster",
-    "files",
-    "diff",
-    "command",
-    "custom",
+    "Row",
+    "Column",
+    "Card",
+    "Tabs",
+    "Collapsible",
+    "Divider",
+    "Show",
+    "Text",
+    "Heading",
+    "Link",
+    "Badge",
+    "Callout",
+    "KeyValue",
+    "Code",
+    "Markdown",
+    "Table",
+    "List",
+    "Tree",
+    "Stream",
+    "Chart",
+    "Stat",
+    "Task",
+    "Button",
+    "TextField",
+    "CheckBox",
+    "ChoicePicker",
+    "Question",
+    "Progress",
+    "Image",
+    "Raster",
+    "Files",
+    "Diff",
+    "Command",
+];
+
+/// The functions an `@call` may name (decision 0123 §5): A2UI's where the
+/// meaning is the same, then ours. Nothing else runs.
+pub const FUNCTIONS: &[&str] = &[
+    "formatString",
+    "formatNumber",
+    "formatDate",
+    "pluralize",
+    "and",
+    "or",
+    "not",
+    "openUrl",
+    "required",
+    "regex",
+    "length",
+    "numeric",
+    "email",
+    "eq",
+    "ne",
+    "gt",
+    "ge",
+    "lt",
+    "le",
+    "in",
+    "empty",
+    "if",
+    "formatDuration",
+    "formatBytes",
+    "formatPercent",
+    "formatRelative",
 ];
 
 /// One bound catalog node: its common props and what it is.
@@ -362,8 +399,8 @@ pub enum ButtonTone {
     Danger,
 }
 
-/// How a form field is drawn: `select`/`radio` for a choice, `check`/`toggle`
-/// for a bool.
+/// How a `checkbox` or a `choicepicker` is drawn: `select`/`radio` for a
+/// choice, `check`/`toggle` for a bool.
 #[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -378,37 +415,22 @@ pub enum FieldStyle {
     Toggle,
 }
 
-/// One field of a catalog `form`: the surface library's [`Field`] plus
-/// decision 0094's options, all optional.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct FormField {
-    /// The field as the surface library has it.
-    #[serde(flatten)]
-    pub field: Field,
-    /// What the empty field says.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placeholder: Option<String>,
-    /// A regex the value must match.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
-    /// What is wrong with the value, shown under it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// A number's least value.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min: Option<f64>,
-    /// A number's greatest value.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max: Option<f64>,
-    /// A number's step.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub step: Option<f64>,
-    /// A choice that takes more than one.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub multi: bool,
-    /// How it is drawn.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub style: Option<FieldStyle>,
+/// What a `textfield` takes (A2UI's `TextField.variant`).
+#[non_exhaustive]
+#[derive(
+    Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum TextFieldVariant {
+    /// One line.
+    #[default]
+    ShortText,
+    /// Several lines.
+    LongText,
+    /// A number.
+    Number,
+    /// A line never echoed: a token, a password.
+    Obscured,
 }
 
 /// A changed file's status in a `files`.
@@ -445,7 +467,7 @@ fn yes() -> bool {
     true
 }
 
-/// What a catalog node is. Every variant is a struct variant, named on the
+/// What a bound node is. Every variant is a struct variant, named on the
 /// wire one by one (the crate's rules).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -774,36 +796,73 @@ pub enum Component {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         disabled: bool,
     },
-    /// Several values collected at once.
-    #[serde(rename = "form")]
-    Form {
-        /// The inputs.
-        fields: Vec<FormField>,
-        /// The submit button's label.
-        submit: String,
-        /// What submitting sends.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        action: Option<ActionId>,
-    },
-    /// Several lines of text.
-    #[serde(rename = "textarea")]
-    Textarea {
-        /// The key its value is sent under.
-        name: String,
+    /// Text typed into the data model at `path` (A2UI `TextField`).
+    #[serde(rename = "textfield")]
+    TextField {
+        /// The data model pointer it writes to; `""` for a literal value.
+        #[serde(default)]
+        path: String,
         /// What is shown next to it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
-        /// What the empty box says.
+        /// What it holds now.
+        #[serde(default)]
+        value: String,
+        /// What the empty field says.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder: Option<String>,
-        /// What it starts as.
+        /// What it takes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value: Option<String>,
-        /// How many lines tall.
+        variant: Option<TextFieldVariant>,
+        /// How many lines a `longText` is tall.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rows: Option<u16>,
-        /// What submitting sends.
-        action: ActionId,
+        /// A regex the whole value must match (A2UI's `validationRegexp`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pattern: Option<String>,
+        /// What is wrong with the value, shown under it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        /// A secret (decision 0127): drawn obscured; its press goes to its owner only.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        secret: bool,
+    },
+    /// A bool in the data model at `path` (A2UI `CheckBox`).
+    #[serde(rename = "checkbox")]
+    CheckBox {
+        /// The data model pointer it writes to; `""` for a literal value.
+        #[serde(default)]
+        path: String,
+        /// What it says.
+        label: String,
+        /// Checked.
+        #[serde(default)]
+        value: bool,
+        /// A box or a switch.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<FieldStyle>,
+    },
+    /// One or several values out of a set, in the data model at `path` as a
+    /// list (A2UI `ChoicePicker`).
+    #[serde(rename = "choicepicker")]
+    ChoicePicker {
+        /// The data model pointer it writes to; `""` for a literal value.
+        #[serde(default)]
+        path: String,
+        /// What is shown next to it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        /// The offered values.
+        options: Vec<Choice>,
+        /// The values chosen now.
+        #[serde(default)]
+        value: Vec<String>,
+        /// More than one may be chosen.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        multi: bool,
+        /// A dropdown or radio buttons.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<FieldStyle>,
     },
     /// A question: confirm, or pick one.
     #[serde(rename = "question")]
@@ -916,11 +975,11 @@ pub enum Component {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<Status>,
     },
-    /// A type the catalog lacks (decision 0093): drawn by a client that
-    /// knows it, else its fallback, else its props as text.
+    /// A component outside this catalog (decisions 0093, 0123 §7): drawn by a
+    /// client that knows its kind, else its fallback, else its props as text.
     #[serde(rename = "custom")]
     Custom {
-        /// `<ext>.<name>`.
+        /// Its component name, as its own catalog spells it.
         kind: String,
         /// Whatever that renderer needs.
         #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
@@ -959,8 +1018,9 @@ impl Component {
             Component::Stat { .. } => "stat",
             Component::Task { .. } => "task",
             Component::Button { .. } => "button",
-            Component::Form { .. } => "form",
-            Component::Textarea { .. } => "textarea",
+            Component::TextField { .. } => "textfield",
+            Component::CheckBox { .. } => "checkbox",
+            Component::ChoicePicker { .. } => "choicepicker",
             Component::Question { .. } => "question",
             Component::Progress { .. } => "progress",
             Component::Image { .. } => "image",
@@ -1075,12 +1135,9 @@ fn validate_at(node: &Node, path: &str) -> Result<(), CatalogError> {
         Component::Image {
             mime, data, alt, ..
         } => surface::check_image(mime, data, alt).map_err(|e| fail(e.into())),
-        Component::Custom { kind, fallback, .. } => {
-            surface::check_custom_kind(kind).map_err(|e| fail(e.into()))?;
-            fallback
-                .as_deref()
-                .map_or(Ok(()), |f| validate_at(f, &format!("{path}/fallback")))
-        }
+        Component::Custom { fallback, .. } => fallback
+            .as_deref()
+            .map_or(Ok(()), |f| validate_at(f, &format!("{path}/fallback"))),
         _ => Ok(()),
     }
 }
@@ -1307,17 +1364,43 @@ pub fn text_form(node: &Node) -> String {
             ),
         ),
         Component::Button { label, .. } => format!("[{label}]"),
-        Component::Form { fields, submit, .. } => {
-            format!("{} fields, submit `{submit}`", fields.len())
-        }
-        Component::Textarea {
-            name, label, value, ..
+        Component::TextField {
+            label,
+            value,
+            variant,
+            secret,
+            ..
         } => {
-            format!(
-                "{}: {}",
-                label.as_deref().unwrap_or(name),
-                value.as_deref().unwrap_or("")
-            )
+            let shown =
+                if (*secret || *variant == Some(TextFieldVariant::Obscured)) && !value.is_empty() {
+                    "•••".to_owned()
+                } else {
+                    value.clone()
+                };
+            match label {
+                Some(l) => format!("{l}: {shown}"),
+                None => shown,
+            }
+        }
+        Component::CheckBox { label, value, .. } => {
+            format!("[{}] {label}", if *value { "x" } else { " " })
+        }
+        Component::ChoicePicker {
+            label,
+            options,
+            value,
+            ..
+        } => {
+            let chosen = options
+                .iter()
+                .filter(|o| value.contains(&o.value))
+                .map(|o| o.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            match label {
+                Some(l) => format!("{l}: {chosen}"),
+                None => chosen,
+            }
         }
         Component::Question {
             prompt, choices, ..

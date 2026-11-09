@@ -828,3 +828,106 @@ runtime = \"native\"
         assert_eq!(manifest.shadowed[0].source, user.join("extensions/git"));
     }
 }
+
+/// Skills an extension ships (decision 0128): each name its `orrery.toml` lists in
+/// `[provides] skills`, at `<package>/skills/<name>/SKILL.md`. Added after every
+/// other source and only where no skill has the name yet, so a person's or a
+/// project's skill of the same name always wins. `off` says an extension is turned
+/// off; it then gives none.
+pub fn extension_skills(manifest: &mut DiscoveryManifest, off: &dyn Fn(&str) -> bool) {
+    let found: Vec<Discovered> = manifest
+        .extensions
+        .iter()
+        .filter(|e| !off(&e.name))
+        .flat_map(|e| {
+            let declared = std::fs::read_to_string(e.source.join("orrery.toml"))
+                .ok()
+                .and_then(|t| t.parse::<toml::Table>().ok())
+                .and_then(|t| t.get("provides")?.get("skills")?.as_array().cloned())
+                .unwrap_or_default();
+            declared
+                .into_iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .filter(|name| {
+                    e.source
+                        .join("skills")
+                        .join(name)
+                        .join("SKILL.md")
+                        .is_file()
+                })
+                .map(|name| Discovered {
+                    kind: ItemKind::Skill,
+                    source: e.source.join("skills").join(&name),
+                    name,
+                    layer: e.layer,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for skill in found {
+        if !manifest.skills.iter().any(|s| s.name == skill.name) {
+            manifest.skills.push(skill);
+        }
+    }
+}
+
+#[cfg(test)]
+mod extension_skill_tests {
+    use super::*;
+
+    /// Decision 0128: an extension's declared skills join the index, after every other
+    /// source: a person's skill of the same name wins; an undeclared folder and a
+    /// turned-off extension give none.
+    #[test]
+    fn an_extension_ships_its_declared_skills_and_yours_win() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg = dir.path().join("builtin");
+        for name in ["create-mod", "stray", "review"] {
+            std::fs::create_dir_all(pkg.join("skills").join(name)).unwrap();
+            std::fs::write(
+                pkg.join("skills").join(name).join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: d\n---\nbody\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            pkg.join("orrery.toml"),
+            "[provides]\nskills = [\"create-mod\", \"review\"]\n",
+        )
+        .unwrap();
+        let mine = dir.path().join("mine/review");
+        let base = || {
+            let mut m = DiscoveryManifest::default();
+            m.extensions.push(Discovered {
+                kind: ItemKind::Extension,
+                name: "builtin".into(),
+                layer: Layer::Shipped,
+                source: pkg.clone(),
+            });
+            m.skills.push(Discovered {
+                kind: ItemKind::Skill,
+                name: "review".into(),
+                layer: Layer::User,
+                source: mine.clone(),
+            });
+            m
+        };
+        let mut m = base();
+        extension_skills(&mut m, &|_| false);
+        let names: Vec<(&str, &Path)> = m
+            .skills
+            .iter()
+            .map(|s| (s.name.as_str(), s.source.as_path()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("review", mine.as_path()),
+                ("create-mod", pkg.join("skills/create-mod").as_path())
+            ]
+        );
+        let mut off = base();
+        extension_skills(&mut off, &|id| id == "builtin");
+        assert_eq!(off.skills.len(), 1, "a turned-off extension gives none");
+    }
+}

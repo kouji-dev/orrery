@@ -30,9 +30,9 @@ const clients = join(here, "../..");
 const read = (...p: string[]) => readFileSync(join(clients, ...p), "utf8");
 
 /** The ids with a conformance fixture: rows 1–16 (`row` and `column` share row 5) and the new kinds of rows 17–30. */
-const IDS = ["button", "list", "command", "collapsible", "row", "column", "box", "divider", "tabs", "heading", "text", "badge", "callout", "kv", "link", "code", "markdown", "stat", "files", "textarea"];
+const IDS = ["button", "list", "command", "collapsible", "row", "column", "box", "divider", "tabs", "heading", "text", "badge", "callout", "kv", "link", "code", "markdown", "stat", "files", "textfield"];
 /** The kinds new to the TUI, with a props fixture each. */
-const NEW = ["row", "column", "box", "divider", "tabs", "heading", "link", "badge", "callout", "kv", "code", "stat", "files", "textarea"];
+const NEW = ["row", "column", "box", "divider", "tabs", "heading", "link", "badge", "callout", "kv", "code", "stat", "files", "textfield", "checkbox", "choicepicker"];
 
 /** The structure a `catalog-<id>.jsonl` fixture declares. */
 function structure(id: string): Json {
@@ -123,8 +123,8 @@ describe("the catalog matches ratatui", () => {
   }
 
   it("focus, open and a list's cursor are the client's", () => {
-    expect(three(bound(structure("list")), { focus: "flaky" }, true)).toBe(snap("catalog-list-focused"));
-    expect(three(bound(structure("collapsible")), { focus: "failed", open: { failed: true } }, true)).toBe(snap("catalog-collapsible-open"));
+    expect(three(bound(structure("list")), { focus: "root" }, true)).toBe(snap("catalog-list-focused"));
+    expect(three(bound(structure("collapsible")), { focus: "root", open: { root: true } }, true)).toBe(snap("catalog-collapsible-open"));
     expect(three(bound(structure("button")), { focus: "rerun" }, true)).toBe(snap("catalog-button-focused"));
   });
 
@@ -151,13 +151,14 @@ describe("the catalog matches ratatui", () => {
       { text: "upload: 403 from preview host", level: "error", ts: 1_761_900_009_000 },
       { text: "retry 1 of 3" }] }, {}, false],
     ["stream-loading", { type: "stream", id: "deploy", loading: true }, {}, false],
-    ["form", { type: "form", key: "f", submit: "Create issue", action: "create", fields: [
-      { name: "title", label: "Title", kind: { t: "text" }, required: true, placeholder: "what broke", error: "a title is needed" },
-      { name: "retries", label: "Retries", kind: { t: "number" }, required: false, min: 0, max: 5, step: 1 },
-      { name: "draft", label: "Draft", kind: { t: "bool" }, required: false, style: "toggle", default: "true" },
-      { name: "sev", label: "Severity", kind: { t: "choice", choices: [{ value: "low", label: "low" }, { value: "high", label: "high" }] }, required: false, style: "radio", default: "high" },
-      { name: "labels", label: "Labels", kind: { t: "choice", choices: [{ value: "bug", label: "bug" }, { value: "ci", label: "ci" }] }, required: false, multi: true, default: "ci" }] },
-      focus("f", { cursor: { f: 4 } }), true],
+    ["inputs", { type: "column", children: [
+      { type: "textfield", key: "title", path: "/f/title", label: "Title", placeholder: "what broke", error: "a title is needed", value: "" },
+      { type: "checkbox", key: "draft", path: "/f/draft", label: "Draft", style: "toggle", value: true },
+      { type: "choicepicker", key: "sev", path: "/f/sev", label: "Severity", style: "radio",
+        options: [{ value: "low", label: "low" }, { value: "high", label: "high" }], value: ["high"] },
+      { type: "choicepicker", key: "labels", path: "/f/labels", label: "Labels", multi: true,
+        options: [{ value: "bug", label: "bug" }, { value: "ci", label: "ci" }], value: ["ci"] }] },
+      focus("labels"), true],
     ["question", { type: "question", key: "q", prompt: "Push to origin?", choices: [{ value: "yes", label: "Yes, push" }, { value: "no", label: "No" }], default: "yes" }, focus("q"), true],
     ["progress", { type: "column", children: [{ type: "progress", label: "uploading", done: 3, total: 8 }, { type: "progress", label: "waiting for a runner" }] }, {}, false],
     ["task-pipeline", { type: "task", style: "pipeline", items: [
@@ -242,8 +243,8 @@ describe("keys inside a component", () => {
     expect(catalog.key(root, v, "enter")).toEqual({ k: "act", action: "open", value: "https://github.com/acme/app/pull/1482" });
   });
 
-  it("a textarea types, takes Enter as a newline, sends on submit, and Esc leaves typing first", () => {
-    const root = n({ type: "textarea", key: "msg", name: "message", action: "commit" });
+  it("a longText field types, takes Enter as a newline, and Esc leaves typing first", () => {
+    const root = n({ type: "textfield", key: "msg", path: "/msg", variant: "longText", value: "" });
     const v: catalog.View = {};
     catalog.enter(root, v);
     expect(catalog.key(root, v, { ch: "a" })).toEqual({ k: "moved" });
@@ -255,32 +256,22 @@ describe("keys inside a component", () => {
     expect(catalog.key(root, v, "esc"), "Esc leaves typing").toEqual({ k: "moved" });
     expect(catalog.typing(v)).toBe(false);
     expect(catalog.key(root, v, "esc"), "then it is the host's").toEqual({ k: "pass" });
-    catalog.key(root, v, "enter");
-    expect(catalog.key(root, v, "submit")).toEqual({ k: "act", action: "commit", value: { message: "a\nc" } });
-    expect(catalog.typing(v)).toBe(false);
+    expect(v.values?.["$/msg"]).toBe("a\nc");
+    // Laid over the model, as a press reads it (decision 0122 §4).
+    expect(catalog.overlay({ other: 1 }, v)).toEqual({ other: 1, msg: "a\nc" });
   });
 
-  it("a form checks `required` and `pattern` before it sends", () => {
-    const root = n({ type: "form", key: "f", submit: "Save", action: "save", fields: [
-      { name: "branch", label: "Branch", kind: { t: "text" }, required: true, pattern: "[a-z/-]+", error: "lowercase, / and - only" },
-      { name: "retries", label: "Retries", kind: { t: "number" }, required: false, min: 0, max: 5 },
-    ] });
+  it("a checkbox and a picker toggle in place and write the model", () => {
+    const root = n({ type: "column", children: [
+      { type: "checkbox", key: "d", path: "/d", label: "Draft", value: false },
+      { type: "choicepicker", key: "l", path: "/l", label: "Labels", multi: true, options: [{ value: "bug", label: "bug" }, { value: "ci", label: "ci" }], value: [] }] });
     const v: catalog.View = {};
     catalog.enter(root, v);
-    expect(catalog.key(root, v, "submit"), "a required field is empty").toEqual({ k: "moved" });
-    for (const ch of "Feat") catalog.key(root, v, { ch });
-    expect(catalog.key(root, v, "submit")).toEqual({ k: "moved" });
-    expect(v.errors?.["f/branch"]).toBe("lowercase, / and - only");
-    expect(catalog.plainRows(catalog.draw(root, v, true, 80, false)).join("\n")).toContain("lowercase, / and - only");
-    catalog.key(root, v, "enter");
-    for (let i = 0; i < 4; i++) catalog.key(root, v, "backspace");
-    for (const ch of "feat/x") catalog.key(root, v, { ch });
-    expect(v.errors?.["f/branch"], "editing clears it").toBeUndefined();
-    catalog.key(root, v, "esc");
-    catalog.key(root, v, "down");
+    catalog.key(root, v, "space");
+    catalog.key(root, v, "tab");
     catalog.key(root, v, "right");
-    catalog.key(root, v, "right");
-    expect(catalog.key(root, v, "submit")).toEqual({ k: "act", action: "save", value: { branch: "feat/x", retries: 2 } });
+    catalog.key(root, v, "space");
+    expect(catalog.overlay({}, v)).toEqual({ d: true, l: ["ci"] });
   });
 
   it("a question picks with the cursor, a multi one toggles with Space", () => {
@@ -323,25 +314,19 @@ describe("the data carrier", () => {
 /** ci-watch's panel placed in the right pane, its jobs from `/data`. */
 function placedPanel(given?: unknown): Screen {
   const structure = given ?? {
-    type: "box",
-    title: "Pipeline #1482",
-    children: [
-      { type: "list", key: "jobs", style: "select", action: "open", items: { $data: "/jobs", each: { value: { $data: "/v" }, label: { $data: "/v" } } } },
-      {
-        type: "tabs",
-        key: "views",
-        tabs: [
-          { key: "runs", label: "Runs", children: [{ type: "text", value: "runs" }] },
-          { key: "logs", label: "Logs", children: [{ type: "text", value: "logs" }] },
-        ],
-      },
-      {
-        type: "row",
-        children: [
-          { type: "button", key: "rerun", label: "Rerun", action: "rerun", tone: "primary" },
-          { type: "button", label: "Cancel", action: "cancel", tone: "danger", disabled: true },
-        ],
-      },
+    catalogId: "https://getorrery.dev/a2ui/catalog/v1.json",
+    components: [
+      { id: "root", component: "Card", title: "Pipeline #1482", children: ["jobs", "views", "buttons"] },
+      { id: "jobs", component: "List", style: "select", action: { event: { name: "open" } },
+        items: { path: "/jobs", template: { value: { "@path": "v" }, label: { "@path": "v" } } } },
+      { id: "views", component: "Tabs", tabs: [{ key: "runs", title: "Runs", child: "runs_t" }, { key: "logs", title: "Logs", child: "logs_t" }] },
+      { id: "runs_t", component: "Text", text: "runs" },
+      { id: "logs_t", component: "Text", text: "logs" },
+      { id: "buttons", component: "Row", children: ["rerun", "cancel"] },
+      { id: "rerun", component: "Button", child: "rerun_l", variant: "primary", action: { event: { name: "rerun" } } },
+      { id: "rerun_l", component: "Text", text: "Rerun" },
+      { id: "cancel", component: "Button", child: "cancel_l", variant: "danger", disabled: true, action: { event: { name: "cancel" } } },
+      { id: "cancel_l", component: "Text", text: "Cancel" },
     ],
   };
   const ui = {
@@ -380,14 +365,14 @@ describe("a placed component", () => {
     expect(ui(s.key({ code: "enter" }))).toEqual([]);
     expect(s.key({ code: "f6" })).toEqual([]);
     expect(s.key({ code: "down" }), "moving is local").toEqual([]);
-    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "ci", action: "open", value: "e2e" }]);
+    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "ci", action: "open", value: { sourceComponentId: "jobs", context: { value: "e2e" } } }]);
     expect(s.key({ code: "tab" })).toEqual([]);
     expect(s.key({ code: "right" }), "the selected tab is never sent").toEqual([]);
     expect(s.key({ code: "tab" })).toEqual([]);
-    expect(s.key({ code: "char", ch: " " })).toEqual([{ t: "ui", node: "ci", action: "rerun", value: null }]);
+    expect(s.key({ code: "char", ch: " " })).toEqual([{ t: "ui", node: "ci", action: "rerun", value: { sourceComponentId: "rerun", context: {} } }]);
     // The disabled button is skipped: Tab wraps to the list, whose cursor stayed.
     expect(s.key({ code: "tab" })).toEqual([]);
-    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "ci", action: "open", value: "e2e" }]);
+    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "ci", action: "open", value: { sourceComponentId: "jobs", context: { value: "e2e" } } }]);
   });
 
   it("shift+F6 from the prompt focuses the last pane, and Esc dismisses it", () => {
@@ -401,13 +386,21 @@ describe("a placed component", () => {
     expect(Screen.text(s.draw(120, 30))).not.toContain("Pipeline #1482");
   });
 
-  it("a placed textarea types, sends with Enter, and Esc leaves typing before it dismisses", () => {
-    const s = placedPanel({ type: "box", title: "Commit", children: [{ type: "textarea", key: "msg", name: "message", action: "commit" }] });
+  it("a placed text field types, a press reads it, and Esc leaves typing before it dismisses", () => {
+    const s = placedPanel({ catalogId: "https://getorrery.dev/a2ui/catalog/v1.json", components: [
+      { id: "root", component: "Card", title: "Commit", children: ["msg", "go"] },
+      { id: "msg", component: "TextField", variant: "longText", value: { "@path": "/message" } },
+      { id: "go", component: "Button", child: "go_l", action: { event: { name: "commit", context: { message: { "@path": "/message" } } } } },
+      { id: "go_l", component: "Text", text: "Commit" }] });
     s.key({ code: "f6" });
     expect(s.key({ code: "char", ch: "x" }), "x types: it does not close the pane").toEqual([]);
     s.key({ code: "enter", shift: true });
     s.key({ code: "char", ch: "y" });
-    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "ci", action: "commit", value: { message: "x\ny" } }]);
+    expect(s.key({ code: "enter" }), "Enter leaves typing; nothing is sent").toEqual([]);
+    s.key({ code: "tab" });
+    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "ci", action: "commit", value: { sourceComponentId: "go", context: { message: "x\ny" } } }]);
+    s.key({ code: "tab" });
+    s.key({ code: "enter" });
     s.key({ code: "char", ch: "z" });
     expect(s.key({ code: "esc" }), "Esc leaves typing").toEqual([]);
     expect(Screen.text(s.draw(120, 30))).toContain("Commit");

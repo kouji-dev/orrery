@@ -13,7 +13,7 @@
  * the answer into code styling and then flip it back, which reads as a bug.
  */
 
-import { roleColour } from "../theme.js";
+import { roleColour, safe } from "../theme.js";
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
@@ -123,7 +123,7 @@ export function MarkdownSurface({ node, width }: SurfaceProps<"markdown">): Reac
     // Half-arrived: plain, and visibly still arriving.
     return (
       <Box width={width} flexDirection="column">
-        <Text wrap="wrap">{value.replace(/\n+$/, "")}</Text>
+        <Text wrap="wrap">{safe(value.replace(/\n+$/, ""))}</Text>
       </Box>
     );
   }
@@ -138,7 +138,7 @@ export function MarkdownSurface({ node, width }: SurfaceProps<"markdown">): Reac
           color={line.code === true ? roleColour("code") : undefined}
         >
           {line.code === true
-            ? `  ${line.spans[0]?.text ?? ""}`
+            ? `  ${safe(line.spans[0]?.text ?? "")}`
             : line.spans.map((span, j) => (
                 <Text
                   key={j}
@@ -146,7 +146,7 @@ export function MarkdownSurface({ node, width }: SurfaceProps<"markdown">): Reac
                   italic={span.italic === true}
                   color={span.code === true ? roleColour("code") : undefined}
                 >
-                  {span.text}
+                  {safe(span.text)}
                 </Text>
               ))}
         </Text>

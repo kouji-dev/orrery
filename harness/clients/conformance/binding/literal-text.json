@@ -1,0 +1,24 @@
+{
+  "name": "literal-text",
+  "about": "A plain string is always literal text, ${…} included (decision 0122 §2): only formatString places values.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Text",
+        "text": "${/secret} and $${x}"
+      }
+    ]
+  },
+  "data": {
+    "secret": "no"
+  },
+  "now": 0,
+  "bound": {
+    "type": "text",
+    "key": "root",
+    "value": "${/secret} and $${x}"
+  },
+  "text": "${/secret} and $${x}"
+}

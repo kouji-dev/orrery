@@ -24,6 +24,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod a2ui;
 pub mod authvar;
 pub mod budget;
 pub mod catalog;
@@ -34,6 +35,7 @@ pub mod grant;
 pub mod ids;
 pub mod load;
 pub mod message;
+pub mod mods;
 pub mod placement;
 pub mod roles;
 pub mod run;

@@ -3,8 +3,8 @@ source: harness/clients/ratatui/tests/data.rs
 expression: s
 ---
 build: ok
-✗ update refused · /children: `each` needs an array, but `/runs` holds a number; put an array there
-  or drop `each`
+✗ update refused · /components/0/children/path: children from data need a list, but `/runs` holds a
+  number: put a list there
   Showing data from 14s ago. ci-watch got the same error.
 
 

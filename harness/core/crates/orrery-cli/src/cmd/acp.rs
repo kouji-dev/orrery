@@ -1943,7 +1943,10 @@ fn commands_in(doc: &mut Value, event: &AguiEvent) -> Option<Vec<AvailableComman
             .flatten()
             .filter_map(|c| {
                 let name = c["name"].as_str()?.strip_prefix('/')?;
-                (builtin.find(name).is_none() && !crate::control::opens_a_screen(name)).then(|| {
+                // `/mods:create` is built in, but it runs as a turn (the
+                // `create-mod` skill), which an editor can show.
+                let offered = name == "mods:create" || builtin.find(name).is_none();
+                (offered && !crate::control::opens_a_screen(name)).then(|| {
                     let command =
                         AvailableCommand::new(name, c["summary"].as_str().unwrap_or_default());
                     match c["args"].as_str().filter(|a| !a.is_empty()) {
@@ -1987,6 +1990,9 @@ struct Mapper {
     replaying: bool,
     /// Each open call: its name and its arguments so far.
     calls: Vec<(String, String, String)>,
+    /// Each inline surface's text as last sent, by owner and id: a mod placed
+    /// again with the same text (every pass re-places it) is not repeated.
+    inline: HashMap<(String, String), String>,
 }
 
 impl Mapper {
@@ -2129,7 +2135,30 @@ impl Mapper {
                     value["content"].as_str().unwrap_or_default(),
                 )))]
             }
-            map::PLACED => placed(value).into_iter().map(Step::Update).collect(),
+            map::PLACED => {
+                let key = (
+                    value["owner"].as_str().unwrap_or_default().to_owned(),
+                    value["id"].as_str().unwrap_or_default().to_owned(),
+                );
+                let text = value["text"].as_str().unwrap_or_default();
+                if value["placement"] == "inline"
+                    && self.inline.get(&key).is_some_and(|t| t == text)
+                {
+                    return Vec::new();
+                }
+                let out: Vec<Step> = placed(value).into_iter().map(Step::Update).collect();
+                if value["placement"] == "inline" && !out.is_empty() {
+                    self.inline.insert(key, text.to_owned());
+                }
+                out
+            }
+            map::UNPLACED => {
+                self.inline.remove(&(
+                    value["owner"].as_str().unwrap_or_default().to_owned(),
+                    value["id"].as_str().unwrap_or_default().to_owned(),
+                ));
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
@@ -2163,13 +2192,15 @@ fn placed(value: &Value) -> Option<SessionUpdate> {
             .collect();
         return Some(SessionUpdate::Plan(Plan::new(entries)));
     }
-    let placement = value["placement"].to_string();
-    if placement.contains("pane") || placement.contains("band") {
+    // Only what sits in the thread: panes, the band, the footer, hidden
+    // surfaces and lines attached under a tool or a message stay Orrery's.
+    if value["placement"].as_str().is_some_and(|p| p != "inline") {
         return None;
     }
     let text = value["text"].as_str().filter(|t| !t.trim().is_empty())?;
+    // A paragraph of its own: one newline would join the answer's last list item.
     Some(SessionUpdate::AgentMessageChunk(text_block(format!(
-        "\n{text}\n"
+        "\n\n{text}\n\n"
     ))))
 }
 
@@ -2422,13 +2453,74 @@ mod tests {
     }
 
     #[test]
+    fn mods_create_is_offered_but_screens_are_not() {
+        let mut doc = json!({ "ui": {} });
+        let mut ui = serde_json::Map::new();
+        ui.insert(
+            map::UI_KEY.to_owned(),
+            json!({ "nodes": { "input": { "commands": [
+                { "name": "/mods:create", "summary": "Make a mod", "args": "[what]" },
+                { "name": "/model", "summary": "Pick a model" },
+                { "name": "/review", "summary": "Review" },
+            ] } } }),
+        );
+        let event = AguiEvent::StateSnapshot {
+            snapshot: Value::Object(ui),
+        };
+        let names: Vec<String> = commands_in(&mut doc, &event)
+            .expect("commands")
+            .iter()
+            .map(|c| c.name.clone())
+            .collect();
+        assert!(names.contains(&"mods:create".to_owned()), "{names:?}");
+        assert!(names.contains(&"review".to_owned()), "{names:?}");
+        assert!(!names.contains(&"model".to_owned()), "{names:?}");
+    }
+
+    #[test]
     fn only_thread_surfaces_are_sent_as_text() {
-        assert!(placed(&json!({ "placement": "pane", "text": "x" })).is_none());
+        for off in [
+            "pane.left",
+            "band",
+            "footer",
+            "hidden",
+            "after.tool",
+            "after.message",
+        ] {
+            assert!(
+                placed(&json!({ "placement": off, "text": "x" })).is_none(),
+                "{off}"
+            );
+        }
         let u = placed(&json!({ "placement": "inline", "text": "chart: 3 bars" })).expect("text");
         assert_eq!(
             serde_json::to_value(u).expect("json")["sessionUpdate"],
             "agent_message_chunk"
         );
+    }
+
+    #[test]
+    fn an_inline_surface_placed_again_unchanged_is_not_repeated() {
+        let mut m = Mapper::new(false);
+        let mut sent = |text: &str| {
+            m.custom(
+                map::PLACED,
+                &json!({ "id": "hello", "owner": "ext:mods", "placement": "inline", "text": text }),
+            )
+            .len()
+        };
+        assert_eq!(sent("hi"), 1);
+        assert_eq!(sent("hi"), 0, "the same text again");
+        assert_eq!(sent("hi there"), 1, "changed text goes out");
+        m.custom(
+            map::UNPLACED,
+            &json!({ "id": "hello", "owner": "ext:mods" }),
+        );
+        let again = m.custom(
+            map::PLACED,
+            &json!({ "id": "hello", "owner": "ext:mods", "placement": "inline", "text": "hi there" }),
+        );
+        assert_eq!(again.len(), 1, "placed anew after it was taken away");
     }
 
     #[test]

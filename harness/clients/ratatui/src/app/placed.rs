@@ -98,6 +98,28 @@ impl App {
                 self.dismissed.insert(id);
                 self.pane_focus = None;
             }
+            // A pane of tabs: ← → switch the one shown, as in Ink.
+            KeyCode::Left | KeyCode::Right if region < 2 => {
+                let tabs: Vec<usize> = (0..self.placed_order.len())
+                    .filter(|k| self.placed_order[*k].1 == region)
+                    .collect();
+                let p = tabs.iter().position(|k| *k == i).unwrap_or(0);
+                let q = if key.code == KeyCode::Left {
+                    (p + tabs.len() - 1) % tabs.len()
+                } else {
+                    (p + 1) % tabs.len()
+                };
+                let id = self.placed_order[tabs[q]].0.clone();
+                if let Some(root) = self.component_at(&id) {
+                    catalog::enter(
+                        &root,
+                        self.catalog_views
+                            .entry(id.as_str().to_owned())
+                            .or_default(),
+                    );
+                }
+                self.pane_focus = Some(id);
+            }
             KeyCode::Up if region == 2 => band_step(self, true),
             KeyCode::Down if region == 2 => band_step(self, false),
             KeyCode::Up => scroll(self, -1),
@@ -125,6 +147,39 @@ impl App {
             return None;
         };
         self.bound_node(doc, component, data, id.as_str())
+    }
+
+    /// A press on the surface `id`, resolved to its event and context.
+    fn resolve_press(
+        &self,
+        id: &NodeId,
+        action: String,
+        value: serde_json::Value,
+    ) -> (String, serde_json::Value) {
+        let Some(doc) = self.store.ui() else {
+            return (action, value);
+        };
+        let Some(NodeKind::Component { component, data }) = doc.nodes.get(id).map(|n| &n.kind)
+        else {
+            return (action, value);
+        };
+        let now = self
+            .data_root
+            .pointer(data)
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let view = self
+            .catalog_views
+            .get(id.as_str())
+            .cloned()
+            .unwrap_or_default();
+        catalog::press(
+            doc,
+            component,
+            &catalog::overlay(&now, &view),
+            action,
+            value,
+        )
     }
 
     /// A key for the focused component, if it takes it.
@@ -174,11 +229,17 @@ impl App {
         ) {
             Reply::Pass => None,
             Reply::Moved => Some(Vec::new()),
-            Reply::Act { action, value } => Some(vec![Outgoing::UiIntent {
-                node: id.as_str().to_owned(),
-                action,
-                value,
-            }]),
+            // A press is resolved here, against the data model with what was
+            // typed laid over it (decision 0122 §4): the host gets the event's
+            // name and its context.
+            Reply::Act { action, value } => {
+                let (action, value) = self.resolve_press(id, action, value);
+                Some(vec![Outgoing::UiIntent {
+                    node: id.as_str().to_owned(),
+                    action,
+                    value,
+                }])
+            }
         }
     }
 }

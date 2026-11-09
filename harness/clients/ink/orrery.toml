@@ -34,7 +34,7 @@ draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "st
          "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode",
          "button", "list", "command", "collapsible", "row", "column", "box", "divider", "tabs", "heading", "text",
          "badge", "callout", "kv", "link", "code", "markdown", "table", "tree", "stream", "stat", "files", "form",
-         "textarea", "question", "progress", "task", "chart", "image", "raster", "diff", "custom"]
+         "textfield", "checkbox", "choicepicker", "question", "progress", "task", "chart", "image", "raster", "diff", "custom"]
 
 [grants]
 client = ["draw", "consent", "tty"]

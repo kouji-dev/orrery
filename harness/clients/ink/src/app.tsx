@@ -16,7 +16,7 @@ import { roleColour } from "./theme.js";
 import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
-import { session as sessionCells } from "@getorrery/cells";
+import { printable, session as sessionCells } from "@getorrery/cells";
 import { DETACHED_TURN, SurfaceStore, type Frame } from "@getorrery/client";
 
 import { Composer } from "./composer.js";
@@ -303,7 +303,7 @@ export function App({
           onIntent={onIntent}
         />
       ) : null}
-      {notice ? <Text color={roleColour("attn")}>{notice}</Text> : null}
+      {notice ? <Text color={roleColour("attn")}>{printable(notice)}</Text> : null}
       {sessionRows.map((line, i) => (
         <Row key={`session-${i}`} line={line} w={columns} kind={kind} now={0} />
       ))}

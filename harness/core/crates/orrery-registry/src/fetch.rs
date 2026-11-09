@@ -168,11 +168,11 @@ pub trait PackageHooks: Send + Sync {
         Ok(std::collections::BTreeMap::new())
     }
 
-    /// What the person granted `id` before, as row texts
+    /// What the person granted `id` in `target` before, as row texts
     /// (`[extensions.<id>] granted`); `None` when nothing was recorded, and
     /// what the installed version asked for counts as granted.
-    fn granted_before(&self, id: &str) -> Option<Vec<String>> {
-        let _ = id;
+    fn granted_before(&self, id: &str, target: crate::Target) -> Option<Vec<String>> {
+        let _ = (id, target);
         None
     }
 

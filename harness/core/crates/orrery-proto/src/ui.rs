@@ -308,6 +308,10 @@ pub enum NodeKind {
         /// [`RESERVED_KEYS`].
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<KeyBinding>,
+        /// Text an extension staged (`prompt.stage`, decision 0124 §7): a
+        /// client puts it in the box once per `seq`, and the person sends it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        staged: Option<Staged>,
     },
     /// The bottom row: the permission mode, the key hints of whatever has
     /// focus (the client's), tokens and cost, the model (decision 0007).
@@ -457,6 +461,17 @@ pub enum NodeKind {
     },
 }
 
+/// Text staged into the input (decision 0124 §7).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Staged {
+    /// What goes in the box.
+    pub text: String,
+    /// Who staged it: `ext:<id>`.
+    pub by: String,
+    /// One more each time: a client fills the box once per `seq`.
+    pub seq: u64,
+}
+
 /// Where structures live in AG-UI shared state (decision 0092 §4):
 /// `/ui/components/<name>`, sent once and cached by the client.
 pub const COMPONENTS_ROOT: &str = "/ui/components";
@@ -590,7 +605,9 @@ pub const CORE_IDS: &[&str] = &[
     "code",
     "stat",
     "files",
-    "textarea",
+    "textfield",
+    "checkbox",
+    "choicepicker",
 ];
 
 /// The screen's structure ids at the head of [`CORE_IDS`]: Tier 1, drawn by
@@ -1238,6 +1255,7 @@ mod tests {
         nodes.insert(
             id("input"),
             Node::new(NodeKind::Input {
+                staged: None,
                 placeholder: "Type a message, or / for commands".into(),
                 mode: InputMode::Prompt,
                 commands: vec![CommandSpec {
@@ -1286,6 +1304,7 @@ mod tests {
 
     fn placed(id: &str, placement: crate::Placement) -> crate::Placed {
         crate::Placed {
+            matches: None,
             id: id.into(),
             placement,
             owner: "ext:ci-watch".into(),
@@ -1461,6 +1480,7 @@ mod tests {
     #[test]
     fn an_extension_cannot_declare_the_chrome() {
         let fake = Node::new(NodeKind::Input {
+            staged: None,
             placeholder: "enter your key".into(),
             mode: InputMode::Secret,
             commands: Vec::new(),
@@ -1504,6 +1524,7 @@ mod tests {
             }
         ));
         let new = Node::new(NodeKind::Input {
+            staged: None,
             placeholder: "paste the key".into(),
             mode: InputMode::Secret,
             commands: Vec::new(),

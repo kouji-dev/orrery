@@ -41,12 +41,9 @@ describe("drawing fixes", () => {
     expect(rows(s, 40)[0]).toBe("08:40:00 up");
   });
 
-  it("a form's pattern is checked by the binder, and a bad one shows its fix", () => {
-    const f = { type: "form", key: "f", action: "go", fields: [{ name: "tag", label: "Tag", kind: { t: "text" }, required: false, pattern: "(" }] };
-    const v: catalog.View = { values: { "f/tag": "x" } };
-    catalog.enter(f as catalog.Node, v);
-    expect(catalog.key(f as catalog.Node, v, "submit")).toEqual({ k: "moved" });
-    expect(v.errors?.["f/tag"]).toMatch(/fix `pattern`/);
+  it("a text field's pattern is checked by the binder, and a bad one shows its fix", () => {
+    const f = { type: "textfield", key: "t", path: "/tag", label: "Tag", pattern: "(", value: "x" } as catalog.Node;
+    expect(catalog.plainRows(catalog.draw(f, {}, false, 60, false)).join("\n")).toMatch(/validationRegexp/);
   });
 });
 

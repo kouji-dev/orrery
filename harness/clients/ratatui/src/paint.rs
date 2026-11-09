@@ -352,7 +352,7 @@ impl Paint {
                             break;
                         }
                         if let Some(cell) = buf.cell_mut((cx, y)) {
-                            cell.set_char(shown(ch)).set_style(st);
+                            cell.set_char(orrery_cells::printable(ch)).set_style(st);
                             // Steady, never blinking: a caret that blinks redraws the
                             // input on every tick (decision 0018).
                             if is_cur && self.caret {
@@ -457,24 +457,6 @@ impl Paint {
     }
 }
 
-/// What a cell shows for `ch`. A control character would reach the terminal
-/// as an order (an escape can move the cursor, set the clipboard, redraw the
-/// consent prompt), so it shows as `�`; a tab is a space.
-#[must_use]
-pub fn shown(ch: char) -> char {
-    match ch {
-        '\t' => ' ',
-        c if c.is_control() => '\u{FFFD}',
-        c => c,
-    }
-}
-
-/// `text` with every character as [`shown`] draws it.
-#[must_use]
-pub fn clean(text: &str) -> String {
-    text.chars().map(shown).collect()
-}
-
 /// A row as text with ANSI styling, for the normal screen (the exit
 /// summary), where there is no buffer to paint into.
 #[must_use]
@@ -483,7 +465,7 @@ pub fn ansi(paint: &Paint, line: &Line) -> String {
     let mut o = String::new();
     for seg in line {
         let (text, cls) = match seg {
-            Seg::T(t, c) => (clean(t), c.as_str()),
+            Seg::T(t, c) => (orrery_cells::printable_str(t), c.as_str()),
             Seg::Spin(c) => ("✻".to_owned(), c.as_str()),
             Seg::Px(_) => ("  ".to_owned(), ""),
             Seg::Blank(n) => (" ".repeat(*n), ""),

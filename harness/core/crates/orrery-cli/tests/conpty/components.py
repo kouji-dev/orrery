@@ -1,18 +1,18 @@
-"""Plan 42 W3.4/W5.3: components in a real terminal (ConPTY), at 80 and 40
-columns, through the binary.
+"""Plan 42 W3.4 and plan 50 step 8: A2UI surfaces in a real terminal (ConPTY),
+at 80 and 40 columns, through the binary.
 
-- The declared `ci-watch-toml` (no process) fills the right pane from
-  `.ci/status.json`; rewriting the file redraws it.
-- F6 focuses the pane, ↓ moves in the jobs list, Enter sends `rerun` (its
-  `send` puts `Rerun the CI job test …` in the thread), Tab moves to the
-  `Explain` button and Enter sends it, Esc dismisses the pane.
+- The declared mod `ci-watch-toml` (no process) fills the right pane from its
+  file feed of `.ci/status.json`; rewriting the file redraws it.
+- F6 focuses the pane (the first job's `Rerun`), ↓ moves to the next job's,
+  Enter sends its `prompt.send` (`Rerun the CI job test …` in the thread), Tab
+  Tab moves to the `Explain` button and Enter sends it, Esc dismisses the pane.
 - At 40 columns the pane folds into the band row `▸ CI`.
 - Moved to the band by config, the component shows its first 3 rows, then
   `+N more` (W0.2).
 - With NO_COLOR, nothing on the screen is coloured.
 - The code-mode `ci-watch` (Python, raw JSON-RPC) fills the same pane by
-  `ui/data`; a chosen job reaches it as `ui/event` and its data marks the job
-  `rerunning`.
+  `ui/a2ui` `updateDataModel`; a chosen job reaches it as an A2UI `action` and
+  its data marks the job `rerunning`.
 
     pip install pywinpty pyte psutil
     cargo xtask dev-extensions --shipped --no-install
@@ -94,6 +94,9 @@ class Run:
         if mono:
             self.env["NO_COLOR"] = "1"
         self.status(STATUS)
+        # Orrery's own install only from a folder in `[registry] extensionSources` (decision 0106).
+        with open(os.path.join(self.home, ".orrery", "config.toml"), "a", encoding="utf-8") as f:
+            f.write(f"\n[registry]\nextensionSources = ['{shipped}']\n")
         for pkg in (os.path.join(shipped, "ratatui"), os.path.join(shipped, "fixture"), os.path.join(EXAMPLES, ext)):
             done = subprocess.run([exe, "install", pkg, "--yes"], env=self.env, capture_output=True, text=True, check=False)
             if done.returncode != 0:
@@ -142,11 +145,11 @@ def declared(out, exe, shipped, cols, fails):
             r.check(tui, "a rewritten file redraws it", tui.wait_for("0 failed of 3", 10))
 
             r.keys(tui, F6, DOWN, ENTER)
-            r.check(tui, "F6, ↓, Enter on a job sends its action with the job's name",
+            r.check(tui, "F6, ↓, Enter on a job's Rerun sends its prompt with the job's name",
                     tui.wait_for("Rerun the CI job test", 20))
             r.check(tui, "the agent answers it", tui.wait_for("three crates", 30))
 
-            r.keys(tui, TAB, ENTER)
+            r.keys(tui, TAB, TAB, ENTER)
             r.check(tui, "Tab to `Explain`, Enter sends it", tui.wait_for("Explain why CI failed", 20))
             tui.wait_for("three crates", 10)
 
@@ -192,7 +195,7 @@ def code_mode(out, exe, shipped, fails):
     tui = r.tui()
     try:
         r.check(tui, "the TUI opens", tui.wait_for("Ask anything", 30))
-        r.check(tui, "ci-watch fills the pane by `ui/data`",
+        r.check(tui, "ci-watch fills the pane by `updateDataModel`",
                 tui.wait_for("build · failed", 30) and tui.wait_for("1 failed of 3", 5))
         r.check(tui, "its band row and status segment", tui.wait_for("Deploy", 10) and tui.wait_for("ci ✓", 10))
         # F6 cycles the placed surfaces (the pane and the Deploy band row): try each.
@@ -202,7 +205,7 @@ def code_mode(out, exe, shipped, fails):
             if tui.wait_for("rerunning", 5):
                 reached = True
                 break
-        r.check(tui, "Enter on a job reaches the extension as `ui/event`; its data marks it", reached)
+        r.check(tui, "Enter on a job reaches the extension as an `action`; its data marks it", reached)
         r.check(tui, "the counts follow", tui.wait_for("0 failed of 3", 5))
     finally:
         quit_cleanly(tui)

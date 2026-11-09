@@ -1,0 +1,11 @@
+{
+ "base": {
+  "node": {"type": "checkbox", "key": "draft", "path": "/form/draft", "label": "Open as draft", "value": false}
+ },
+ "states": {
+  "off": {},
+  "on": {"node": {"type": "checkbox", "key": "draft", "path": "/form/draft", "label": "Open as draft", "value": true}},
+  "focused": {"view": {"focus": "draft"}, "active": true},
+  "toggle": {"node": {"type": "checkbox", "key": "draft", "path": "/form/draft", "label": "Notify reviewers", "value": true, "style": "toggle"}}
+ }
+}

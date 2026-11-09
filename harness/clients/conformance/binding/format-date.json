@@ -1,35 +1,65 @@
 {
   "name": "format-date",
-  "about": "date: epoch ms to YYYY-MM-DD HH:MM in UTC, minutes floored.",
+  "about": "formatDate as decision 0123 §5 gives it: rounding is floor(x + 0.5), the same in every binder.",
   "structure": {
-    "type": "row",
-    "children": [
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
       {
-        "type": "text",
-        "value": {
-          "$data": "/a",
-          "format": "date"
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Text",
+        "text": {
+          "@call": "formatDate",
+          "args": {
+            "value": {
+              "@path": "/a"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/b",
-          "format": "date"
+        "id": "b",
+        "component": "Text",
+        "text": {
+          "@call": "formatDate",
+          "args": {
+            "value": {
+              "@path": "/b"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/c",
-          "format": "date"
+        "id": "c",
+        "component": "Text",
+        "text": {
+          "@call": "formatDate",
+          "args": {
+            "value": {
+              "@path": "/c"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/d",
-          "format": "date"
+        "id": "d",
+        "component": "Text",
+        "text": {
+          "@call": "formatDate",
+          "args": {
+            "value": {
+              "@path": "/d"
+            }
+          }
         }
       }
     ]
@@ -43,21 +73,26 @@
   "now": 0,
   "bound": {
     "type": "row",
+    "key": "root",
     "children": [
       {
         "type": "text",
+        "key": "a",
         "value": "1970-01-01 00:00"
       },
       {
         "type": "text",
+        "key": "b",
         "value": "2026-10-31 14:05"
       },
       {
         "type": "text",
+        "key": "c",
         "value": "2000-02-29 23:59"
       },
       {
         "type": "text",
+        "key": "d",
         "value": "1969-12-31 23:00"
       }
     ]

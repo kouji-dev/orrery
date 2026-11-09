@@ -536,15 +536,19 @@ impl RpcHost {
                 // What this run registers after `ext/load`, disposed when it ends.
                 let registrations = crate::runtime::Registrations::new();
                 let bridge = Arc::new(
-                    BrokerBridge::new(ext.clone(), broker.read().clone())
-                        .with_manifest(manifest.clone())
-                        .with_offers(offers.clone())
-                        .with_calls(calls)
-                        .with_workflow_runs(runs)
-                        .with_gradings(gradings)
-                        .with_provider_streams(streams)
-                        .with_shipped(shipped)
-                        .with_runtime(door, registrations.clone()),
+                    BrokerBridge::new(ext.clone(), {
+                        // Its `ext:<id>` denies hold outside its tool calls too.
+                        let host = broker.read().clone();
+                        host.for_ext(&ext).unwrap_or(host)
+                    })
+                    .with_manifest(manifest.clone())
+                    .with_offers(offers.clone())
+                    .with_calls(calls)
+                    .with_workflow_runs(runs)
+                    .with_gradings(gradings)
+                    .with_provider_streams(streams)
+                    .with_shipped(shipped)
+                    .with_runtime(door, registrations.clone()),
                 );
                 let handler = activity.wrap(bridge.clone());
                 let spawned = match channel {

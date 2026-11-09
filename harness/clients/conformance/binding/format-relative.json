@@ -1,49 +1,91 @@
 {
   "name": "format-relative",
-  "about": "relative: against `now`; under 1s is just now; future is `in`.",
+  "about": "formatRelative as decision 0123 §5 gives it: rounding is floor(x + 0.5), the same in every binder.",
   "structure": {
-    "type": "row",
-    "children": [
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
       {
-        "type": "text",
-        "value": {
-          "$data": "/a",
-          "format": "relative"
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Text",
+        "text": {
+          "@call": "formatRelative",
+          "args": {
+            "value": {
+              "@path": "/a"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/b",
-          "format": "relative"
+        "id": "b",
+        "component": "Text",
+        "text": {
+          "@call": "formatRelative",
+          "args": {
+            "value": {
+              "@path": "/b"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/c",
-          "format": "relative"
+        "id": "c",
+        "component": "Text",
+        "text": {
+          "@call": "formatRelative",
+          "args": {
+            "value": {
+              "@path": "/c"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/d",
-          "format": "relative"
+        "id": "d",
+        "component": "Text",
+        "text": {
+          "@call": "formatRelative",
+          "args": {
+            "value": {
+              "@path": "/d"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/e",
-          "format": "relative"
+        "id": "e",
+        "component": "Text",
+        "text": {
+          "@call": "formatRelative",
+          "args": {
+            "value": {
+              "@path": "/e"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/f",
-          "format": "relative"
+        "id": "f",
+        "component": "Text",
+        "text": {
+          "@call": "formatRelative",
+          "args": {
+            "value": {
+              "@path": "/f"
+            }
+          }
         }
       }
     ]
@@ -59,29 +101,36 @@
   "now": 1800000000000,
   "bound": {
     "type": "row",
+    "key": "root",
     "children": [
       {
         "type": "text",
+        "key": "a",
         "value": "just now"
       },
       {
         "type": "text",
+        "key": "b",
         "value": "45s ago"
       },
       {
         "type": "text",
+        "key": "c",
         "value": "3m ago"
       },
       {
         "type": "text",
+        "key": "d",
         "value": "2h ago"
       },
       {
         "type": "text",
+        "key": "e",
         "value": "3d ago"
       },
       {
         "type": "text",
+        "key": "f",
         "value": "in 1m"
       }
     ]

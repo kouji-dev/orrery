@@ -80,7 +80,7 @@ import { BrokerDenied, Cancelled, Peer } from "./rpc.mjs";
 
 export { BrokerDenied, Cancelled, ExtCallError, outcome, pipePath };
 export { connect, defineClient, PROTOCOL as CLIENT_PROTOCOL } from "./client.mjs";
-export { bind, catalog } from "./catalog.mjs";
+export { a2ui } from "./catalog.mjs";
 
 /**
  * Declare an extension, and serve it on the channel the host named: the

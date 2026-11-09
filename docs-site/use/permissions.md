@@ -36,7 +36,7 @@ A rule names an aspect and a scope:
 
 **Placements.** A `ui(...)` rule decides where an agent or an extension may put a surface. With no rule, a placement is allowed. An unknown placement name fails at start and lists the valid ones. An `ask` rule on a placement is refused when the call is made, because a placement cannot wait for an answer: use `allow` or `deny`. See [Show things: placements](../extend/placements.md).
 
-**Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), not the shell around it. A line that chains or redirects (`;`, `&`, `&&`, `|`, a newline, `>`, a backtick, `$(`) is checked part by part: a `deny` or `ask` that matches any part applies, and only `spawn(*)` can allow it.
+**Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), never the shell around it (`cmd /C`, `/bin/sh -c`). `spawn(cmd: git *)` is the same rule as `spawn(git *)`. A line that chains, groups, substitutes or redirects (`;`, `&`, `&&`, `||`, `|`, a newline, `>`, `( )`, `{ }`, a backtick, `$(`, `<(`) is checked part by part, what runs inside a group or a substitution being a part of its own: a `deny` or `ask` that matches the line or any part applies, and only `spawn(*)` can allow it, so `allow = ["spawn(git *)"]` does not cover `git add . && rm -rf x` and you are asked, and `deny = ["spawn(rm *)"]` catches `echo $(rm x)`. A `deny` or `ask` on a tool's command (`tool(builtin.bash: rm *)`) is read part by part the same way.
 
 **The floor.** With no rules at all, the agent may read, write and spawn inside the workspace and call every registered tool: `tool(*)`, `read(./**)`, `write(./**)`, `spawn(*)`. A path outside the workspace root does not match `./**`, so it is refused.
 
@@ -127,6 +127,7 @@ A run whose last tool call was denied exits with code 4.
 ## Limits
 
 - Quotes are not read when a shell line is split: `git commit -m "a; b"` counts as chained, so a narrow `allow` such as `spawn(git *)` does not cover it and you are asked.
+- A part is split on the characters alone, so `(`, `{` or `}` inside an argument (`git log --format={x}`) makes a line chained too: a narrow allow no longer covers it and you are asked. A variable expanded into a command (`$CMD x`) is not seen through.
 - A rule matches the text of a command, not what it does: `spawn(rm *)` does not stop `/bin/rm x`, `sh -c "rm x"` or a script that deletes files. What a process can touch is enforced by the broker and the token, not by the pattern.
 - `tool(<id>: <pattern>)` reads only a tool's `command` input. A tool without one never matches a rule with a pattern after the `:`.
 - An `ext:<id>` `allow` or `ask` does not change what that extension's tools may touch; only its `deny` does. The caller's own rules still apply on top.

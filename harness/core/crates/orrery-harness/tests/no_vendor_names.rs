@@ -90,6 +90,31 @@ struct Allowed {
 /// **This list only shrinks.** Each entry names the plan task that removes it.
 const ALLOWED: &[Allowed] = &[
     Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/acp.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. An install hint in the editor's `/providers` (plan 51): it names provider extensions a person can install. Text only, nothing here calls one.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/acp.rs",
+        vendor: "openai",
+        reason: "PERMANENT. The same install hint as `anthropic` in this file. Text only.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/acp.rs",
+        vendor: "ollama",
+        reason: "PERMANENT. The same install hint as `anthropic` in this file. Text only.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/acp_commands.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. The `/providers` and `/extensions` forms' tests use a listed extension as their fixture; the forms themselves list whatever is installed.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/acp_commands.rs",
+        vendor: "claude",
+        reason: "PERMANENT. An example model id in the `/providers` form's hint, and its tests. Text only.",
+    },
+    Allowed {
         file: "harness/core/crates/orrery-harness/src/top.rs",
         vendor: "claude",
         reason: "PERMANENT. `CLAUDE.md` is a file name people already have in their repositories, read when no `AGENTS.md` is there (decision 0116). Nothing branches on a vendor.",

@@ -1,15 +1,75 @@
 {
-  "type": "column",
-  "children": [
-    { "type": "text", "value": "${/workflow} · ${/status}" },
-    { "type": "text", "value": "${/failed} failed of ${/total}" },
+  "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+  "components": [
     {
-      "type": "list",
-      "style": "select",
-      "action": "rerun",
-      "empty": "No jobs yet",
-      "items": { "$data": "/jobs", "each": { "value": "${/name}", "label": "${/name}", "detail": "${/status}" } }
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "head",
+        "counts",
+        "jobs",
+        "explain"
+      ]
     },
-    { "type": "button", "label": "Explain", "action": "explain" }
+    {
+      "id": "head",
+      "component": "Text",
+      "text": {
+        "@call": "formatString",
+        "args": {
+          "value": "${/workflow} · ${/status}"
+        }
+      }
+    },
+    {
+      "id": "counts",
+      "component": "Text",
+      "text": {
+        "@call": "formatString",
+        "args": {
+          "value": "${/failed} failed of ${/total}"
+        }
+      }
+    },
+    {
+      "id": "jobs",
+      "component": "List",
+      "style": "select",
+      "empty": "No jobs yet",
+      "items": {
+        "path": "/jobs",
+        "template": {
+          "value": {
+            "@path": "name"
+          },
+          "label": {
+            "@path": "name"
+          },
+          "detail": {
+            "@path": "status"
+          }
+        }
+      },
+      "action": {
+        "event": {
+          "name": "rerun"
+        }
+      }
+    },
+    {
+      "id": "explain",
+      "component": "Button",
+      "child": "explain_label",
+      "action": {
+        "event": {
+          "name": "explain"
+        }
+      }
+    },
+    {
+      "id": "explain_label",
+      "component": "Text",
+      "text": "Explain"
+    }
   ]
 }

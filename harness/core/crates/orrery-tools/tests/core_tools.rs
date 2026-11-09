@@ -257,19 +257,21 @@ async fn ui_show_checks_the_surface_and_answers_briefly() {
 /// Decision 0092 §8 (plan 42 W2.4): `ui.show` takes a component or a
 /// structure with data, and the catalog is in what `tools.search` answers.
 #[tokio::test]
-async fn ui_show_takes_components_and_its_search_doc_lists_the_catalog() {
+async fn ui_show_takes_a2ui_surfaces_and_its_search_doc_lists_the_catalog() {
     let (reg, core) = setup();
     let board = Arc::new(Board::default());
     core.bind_ui(Some(board.clone()));
     let entry = reg.entry(&"ui.show".parse().unwrap()).expect("registered");
     let doc = &entry.spec.description;
     for part in [
-        "`component`",
-        "`structure`",
-        "$data",
-        "list(",
-        "table(",
-        "button(",
+        "`a2ui`",
+        "`declared`",
+        "@path",
+        "formatString",
+        "List(",
+        "Table(",
+        "Button(",
+        "TextField(",
     ] {
         assert!(doc.contains(part), "{part} missing from {doc}");
     }
@@ -282,7 +284,7 @@ async fn ui_show_takes_components_and_its_search_doc_lists_the_catalog() {
     let shown = call(
         &reg,
         "ui.show",
-        json!({ "id": "ci", "placement": "band", "component": "ci.runs", "data": data }),
+        json!({ "id": "ci", "placement": "band", "declared": "ci.runs", "data": data }),
     )
     .await;
     assert_eq!(
@@ -292,11 +294,12 @@ async fn ui_show_takes_components_and_its_search_doc_lists_the_catalog() {
             value: Some(json!("shown `ci` on band"))
         }
     );
-    let inline = json!({ "type": "text", "value": "${/failed} failed" });
+    let inline = json!({ "surfaceId": "t", "catalogId": orrery_proto::a2ui::CATALOG_ID,
+        "components": [{ "id": "root", "component": "Text", "text": "hi" }], "dataModel": data });
     let shown = call(
         &reg,
         "ui.show",
-        json!({ "id": "t", "placement": "inline", "structure": inline, "data": data }),
+        json!({ "id": "t", "placement": "inline", "a2ui": inline }),
     )
     .await;
     assert!(matches!(shown, Outcome::Ok { .. }), "{shown:?}");

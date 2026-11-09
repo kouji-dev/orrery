@@ -168,6 +168,17 @@ pub fn failed_claims(layer_root: &Path, id: &str) -> std::collections::BTreeMap<
         .unwrap_or_default()
 }
 
+/// A person's answer at the install's consent ([`Installer::install_asking`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Consent {
+    /// Nobody was asked: [`InstallOptions`] decides (`allow_all`, the answers, else the defaults).
+    AsOptions,
+    /// Yes to everything it asks for.
+    Allow,
+    /// No: nothing is placed or started.
+    Declined,
+}
+
 /// What `install` was asked for beyond the source.
 #[derive(Clone, Debug, Default)]
 pub struct InstallOptions {
@@ -341,6 +352,24 @@ impl Installer<'_> {
         options: &InstallOptions,
         on_step: &dyn Fn(InstallStep),
     ) -> Result<InstallRecord, RegistryError> {
+        self.install_asking(source, options, on_step, &|_, _, _| Consent::AsOptions)
+    }
+
+    /// [`Installer::install_reporting`], asking `consent` once the package is
+    /// staged and verified and its grant diff is known, before anything is
+    /// placed or started: the manifest, the staged folder (its mod files, for a
+    /// reach card) and the diff.
+    ///
+    /// # Errors
+    ///
+    /// As [`Installer::install`], and [`RegistryError::Declined`] on a no.
+    pub fn install_asking(
+        &self,
+        source: &Source,
+        options: &InstallOptions,
+        on_step: &dyn Fn(InstallStep),
+        consent: &dyn Fn(&ExtensionManifest, &Path, &GrantDiff) -> Consent,
+    ) -> Result<InstallRecord, RegistryError> {
         // 1. Pinning first. A refusal must not fetch anything: under managed
         //    `refuse`, nothing about the source should be contacted at all.
         let pin = decide(source, self.managed, self.user_unpinned, options.link)?;
@@ -384,6 +413,19 @@ impl Installer<'_> {
             })?;
 
         let ext = manifest.name.clone();
+        // A registry entry installs the extension it names: a package that
+        // calls itself something else (one of Orrery's own ids, say) would
+        // pass `admit` as the entry's.
+        if let Source::Registry { name, .. } = source
+            && name != ext.as_str()
+        {
+            return Err(RegistryError::Rejected {
+                id: name.clone(),
+                message: format!(
+                    "the package is `{ext}`, not `{name}`: report it to the index that lists it"
+                ),
+            });
+        }
         self.hooks
             .admit(ext.as_str(), source)
             .map_err(|message| RegistryError::Rejected {
@@ -397,7 +439,7 @@ impl Installer<'_> {
         let existing = self.installed_manifest(options.target, ext.as_str());
         let diff = match &existing {
             Some(previous) => {
-                let before = self.hooks.granted_before(ext.as_str());
+                let before = self.hooks.granted_before(ext.as_str(), options.target);
                 let already: Vec<_> = previous
                     .capabilities()
                     .into_iter()
@@ -417,7 +459,16 @@ impl Installer<'_> {
             }
             None => GrantDiff::fresh(ext.clone(), manifest.version.clone(), &wants),
         };
-        let answers: Vec<(String, Decision)> = if options.allow_all {
+        let allow_all = match consent(&manifest, &staged.dir, &diff) {
+            Consent::AsOptions => options.allow_all,
+            Consent::Allow => true,
+            Consent::Declined => {
+                return Err(RegistryError::Declined {
+                    id: ext.to_string(),
+                });
+            }
+        };
+        let answers: Vec<(String, Decision)> = if allow_all {
             diff.rows
                 .iter()
                 .map(|r| (r.field(), Decision::Allow))

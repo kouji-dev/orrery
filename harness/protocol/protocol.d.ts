@@ -438,46 +438,90 @@ export type CatalogNode1 =
     }
   | {
       /**
-       * What submitting sends.
+       * What is wrong with the value, shown under it.
        */
-      action?: string | null;
-      /**
-       * The inputs.
-       */
-      fields: FormField[];
-      /**
-       * The submit button's label.
-       */
-      submit: string;
-      type: "form";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * What submitting sends.
-       */
-      action: string;
+      error?: string | null;
       /**
        * What is shown next to it.
        */
       label?: string | null;
       /**
-       * The key its value is sent under.
+       * The data model pointer it writes to; `""` for a literal value.
        */
-      name: string;
+      path?: string;
       /**
-       * What the empty box says.
+       * A regex the whole value must match (A2UI's `validationRegexp`).
+       */
+      pattern?: string | null;
+      /**
+       * What the empty field says.
        */
       placeholder?: string | null;
       /**
-       * How many lines tall.
+       * How many lines a `longText` is tall.
        */
       rows?: number | null;
-      type: "textarea";
       /**
-       * What it starts as.
+       * A secret (decision 0127): drawn obscured; its press goes to its owner only.
        */
-      value?: string | null;
+      secret?: boolean;
+      type: "textfield";
+      /**
+       * What it holds now.
+       */
+      value?: string;
+      /**
+       * What it takes.
+       */
+      variant?: TextFieldVariant | null;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it says.
+       */
+      label: string;
+      /**
+       * The data model pointer it writes to; `""` for a literal value.
+       */
+      path?: string;
+      /**
+       * A box or a switch.
+       */
+      style?: FieldStyle | null;
+      type: "checkbox";
+      /**
+       * Checked.
+       */
+      value?: boolean;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What is shown next to it.
+       */
+      label?: string | null;
+      /**
+       * More than one may be chosen.
+       */
+      multi?: boolean;
+      /**
+       * The offered values.
+       */
+      options: Choice[];
+      /**
+       * The data model pointer it writes to; `""` for a literal value.
+       */
+      path?: string;
+      /**
+       * A dropdown or radio buttons.
+       */
+      style?: FieldStyle | null;
+      type: "choicepicker";
+      /**
+       * The values chosen now.
+       */
+      value?: string[];
       [k: string]: unknown;
     }
   | {
@@ -638,7 +682,7 @@ export type CatalogNode1 =
        */
       fallback?: CatalogNode | null;
       /**
-       * `<ext>.<name>`.
+       * Its component name, as its own catalog spells it.
        */
       kind: string;
       /**
@@ -735,35 +779,11 @@ export type TaskStyle = "list" | "pipeline";
  */
 export type ButtonTone = "default" | "primary" | "danger";
 /**
- * What a [`Field`] collects.
+ * What a `textfield` takes (A2UI's `TextField.variant`).
  */
-export type FieldKind =
-  | {
-      t: "text";
-      [k: string]: unknown;
-    }
-  | {
-      t: "secret";
-      [k: string]: unknown;
-    }
-  | {
-      t: "number";
-      [k: string]: unknown;
-    }
-  | {
-      t: "bool";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * The options.
-       */
-      choices: Choice[];
-      t: "choice";
-      [k: string]: unknown;
-    };
+export type TextFieldVariant = "shortText" | "longText" | "number" | "obscured";
 /**
- * How a form field is drawn: `select`/`radio` for a choice, `check`/`toggle` for a bool.
+ * How a `checkbox` or a `choicepicker` is drawn: `select`/`radio` for a choice, `check`/`toggle` for a bool.
  */
 export type FieldStyle = "select" | "radio" | "check" | "toggle";
 /**
@@ -1433,6 +1453,34 @@ export type SurfaceKind =
       w?: number | null;
       [k: string]: unknown;
     };
+/**
+ * What a [`Field`] collects.
+ */
+export type FieldKind =
+  | {
+      t: "text";
+      [k: string]: unknown;
+    }
+  | {
+      t: "secret";
+      [k: string]: unknown;
+    }
+  | {
+      t: "number";
+      [k: string]: unknown;
+    }
+  | {
+      t: "bool";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The options.
+       */
+      choices: Choice[];
+      t: "choice";
+      [k: string]: unknown;
+    };
 export type CallId = string;
 export type ToolRef = string;
 /**
@@ -1668,6 +1716,10 @@ export type Node1 =
        * What the empty box says: what the keys do right now.
        */
       placeholder: string;
+      /**
+       * Text an extension staged (`prompt.stage`, decision 0124 §7): a client puts it in the box once per `seq`, and the person sends it.
+       */
+      staged?: Staged | null;
       type: "input";
       [k: string]: unknown;
     }
@@ -1874,7 +1926,8 @@ export type ViewState = "running" | "done" | "failed" | "stopped";
 /**
  * Where a surface goes.
  */
-export type Placement = "inline" | "footer" | "band" | "pane.left" | "pane.right" | "hidden";
+export type Placement =
+  "inline" | "footer" | "band" | "pane.left" | "pane.right" | "hidden" | "after.tool" | "after.message";
 /**
  * How a placed surface is doing.
  */
@@ -2996,64 +3049,6 @@ export interface TaskItem {
   [k: string]: unknown;
 }
 /**
- * One field of a catalog `form`: the surface library's [`Field`] plus decision 0094's options, all optional.
- */
-export interface FormField {
-  /**
-   * What it starts as.
-   */
-  default?: string | null;
-  /**
-   * What is wrong with the value, shown under it.
-   */
-  error?: string | null;
-  /**
-   * What it collects.
-   */
-  kind: FieldKind;
-  /**
-   * What is shown next to it.
-   */
-  label: string;
-  /**
-   * A number's greatest value.
-   */
-  max?: number | null;
-  /**
-   * A number's least value.
-   */
-  min?: number | null;
-  /**
-   * A choice that takes more than one.
-   */
-  multi?: boolean;
-  /**
-   * The key this field's value is submitted under.
-   */
-  name: string;
-  /**
-   * A regex the value must match.
-   */
-  pattern?: string | null;
-  /**
-   * What the empty field says.
-   */
-  placeholder?: string | null;
-  /**
-   * Whether the form can be submitted without it.
-   */
-  required: boolean;
-  /**
-   * A number's step.
-   */
-  step?: number | null;
-  /**
-   * How it is drawn.
-   */
-  style?: FieldStyle | null;
-  [k: string]: unknown;
-}
-/**
  * One option of a [`SurfaceKind::Question`] or of a choice [`Field`].
  */
 export interface Choice {
@@ -3378,6 +3373,24 @@ export interface KeyBinding {
   [k: string]: unknown;
 }
 /**
+ * Text staged into the input (decision 0124 §7).
+ */
+export interface Staged {
+  /**
+   * Who staged it: `ext:<id>`.
+   */
+  by: string;
+  /**
+   * One more each time: a client fills the box once per `seq`.
+   */
+  seq: number;
+  /**
+   * What goes in the box.
+   */
+  text: string;
+  [k: string]: unknown;
+}
+/**
  * How full the context window is.
  */
 export interface ContextUse {
@@ -3421,6 +3434,10 @@ export interface Placed {
    * The id its owner gave it (`ui.show {id}`); one per owner.
    */
   id: string;
+  /**
+   * `after.tool` only: the tool names it goes under, a name or a glob (`bash`, `git.*`); absent is every tool.
+   */
+  match?: string | null;
   /**
    * Who placed it, drawn with it: `ext:<id>`, `agent` or `config`.
    */

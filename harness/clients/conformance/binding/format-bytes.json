@@ -1,35 +1,65 @@
 {
   "name": "format-bytes",
-  "about": "bytes: 1024-based, one decimal past B; 1023.99 KB rounds up to 1.0 MB.",
+  "about": "formatBytes as decision 0123 §5 gives it: rounding is floor(x + 0.5), the same in every binder.",
   "structure": {
-    "type": "row",
-    "children": [
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
       {
-        "type": "text",
-        "value": {
-          "$data": "/a",
-          "format": "bytes"
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Text",
+        "text": {
+          "@call": "formatBytes",
+          "args": {
+            "value": {
+              "@path": "/a"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/b",
-          "format": "bytes"
+        "id": "b",
+        "component": "Text",
+        "text": {
+          "@call": "formatBytes",
+          "args": {
+            "value": {
+              "@path": "/b"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/c",
-          "format": "bytes"
+        "id": "c",
+        "component": "Text",
+        "text": {
+          "@call": "formatBytes",
+          "args": {
+            "value": {
+              "@path": "/c"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/d",
-          "format": "bytes"
+        "id": "d",
+        "component": "Text",
+        "text": {
+          "@call": "formatBytes",
+          "args": {
+            "value": {
+              "@path": "/d"
+            }
+          }
         }
       }
     ]
@@ -43,21 +73,26 @@
   "now": 0,
   "bound": {
     "type": "row",
+    "key": "root",
     "children": [
       {
         "type": "text",
+        "key": "a",
         "value": "512 B"
       },
       {
         "type": "text",
+        "key": "b",
         "value": "1.2 KB"
       },
       {
         "type": "text",
+        "key": "c",
         "value": "3.4 MB"
       },
       {
         "type": "text",
+        "key": "d",
         "value": "1.0 MB"
       }
     ]

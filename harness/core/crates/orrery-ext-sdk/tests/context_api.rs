@@ -55,8 +55,8 @@ const BINDING: &[(&str, &str)] = &[
     ("ui.status", "wire::UI_STATUS"),
     ("ui.show", "wire::UI_SHOW"),
     ("ui.hide", "wire::UI_HIDE"),
-    // Plan 42 W2.6: code mode (decision 0092 §3).
-    ("ui.data", "wire::UI_DATA"),
+    // Plan 50: A2UI messages (decision 0122).
+    ("ui.a2ui", "wire::UI_A2UI"),
     ("session.info", "wire::SESSION_INFO"),
     ("session.append", "wire::SESSION_APPEND"),
     ("model.complete", "wire::MODEL_COMPLETE"),
@@ -91,7 +91,7 @@ const HOOKS: &[&str] = &[
     "wire::MCP_DISCONNECT",
     "wire::MODEL_EVENT",
     "wire::TIMER_FIRED",
-    "wire::UI_EVENT",
+    "wire::UI_A2UI",
 ];
 
 /// Listed, not in the Rust SDK yet: the gap, in the open. Implement one

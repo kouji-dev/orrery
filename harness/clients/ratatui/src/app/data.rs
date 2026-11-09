@@ -98,6 +98,11 @@ impl App {
         id: &str,
     ) -> Option<orrery_proto::catalog::Node> {
         let now = self.data_root.pointer(data).cloned().unwrap_or(Value::Null);
+        // What was typed into its inputs, laid over the model (decision 0122 §4).
+        let now = match self.catalog_views.get(id) {
+            Some(view) => catalog::overlay(&now, view),
+            None => now,
+        };
         match catalog::bound(doc, component, &now) {
             Bound::Node(n) => Some(n),
             Bound::Refused(_) => match catalog::bound(doc, component, &self.data_good.get(id)?.0) {

@@ -243,6 +243,7 @@ In a repository with an `AGENTS.md`, a `.orrery/skills/review/SKILL.md`, started
 - [ ] `/context` → by part: base, instructions, tools, skill index, loaded, results, messages, free; below, what is loaded and cleared, who answers the top, when it compacts. At 40 columns the legend sits under the grid; with `NO_COLOR` each cell is its letter.
 - [ ] `/skills` → `review` says `in the index`; after `/skill:review check this` it says `loaded`.
 - [ ] `/skill:review check this` → the line asked for it, then a turn; the model has the body and your words.
+- [ ] `/mods:create a PR board` → the line shows as typed, then a turn: the agent asks what it shows and where, sketches it, asks where to keep it; `/skills` lists `create-mod` as yours only. Non-interactive: `orrery run -p "/mods:create a PR board"` (fixture provider) exits 0; `run -p "/skill:nope"` exits 2 naming the skills there are.
 - [ ] `/compact keep the retry` → `compacting N turns…`, then `history summarized · by you · N turns · a → b tok · ctrl+o`, and `focus keep the retry` under it. `ctrl+o` opens the summary. At 40 columns `summarized · by you · ctrl+o` with the stats below.
 - [ ] `/compact` on a fresh session → `nothing to compact yet`.
 - [ ] `/compact` during a turn → `/compact waits for this turn to end · esc takes it back`; Esc takes it back; left alone it runs after the turn.

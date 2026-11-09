@@ -1,0 +1,21 @@
+{
+  "name": "error-missing-child",
+  "about": "A child id that no component has.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "a"
+        ]
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/components/0/children/0"
+  }
+}

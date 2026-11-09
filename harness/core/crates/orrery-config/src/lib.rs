@@ -468,6 +468,13 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
         &shared_skill_roots(ctx, decision.state),
         ctx.walk.as_ref(),
     );
+    // What installed extensions ship (decision 0128), after everything a person wrote.
+    discover::extension_skills(&mut manifest, &|id| {
+        merged
+            .values
+            .winner(&format!("extensions.{id}.enabled"))
+            .is_some_and(|slot| slot.value.as_bool() == Some(false))
+    });
     ledger.record(&manifest);
 
     // 4 · load and validate.

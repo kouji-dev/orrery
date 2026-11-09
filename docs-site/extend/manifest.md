@@ -10,7 +10,7 @@ Every extension has an `orrery.toml` at its root. It is the contract: what the e
 
 ```toml
 [extension]
-api     = "orrery-ext/1"
+api     = "orrery-ext/2"
 name    = "buildgraph"
 version = "1.2.0"
 runtime = "node"
@@ -32,7 +32,7 @@ image    = "docs/card.png"
 
 | Key | Required | Meaning |
 |---|---|---|
-| `api` | Yes | The extension API major, `"orrery-ext/1"`. A newer major is refused with "needs Orrery newer than X" and how to update; an older one with the fix. It is never a parse error. See [Newer manifests](#newer-manifests-and-unknown-fields). |
+| `api` | Yes | The extension API major, `"orrery-ext/2"` (`"orrery-ext/1"` still loads when it uses nothing `/2` removed, below). A newer major is refused with "needs Orrery newer than X" and how to update; an older one with the fix. It is never a parse error. See [Newer manifests](#newer-manifests-and-unknown-fields). |
 | `name` | Yes | The extension id: the namespace of every tool it provides. |
 | `version` | Yes | Its own semver version. |
 | `runtime` | Yes | `native`, `wasm` (not runnable yet: skipped with "no host"), `node`, `python`, `process` or `none`. `none` starts no process: see [Declared extensions](#declared-extensions-runtime-none). Another name is looked up among the runtimes an extension registered. |
@@ -47,7 +47,7 @@ One table per language the extension ships in. The key is the language in the zi
 
 ```toml
 [extension]
-api     = "orrery-ext/1"
+api     = "orrery-ext/2"
 name    = "jira"
 version = "0.4.0"
 
@@ -84,7 +84,7 @@ Lists of names. Each tool becomes `<name>.<tool>`.
 | `commands` | CLI subcommands. |
 | `views` | Loop event to surface bindings. |
 | `renderers` | Deprecated, and unused: an extension never draws. Still accepted, so no manifest stops loading, and `orrery install` warns that it is ignored. Use `[[provides.elements]]` with a `fallback`, or place a surface with `ui.show` ([Show things: placements](placements.md)). |
-| `skills` | Prompt-level capabilities. |
+| `skills` | Skills it ships, by name: each is `<package>/skills/<name>/SKILL.md`, in the index after your own ([Skills](skills.md)). |
 | `mcp` | MCP servers exposed as tools. |
 
 Singletons, one string each. Exactly one extension may hold each; a second claim is a load error:
@@ -100,64 +100,40 @@ Tables, for UI packages (see [Clients](clients.md)):
 
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
-- `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`, and optionally `component` and `data`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` under the same id ([Show things: placements](placements.md#default-placements-and-resident)). With `component`, the host fills it itself ([below](#placement-component-and-data)).
-- `[[provides.components]]`: a structure over the catalog, by name ([below](#providescomponents)).
+- `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` or `ui/a2ui` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
 
-And one table of tables, `[provides.actions.<name>]`: what a button in a declared component does ([below](#providesactionsname)).
+And one top-level table of tables, `[surface.<id>]`: a mod ([below](#surfaceid)).
 
-### `[[provides.components]]`
+## `[surface.<id>]`
 
-A component is a structure over the catalog [`orrery/1`](catalog.md) and the JSON Schema of its data ([Show things: components](components.md)).
-
-```toml
-[[provides.components]]
-name    = "ci"
-summary = "The last CI run: its status, what failed, and buttons to explain or rerun it"
-file    = "ci.json"
-schema  = { type = "object", properties = { failed = { type = "integer", default = 0 } } }
-```
-
-| Key | Required | Meaning |
-|---|---|---|
-| `name` | Yes | Unique in this manifest. `ui.show {component}` and a placement's `component` use it, as `<name>` or `<ext>.<name>`. Only this extension may show it: another extension, or the agent, sends an inline `structure` instead. |
-| `summary` | Yes | One line on what it shows, for people and the agent's tool search. |
-| `structure` | One of the two | The structure, inline, as a TOML table. |
-| `file` | One of the two | A JSON file next to `orrery.toml` holding the structure. One that fails to read or parse refuses the component, naming the file and the JSON error's line and column. |
-| `schema` | No | A JSON Schema object for its data. Its `default`s fill missing data, and every update is checked against it. |
-
-### Placement `component` and `data`
+A mod: one JSON file in the package holding our keys and one A2UI message
+([Mods](mods.md)). `orrery.toml` only points at it:
 
 ```toml
-[[provides.placements]]
-id        = "ci"
-placement = "pane.right"
-title     = "CI"
-component = "ci"                         # a [[provides.components]] name
-data      = { file = ".ci/status.json" } # or "$session", "$cost", "$git", "$tasks"
+[surface.board]
+path = "./pr_board.json"
 ```
 
-- `component` names a component this manifest declares. The host shows it at session start and keeps its data current.
-- `data` is a workspace file (`{ file = "…" }`, relative to the workspace) or a value the host holds. With no `data`, the schema's defaults alone fill it.
-- A file source needs `[requires] read` covering the file.
+- The id is lowercase words joined by `-`, like `[surface.pr-board]`.
+- `path` is a `.json` file inside the package: no `..`, no absolute path.
+- The file is read and checked when the session starts; a refused one names the JSON path and the
+  fix, is shown as a notice, and draws its reason in its place. `orrery ui preview ./orrery.toml
+  --name <id>` checks it the same way and prints its reach card.
 
-### `[provides.actions.<name>]`
+## What `orrery-ext/2` removed
 
-What a pressed button, a chosen row or a submitted form in a **declared** component does. Exactly one key:
+`orrery-ext/2` replaced the `orrery/1` components with A2UI ([decision 0122](https://github.com/kouji-dev/orrery/blob/main/harness/docs/decisions/0122-a2ui-is-the-ui-format.md)).
+A manifest that uses any of these is refused at load, naming the key, what replaces it and this page:
 
-```toml
-[provides.actions.explain]
-send = "Explain why CI failed, from .ci/status.json"   # a message to the agent, as the extension's
-
-[provides.actions.rerun]
-command = "/ci rerun ${value}"                         # an extension's slash command; ${value} = the chosen row's key
-```
-
-| Key | Does |
+| Removed | Use instead |
 |---|---|
-| `send` | Sends the text to the agent as the extension's message, never as the person's. Needs `"run.send" = true` under `[requires]`. |
-| `command` | Runs the slash command, starting with `/`. Only commands that installed extensions' tools register; never the client's built-ins (`/model`, `/theme`). |
+| `[[provides.components]]` | `[surface.<id>] path` and a mod file ([Mods](mods.md)) |
+| `[provides.actions.<name>]` | An A2UI event in the surface: `prompt.send`, `prompt.stage`, `state.*` ([Events](mods.md#events)) |
+| `component` on `[[provides.placements]]` | `place` in the mod file |
+| `data` on `[[provides.placements]]` | A feed (`file`, `http`) or `/host` in the mod file |
 
-`${value}` in either is replaced by the `value` that came with the action: a string as is (a row's `key`, a path), an object or a list as compact JSON (a form's values), nothing when there is none. It is text only, never a shell: a `command` still goes through the command registry. A value over 4 KiB is refused; send a key or a path instead ([Actions](components.md#actions)). A code extension gets its actions as `ui/event` instead and needs no `[provides.actions]` ([Show things: placements](placements.md#components-and-data-code-mode)).
+On the wire, `ui.show` with `component` or `structure`, `ui/data` and `ui/event` are refused the
+same way; they are `ui/a2ui` now ([Show things: surfaces](components.md)).
 
 ## `[requires]`
 
@@ -203,9 +179,9 @@ env      = { RUST_LOG = "warn" }
 
 ## Declared extensions: `runtime = "none"`
 
-An extension with `runtime = "none"` has no process and no code. The host shows its placements as components, feeds their data, and runs their actions. The whole guide is [Show things: components](components.md).
+An extension with `runtime = "none"` has no process and no code. The host shows its mods, fills their feeds, keeps their state and runs their rules and host events. The whole guide is [Mods](mods.md).
 
-It may provide only what the host draws or runs itself: `[[provides.components]]`, `[[provides.placements]]`, `[provides.actions]`, `[[provides.keys]]`, `[[provides.elements]]` and `skills`. Anything else (tools, providers, a client) is refused at load, naming what needs code. A `[process]` table is refused too.
+It may provide only what the host draws or runs itself: `[surface.<id>]`, `[[provides.placements]]`, `[[provides.keys]]`, `[[provides.elements]]` and `skills`. A mod of it whose button sends an event of its own (not one of the host's) is refused at load. Anything else (tools, providers, a client) is refused at load, naming what needs code. A `[process]` table is refused too.
 
 ## Newer manifests and unknown fields
 
@@ -233,12 +209,9 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 
 ## Limits
 
-- Components, placements and actions are checked at load: a name declared twice, a structure given both inline and as a `file` (or neither), a `schema` that is not an object, a placement naming an undeclared component or a host value that does not exist, `data` without `component`, an action with both or neither of `send` and `command`, and a `command` not starting with `/` are each refused, naming the key and the fix.
-- A placement whose `data` file `[requires] read` does not cover is refused at load, with the `read` line to add.
-- The structure itself is checked against the catalog when the session starts, not by `orrery ext test`. A refused one is drawn as its refusal, in its placement.
-- A structure `file` is read once, at session start. A change to it shows in the next session.
-- An action a structure names but `[provides.actions]` lacks is found only when it is pressed: a notice names the table to add.
-- `[provides.actions]` is read only for `runtime = "none"`. A code extension's actions go to its own process.
+- `[surface.<id>]` is checked at load (the id, the path); the file itself when the session starts, not by `orrery ext test`: use `orrery ui preview`. A refused file is drawn as its refusal, in its place.
+- A mod file is read once, at session start. A change to it shows in the next session.
+- An `orrery-ext/1` key that `/2` removed is refused before unknown keys are dropped, so it never loads silently with nothing shown.
 
 - **A `[lang.<name>]` key is not empty and has no `-`**: it ends the zip name. Write `[lang.nodejs]`, not `[lang.node-js]`.
 - **An unknown field is ignored, so a typo is only a warning.** Read the warnings of `orrery ext test`. An unknown key inside a nested value (not a table of its own) still fails the load.

@@ -78,24 +78,36 @@ Installing shows what the extension asks for, as a list of capabilities:
    spawn    java
 ```
 
-At a terminal, each line is a question, `allow? [y/N]`, answered before anything is placed; Ctrl+C cancels the install. A request you do not grant is denied, and the extension installs anyway with less: the tools that need it are disabled, and the ledger records `degraded`. Without a terminal, requests are denied by default; pass `--yes` to grant them.
+At a terminal, without `--yes`, the install asks once the package is downloaded and verified, before anything is placed or started. The question lists what it requests and, for each mod it declares, its reach card (the hosts it fetches from, the files it reads, the keys it sends, whether it sends prompts):
 
-Your answers are saved in your `config.toml`, and a load grants that list and nothing more:
-
-```toml
-[extensions.buildgraph]
-source = "npm:orrery-ext-buildgraph@1.2.0"
-version = "1.2.0"
-granted = ["read $WORKSPACE/**"]
+```text
+pr-board 0.1.0
+ pr-board 0.1.0 requests:
+   run.send
+[surface.board] reaches fetches from api.github.com · reads nothing · sends keys nothing · sends prompts to the agent, labelled as its own
+Install it? [y/N]
 ```
 
-Edit `granted` to change them; only the user, organisation and managed layers count, so a repository's `config.toml` cannot grant anything. With no `granted` key (an install made before Orrery saved answers), everything the manifest asks for is granted.
+`y` grants everything it requests and installs it. Anything else is a no: nothing is placed or started, and the command exits 4 with `orrery install <source> --yes` as the way to skip the question. `/extensions` asks the same, once for the whole batch, with the same reach cards.
 
-On an upgrade, a capability you were not granted before is marked new and defaults to deny. The same holds for an update of one of Orrery's own: what a new version newly asks for stays off until `orrery install <id>` asks you.
+Without a terminal, nobody is asked: requests are denied by default, and the extension installs anyway with less: the tools that need it are disabled, and the ledger records `degraded`. Its program is not started at install (it starts in its first session, with only what was granted). Pass `--yes` to grant everything.
 
-The package's program runs with your rights. `orrery install` starts it once, to learn what it offers, only after you answered at a terminal or passed `--yes`; otherwise its first session starts it.
+Your answers are saved in the layer's `config.toml`, beside where the extension came from, and a load grants that list and nothing more:
 
-Orrery's own ids (`anthropic`, `builtin`, `ratatui`, ...) install only from Orrery's releases, a folder under `[registry] extensionSources` (the dev home's build) or a signed index. A package from anywhere else that names itself with one is refused, so a look-alike never gets the real one's grants.
+```toml
+[extensions.anthropic]
+source = "github:kouji-dev/orrery-releases"
+version = "0.3.6"
+granted = ["creds(anthropic)", "net(api.anthropic.com)"]
+```
+
+- `granted` lists what you said yes to, one `aspect(target)` each, `aspect(*)` for a whole aspect. A `net`, `creds`, `model` or `run.send`
+  missing from it is not granted at load, whatever the rules say. (`tool`, `read`, `write` and `spawn` are always
+  the rules'.) An install from before this has no `granted` and gets what it declares, as before.
+- Edit `granted` to change them. Only the user, organisation and managed layers count, so a repository's `config.toml` cannot grant anything.
+- **Nobody asked keeps your answers.** A reinstall with no terminal and no `--yes`, and the update of one of Orrery's own a start does, keep the old `granted`. If the new version asks for a new host or key, the install says so, it runs without it (one of Orrery's own then also loses the `net` and `creds` it gets for its name), and `orrery install <id>` asks you.
+- The package's program runs with your rights. `orrery install` starts it once, to learn what it offers, only after you answered `y` at a terminal or passed `--yes`; otherwise its first session starts it.
+- **Orrery's own ids are not for look-alikes.** `anthropic`, `builtin`, `ratatui`, `claude-code`, `relay`, `acp` and the rest install only from Orrery's releases, a folder under `[registry] extensionSources` (the dev home's build) or a signed index. A package from anywhere else that names itself with one is refused before anything is placed, `--force` or not, so a look-alike never gets the real one's grants. Give it an id of its own.
 
 ## Remove
 
@@ -274,10 +286,13 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 
 - **Orrery's list is not signed and not reviewed.** It is trusted because only maintainers push to `kouji-dev/orrery-releases` `main`, and it is read over HTTPS. A listed extension is as trusted as its source: read the grants before you say yes.
 - **A bare name from the list is unpinned.** It installs the entry's source; nothing checks a hash. A git source on a branch or tag can change under the same name.
+- **The question is all or nothing.** `y` grants every request; there is no per-request answer at the terminal yet. An install run again asks again and replaces `granted`.
+- **`granted` is in your config file:** whoever can edit your user, organisation or managed layer can widen it, as with any other key. A trusted workspace's `granted` is ignored.
+- **The program never starts before a yes.** With no terminal and no `--yes`, what it offers is learned in its first session instead of at install, so that first start is slower.
 - **Delisting does not uninstall.** An extension removed from the list keeps working where it is installed.
 - **The first fetch needs the network.** With no cached copy, a bare name fails offline and names the URL; install by source instead.
 - **A git source ignores `@version`.** The entry's `#ref` decides.
-- **The questions are plain lines.** `orrery install` asks on stderr and reads stdin; a redirected stdin or stderr counts as no terminal, so everything is denied unless `--yes`.
+- **The question is a plain line.** `orrery install` asks on stdout and reads stdin; a redirected stdin or stdout counts as no terminal, so everything is denied unless `--yes`.
 - **`granted` matches the ask's text exactly.** A new version that writes the same ask differently (a wider scope) reads as new and is asked again.
 - **The program starts with your full rights** once you say yes or pass `--yes`, whatever you granted: grants limit what it may do through Orrery, not what its process can do.
 - **A release zip unpacks to 1 GiB at most,** all entries together, and two entries may not share one stream of data. Past that the whole package is refused before anything lands.

@@ -62,6 +62,8 @@ pub struct Conn {
     stderr: Arc<Mutex<VecDeque<String>>>,
     session: SessionId,
     title: String,
+    /// The session's cost so far, in micro-USD (each turn charges what it adds).
+    cost: u64,
     // Dropped with the connection: the SDK's loop ends, then the process.
     _stop: oneshot::Sender<()>,
     _child: tokio::process::Child,
@@ -142,6 +144,7 @@ impl Conn {
             stderr: said,
             session: SessionId::new(""),
             title: spec.title.clone(),
+            cost: 0,
             _stop: stop,
             _child: child,
         };
@@ -275,9 +278,10 @@ impl Conn {
 
     /// The agent answered the prompt with an error. It may already have acted
     /// (written a file, run a command), so the turn is not tried again: a
-    /// retry would act again, and be charged again.
+    /// retry would act again, and be charged again. Not a `Refusal`: that
+    /// reads "the model declined" in an editor, and drops the message.
     fn prompt_failed(&self, error: &AcpError) -> ProviderError {
-        ProviderError::Refusal(format!(
+        ProviderError::BadRequest(format!(
             "{} stopped the turn: {} ({})",
             self.title,
             error.message,
@@ -956,7 +960,7 @@ pub async fn turn(
     tx: &Events,
 ) -> Result<(), ProviderError> {
     let messages = &req.messages[..];
-    let (conn, from, fresh) = match take(&spec.id, messages) {
+    let (mut conn, from, fresh) = match take(&spec.id, messages) {
         Some((conn, len)) => (conn, len, false),
         None => {
             let cwd = workspace(broker.as_ref()).await?;
@@ -992,7 +996,7 @@ pub async fn turn(
             ))
             .block_task()
     );
-    let mut turn = Turn::default();
+    let mut turn = Turn::after(conn.cost);
     let send = |event: ModelEvent| tx.send(Ok(event));
     let ended = loop {
         tokio::select! {
@@ -1002,6 +1006,7 @@ pub async fn turn(
                 // It says it stopped, and the process stays for the next turn.
                 if let Ok(Ok(_)) = tokio::time::timeout(STOPPING, &mut answer).await {
                     *conn.updates.lock().expect("updates") = None;
+                    conn.cost = turn.cost;
                     park(&spec.id, messages, conn);
                 }
                 return Ok(());
@@ -1023,6 +1028,7 @@ pub async fn turn(
         }
     }
     *conn.updates.lock().expect("updates") = None;
+    conn.cost = turn.cost;
     for event in turn.close() {
         let _ = send(event).await;
     }

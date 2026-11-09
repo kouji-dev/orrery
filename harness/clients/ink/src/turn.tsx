@@ -13,7 +13,7 @@ import { choosingLine, thoughtMs, type ReasoningView, type TurnView } from "@get
 
 import { askingSurface } from "./focus.js";
 import { SurfaceNode } from "./surfaces/index.js";
-import { clip, statusColour, statusGlyph, roleColour } from "./theme.js";
+import { clip, safe, statusColour, statusGlyph, roleColour } from "./theme.js";
 
 /**
  * A turn's reasoning as one folded line (decision 0005): `✻ Thinking… 3s ▸`
@@ -63,7 +63,7 @@ export function Turn({
           {open ? (
             <Box paddingLeft={2}>
               <Text dimColor italic>
-                {turn.reasoning.text.trim()}
+                {safe(turn.reasoning.text.trim())}
               </Text>
             </Box>
           ) : null}
@@ -88,7 +88,7 @@ export function Turn({
       {turn.cancelled && !turn.error ? <Text color={roleColour("attn")}>⨯ interrupted</Text> : null}
       {turn.error ? (
         <Text color={roleColour("del")}>
-          error: {turn.error.message}
+          error: {safe(turn.error.message)}
           {turn.error.code ? ` (${turn.error.code})` : ""}
         </Text>
       ) : null}

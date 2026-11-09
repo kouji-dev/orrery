@@ -630,6 +630,15 @@ pub trait BrokerFacade: Send + Sync {
         let _ = granted;
         None
     }
+
+    /// This broker for what extension `ext` asks outside any tool call (a
+    /// provider stream's reads, writes and permission checks, an ACP agent's
+    /// among them): its `ext:<id>` deny rules apply there too, as they do to
+    /// its tools. `None` when this broker has no such rules.
+    fn for_ext(&self, ext: &orrery_proto::ExtId) -> Option<Arc<dyn BrokerFacade>> {
+        let _ = ext;
+        None
+    }
 }
 
 /// What one request is granted outside the rules: see

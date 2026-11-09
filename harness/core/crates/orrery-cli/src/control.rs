@@ -262,7 +262,12 @@ impl KernelControl {
         true
     }
 
-    fn skill_command(&self, name: &str, args: Option<&serde_json::Value>) -> bool {
+    fn skill_command(
+        &self,
+        name: &str,
+        args: Option<&serde_json::Value>,
+        shown: Option<&str>,
+    ) -> bool {
         let Some(skill) = name.strip_prefix("skill:") else {
             return false;
         };
@@ -273,7 +278,9 @@ impl KernelControl {
                     .or_else(|| a.get("arg").and_then(|v| v.as_str()).map(str::to_owned))
             })
             .unwrap_or_default();
-        let line = format!("/{name} {typed}").trim_end().to_owned();
+        let line = format!("/{} {typed}", shown.unwrap_or(name))
+            .trim_end()
+            .to_owned();
         match self
             .harness
             .skills()
@@ -291,10 +298,10 @@ impl KernelControl {
                         ),
                     );
                 }
+                self.publisher.load_with_next_run(loaded);
                 if let Some(control) = self.me.get().and_then(std::sync::Weak::upgrade) {
                     control.start_input(UserInput::text(text), Some(line));
                 }
-                crate::session::publish_skill_load(&self.publisher, &loaded);
             }
             Err(why) => {
                 let turn = TurnId::new();
@@ -352,7 +359,13 @@ impl KernelControl {
         if self.agent_command(name, args.as_ref()) {
             return;
         }
-        if self.skill_command(name.trim_start_matches('/'), args.as_ref()) {
+        if self.skill_command(name.trim_start_matches('/'), args.as_ref(), None) {
+            return;
+        }
+        // `/mods:create [words]` (decisions 0128, 0130): the built-in `create-mod` skill.
+        if name.trim_start_matches('/') == "mods:create"
+            && self.skill_command("skill:create-mod", args.as_ref(), Some("mods:create"))
+        {
             return;
         }
         match &self.flows {
@@ -496,9 +509,9 @@ impl KernelControl {
             self.tasks(action);
             return Ok(true);
         }
-        // A committed action on a placed component (decision 0092 §6) goes
-        // to its owner as `ui/event`; a placed surface that is no component
-        // falls through to the flows.
+        // A press on a placed A2UI surface (decision 0122): the host's own
+        // events run here, any other goes to its owner as a `ui/a2ui` action;
+        // a placed surface that is no A2UI one falls through to the flows.
         if node.starts_with("placed:") {
             use orrery_harness::facades::Routed;
             match self
@@ -525,6 +538,30 @@ impl KernelControl {
                     return Ok(true);
                 }
                 Routed::Open(target) => return Ok(self.open_link(sender, &target)),
+                Routed::Done => return Ok(true),
+                // `prompt.stage`: into the input, labelled; the person sends it.
+                Routed::Stage(text) => {
+                    let owner = node
+                        .strip_prefix("placed:")
+                        .and_then(|r| r.rsplit_once(':'))
+                        .map_or("ext", |(o, _)| o);
+                    self.harness.ports().stage(owner, &text);
+                    return Ok(true);
+                }
+                // `prompt.send`: to the agent as the extension's, never the
+                // person's (decision 0124 §7), under its `run.send` grant.
+                Routed::Send { ext, text } => {
+                    let run = self.harness.offers().run_facade()?;
+                    self.handle.spawn(async move {
+                        let params = orrery_ext_api::wire::RunSendParams::new(
+                            orrery_proto::UserInput::text(text),
+                        );
+                        if let Err(e) = run.send(&ext, params).await {
+                            tracing::warn!(target: "orrery.ui", %e, ext, "a surface's prompt was not sent");
+                        }
+                    });
+                    return Ok(true);
+                }
             }
         }
         match &self.flows {

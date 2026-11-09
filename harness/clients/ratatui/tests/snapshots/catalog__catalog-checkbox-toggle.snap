@@ -1,0 +1,12 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+  Notify review…◉ on
+── 40 ──
+  Notify reviewers
+    ◉ on
+── 40 mono ──
+  Notify reviewers
+    [on]

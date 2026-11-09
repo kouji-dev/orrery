@@ -1,0 +1,29 @@
+{
+  "name": "error-children-not-list",
+  "about": "Children from data need a list.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "Column",
+        "children": {
+          "componentId": "t",
+          "path": "/xs"
+        }
+      },
+      {
+        "id": "t",
+        "component": "Text",
+        "text": "x"
+      }
+    ]
+  },
+  "data": {
+    "xs": 3
+  },
+  "now": 0,
+  "error": {
+    "path": "/components/0/children/path"
+  }
+}

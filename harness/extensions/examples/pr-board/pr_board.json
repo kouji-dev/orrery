@@ -1,0 +1,124 @@
+{
+  "place": "pane.right",
+  "title": "PR board",
+  "state": { "reviewed": 0, "filter": "all" },
+  "feeds": {
+    "prs": {
+      "http": { "url": "https://api.github.com/repos/${/settings/repo}/pulls?state=open&per_page=30" },
+      "every": 120,
+      "limit": 30,
+      "map": {
+        "number": { "@path": "number" },
+        "title": { "@path": "title" },
+        "author": { "@path": "user/login" },
+        "url": { "@path": "html_url" },
+        "age": { "@call": "formatRelative", "args": { "value": { "@path": "created_at" } } },
+        "state": { "@call": "if", "args": { "cond": { "@path": "draft" }, "then": "draft",
+          "else": { "@call": "if", "args": { "cond": { "@path": "requested_reviewers/0" }, "then": "needs review", "else": "open" } } } },
+        "tone": { "@call": "if", "args": { "cond": { "@path": "draft" }, "then": "neutral",
+          "else": { "@call": "if", "args": { "cond": { "@path": "requested_reviewers/0" }, "then": "warning", "else": "success" } } } }
+      }
+    },
+    "review": {
+      "http": { "url": "https://api.github.com/search/issues?q=repo:${/settings/repo}+is:pr+is:open+review:required&per_page=30" },
+      "select": "/items",
+      "every": 300,
+      "limit": 30,
+      "map": {
+        "number": { "@path": "number" },
+        "title": { "@path": "title" },
+        "author": { "@path": "user/login" },
+        "url": { "@path": "html_url" },
+        "age": { "@call": "formatRelative", "args": { "value": { "@path": "created_at" } } },
+        "state": "needs review",
+        "tone": "warning"
+      }
+    },
+    "failing": {
+      "http": { "url": "https://api.github.com/search/issues?q=repo:${/settings/repo}+is:pr+is:open+status:failure&per_page=30" },
+      "select": "/items",
+      "every": 300,
+      "limit": 30,
+      "map": { "number": { "@path": "number" } }
+    },
+    "mine": {
+      "http": { "url": "https://api.github.com/search/issues?q=repo:${/settings/repo}+is:pr+is:open+author:${/settings/me}&per_page=30" },
+      "select": "/items",
+      "every": 300,
+      "limit": 30,
+      "map": {
+        "number": { "@path": "number" },
+        "title": { "@path": "title" },
+        "author": { "@path": "user/login" },
+        "url": { "@path": "html_url" },
+        "age": { "@call": "formatRelative", "args": { "value": { "@path": "created_at" } } },
+        "state": { "@call": "if", "args": { "cond": { "@path": "draft" }, "then": "draft", "else": "open" } },
+        "tone": { "@call": "if", "args": { "cond": { "@path": "draft" }, "then": "neutral", "else": "success" } }
+      }
+    }
+  },
+  "on": [
+    { "event": "feed.updated", "if": { "@call": "gt", "args": { "value": { "@path": "/event/added" }, "to": 0 } },
+      "cooldown": 600,
+      "do": [ { "event": { "name": "notify", "context": { "text": "New pull requests on the PR board." } } } ] }
+  ],
+  "a2ui": {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "board",
+      "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["stats", "bar", "failed", "all", "needs", "mine"] },
+
+        { "id": "stats", "component": "Row", "wrap": true, "gap": 3, "children": ["s_open", "s_review", "s_failing", "s_reviewed"] },
+        { "id": "s_open", "component": "Stat", "label": "open", "value": { "@call": "formatString", "args": { "value": "${/feeds/prs/count}" } } },
+        { "id": "s_review", "component": "Stat", "label": "need review", "value": { "@call": "formatString", "args": { "value": "${/feeds/review/count}" } } },
+        { "id": "s_failing", "component": "Stat", "label": "CI failing", "tone": "error", "value": { "@call": "formatString", "args": { "value": "${/feeds/failing/count}" } } },
+        { "id": "s_reviewed", "component": "Stat", "label": "reviewed today", "value": { "@call": "formatString", "args": { "value": "${/state/reviewed}" } } },
+
+        { "id": "bar", "component": "Row", "wrap": true, "children": ["chips", "updated"] },
+        { "id": "chips", "component": "Row", "wrap": true, "children": ["f_all", "f_review", "f_mine"] },
+        { "id": "f_all", "component": "Button", "child": "f_all_l",
+          "variant": { "@call": "if", "args": { "cond": { "@call": "eq", "args": { "value": { "@path": "/state/filter" }, "to": "all" } }, "then": "primary", "else": "borderless" } },
+          "action": { "event": { "name": "state.set", "context": { "path": "/filter", "value": "all" } } } },
+        { "id": "f_all_l", "component": "Text", "text": "All" },
+        { "id": "f_review", "component": "Button", "child": "f_review_l",
+          "variant": { "@call": "if", "args": { "cond": { "@call": "eq", "args": { "value": { "@path": "/state/filter" }, "to": "review" } }, "then": "primary", "else": "borderless" } },
+          "action": { "event": { "name": "state.set", "context": { "path": "/filter", "value": "review" } } } },
+        { "id": "f_review_l", "component": "Text", "text": "Needs review" },
+        { "id": "f_mine", "component": "Button", "child": "f_mine_l",
+          "variant": { "@call": "if", "args": { "cond": { "@call": "eq", "args": { "value": { "@path": "/state/filter" }, "to": "mine" } }, "then": "primary", "else": "borderless" } },
+          "action": { "event": { "name": "state.set", "context": { "path": "/filter", "value": "mine" } } } },
+        { "id": "f_mine_l", "component": "Text", "text": "Mine" },
+        { "id": "updated", "component": "Row", "children": ["updated_l", "updated_at"] },
+        { "id": "updated_l", "component": "Text", "variant": "caption", "text": "updated" },
+        { "id": "updated_at", "component": "Text", "variant": "caption",
+          "text": { "@call": "formatRelative", "args": { "value": { "@path": "/feeds/prs/at" } } } },
+
+        { "id": "failed", "component": "Show", "when": { "@path": "/feeds/prs/error" }, "child": "failed_text" },
+        { "id": "failed_text", "component": "Callout", "tone": "warning", "text": { "@path": "/feeds/prs/error" } },
+
+        { "id": "all", "component": "Show", "when": { "@call": "eq", "args": { "value": { "@path": "/state/filter" }, "to": "all" } }, "child": "all_list" },
+        { "id": "all_list", "component": "List", "children": { "componentId": "row", "path": "/feeds/prs/rows" }, "empty": "No open pull requests." },
+        { "id": "needs", "component": "Show", "when": { "@call": "eq", "args": { "value": { "@path": "/state/filter" }, "to": "review" } }, "child": "needs_list" },
+        { "id": "needs_list", "component": "List", "children": { "componentId": "row", "path": "/feeds/review/rows" }, "empty": "Nothing waits for a review." },
+        { "id": "mine", "component": "Show", "when": { "@call": "eq", "args": { "value": { "@path": "/state/filter" }, "to": "mine" } }, "child": "mine_list" },
+        { "id": "mine_list", "component": "List", "children": { "componentId": "row", "path": "/feeds/mine/rows" }, "empty": "None of yours is open." },
+
+        { "id": "row", "component": "Column", "children": ["head", "sub", "acts"] },
+        { "id": "head", "component": "Row", "children": ["badge", "title"] },
+        { "id": "badge", "component": "Badge", "text": { "@path": "state" }, "tone": { "@path": "tone" } },
+        { "id": "title", "component": "Text", "weight": 1, "text": { "@call": "formatString", "args": { "value": "#${number} ${title}" } } },
+        { "id": "sub", "component": "Text", "variant": "caption", "text": { "@call": "formatString", "args": { "value": "${author} · ${age}" } } },
+        { "id": "acts", "component": "Row", "children": ["review", "open"] },
+        { "id": "review", "component": "Button", "child": "review_label", "variant": "primary",
+          "action": { "event": { "name": "prompt.send", "context": {
+            "text": { "@call": "formatString", "args": { "value": "Review PR #${number}: ${title}." } }, "inc": "/reviewed" } } } },
+        { "id": "review_label", "component": "Text", "text": "Review" },
+        { "id": "open", "component": "Button", "child": "open_label", "variant": "borderless",
+          "action": { "functionCall": { "@call": "openUrl", "args": { "url": { "@path": "url" } } } } },
+        { "id": "open_label", "component": "Text", "text": "Open" }
+      ]
+    }
+  }
+}

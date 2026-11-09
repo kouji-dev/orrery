@@ -1,13 +1,13 @@
-//! Code mode over the wire (decision 0092 §3): `ui/show` with a component or
-//! a structure and its data, `ui/data` set and patch, `ui/event` to the
-//! handlers given to `on_ui_event`. The host is a bare `orrery_jsonrpc::Peer`.
+//! Surfaces over the wire (decision 0122): `ui/a2ui` messages to the host, and
+//! an `action` back to the handlers given to `on_action`. The host is a bare
+//! `orrery_jsonrpc::Peer`.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_ext_api::wire::{self, PatchOp};
-use orrery_ext_api::{CallCtx, HostError, NativeExtension, Placement, ToolDef, UiFacade};
+use orrery_ext_api::wire;
+use orrery_ext_api::{CallCtx, HostError, NativeExtension, Placement, ToolDef};
 use orrery_jsonrpc::{Framing, Handler, Peer, RpcError};
 use orrery_proto::Outcome;
 use serde_json::{Value, json};
@@ -39,7 +39,7 @@ impl NativeExtension for Ci {
     }
 }
 
-/// The host's side: records each `ui/*` request; refuses data for `gone`.
+/// The host's side: records each `ui/*` request; refuses an update for `gone`.
 #[derive(Default)]
 struct Host {
     got: Mutex<Vec<(String, Value)>>,
@@ -48,9 +48,9 @@ struct Host {
 #[async_trait]
 impl Handler for Host {
     async fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
-        if method == wire::UI_DATA && params["id"] == "gone" {
+        if method == wire::UI_A2UI && params["updateDataModel"]["surfaceId"] == "gone" {
             return Err(RpcError::invalid_params(
-                "ui.data `gone`: nothing is shown under that id",
+                "`gone`: no surface of yours is shown under `gone`",
             ));
         }
         self.got.lock().unwrap().push((method.to_owned(), params));
@@ -76,59 +76,37 @@ async fn start() -> (Peer, Arc<Host>, orrery_ext_sdk::RpcHost) {
 }
 
 #[tokio::test]
-async fn code_mode_shows_sets_patches_and_hears_events() {
+async fn a_surface_is_sent_updated_and_its_presses_heard() {
+    use orrery_ext_sdk::catalog::{Surface, c, path, set};
     let heard = Arc::new(Mutex::new(Vec::new()));
     let h = heard.clone();
-    orrery_ext_sdk::on_ui_event(Arc::new(move |e| h.lock().unwrap().push(e)));
+    orrery_ext_sdk::on_action(Arc::new(move |a| h.lock().unwrap().push(a)));
     let (host, recorder, rpc) = start().await;
 
-    let show =
-        orrery_ext_sdk::component("ci", Placement::PaneRight, "runs", json!({ "failed": 0 }));
-    assert!(show.check().is_ok());
-    rpc.show("ci", show).await.unwrap();
-    let inline = orrery_ext_sdk::structure(
-        "note",
-        Placement::Band,
-        json!({ "type": "text", "bind": "/msg" }),
-        json!({ "msg": "hi" }),
-    );
-    assert!(inline.check().is_ok(), "{:?}", inline.check());
-    rpc.show("ci", inline).await.unwrap();
-
-    rpc.ui_data("ci").set(json!({ "failed": 2 })).await.unwrap();
-    rpc.ui_data("ci")
-        .patch(vec![PatchOp::Replace {
-            path: "/failed".into(),
-            value: json!(3),
-        }])
-        .await
-        .unwrap();
-    let not_object = rpc.ui_data("ci").set(json!([1])).await.unwrap_err();
-    assert!(not_object.contains("one JSON object"), "{not_object}");
-    let refused = rpc.ui_data("gone").set(json!({})).await.unwrap_err();
-    assert!(refused.contains("nothing is shown"), "{refused}");
+    let create = Surface::new("ci")
+        .place(Placement::PaneRight)
+        .data(json!({ "failed": 0 }))
+        .component(c("root", "Text").prop("text", path("/failed")))
+        .create();
+    rpc.a2ui(create).await.unwrap();
+    rpc.a2ui(set("ci", "/failed", json!(2))).await.unwrap();
+    let refused = rpc.a2ui(set("gone", "/x", json!(1))).await.unwrap_err();
+    assert!(refused.contains("no surface of yours"), "{refused}");
 
     let got = recorder.got.lock().unwrap().clone();
-    let methods: Vec<&str> = got.iter().map(|(m, _)| m.as_str()).collect();
+    assert_eq!(got.len(), 2);
+    assert!(got.iter().all(|(m, _)| m == wire::UI_A2UI));
+    assert_eq!(got[0].1["createSurface"]["surfaceId"], "ci");
     assert_eq!(
-        methods,
-        [wire::UI_SHOW, wire::UI_SHOW, wire::UI_DATA, wire::UI_DATA]
+        got[1].1["updateDataModel"],
+        json!({ "surfaceId": "ci", "path": "/failed", "value": 2 })
     );
-    assert_eq!(
-        got[0].1,
-        json!({ "id": "ci", "placement": "pane.right", "component": "runs", "data": { "failed": 0 } })
-    );
-    assert_eq!(got[1].1["structure"]["type"], "text");
-    assert!(got[1].1.get("component").is_none());
-    assert_eq!(got[2].1, json!({ "id": "ci", "set": { "failed": 2 } }));
-    assert_eq!(
-        got[3].1,
-        json!({ "id": "ci", "patch": [{ "op": "replace", "path": "/failed", "value": 3 }] })
-    );
+    let _ = Placement::Band;
 
     host.notify(
-        wire::UI_EVENT,
-        json!({ "id": "ci", "action": "rerun", "value": 7 }),
+        wire::UI_A2UI,
+        json!({ "version": "1.0", "action": { "name": "rerun", "surfaceId": "ci",
+                "sourceComponentId": "go", "context": { "run": 7 } } }),
     );
     for _ in 0..100 {
         if !heard.lock().unwrap().is_empty() {
@@ -136,12 +114,10 @@ async fn code_mode_shows_sets_patches_and_hears_events() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.len(), 1);
     assert_eq!(
-        *heard.lock().unwrap(),
-        [wire::UiEventParams {
-            id: "ci".into(),
-            action: "rerun".into(),
-            value: json!(7)
-        }]
+        (heard[0].name.as_str(), heard[0].context["run"].clone()),
+        ("rerun", json!(7))
     );
 }

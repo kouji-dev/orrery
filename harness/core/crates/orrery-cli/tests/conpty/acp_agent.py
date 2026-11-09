@@ -45,6 +45,10 @@ def scenario(out, exe, bin_path, agent, cols, name, line, expect, fails, answer=
     for var in ("ORRERY_ENDPOINT", "ORRERY_HOME", "ORRERY_SHIPPED_DIR"):
         env.pop(var, None)
     staged = os.path.join(os.path.dirname(bin_path), "extensions")
+    # Orrery's own install only from a folder in `[registry] extensionSources` (decision 0106).
+    os.makedirs(os.path.join(home, ".orrery"), exist_ok=True)
+    with open(os.path.join(home, ".orrery", "config.toml"), "a", encoding="utf-8") as f:
+        f.write(f"\n[registry]\nextensionSources = ['{staged}']\n")
     for ext in sorted(os.listdir(staged)):
         subprocess.run([exe, "install", os.path.join(staged, ext), "--yes"], env=env, capture_output=True, check=False)
     installed = subprocess.run([exe, "install", "acp:fixture-agent", "--index", registry, "--yes"], env=env, capture_output=True, text=True, check=False)

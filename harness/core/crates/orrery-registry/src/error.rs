@@ -313,6 +313,13 @@ pub enum RegistryError {
         id: String,
     },
 
+    /// The person said no at the install's consent: nothing was placed or started.
+    #[error("{id}: not installed, the consent was declined; nothing was placed or started")]
+    Declined {
+        /// Which extension.
+        id: String,
+    },
+
     /// Something is already installed there.
     #[error("{path}: already installed; remove it first")]
     AlreadyInstalled {

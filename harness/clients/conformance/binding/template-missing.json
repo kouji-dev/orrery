@@ -1,0 +1,37 @@
+{
+  "name": "template-missing",
+  "about": "Children from a path with nothing there are none; an empty List shows its `empty` text.",
+  "structure": {
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
+      {
+        "id": "root",
+        "component": "List",
+        "children": {
+          "componentId": "r",
+          "path": "/rows"
+        },
+        "empty": "No pull requests."
+      },
+      {
+        "id": "r",
+        "component": "Text",
+        "text": "x"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "key": "root",
+    "children": [
+      {
+        "type": "text",
+        "value": "No pull requests.",
+        "style": "muted"
+      }
+    ]
+  },
+  "text": "No pull requests."
+}

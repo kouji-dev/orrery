@@ -1,0 +1,10 @@
+{ "feeds": {
+  "prs": { "status": "ok", "count": 3, "at": 0, "rows": [
+    { "number": 214, "title": "A2UI surfaces", "author": "ana", "age": "2 h ago", "state": "needs review", "tone": "warning", "url": "https://github.com/x/y/pull/214" },
+    { "number": 213, "title": "Pane tabs", "author": "kouji-dev", "age": "1 d ago", "state": "open", "tone": "success", "url": "https://github.com/x/y/pull/213" },
+    { "number": 210, "title": "WIP: ACP", "author": "lee", "age": "3 d ago", "state": "draft", "tone": "neutral", "url": "https://github.com/x/y/pull/210" } ] },
+  "review": { "status": "ok", "count": 1, "rows": [] }, "failing": { "status": "ok", "count": 1, "rows": [] }, "mine": { "status": "ok", "count": 0, "rows": [] },
+  "days": { "status": "ok", "count": 2, "rows": [
+    { "day": "2026-11-08", "done": [{"text": "Decisions 0122-0126 written"}, {"text": "genui mockups drawn"}], "next": [{"text": "Pane tabs in ratatui"}], "blocked": [{"text": "Plan 50 waits for review"}], "first": "Pane tabs in ratatui" },
+    { "day": "2026-11-07", "done": [], "next": [{"text": "Plan 49 checks"}], "blocked": [], "first": "Plan 49 checks" } ] } },
+  "state": { "reviewed": 1, "filter": "all" } }

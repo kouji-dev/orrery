@@ -19,8 +19,14 @@ try:
 except ImportError:  # Python < 3.11
     tomllib = None
 
-PLACEMENTS = {"inline", "footer", "band", "pane.left", "pane.right", "hidden"}
+PLACEMENTS = {"inline", "footer", "band", "pane.left", "pane.right", "hidden", "after.tool", "after.message"}
 RESERVED = {"esc", "ctrl+c", "ctrl+d", "enter", "tab"}  # orrery_proto::ui::RESERVED_KEYS
+
+
+def press(name, value, surface="ci"):
+    """A `ui/a2ui` action as the host sends it."""
+    return {"version": "1.0", "action": {"name": name, "surfaceId": surface, "sourceComponentId": "jobs",
+                                         "context": {} if value is None else {"value": value}}}
 
 
 class Wire(unittest.TestCase):
@@ -32,16 +38,17 @@ class Wire(unittest.TestCase):
         jobs = main.fetch_ci(0)["jobs"]
         for method, params in main.show_messages() + main.data_messages(0, jobs):
             if method == "ui/show":
-                # UiShowParams: id, placement, and one of surface, component, structure.
+                # UiShowParams: id, placement, and one of surface, a2ui, declared.
                 self.assertIn("id", params)
                 self.assertIn(params["placement"], PLACEMENTS)
-                self.assertEqual(sum(k in params for k in ("surface", "component", "structure")), 1)
+                self.assertEqual(sum(k in params for k in ("surface", "a2ui", "declared")), 1)
                 if "surface" in params:
                     self.assertIn("t", params["surface"]["kind"])
-            elif method == "ui/data":
-                # UiDataParams: id, and exactly one of set or patch.
-                self.assertIn("id", params)
-                self.assertEqual(sum(k in params for k in ("set", "patch")), 1)
+            elif method == "ui/a2ui":
+                # One A2UI v1.0 message: its version and exactly one body.
+                self.assertEqual(params["version"], "1.0")
+                bodies = ("createSurface", "updateComponents", "updateDataModel", "deleteSurface")
+                self.assertEqual(sum(k in params for k in bodies), 1)
             elif method == "ui/status":
                 # UiStatusParams: key required, text optional.
                 self.assertIn("key", params)
@@ -55,23 +62,21 @@ class Wire(unittest.TestCase):
 
     def test_a_rerun_marks_the_job_and_redraws(self):
         jobs = main.fetch_ci(0)["jobs"]
-        sent = main.event_messages({"id": "ci", "action": "rerun", "value": "test"}, jobs)
-        self.assertEqual(sent[0][0], "ui/data")
-        data = sent[0][1]["set"]
+        sent = main.event_messages(press("rerun", "test"), jobs)
+        self.assertEqual(sent[0][0], "ui/a2ui")
+        data = sent[0][1]["updateDataModel"]["value"]
         self.assertEqual([j["status"] for j in data["jobs"] if j["name"] == "test"], ["rerunning"])
         self.assertEqual(data["failed"], 0)
 
     def test_explain_asks_the_agent_and_other_events_do_nothing(self):
         jobs = main.fetch_ci(0)["jobs"]
-        self.assertEqual(main.event_messages({"id": "ci", "action": "explain", "value": None}, jobs)[0][0], "run/send")
-        self.assertEqual(main.event_messages({"id": "other", "action": "rerun", "value": "test"}, jobs), [])
-        self.assertEqual(main.event_messages({"id": "ci", "action": "rerun", "value": None}, jobs), [])
+        self.assertEqual(main.event_messages(press("explain", None), jobs)[0][0], "run/send")
+        self.assertEqual(main.event_messages(press("rerun", "test", surface="other"), jobs), [])
+        self.assertEqual(main.event_messages(press("rerun", None), jobs), [])
 
-    def test_the_structure_names_only_handled_actions(self):
-        with open(os.path.join(ROOT, "ci.json"), encoding="utf-8") as f:
-            text = f.read()
-        self.assertIn('"action": "rerun"', text)
-        self.assertIn('"action": "explain"', text)
+    def test_the_surface_names_only_handled_events(self):
+        names = {c["action"]["event"]["name"] for c in main.components() if "action" in c}
+        self.assertEqual(names, {"rerun", "explain"})
 
     def test_outcomes_are_ok_or_failed(self):
         self.assertEqual(main.call_reply("refresh", 0)["outcome"]["t"], "ok")
@@ -94,10 +99,15 @@ class Manifest(unittest.TestCase):
         self.assertEqual(declared["deploy"]["placement"], "band")
         jobs = main.fetch_ci(0)["jobs"]
         calls = main.show_messages() + main.data_messages(0, jobs)
-        shown = {params["id"]: params for m, params in calls if m == "ui/show"}
-        for pid, params in shown.items():
-            self.assertEqual(params["placement"], declared[pid]["placement"])
-            self.assertEqual(params["title"], declared[pid]["title"])
+        shown = {params["id"]: (params["placement"], params["title"]) for m, params in calls if m == "ui/show"}
+        for m, params in calls:
+            if m == "ui/a2ui" and "createSurface" in params:
+                c = params["createSurface"]
+                ours = c["metadata"]["extensions"]["dev_getorrery"]
+                shown[c["surfaceId"]] = (ours["place"], ours["title"])
+        for pid, (placement, title) in shown.items():
+            self.assertEqual(placement, declared[pid]["placement"])
+            self.assertEqual(title, declared[pid]["title"])
 
     def test_the_key_runs_the_command_the_tool_declares(self):
         keys = self.manifest["provides"]["keys"]
@@ -107,11 +117,10 @@ class Manifest(unittest.TestCase):
         self.assertEqual(keys[0]["command"], "ci refresh")
         self.assertIn(keys[0]["command"], commands)
 
-    def test_the_pane_shows_the_declared_component(self):
-        names = [c["name"] for c in self.manifest["provides"]["components"]]
-        self.assertEqual(names, ["ci"])
-        self.assertEqual(self.manifest["provides"]["components"][0]["file"], "ci.json")
-        self.assertEqual(main.show_messages()[0][1]["component"], "ci")
+    def test_the_manifest_is_orrery_ext_2_with_no_orrery_1_keys(self):
+        self.assertEqual(self.manifest["api"], "orrery-ext/2")
+        self.assertNotIn("components", self.manifest["provides"])
+        self.assertEqual(main.show_messages()[0][1]["createSurface"]["surfaceId"], "ci")
 
     def test_the_tool_is_listed_and_the_extension_is_resident(self):
         self.assertEqual(self.manifest["provides"]["tools"], [t["name"] for t in main.load_reply()["tools"]])

@@ -540,6 +540,11 @@ fn stage(
         .map_err(|e| format!("could not write the staged orrery.toml: {e}"))?;
     std::fs::copy(&built, stage.join(&exe_name))
         .map_err(|e| format!("could not copy {} into the stage: {e}", built.display()))?;
+    // The skills it ships (decision 0128): the release zip takes the stage whole.
+    let skills = ext.dir.join("skills");
+    if skills.is_dir() {
+        copy_dir(&skills, &stage.join("skills"))?;
+    }
     Ok(stage)
 }
 

@@ -189,3 +189,39 @@ fn deny_degrades_not_fails() {
     );
     assert!(matches!(all.outcome(&manifest, 3), LoadOutcome::Ok { .. }));
 }
+
+/// Audit #7: the install's answers, as kept, and the load asking for nothing else.
+#[test]
+fn a_kept_record_cuts_what_is_asked_for_at_load() {
+    use orrery_proto::{Aspect, Capability};
+    let net = Capability {
+        aspect: Aspect::Net,
+        scope: vec!["api.a.com".into(), "api.b.com".into()],
+    };
+    let spawn = Capability::all(Aspect::Spawn);
+    let record = orrery_registry::record_of(&[net.clone(), spawn.clone()]);
+    assert_eq!(record, ["net(api.a.com)", "net(api.b.com)", "spawn(*)"]);
+    // A new version asks for a third host and creds: only what was granted stays.
+    let wants = [
+        Capability {
+            aspect: Aspect::Net,
+            scope: vec!["api.a.com".into(), "api.c.com".into()],
+        },
+        Capability {
+            aspect: Aspect::Creds,
+            scope: vec!["key".into()],
+        },
+        spawn.clone(),
+    ];
+    let kept = orrery_registry::within_record(&wants, &record);
+    assert_eq!(
+        kept,
+        [
+            Capability {
+                aspect: Aspect::Net,
+                scope: vec!["api.a.com".into()]
+            },
+            spawn
+        ]
+    );
+}

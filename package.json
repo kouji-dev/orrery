@@ -11,7 +11,8 @@
     "orrery:dev": "node scripts/dev/orrery-dev.mjs run",
     "orrery:dev:release": "node scripts/dev/orrery-dev.mjs run:release",
     "orrery:where": "node scripts/dev/orrery-dev.mjs where",
-    "orrery:reset": "node scripts/dev/orrery-dev.mjs reset"
+    "orrery:reset": "node scripts/dev/orrery-dev.mjs reset",
+    "ade:link": "node scripts/dev/link-ade.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.12",

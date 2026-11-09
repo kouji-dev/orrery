@@ -1,0 +1,15 @@
+{
+ "base": {
+  "node": {"type": "textfield", "key": "msg", "path": "/form/message", "label": "Commit message", "placeholder": "What changed, and why", "rows": 4, "variant": "longText", "value": ""}
+ },
+ "states": {
+  "empty": {},
+  "filled": {"node": {"type": "textfield", "key": "msg", "path": "/form/message", "label": "Commit message", "rows": 4, "variant": "longText", "value": "fix(webhooks): retry against the test clock\n\nThe retry loop read the wall clock, so the e2e run flaked."}},
+  "focused": {"view": {"focus": "msg"}, "active": true},
+  "typing": {"node": {"type": "textfield", "key": "msg", "path": "/form/message", "label": "Commit message", "rows": 4, "variant": "longText", "value": ""}, "view": {"focus": "msg", "typing": "$/form/message", "values": {"$/form/message": "fix(webhooks): retry\n"}}, "active": true},
+  "overflow": {"node": {"type": "textfield", "key": "msg", "path": "/form/body", "label": "PR body", "rows": 2, "variant": "longText", "value": "one\ntwo\nthree\nfour"}},
+  "short": {"node": {"type": "textfield", "key": "t", "path": "/form/title", "label": "Title", "placeholder": "what broke", "value": "Flaky e2e"}},
+  "obscured": {"node": {"type": "textfield", "key": "k", "path": "/form/key", "label": "API key", "variant": "obscured", "value": "sk-secret-1234"}},
+  "invalid": {"node": {"type": "textfield", "key": "tag", "path": "/form/tag", "label": "Tag", "pattern": "[A-Z]+-[0-9]+", "value": "eng12"}}
+ }
+}

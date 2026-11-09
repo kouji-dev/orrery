@@ -9,14 +9,14 @@ import { Text } from "ink";
 import type { ReactElement } from "react";
 
 import type { SurfaceProps } from "./kinds.js";
-import { styleProps } from "../theme.js";
+import { safe, styleProps } from "../theme.js";
 
 /** Draw a text surface. */
 export function TextSurface({ node, width }: SurfaceProps<"text">): ReactElement {
   const { value, style } = node.kind;
   return (
     <Text {...styleProps(style)} wrap="wrap">
-      {trimTrailing(value, width)}
+      {safe(trimTrailing(value, width))}
     </Text>
   );
 }

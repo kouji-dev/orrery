@@ -1,25 +1,31 @@
 # @getorrery/bind
 
-The binder of [decision 0092](../../docs/decisions/0092-components-are-structures-bound-to-data.md)
-for Ink and the web shell: the Rust crate `harness/core/crates/orrery-bind` compiled to
-WebAssembly ([decision 0095](../../docs/decisions/0095-one-binder-in-rust.md)). There is one
-binder; this package is a thin wrapper over its `wasm` feature
-(`orrery-bind/src/wasm.rs`), held to [`clients/conformance/binding/`](../conformance/binding/README.md).
+The binder of [decision 0122](../../docs/decisions/0122-a2ui-is-the-ui-format.md) for Ink and
+the web shell: the Rust crate `harness/core/crates/orrery-bind` compiled to WebAssembly
+([decision 0095](../../docs/decisions/0095-one-binder-in-rust.md)). There is one binder; this
+package is a thin wrapper over its `wasm` feature (`orrery-bind/src/wasm.rs`), held to
+[`clients/conformance/binding/`](../conformance/binding/README.md).
+
+A surface is A2UI: its structure `{catalogId, components}` (flat components with ids, the one
+called `root` drawn) and its data model. The binder resolves `@path`, `@call`, templates and
+`Show` into the bound tree every client draws.
 
 ```ts
-import { ready, applyDefaults, bind, bindChecked, checkStructure, textForm, BindError } from "@getorrery/bind";
+import { ready, action, bind, bindChecked, checkStructure, textForm, BindError } from "@getorrery/bind";
 
 await ready();                                   // once, before the first bind
-checkStructure(structure);                       // catalog ids + shape; throws BindError {path, message}
-const bound = bind(structure, applyDefaults(schema, data), { nowMs: Date.now() }); // null when the root is hidden
+checkStructure(structure);                       // ids, children, the catalog, expressions; throws BindError {path, message}
+const bound = bind(structure, data, { nowMs: Date.now() }); // null when the root is a hidden Show
 const node = bindChecked(structure, data, { nowMs: Date.now() }); // + the typed catalog check: what a client draws
 textForm(node);                                  // the plain text where nothing draws
+const pressed = action(structure, typedData, node.action, null, { nowMs: Date.now() }); // {name, sourceComponentId, context}
 ```
 
 Also `checkBound(bound)`, `text(structure, data, ctx)` (the text form in one call),
-`matchPattern(pattern, value)` (a form field's `pattern`, whole value, `regex-lite` syntax, no Unicode classes; throws
-`BindError` with the fix when it does not compile), `CATALOG_IDS`,
-`MAX_DEPTH`, `MAX_NODES`. `checkStructure(structure, catalogIds = CATALOG_IDS, limits?)` and
+`matchPattern(pattern, value)` (a TextField's `validationRegexp`, whole value, `regex-lite`
+syntax, no Unicode classes; throws `BindError` with the fix when it does not compile),
+`catalog()` (our catalog in A2UI's format), `CATALOG_ID`, `CATALOG_IDS`, `MAX_DEPTH`,
+`MAX_NODES`. `checkStructure(structure, catalogIds = CATALOG_IDS, limits?)` and
 `bind(structure, data, {nowMs, limits?})` take `limits = {maxDepth: 64, maxNodes: 10000}` by
 default (the host's `[limits]` keys).
 

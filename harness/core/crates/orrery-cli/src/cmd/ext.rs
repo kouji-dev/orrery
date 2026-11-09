@@ -1597,11 +1597,19 @@ impl Granting for SelfGranted {
 struct Policed {
     engine: orrery_policy::PolicyEngine,
     scope: orrery_proto::AgentScope,
+    /// Each `[extensions.<id>] granted` its install kept, from the person's
+    /// layers only: what the loader reads (audit #7).
+    granted: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Granting for Policed {
     fn granted(&self, manifest: &ExtensionManifest, shipped: bool) -> Vec<Capability> {
-        let grant = if shipped {
+        // The record the loader reads, read the same way (audit #7).
+        let (wants, keeps_name) = orrery_registry::granted_wants(
+            &manifest.capabilities(),
+            self.granted.get(manifest.name.as_str()).map(Vec::as_slice),
+        );
+        let grant = if shipped && keeps_name {
             orrery_broker::grant_for_shipped
         } else {
             orrery_broker::grant_for
@@ -1609,7 +1617,7 @@ impl Granting for Policed {
         grant(
             &self.engine,
             &manifest.name,
-            &manifest.capabilities(),
+            &wants,
             Consent::Always,
             &self.scope,
         )
@@ -1631,6 +1639,9 @@ fn engine(cli: &Cli) -> Policed {
             // The main agent narrows nothing; only the rules decide here.
             grant: Grant::nothing(),
         },
+        granted: orrery_config::placements::read(&resolved.values)
+            .map(|p| p.granted)
+            .unwrap_or_default(),
     }
 }
 

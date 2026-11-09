@@ -10,10 +10,12 @@
 
 use serde_json::{Number, Value};
 
-pub(crate) const FORMATS: &[&str] = &["duration", "bytes", "number", "percent", "relative", "date"];
-
 pub(crate) fn format(kind: &str, v: &Value, now_ms: i64) -> String {
-    let Some(n) = v.as_f64() else {
+    // A date as text (`2026-11-08T18:52:56Z`, what most APIs answer) for `relative` and `date`.
+    let parsed = matches!(kind, "relative" | "date")
+        .then(|| v.as_str().and_then(rfc3339_ms))
+        .flatten();
+    let Some(n) = v.as_f64().or(parsed) else {
         return stringify(v);
     };
     match kind {
@@ -24,6 +26,16 @@ pub(crate) fn format(kind: &str, v: &Value, now_ms: i64) -> String {
         "relative" => relative(now_ms as f64 - n),
         "date" => date(n),
         _ => stringify(v),
+    }
+}
+
+/// `n` with exactly `d` decimals, grouped (`formatNumber` with `decimals`).
+pub(crate) fn fixed(n: f64, d: u64) -> String {
+    let d = usize::try_from(d.min(12)).unwrap_or(12);
+    let s = format!("{n:.d$}");
+    match s.split_once('.') {
+        Some((whole, frac)) => format!("{}.{frac}", group(whole)),
+        None => group(&s),
     }
 }
 
@@ -150,6 +162,20 @@ fn date(ms: f64) -> String {
     )
 }
 
+/// epoch ms → `2026-10-31T14:05:09.120Z`: an A2UI action's `timestamp` (ISO 8601, UTC).
+#[must_use]
+pub fn timestamp(ms: i64) -> String {
+    let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
+    let (y, m, d) = civil(days);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z",
+        rem / 3_600_000,
+        rem % 3_600_000 / 60_000,
+        rem % 60_000 / 1000,
+        rem % 1000
+    )
+}
+
 /// Days since 1970-01-01 → (year, month, day); Howard Hinnant's `civil_from_days`.
 fn civil(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
@@ -161,6 +187,58 @@ fn civil(z: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// `YYYY-MM-DDTHH:MM:SS[.fff](Z|±HH:MM)` as ms since the epoch; `None` for anything else.
+fn rfc3339_ms(s: &str) -> Option<f64> {
+    let b = s.as_bytes();
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !matches!(b[10], b'T' | b't' | b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
+    let (y, mo, d, h, mi, sec) = (
+        n(0..4)?,
+        n(5..7)?,
+        n(8..10)?,
+        n(11..13)?,
+        n(14..16)?,
+        n(17..19)?,
+    );
+    let mut rest = &s[19..];
+    let mut frac = 0.0;
+    if let Some(f) = rest.strip_prefix('.') {
+        let digits = f.chars().take_while(char::is_ascii_digit).count();
+        frac = format!("0.{}", &f[..digits]).parse().ok()?;
+        rest = &f[digits..];
+    }
+    let offset = match rest {
+        "Z" | "z" => 0,
+        o if o.len() == 6 && matches!(&o[..1], "+" | "-") && &o[3..4] == ":" => {
+            let m = o[1..3].parse::<i64>().ok()? * 60 + o[4..6].parse::<i64>().ok()?;
+            if o.starts_with('-') { -m } else { m }
+        }
+        _ => return None,
+    };
+    // Days from 1970-01-01 (Howard Hinnant's days_from_civil).
+    let (yy, mm) = if mo <= 2 {
+        (y - 1, mo + 9)
+    } else {
+        (y, mo - 3)
+    };
+    let era = yy.div_euclid(400);
+    let yoe = yy - era * 400;
+    let doy = (153 * mm + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + h * 3_600 + mi * 60 + sec - offset * 60;
+    #[allow(clippy::cast_precision_loss)]
+    Some((secs as f64 + frac) * 1_000.0)
 }
 
 #[cfg(test)]
@@ -194,6 +272,29 @@ mod tests {
         assert_eq!(group("999"), "999");
         assert_eq!(group("100"), "100");
         assert_eq!(group("1000"), "1,000");
+    }
+
+    #[test]
+    fn an_rfc3339_date_reads_as_its_ms() {
+        assert_eq!(rfc3339_ms("1970-01-01T00:00:00Z"), Some(0.0));
+        assert_eq!(
+            rfc3339_ms("2026-11-08T18:52:56Z"),
+            Some(1_794_163_976_000.0)
+        );
+        assert_eq!(
+            rfc3339_ms("2026-11-08T19:52:56+01:00"),
+            Some(1_794_163_976_000.0)
+        );
+        assert_eq!(
+            rfc3339_ms("2026-11-08T18:52:56.5Z"),
+            Some(1_794_163_976_500.0)
+        );
+        assert_eq!(rfc3339_ms("yesterday"), None);
+        let now = 1_794_163_976_000 + 2 * 3_600_000;
+        assert_eq!(
+            format("relative", &serde_json::json!("2026-11-08T18:52:56Z"), now),
+            format("relative", &serde_json::json!(1_794_163_976_000_i64), now)
+        );
     }
 
     #[test]

@@ -27,6 +27,7 @@ From a whole-repo audit on 2026-11-07, at commit `7f7e7898`. Line numbers are fr
   - If we skip it: A common key kills the session. Reopening doesn't help, because `repair` puts the results after later messages.
 
 - [x] **2. Command rules do nothing for `bash`**
+  - Merged 2026-11-09 (a2ui + todos): todos' chain matching kept (an allow naming a command never covers a chained line; a deny or ask matches any command in it), a2ui's cases added to `orrery-policy/tests/shell_lines.rs`; `spawn(cmd: …)` is accepted as `spawn(…)`.
   - Where: `harness/core/crates/orrery-broker/src/proc.rs:86-91`, `harness/core/crates/orrery-harness/src/broker.rs:612`, `docs-site/use/permissions.md:30`
   - What this is: Rules like `deny = ["spawn(rm *)"]` decide which commands the agent may start.
   - Problem: For `bash`, the rule is checked against `cmd /C rm x` or `/bin/sh -c rm x`, so `rm *` never matches and the default allows it. `orrery permissions explain` still says Deny, and the documented `spawn(cmd: git)` form matches no real command.
@@ -49,6 +50,7 @@ From a whole-repo audit on 2026-11-07, at commit `7f7e7898`. Line numbers are fr
   - If we skip it: "Read-only" agents can change your repo.
 
 - [x] **5. Hostile text can control your terminal, including the permission prompt**
+  - Merged 2026-11-09 (a2ui + todos): one shared `printable` (`orrery_cells::printable`, `printable` in `@getorrery/cells`) at every place ratatui and Ink write model or tool text; todos' `clean` and `shown` removed.
   - Where: `harness/clients/ratatui/src/paint.rs:351-354`, `harness/clients/cells/src/el/chrome.rs:725`, `harness/clients/ratatui/src/host.rs:455-457`
   - What this is: The terminal client paints model text, commands and tool output one character at a time.
   - Problem: Nothing filters escape codes, the hidden characters that give a terminal orders. A printed file can set your clipboard, and a command with cursor codes can redraw the prompt so you approve something you never saw. Ink has no filter either, but its path wasn't traced.
@@ -70,7 +72,7 @@ From a whole-repo audit on 2026-11-07, at commit `7f7e7898`. Line numbers are fr
   - Also: A new release of one of Orrery's own extensions can declare more `net` or `creds` and get them with no question, against decision 0121 §3.
   - Fix: Ask at a terminal, and skip the start without a yes. Save the answers, apply them at load, and refuse Orrery's own names from other sources.
   - If we skip it: Installing anything means running it without consent, and a look-alike gets the real provider's grants.
-  - Status (2026-11-08): done. At a terminal each ask is put as `allow? [y/N]`; the answers are saved as `[extensions.<id>] granted` in the user's `config.toml` (decided with the user) and a load grants that list only, read from the user, organisation and managed layers. An update is diffed against what was granted, so a new ask stays off. The program starts at install only on a yes or `--yes`. Orrery's own ids install only from its releases, a folder in `[registry] extensionSources` (the dev home) or a signed index. Open: an install made before this keeps everything its manifest asks for (no `granted` key).
+  - Status (2026-11-09, a2ui + todos merged): done. At a terminal one question lists each extension's reach card; without a yes nothing is placed or started. The answers are saved as `[extensions.<id>] granted`, one `aspect(target)` per ask, and a load grants that list only, read from the user, organisation and managed layers; an update that asks for more gets it only once someone is asked. A copy of one of Orrery's own ids from another source is refused.
 
 - [x] **8. An untrusted repo can act before you trust it**
   - Where: `harness/core/crates/orrery-cli/src/cmd/mod.rs:278-281`, `harness/core/crates/orrery-harness/src/creds.rs:226`, `:256-263`, `harness/extensions/crates/orrery-ext-provider-claude-code/src/launch.rs:173-200`, `harness/extensions/crates/orrery-ext-provider-claude-code/src/auth.rs:114-121`

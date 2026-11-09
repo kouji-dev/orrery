@@ -443,6 +443,7 @@ fn screen(
     nodes.insert(
         id("input"),
         Node::new(NodeKind::Input {
+            staged: None,
             placeholder: "choose above".to_owned(),
             mode: InputMode::Answer,
             commands: Vec::new(),

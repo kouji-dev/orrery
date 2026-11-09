@@ -242,9 +242,9 @@ push = \"deny\"
         explain("tool(git.push)")
     );
     assert!(
-        explain("spawn(cmd: git)").contains("Allow"),
+        explain("spawn(git status)").contains("Allow"),
         "{}",
-        explain("spawn(cmd: git)")
+        explain("spawn(git status)")
     );
     let line = context_line(home.path(), ws.path());
     assert!(

@@ -537,6 +537,21 @@ describe("orrery-chat empty state (platform decision 0012 §7)", () => {
     expect((el.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Run the tests and fix what fails");
   });
 
+  it("text an extension staged goes in the composer once per seq; the person sends it (decision 0124 §7)", async () => {
+    const d = doc("localco · small-1");
+    (d.nodes.input as Record<string, unknown>)["staged"] = { text: "Review PR #12.", by: "ext:pr-board", seq: 1 };
+    const conn = new FixtureConnection(new Script().ui(d as never).frames);
+    const { el, refresh } = await mount(conn);
+    const ta = () => el.querySelector("textarea") as HTMLTextAreaElement;
+    expect(ta().value).toBe("Review PR #12.");
+    expect(conn.sent.filter((s) => s.t === "submit")).toEqual([]);
+    ta().value = "my own words";
+    ta().dispatchEvent(new Event("input", { bubbles: true }));
+    conn.push({ seq: 2, type: "STATE_DELTA", delta: [{ op: "replace", path: "/ui/nodes/input/placeholder", value: "Type" }] } as never);
+    await refresh();
+    expect(ta().value).toBe("my own words");
+  });
+
   it("a session with a model keeps the plain empty state", async () => {
     const { el } = await mount(new FixtureConnection(new Script().ui(doc("localco · small-1") as never).frames));
     expect(el.querySelector(".no-provider")).toBeNull();

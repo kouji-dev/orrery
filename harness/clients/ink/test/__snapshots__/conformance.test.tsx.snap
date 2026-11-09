@@ -49,6 +49,8 @@ exports[`the conformance fixtures > catalog-text: the store agrees at every chec
 
 exports[`the conformance fixtures > catalog-textarea: the store agrees at every checkpoint, then draws 1`] = `""`;
 
+exports[`the conformance fixtures > catalog-textfield: the store agrees at every checkpoint, then draws 1`] = `""`;
+
 exports[`the conformance fixtures > chart-surface: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-41
 ✓ Test time

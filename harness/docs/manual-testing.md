@@ -80,6 +80,23 @@ $env:ORRERY_HARNESS_BIN = "<target>\debug\orrery.exe"     # pnpm orrery:where pr
 
 Run `pnpm orrery:dev` once first, so the dev home has its `extensionSources`.
 
+### The ADE on this checkout's packages
+
+The ADE draws with `@getorrery/chat`, `@getorrery/ui` and the rest. To run it on this checkout's
+copies rather than the published ones, link them, from here:
+
+```bash
+pnpm ade:link ../orrery-ade                 # build and pack all 9, link them, pnpm install there
+pnpm ade:link ../orrery-ade --only chat     # after a change: repack only these
+pnpm ade:link ../orrery-ade --undo          # back to the published versions
+```
+
+Each package is built and packed as a release would ship it, into the ADE's
+`.orrery-dev/packages/`, and the ADE's `pnpm-workspace.yaml` gets an `# ade:link` `overrides` block
+pointing at the packs. Each pack is named after its content (`getorrery-chat-0.3.6-<8 hex>.tgz`), so a
+rebuilt one is a new path and pnpm installs it. Restart `pnpm dev` after a relink: a running dev server
+keeps the copy it bundled.
+
 ## Before you test
 
 - Check which `orrery` your shell runs (`Get-Command orrery -All` / `which -a orrery`). An old
@@ -88,6 +105,10 @@ Run `pnpm orrery:dev` once first, so the dev home has its `extensionSources`.
 
 ## Limits
 
+- **`ade:link` edits the ADE's `pnpm-workspace.yaml` and `pnpm-lock.yaml`:** never commit them; `--undo`
+  restores both. It refuses an ADE that already has its own `overrides`. Packs, not symlinks: a symlink
+  would load this checkout's `node_modules`, and a second Angular with it. A full link builds
+  `@getorrery/bind`'s WebAssembly, about a minute.
 - `ORRERY_HOME` moves the user layer only. A workspace's own `.orrery/` (its config, sessions and
   local agents) is shared by both builds when you open the same folder.
 - Credentials and the managed layer are not moved: provider keys in the environment, the OS

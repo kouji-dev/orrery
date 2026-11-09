@@ -84,6 +84,10 @@ def scenario(out, exe, cols, fails):
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"), COLUMNS=str(cols))
     env.pop("ORRERY_ENDPOINT", None)
     staged = os.path.join(os.path.dirname(BIN), "extensions")
+    # Orrery's own install only from a folder in `[registry] extensionSources` (decision 0106).
+    os.makedirs(os.path.join(home, ".orrery"), exist_ok=True)
+    with open(os.path.join(home, ".orrery", "config.toml"), "a", encoding="utf-8") as f:
+        f.write(f"\n[registry]\nextensionSources = ['{staged}']\n")
     for ext in sorted(os.listdir(staged)):
         subprocess.run([exe, "install", os.path.join(staged, ext), "--yes"], env=env, capture_output=True, check=False)
     subprocess.run([exe, "trust", "grant", ws], env=env, capture_output=True, check=False)

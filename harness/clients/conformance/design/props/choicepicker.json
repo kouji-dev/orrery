@@ -1,0 +1,11 @@
+{
+ "base": {
+  "node": {"type": "choicepicker", "key": "sev", "path": "/form/sev", "label": "Severity", "options": [{"value": "low", "label": "low"}, {"value": "high", "label": "high"}], "value": ["high"]}
+ },
+ "states": {
+  "select": {},
+  "radio": {"node": {"type": "choicepicker", "key": "sev", "path": "/form/sev", "label": "Severity", "style": "radio", "options": [{"value": "low", "label": "low"}, {"value": "high", "label": "high"}], "value": ["low"]}},
+  "multi": {"node": {"type": "choicepicker", "key": "labels", "path": "/form/labels", "label": "Labels", "multi": true, "options": [{"value": "bug", "label": "bug"}, {"value": "ci", "label": "ci"}, {"value": "docs", "label": "docs"}], "value": ["ci"]}},
+  "focused": {"node": {"type": "choicepicker", "key": "labels", "path": "/form/labels", "label": "Labels", "multi": true, "options": [{"value": "bug", "label": "bug"}, {"value": "ci", "label": "ci"}, {"value": "docs", "label": "docs"}], "value": ["ci"]}, "view": {"focus": "labels", "cursor": {"labels#": 2}}, "active": true}
+ }
+}

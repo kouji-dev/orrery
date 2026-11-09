@@ -16,8 +16,10 @@ pub struct Turn {
     calls: HashMap<String, (CallId, bool)>,
     /// What it said: the next request is matched on it.
     pub text: String,
-    /// The cost it last reported, in micro-USD: `usage_update` is a total.
-    cost: u64,
+    /// The session's cost as last reported, in micro-USD: `usage_update` is a
+    /// total for the whole session, which outlives the turn (the process is
+    /// parked and reused), so it starts from the previous turn's.
+    pub cost: u64,
 }
 
 fn text_of(block: &ContentBlock) -> String {
@@ -36,6 +38,14 @@ fn kind_word(kind: &ToolKind) -> String {
 }
 
 impl Turn {
+    /// A turn on a session that has cost `cost` so far.
+    pub fn after(cost: u64) -> Self {
+        Self {
+            cost,
+            ..Self::default()
+        }
+    }
+
     /// The events one update makes.
     pub fn update(&mut self, update: &SessionUpdate) -> Vec<ModelEvent> {
         match update {
@@ -240,6 +250,11 @@ mod tests {
             matches!(&t.update(&cost(0.015))[..], [ModelEvent::Usage { usage }] if usage.micro_usd == Some(5_000))
         );
         assert!(t.update(&cost(0.015)).is_empty());
+        // The next turn on the same session charges only what it adds.
+        let mut next = Turn::after(t.cost);
+        assert!(
+            matches!(&next.update(&cost(0.02))[..], [ModelEvent::Usage { usage }] if usage.micro_usd == Some(5_000))
+        );
     }
 
     #[test]

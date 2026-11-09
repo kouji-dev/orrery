@@ -1,35 +1,65 @@
 {
   "name": "format-number",
-  "about": "number: thousands separators in the integer part only.",
+  "about": "formatNumber as decision 0123 §5 gives it: rounding is floor(x + 0.5), the same in every binder.",
   "structure": {
-    "type": "row",
-    "children": [
+    "catalogId": "https://getorrery.dev/a2ui/catalog/v1.json",
+    "components": [
       {
-        "type": "text",
-        "value": {
-          "$data": "/a",
-          "format": "number"
+        "id": "root",
+        "component": "Row",
+        "children": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      {
+        "id": "a",
+        "component": "Text",
+        "text": {
+          "@call": "formatNumber",
+          "args": {
+            "value": {
+              "@path": "/a"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/b",
-          "format": "number"
+        "id": "b",
+        "component": "Text",
+        "text": {
+          "@call": "formatNumber",
+          "args": {
+            "value": {
+              "@path": "/b"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/c",
-          "format": "number"
+        "id": "c",
+        "component": "Text",
+        "text": {
+          "@call": "formatNumber",
+          "args": {
+            "value": {
+              "@path": "/c"
+            }
+          }
         }
       },
       {
-        "type": "text",
-        "value": {
-          "$data": "/d",
-          "format": "number"
+        "id": "d",
+        "component": "Text",
+        "text": {
+          "@call": "formatNumber",
+          "args": {
+            "value": {
+              "@path": "/d"
+            }
+          }
         }
       }
     ]
@@ -43,21 +73,26 @@
   "now": 0,
   "bound": {
     "type": "row",
+    "key": "root",
     "children": [
       {
         "type": "text",
+        "key": "a",
         "value": "12,345"
       },
       {
         "type": "text",
+        "key": "b",
         "value": "1,234,567.5"
       },
       {
         "type": "text",
+        "key": "c",
         "value": "-9,876"
       },
       {
         "type": "text",
+        "key": "d",
         "value": "999"
       }
     ]

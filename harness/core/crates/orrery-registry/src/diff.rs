@@ -351,3 +351,87 @@ impl Approval {
         }
     }
 }
+
+/// The install's answers as `[extensions.<id>] granted` keeps them (audit #7): one
+/// `aspect(target)` per granted target, `aspect(*)` for a whole aspect. Sorted, so a
+/// file that did not change does not move.
+#[must_use]
+pub fn record_of(granted: &[Capability]) -> Vec<String> {
+    let mut out: Vec<String> = granted
+        .iter()
+        .flat_map(|c| {
+            let name = orrery_ext_api::broker::aspect_name(c.aspect);
+            if c.scope.is_empty() {
+                vec![format!("{name}(*)")]
+            } else {
+                c.scope.iter().map(|t| format!("{name}({t})")).collect()
+            }
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// What a manifest asks for, cut to what a person granted at install (`record`): a
+/// target nobody approved is not asked for at load, so it is never granted, whatever
+/// the rules say. A whole aspect needs `aspect(*)`.
+#[must_use]
+pub fn within_record(wants: &[Capability], record: &[String]) -> Vec<Capability> {
+    wants
+        .iter()
+        .filter_map(|c| {
+            let name = orrery_ext_api::broker::aspect_name(c.aspect);
+            let ok = |t: &str| record.iter().any(|r| *r == format!("{name}({t})"));
+            if c.scope.is_empty() {
+                return ok("*").then(|| c.clone());
+            }
+            let scope: Vec<String> = c.scope.iter().filter(|t| ok(t)).cloned().collect();
+            (!scope.is_empty()).then_some(Capability {
+                aspect: c.aspect,
+                scope,
+            })
+        })
+        .collect()
+}
+
+/// What a load asks for, given `[extensions.<id>] granted` from the person's own
+/// layers (`granted`, `None` when nothing was recorded): the declared capabilities
+/// cut to it, and whether one of Orrery's own names still earns its `net` and
+/// `creds` (decision 0069 §5): not when it asks for a `net` or `creds` target nobody
+/// granted (an update, decision 0121 §3). The one reading of the record, for the
+/// loader and for `orrery ext list`.
+#[must_use]
+pub fn granted_wants(
+    declared: &[Capability],
+    granted: Option<&[String]>,
+) -> (Vec<Capability>, bool) {
+    let wants = granted.map_or_else(|| declared.to_vec(), |r| within_record(declared, r));
+    let count = |caps: &[Capability], aspect| {
+        caps.iter()
+            .filter(|c| c.aspect == aspect)
+            .map(|c| c.scope.len().max(1))
+            .sum::<usize>()
+    };
+    let widened = [orrery_proto::Aspect::Net, orrery_proto::Aspect::Creds]
+        .into_iter()
+        .any(|a| count(declared, a) != count(&wants, a));
+    (wants, !widened)
+}
+
+/// [`granted_wants`], reading `granted` from an `[extensions.<id>]` table as JSON.
+#[must_use]
+pub fn recorded_wants(
+    declared: &[Capability],
+    params: &serde_json::Value,
+) -> (Vec<Capability>, bool) {
+    let record: Option<Vec<String>> = params
+        .get("granted")
+        .and_then(serde_json::Value::as_array)
+        .map(|r| {
+            r.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        });
+    granted_wants(declared, record.as_deref())
+}

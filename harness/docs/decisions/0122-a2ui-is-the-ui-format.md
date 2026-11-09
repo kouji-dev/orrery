@@ -1,6 +1,6 @@
 # 0122 · A2UI is how an extension or the agent describes UI
 
-**Status.** proposed · 2026-11-07 (from the user's session; accepted when the user validates [plan 50](../plans/50-a2ui-surfaces-and-mods.md))
+**Status.** accepted · 2026-11-08 (the user, in session, once [plan 50](../plans/50-a2ui-surfaces-and-mods.md) was built and tested)
 **Date.** 2026-11-07
 **Amends.** decision [0092](0092-components-are-structures-bound-to-data.md) §1, §2, §3 (the code
 way), §4, §6, §8; decision [0088](0088-one-call-places-a-surface.md) §1; decision
@@ -33,8 +33,8 @@ API's major, under invariant 10 (applied, not changed)
    `formatString`. A plain string is always literal text. The functions are the catalog's
    ([decision 0123](0123-our-catalog-in-a2ui-format.md)); nothing else runs.
 3. **The wire stays AG-UI shared state.** The host applies each A2UI message to the shared state:
-   a surface lives at `/ui/surfaces/<owner>.<id>` as `{catalogId, components, dataModel}`, and each
-   message becomes a `STATE_DELTA`. The placed node in the UI document names the surface. A stock
+   a surface lives in two halves, its components at `/ui/components/<owner>#<id>` and its data model at
+   `/data/<owner>/<id>` (where clients already bind from), and each message becomes a `STATE_DELTA`. The placed node in the UI document names the surface. A stock
    AG-UI client reads A2UI-shaped state, and where nothing draws the text form is used, as today
    (decision 0086 §5). A2UI messages are never a second wire.
 4. **The client still binds, with one binder** (decision 0095 stands). `orrery-bind` resolves A2UI

@@ -221,9 +221,8 @@ const NOT_HERE: &[&str] = &[
     // Plan 41: the wire shape is here; the host's facade is W2.2, the SDKs W2.6.
     "ui.show",
     "ui.hide",
-    // Plan 42: both SDKs send it over the wire (W2.6); `ExtCtx` gets it with the
-    // host's store and its `UiFacade` method (W2.1).
-    "ui.data",
+    // Plan 50: one A2UI message for a surface the extension owns (decision 0122).
+    "ui.a2ui",
 ];
 
 #[tokio::test]

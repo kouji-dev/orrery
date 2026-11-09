@@ -141,6 +141,16 @@ function isSoft(): boolean {
   return SOFT !== 0;
 }
 
+/**
+ * What a terminal may be handed of `s` (audit #5), as ratatui's `printable`: every control
+ * character (ESC, BEL, CR, the C1 range…) is drawn as `�`, so text from a model, a tool or a
+ * feed can never send the terminal an order.
+ */
+export function printable(s: string): string {
+  // A tab has no width of its own in a cell: a space, never a mark.
+  return s.replace(/\t/g, " ").replace(/[\u0000-\u001f\u007f-\u009f]/g, "�");
+}
+
 /** Cut a line to `w` cells, ending in `…`. */
 export function hfit(l: Line, w: number): Line {
   if (len(l) <= w) return l;

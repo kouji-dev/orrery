@@ -1,5 +1,6 @@
-// @getorrery/bind: the orrery-bind crate compiled to WebAssembly (decision 0095), for Ink and the
-// web shell. A thin wrapper: every call is JSON text in, JSON text out, through the crate's
+// @getorrery/bind: the orrery-bind crate compiled to WebAssembly (decisions 0095, 0122), for Ink
+// and the web shell: an A2UI surface ({catalogId, components}) and its data model in, the bound
+// tree every client draws out. A thin wrapper: every call is JSON text in, JSON text out, through the crate's
 // `wasm` module (harness/core/crates/orrery-bind/src/wasm.rs). Await `ready()` once first.
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -15,21 +16,31 @@ export interface Limits {
 }
 
 export interface BindCtx {
-  /** "Now" in epoch ms, for `format: "relative"`. An input so binding is deterministic. */
+  /** "Now" in epoch ms, for `formatRelative`. An input so binding is deterministic. */
   nowMs: number;
   limits?: Limits;
 }
 
-/** The catalog ids (`orrery/1`), as `orrery_proto::catalog::CATALOG_IDS`; a test holds the
- * two equal. Kept here so it is there before `ready()`. */
+/** Our catalog's components (decision 0123), as `orrery_proto::catalog::CATALOG_IDS`; a test
+ * holds the two equal. Kept here so it is there before `ready()`. */
 export const CATALOG_IDS: readonly string[] = [
-  "row", "column", "box", "tabs", "collapsible", "divider",
-  "text", "heading", "link", "badge", "callout", "kv", "code", "markdown",
-  "table", "list", "tree", "stream", "chart", "stat", "task",
-  "button", "form", "textarea", "question", "progress",
-  "image", "raster",
-  "files", "diff", "command", "custom",
+  "Row", "Column", "Card", "Tabs", "Collapsible", "Divider", "Show",
+  "Text", "Heading", "Link", "Badge", "Callout", "KeyValue", "Code", "Markdown",
+  "Table", "List", "Tree", "Stream", "Chart", "Stat", "Task",
+  "Button", "TextField", "CheckBox", "ChoicePicker", "Question", "Progress",
+  "Image", "Raster",
+  "Files", "Diff", "Command",
 ];
+
+/** Our catalog's id, the `catalogId` of every surface written for it. */
+export const CATALOG_ID = "https://getorrery.dev/a2ui/catalog/v1.json";
+
+/** A press resolved (decision 0122 §1): what the client sends the host. */
+export interface Pressed {
+  name: string;
+  sourceComponentId: string;
+  context: Json;
+}
 
 /** A refused structure or a binding the data cannot satisfy. `path` is a JSON Pointer into
  * the structure (`""` is the root), or into the bound tree from `checkBound`; `message` says
@@ -51,7 +62,8 @@ interface Glue {
   bindChecked(structure: string, data: string, ctx: string): string;
   checkStructure(structure: string, catalogIds: string, limits: string): string;
   checkBound(bound: string): string;
-  applyDefaults(schema: string, data: string): string;
+  action(structure: string, data: string, handle: string, value: string, ctx: string): string;
+  catalog(): string;
   text(structure: string, data: string, ctx: string): string;
   textForm(bound: string): string;
   catalogIds(): string;
@@ -110,9 +122,16 @@ export function checkBound(bound: Json): Json {
   return call((g) => g.checkBound(s(bound)));
 }
 
-/** Fill a JSON Schema's `default`s into `data` (a copy). */
-export function applyDefaults(schema: Json, data: Json): Json {
-  return call((g) => g.applyDefaults(s(schema), s(data ?? null)));
+/** Resolve the press of `handle` (what the bound tree carries in `action`/`rowAction`) against
+ * `data` as it is now, typed values laid over it; `value` is what was chosen (`null` for a
+ * press). Throws `BindError` when the handle names no component with an action. */
+export function action(structure: Json, data: Json, handle: string, value: Json, ctx: BindCtx): Pressed {
+  return call((g) => g.action(s(structure), s(data ?? null), handle, s(value ?? null), ctxJson(ctx))) as unknown as Pressed;
+}
+
+/** Our catalog in A2UI's catalog format, generated from the types. */
+export function catalog(): Json {
+  return call((g) => g.catalog());
 }
 
 /** The text form (decision 0086) of `bindChecked`'s node; `""` when hidden. */
@@ -130,7 +149,7 @@ export function catalogIds(): string[] {
   return call((g) => g.catalogIds()) as string[];
 }
 
-/** Whether `value` matches a form field's `pattern` whole, as HTML's (Rust `regex` syntax, so
+/** Whether `value` matches a TextField's `validationRegexp` whole, as HTML's (Rust `regex` syntax, so
  * every client agrees). Throws `BindError` with the fix when the pattern does not compile. */
 export function matchPattern(pattern: string, value: string): boolean {
   return call((g) => g.matchPattern(pattern, value)) as boolean;

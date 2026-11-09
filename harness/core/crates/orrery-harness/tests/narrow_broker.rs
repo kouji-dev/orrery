@@ -21,6 +21,14 @@ deny = ["write(./private/**)"]
 "#;
 
 fn broker(dir: &std::path::Path, origin: Origin) -> Arc<PolicyBroker> {
+    let facade = host(dir);
+    let call = CallId::new();
+    facade.origins().note_origin(call, origin);
+    facade.for_call(call, CancellationToken::new())
+}
+
+/// The session's broker, outside any call.
+fn host(dir: &std::path::Path) -> Arc<PolicyBroker> {
     let stream = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../clients/conformance/streams/text-turn.jsonl");
     let mut config = ResolvedConfig::fixture(dir, vec![stream]);
@@ -37,17 +45,14 @@ fn broker(dir: &std::path::Path, origin: Origin) -> Arc<PolicyBroker> {
     config.policy = Some(Arc::<ResolvedRules>::new(rules));
     let harness = orrery_harness::Harness::build(config).expect("harness builds");
     let engine = harness.engine().clone();
-    let facade = PolicyBroker::new(
+    PolicyBroker::new(
         engine.clone(),
         Arc::new(orrery_broker::LocalBroker::new(engine.ledger().clone())),
         dir,
         Subject::Agent,
         harness.scope().clone(),
         orrery_harness::default_tool_budget(),
-    );
-    let call = CallId::new();
-    facade.origins().note_origin(call, origin);
-    facade.for_call(call, CancellationToken::new())
+    )
 }
 
 fn write(broker: &PolicyBroker, path: &str) -> Result<(), BrokerError> {
@@ -103,4 +108,26 @@ fn an_extension_deny_narrows_its_tools() {
         Err(BrokerError::Denied { .. })
     ));
     write(&b, "public.md").expect("outside the deny, the extension writes");
+}
+
+/// What an extension asks outside any tool call (an ACP agent's writes and
+/// permission checks, from its provider stream) meets its `ext:<id>` denies too.
+#[test]
+fn an_extension_deny_holds_outside_its_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("private")).unwrap();
+    let facade = host(dir.path());
+    let notes = facade.for_ext(&ExtId::new("notes").unwrap()).unwrap();
+    let other = facade.for_ext(&ExtId::new("other").unwrap()).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let write = |b: &Arc<dyn BrokerFacade>, path: &str| {
+        rt.block_on(b.write(WriteRequest::new(path, "hi")))
+            .map(|_| ())
+    };
+    assert!(matches!(
+        write(&notes, "private/x.md"),
+        Err(BrokerError::Denied { .. })
+    ));
+    write(&notes, "public.md").expect("outside the deny, it writes");
+    write(&other, "private/y.md").expect("another extension's deny is not its");
 }

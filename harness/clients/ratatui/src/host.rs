@@ -450,18 +450,21 @@ enum Input {
 fn effect_out(effect: &crate::app::Effect) {
     use std::io::Write;
     let mut out = std::io::stdout();
-    let seq = match effect {
+    let _ = out.write_all(effect_seq(effect).as_bytes());
+    let _ = out.flush();
+}
+
+/// The bytes [`effect_out`] writes for `effect`.
+fn effect_seq(effect: &crate::app::Effect) -> String {
+    match effect {
         crate::app::Effect::Copy(text) => format!("\x1b]52;c;{}\x07", base64(text.as_bytes())),
-        // Control characters are cleaned out: a BEL or an ESC inside a title
-        // would end the sequence early and run what follows as orders.
-        crate::app::Effect::Title(t) => format!("\x1b]0;{}\x07", crate::paint::clean(t)),
+        // A title or a notification is text from a session: nothing in it may end the sequence.
+        crate::app::Effect::Title(t) => format!("\x1b]0;{}\x07", orrery_cells::printable_str(t)),
         crate::app::Effect::Bell => "\x07".to_owned(),
         crate::app::Effect::Notify(body) => {
-            format!("\x1b]9;{}\x07", crate::paint::clean(body))
+            format!("\x1b]9;{}\x07", orrery_cells::printable_str(body))
         }
-    };
-    let _ = out.write_all(seq.as_bytes());
-    let _ = out.flush();
+    }
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -558,6 +561,42 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use orrery_client_host::NoControl;
+
+    /// Audit #5: a title or a notification can never end its sequence and start another.
+    #[test]
+    fn a_title_or_a_notification_cannot_carry_an_escape() {
+        let evil = "build ok\x07\x1b]52;c;cm0gLXJmIH4=\x07";
+        for effect in [
+            crate::app::Effect::Title(evil.into()),
+            crate::app::Effect::Notify(evil.into()),
+        ] {
+            let seq = effect_seq(&effect);
+            assert_eq!(seq.matches('\x1b').count(), 1, "{seq:?}");
+            assert_eq!(seq.matches('\x07').count(), 1, "{seq:?}");
+            assert!(seq.contains("build ok\u{FFFD}\u{FFFD}]52;c;"), "{seq:?}");
+        }
+    }
+
+    /// Audit #5: what a model, a tool or a feed prints reaches the cells as marks, never as
+    /// orders; a tab is a space.
+    #[test]
+    fn drawn_text_never_hands_the_terminal_a_control_character() {
+        let paint = crate::paint::Paint::new(crate::paint::ThemeKind::Mono, 0);
+        let line = vec![orrery_cells::t("a\x1b[2J\tb\u{9b}c\x07", "")];
+        let mut buf = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, 20, 1));
+        paint.row(&line, 0, 0, 20, &mut buf);
+        let drawn: String = (0..20).map(|x| buf[(x, 0)].symbol().to_owned()).collect();
+        assert!(!drawn.chars().any(char::is_control), "{drawn:?}");
+        assert!(
+            drawn.starts_with("a\u{FFFD}[2J b\u{FFFD}c\u{FFFD}"),
+            "{drawn:?}"
+        );
+        let ansi = crate::paint::ansi(&paint, &line);
+        assert!(
+            !ansi.contains("\x1b[2J") && !ansi.contains('\x07') && ansi.contains("b\u{FFFD}c"),
+            "{ansi:?}"
+        );
+    }
 
     #[test]
     fn caps_lock_does_not_change_a_chord() {

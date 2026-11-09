@@ -90,7 +90,10 @@ export class ChatState {
    * by key), so the chat redraws only the items that did.
    */
   readonly items: Signal<TranscriptItem[]> = computed(() => {
-    const next = transcript(this._state(), {
+    const st = this._state();
+    this.timeTools(st);
+    const next = transcript(st, {
+      took: (id) => this.took(id),
       toggled: this._toggled(),
       echoes: this._echoes(),
       echoFiles: this._echoFiles(),
@@ -127,6 +130,27 @@ export class ChatState {
   readonly anims: Signal<Record<string, AnimDef>> = computed(() => this._state().anims ?? {});
 
   constructor(readonly connection: ChatConnection) {}
+
+  /** Each tool call's clock, as Ink keeps it: started when first seen, stopped when it ends. */
+  private readonly toolClock = new Map<string, [number, number | null]>();
+
+  private timeTools(st: StoreState): void {
+    const now = Date.now();
+    for (const tv of st.turns) {
+      for (const s of tv.surfaces) {
+        if (s.kind.t !== "stack" || s.kind.title == null || !from.isToolCall(s.kind.children)) continue;
+        let c = this.toolClock.get(s.id);
+        if (!c) this.toolClock.set(s.id, (c = [now, null]));
+        if (c[1] === null && (s.status === "done" || s.status === "failed" || s.status === "cancelled")) c[1] = now;
+      }
+    }
+  }
+
+  /** A tool call's duration, as its `/site/took` says it: `1.2s`. A call already finished when first seen says `0ms`. */
+  private took(id: string): string | null {
+    const c = this.toolClock.get(id);
+    return c && c[1] !== null ? from.dur(c[1] - c[0]) : null;
+  }
 
   /**
    * Read frames until the stream ends or [`stop`] is called. The frames that

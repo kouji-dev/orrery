@@ -67,9 +67,8 @@ export const METHOD = {
   uiStatus: "ui/status",
   uiShow: "ui/show",
   uiHide: "ui/hide",
-  // Plan 42 (decision 0092 §3): code mode, a component's data and its actions.
-  uiData: "ui/data",
-  uiEvent: "ui/event",
+  // Plan 50 (decision 0122): A2UI messages, both ways.
+  uiA2ui: "ui/a2ui",
 };
 
 /** The `broker/fetchStream` bodies being read, by the stream id this process picked. */
@@ -158,17 +157,18 @@ export function modelNotification(method, params) {
   return true;
 }
 
-/** `ui.onEvent` handlers: `{ id, handler }`, `id` null for every component. */
+/** `ui.onAction` handlers: `{ id, handler }`, `id` null for every surface. */
 const uiHandlers = new Set();
 
-/** Hand a `ui/event` to the `ui.onEvent` handlers for its id. `true` when it was one. */
+/** Hand a `ui/a2ui` action to the `ui.onAction` handlers for its surface. `true` when it was one. */
 export function uiNotification(method, params) {
-  if (method !== METHOD.uiEvent) return false;
+  if (method !== METHOD.uiA2ui || !params?.action) return false;
+  const action = params.action;
   for (const h of [...uiHandlers]) {
-    if (h.id !== null && h.id !== params?.id) continue;
+    if (h.id !== null && h.id !== action.surfaceId) continue;
     // A throw or a rejection is the extension's to handle; it must not kill the guest.
     Promise.resolve()
-      .then(() => h.handler({ id: params?.id, action: params?.action, value: params?.value ?? null }))
+      .then(() => h.handler(action))
       .catch((e) => process.stderr.write(`${e?.stack ?? e}
 `));
   }
@@ -273,20 +273,17 @@ export function hostOver(peer, { call = null, at = null } = {}) {
       /** One segment of the host's status line, latest only; no text clears it. */
       status: (key, text) => req(METHOD.uiStatus, text == null ? { key } : { key, text: String(text) }),
       /**
-       * Place a surface, a component it declared with its `data`, or an inline
-       * `structure` with its `data` (exactly one); the same `id` replaces it, a
-       * new placement moves it (decisions 0088, 0092).
+       * Place a fixed surface, a whole A2UI surface (`a2ui`) or a declared one
+       * (`declared` with `data`), exactly one; the same `id` replaces it, a new
+       * placement moves it (decisions 0088, 0122).
        */
       show: (params) => req(METHOD.uiShow, params),
-      /** The data of the component it showed under `id`: `set(obj)` the whole object, or `patch(ops)` (RFC 6902). */
-      data: (id) => ({
-        set: (value) => req(METHOD.uiData, { id: String(id), set: value }),
-        patch: (ops) => req(METHOD.uiData, { id: String(id), patch: ops }),
-      }),
-      /** `handler({ id, action, value })` on each action in a component it showed (`id` narrows it); answers `stop()`. */
-      onEvent(id, handler) {
+      /** One A2UI message for a surface it owns: `createSurface`, `updateComponents`, `updateDataModel` or `deleteSurface` (decision 0122). */
+      a2ui: (message) => req(METHOD.uiA2ui, message),
+      /** `handler({ name, surfaceId, sourceComponentId, context })` on each press in a surface it owns (`id` narrows it); answers `stop()`. */
+      onAction(id, handler) {
         const h = typeof id === "function" ? { id: null, handler: id } : { id: String(id), handler };
-        if (typeof h.handler !== "function") throw new TypeError("ui.onEvent takes ([id], handler)");
+        if (typeof h.handler !== "function") throw new TypeError("ui.onAction takes ([surfaceId], handler)");
         uiHandlers.add(h);
         return () => uiHandlers.delete(h);
       },
@@ -418,9 +415,9 @@ class Ui {
     /** Placements (decision 0088). */
     this.show = host.show;
     this.hide = host.hide;
-    /** Components' data and actions (decision 0092). */
-    this.data = host.data;
-    this.onEvent = host.onEvent;
+    /** A2UI surfaces and their presses (decision 0122). */
+    this.a2ui = host.a2ui;
+    this.onAction = host.onAction;
   }
 
   /** Rows under headers. */
