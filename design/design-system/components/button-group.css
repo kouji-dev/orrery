@@ -1,0 +1,3 @@
+/* <ds-button-group> host and parts; the o-* classes come from components.css. */
+:host{display:inline-flex;vertical-align:middle}
+::slotted(:not(:first-child)){box-shadow:-1px 0 0 var(--hair)}

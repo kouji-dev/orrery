@@ -5,7 +5,7 @@
   const PILL = { working: 'Working', 'needs-you': 'Needs you', idle: 'Idle' };
 
   class Rail extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('../system/layout.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('../design-system/layout.css'), ds.css('shared/components/genui.css')];
     static attributes = ['current'];
 
     render() {

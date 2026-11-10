@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Typography</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Typography</h1>
+<p>Four families and one size scale. Sizes follow <code>--fs-scale</code>, so the values below are what this page resolves.</p>
+</header>
+<h2>Families</h2>
+<ds-token token="--font-ui" kind="font">Interface text</ds-token>
+<ds-token token="--font-mono" kind="font">Code, paths, keys, meta</ds-token>
+<ds-token token="--font-disp" kind="font">Display (the interface family)</ds-token>
+<ds-token token="--font-brand" kind="font">The wordmark and big headings</ds-token>
+<h2>Sizes</h2>
+<ds-token token="--fs-4xs" kind="type">Micro labels</ds-token>
+<ds-token token="--fs-3xs" kind="type">Badges</ds-token>
+<ds-token token="--fs-2xs" kind="type">Meta</ds-token>
+<ds-token token="--fs-xs" kind="type">Body, labels</ds-token>
+<ds-token token="--fs-sm" kind="type">Small headings</ds-token>
+<ds-token token="--fs-ui" kind="type">Interface default</ds-token>
+<ds-token token="--fs-md" kind="type">Section titles</ds-token>
+<ds-token token="--fs-lg" kind="type">Panel titles</ds-token>
+<ds-token token="--fs-xl" kind="type">Page titles</ds-token>
+<ds-token token="--fs-2xl" kind="type">Hero titles</ds-token>
+<ds-token token="--fs-display" kind="type">Display</ds-token>
+<ds-token token="--fs-code" kind="type">Code</ds-token>
+<h2>Roles</h2>
+<ds-token token="--fs-body" kind="type">Running text</ds-token>
+<ds-token token="--fs-label" kind="type">Field labels</ds-token>
+<ds-token token="--fs-meta" kind="type">Meta lines</ds-token>
+<ds-token token="--fs-badge" kind="type">Badges, eyebrows</ds-token>
+<ds-token token="--fs-micro" kind="type">Micro caps</ds-token>
+<h2>Weights</h2>
+<ds-token token="--fw-normal" kind="weight">Text</ds-token>
+<ds-token token="--fw-medium" kind="weight">Labels, buttons</ds-token>
+<ds-token token="--fw-strong" kind="weight">Titles</ds-token>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2050}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

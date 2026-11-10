@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Button</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Button</h1>
+<p><code>&lt;ds-button&gt;</code>: Runs an action: default, outline, ghost and the other variants, sizes, icons, loading and pressed.</p>
+</header>
+<h2>Examples</h2>
+<div class="examples">
+<section class="sx-sec">
+<div class="eyebrow">Button · ds-button</div>
+<div class="sx-row">
+<ds-button>Spawn agent</ds-button>
+<ds-button variant="outline">Review diff</ds-button>
+<ds-button variant="ghost">Cancel</ds-button>
+<ds-button variant="destructive">Stop session</ds-button>
+<ds-button variant="link">Open logs</ds-button>
+</div>
+<div class="sx-row">
+<ds-button size="sm" icon="plus">New</ds-button>
+<ds-button size="sm" variant="outline" icon="git-branch">main</ds-button>
+<ds-button size="lg" icon="play">Run harness</ds-button>
+<ds-button variant="outline" icon="settings" label="Settings"></ds-button>
+<ds-button variant="ghost" size="sm" icon="more" label="More"></ds-button>
+</div>
+<div class="sx-row">
+<ds-button disabled="">Disabled</ds-button>
+<ds-button variant="outline" disabled="">Disabled</ds-button>
+<ds-button loading="">Pushing</ds-button>
+<ds-button variant="outline" pressed="true" icon="columns">Split</ds-button>
+<ds-button variant="outline" pressed="false" icon="columns">Split</ds-button>
+</div>
+<div class="sx-row">
+<button class="o-btn" type="button">Class form</button>
+<button class="o-btn o-btn--outline o-btn--sm" type="button">.o-btn--outline.o-btn--sm</button>
+<button class="o-btn o-btn--danger" type="button">Delete machine</button>
+</div>
+<div class="sx-row">
+<ds-button-group label="History">
+<ds-button variant="ghost" icon="arrow-left" label="Back"></ds-button>
+<ds-button variant="ghost" icon="arrow-right" label="Forward"></ds-button>
+</ds-button-group>
+<div class="o-btn-group" role="group" aria-label="App">
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Pause"><ds-icon name="pause" size="sm"></ds-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Theme"><ds-icon name="moon" size="sm"></ds-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Settings"><ds-icon name="settings" size="sm"></ds-icon></button>
+</div>
+<span class="sx-cap">button group</span>
+<div style="display: flex; background: var(--panel); border: 1px solid var(--hair)">
+<ds-button variant="caption" icon="arrow-down" label="Hide to tray"></ds-button>
+<ds-button variant="caption" icon="minus" label="Minimize"></ds-button>
+<ds-button variant="caption" icon="square" label="Restore"></ds-button>
+<ds-button variant="caption-close" icon="x" label="Close"></ds-button>
+</div>
+<span class="sx-cap">caption</span>
+</div>
+</section>
+</div>
+<h2>API</h2>
+<table class="tokens api">
+<tr><th>Element</th><th>Attributes</th><th>Slots</th><th>Events</th></tr>
+<tr><td><code>&lt;ds-button&gt;</code></td><td><code>variant</code> <code>size</code> <code>icon</code> <code>icon-end</code> <code>disabled</code> <code>loading</code> <code>pressed</code> <code>type</code> <code>label</code> <code>block</code></td><td><code>default</code></td><td>—</td></tr>
+</table>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Colors</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Colors</h1>
+<p>Surfaces, ink, the one accent and the semantic and state colours. Every colour is a token in <code>tokens.css</code>; values are read live, in the theme the page shows.</p>
+</header>
+<h2>Theme</h2>
+<div class="specimen"><ds-theme-toggle></ds-theme-toggle><span class="note"><code>data-theme="graphite"</code> (default) or <code>"paper"</code> on any container.</span></div>
+<h2>Surfaces</h2>
+<ds-swatch token="--bg">Main content</ds-swatch>
+<ds-swatch token="--panel">Top bar, sidebar, cards, dialogs</ds-swatch>
+<ds-swatch token="--panel-2">Inputs, hovers, code in text</ds-swatch>
+<ds-swatch token="--panel-3">Recessed and hovered rows</ds-swatch>
+<ds-swatch token="--elev">Popovers, menus, toasts, tooltips</ds-swatch>
+<ds-swatch token="--well">Code wells: commands, tool output</ds-swatch>
+<ds-swatch token="--term-bg">Terminal ground</ds-swatch>
+<ds-swatch token="--hair">Hairlines and dividers</ds-swatch>
+<ds-swatch token="--hair-2">Stronger borders: dialogs, cards</ds-swatch>
+<h2>Ink</h2>
+<ds-swatch token="--ink">Primary text</ds-swatch>
+<ds-swatch token="--ink-2">Secondary text</ds-swatch>
+<ds-swatch token="--ink-3">Labels, meta</ds-swatch>
+<ds-swatch token="--ink-4">Non-text and disabled only</ds-swatch>
+<ds-swatch token="--on-solid">Text on a solid fill</ds-swatch>
+<h2>Accent</h2>
+<ds-swatch token="--accent">The only decorative hue: focus, selection</ds-swatch>
+<ds-swatch token="--accent-ink">Accent text and links</ds-swatch>
+<ds-swatch token="--accent-fill">Primary fills</ds-swatch>
+<ds-swatch token="--accent-on">Text on the accent fill</ds-swatch>
+<h2>Semantic</h2>
+<ds-swatch token="--sem-add">Added, success</ds-swatch>
+<ds-swatch token="--sem-del">Removed, error</ds-swatch>
+<ds-swatch token="--sem-attn">Needs attention</ds-swatch>
+<ds-swatch token="--sem-change">Changed</ds-swatch>
+<ds-swatch token="--sem-live">Live, running</ds-swatch>
+<h2>Agent states</h2>
+<ds-swatch token="--st-running">Running</ds-swatch>
+<ds-swatch token="--st-waiting">Waiting</ds-swatch>
+<ds-swatch token="--st-blocked">Blocked, needs you</ds-swatch>
+<ds-swatch token="--st-done">Done</ds-swatch>
+<ds-swatch token="--st-idle">Idle</ds-swatch>
+<ds-swatch token="--st-online">Online</ds-swatch>
+<ds-swatch token="--st-offline">Offline</ds-swatch>
+<h2>Syntax</h2>
+<ds-swatch token="--syn-kw">Keywords</ds-swatch>
+<ds-swatch token="--syn-type">Types</ds-swatch>
+<ds-swatch token="--syn-str">Strings</ds-swatch>
+<ds-swatch token="--syn-num">Numbers</ds-swatch>
+<ds-swatch token="--syn-com">Comments</ds-swatch>
+<ds-swatch token="--syn-fn">Functions</ds-swatch>
+<ds-swatch token="--syn-punc">Punctuation</ds-swatch>
+<h2>Brand (the mark and boot only)</h2>
+<ds-swatch token="--brand-1">Mark gradient start</ds-swatch>
+<ds-swatch token="--brand-2">Mark gradient middle</ds-swatch>
+<ds-swatch token="--brand-3">Mark gradient end</ds-swatch>
+<ds-swatch token="--brand-core">Mark core</ds-swatch>
+<ds-swatch token="--brand-plate">App-icon plate</ds-swatch>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2700}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

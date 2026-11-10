@@ -2,7 +2,7 @@
 // Another agent's ACP permission request is this same prompt, saying who asks and through what (decision 0126 §5).
 (self.DS = self.DS || []).push(function (ds) {
   class Consent extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/genui.css')];
     static attributes = ['cid', 'sid'];
 
     find(g) {

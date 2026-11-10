@@ -1,8 +1,32 @@
-// Render the landing pages headlessly and bake each into a .dc.html artboard.
-// node bake.mjs <repoRoot> <outProjectDir>
+// Two jobs:
+//   node bake.mjs data <repoRoot>                 writes landing/home.data.js and landing/compare.data.js, the data the
+//                                                 live site draws, from the mockups' data (design/landing/shared/data.js)
+//   node bake.mjs <repoRoot> <outProjectDir>      renders the landing pages headlessly and bakes each into a .dc.html artboard
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+
+if (process.argv[2] === 'data') {
+  const root = process.argv[3] || '.';
+  const src = 'design/landing/shared/data.js';
+  // data.js is a classic script on the design kit's queue: run it with a stand-in kit that keeps what it provides
+  let data;
+  const self = { DS: [] };
+  new Function('self', fs.readFileSync(path.join(root, src), 'utf8'))(self);
+  self.DS.forEach((fn) => fn({ provide: (name, value) => { if (name === 'site-data') data = value; } }));
+  if (!data) throw new Error(src + ' provides no site-data: check that it still calls ds.provide(\'site-data\', …).');
+  // the site's files are written the way Python's json.dumps writes them: ", " and ": " separators
+  const py = (x) => (Array.isArray(x) ? '[' + x.map(py).join(', ') + ']'
+    : x && typeof x === 'object' ? '{' + Object.entries(x).map(([k, v]) => JSON.stringify(k) + ': ' + py(v)).join(', ') + '}'
+    : JSON.stringify(x));
+  const write = (file, text) => { fs.writeFileSync(path.join(root, 'landing', file), text.replace(/\n/g, '\r\n')); console.log('wrote landing/' + file); };
+  write('home.data.js', `/* GENERATED from ${src} (levels). */\nwindow.ORRERY_LEVELS = ${py(data.levels)};\n`);
+  // the site draws the harness table; its logos and Orrery's mark are the site's own, not the mockup's
+  const H = data.compare.harness;
+  const LOGO = "{'Orrery': '', 'Pi': 'hk-pi', 'Codex': 'brand/agent-codex.svg', 'Claude Code': 'brand/agent-claude-code.svg', 'OpenCode': 'hk-opencode'}";
+  write('compare.data.js', `/* GENERATED from ${src} (compare.harness). */\nwindow.ORRERY_COMPARE = { TOOLS: ${py(H.TOOLS)}, GROUPS: ${py(H.GROUPS)}, LOGO: ${LOGO}, MARK: "<orr-logo size=\\"16\\"></orr-logo>" };\n`);
+  process.exit(0);
+}
 
 const [root, out] = process.argv.slice(2);
 const require = createRequire(path.join(root, 'ade', 'package.json'));

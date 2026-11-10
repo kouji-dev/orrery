@@ -5,7 +5,7 @@
   const MODES = ['Ask before edits', 'Edit freely', 'Plan only'];
 
   class Panel extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/acp-panel.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/acp-panel.css')];
     static attributes = ['name'];
 
     render() {

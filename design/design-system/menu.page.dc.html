@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Menu</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Menu</h1>
+<p><code>&lt;ds-menu&gt;</code>: A menu of ds-menu-item rows, moved with the arrow keys.</p>
+</header>
+<h2>Examples</h2>
+<div class="examples">
+<section class="sx-sec">
+<div class="eyebrow">Menu · ds-menu (icon then text)</div>
+<div class="sx-row" style="align-items: flex-start; gap: 24px">
+<ds-menu label="Agent">
+<ds-menu-label>Agent</ds-menu-label>
+<ds-menu-item icon="edit" shortcut="F2">Rename</ds-menu-item>
+<ds-menu-item icon="copy" shortcut="Ctrl C">Copy session id</ds-menu-item>
+<ds-menu-item icon="external">Open in phone</ds-menu-item>
+<ds-menu-item icon="pause" disabled="">Pause</ds-menu-item>
+<ds-menu-sep></ds-menu-sep>
+<ds-menu-item icon="trash" danger="">Remove agent</ds-menu-item>
+</ds-menu>
+<div style="display: flex; flex-direction: column; gap: 18px; padding-top: 28px">
+<ds-tooltip text="Spawn a new agent (Ctrl N)" open=""><ds-button variant="outline" size="sm" icon="plus">New agent</ds-button></ds-tooltip>
+<span class="sx-cap">ds-tooltip open</span>
+</div>
+</div>
+</section>
+</div>
+<h2>API</h2>
+<table class="tokens api">
+<tr><th>Element</th><th>Attributes</th><th>Slots</th><th>Events</th></tr>
+<tr><td><code>&lt;ds-menu&gt;</code></td><td><code>label</code></td><td><code>default</code></td><td>—</td></tr>
+<tr><td><code>&lt;ds-menu-item&gt;</code></td><td><code>icon</code> <code>shortcut</code> <code>danger</code> <code>disabled</code> <code>checked</code> <code>value</code></td><td><code>default</code></td><td><code>ds-select</code></td></tr>
+<tr><td><code>&lt;ds-menu-sep&gt;</code></td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td><code>&lt;ds-menu-label&gt;</code></td><td>—</td><td><code>default</code></td><td>—</td></tr>
+</table>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":750}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

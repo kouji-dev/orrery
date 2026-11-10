@@ -1,6 +1,6 @@
 # Plan 08 — Gap list: apps vs design templates
 
-Read-only audit, 2026-10-14. Truth = `design/` (prototypes first, then the static artboards, then `design/system/*`).
+Read-only audit, 2026-10-14. Truth = `design/` (prototypes first, then the static artboards, then `design/design-system/*`).
 Companion to [08-shared-design-system.md](08-shared-design-system.md). Nothing was changed in code.
 
 Groups per screen: **(a)** solved by moving to `@getorrery/styles` / `@getorrery/ui` (neither app imports them yet) ·
@@ -10,12 +10,12 @@ Groups per screen: **(a)** solved by moving to `@getorrery/styles` / `@getorrery
 
 | Alias | Path |
 |---|---|
-| T00 | `design/App-00-Agent-mode-prototype.dc.html` (Agent + IDE mode, playable) |
-| T01 / T02 | `design/App-01-Agent-mode.dc.html` / `App-02-IDE-mode.dc.html` |
-| T03 … T10 | `design/App-03-Search-Everywhere`, `-04-Needs-you`, `-05-Extensions`, `-06-Settings`, `-08-Dev-console`, `-09-Feedback`, `-10-Light-theme` (`.dc.html`) |
-| C00 / P00 | `design/CloudApp-00-Prototype.dc.html` / `PhoneApp-00-Prototype.dc.html` |
-| L01 | `design/Landing-01-Home.dc.html` |
-| SYS | `design/system/` (`tokens.css`, `components.css`, `layout.css`, `README.md`) |
+| T00 | `design/ade/index.dc.html` (Agent + IDE mode, playable) |
+| T01 / T02 | `design/ade/01-agent-mode.page.dc.html` / `App-02-IDE-mode.dc.html` |
+| T03 … T10 | `design/ade/03-search-everywhere.page`, `-04-Needs-you`, `-05-Extensions`, `-06-Settings`, `-08-Dev-console`, `-09-Feedback`, `-10-Light-theme` (`.dc.html`) |
+| C00 / P00 | `design/cloud/index.dc.html` / `PhoneApp-00-Prototype.dc.html` |
+| L01 | `design/landing/index.dc.html` |
+| SYS | `design/design-system/` (`tokens.css`, `components.css`, `layout.css`, `README.md`) |
 | `ade/` | `ade/src/app/` |
 | `cw/` | `cloud/web/src/app/` |
 | `chat/` | `harness/clients/chat-angular/src/lib/` (`@getorrery/chat`, drawn in both apps) |

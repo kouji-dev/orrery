@@ -1,0 +1,45 @@
+/* harness/shared/components/prototype.css — the prototype's page CSS (its markup draws in light DOM), from the canvas board's helmet. */
+body{margin:0}
+/* the terminal: one cell = 1ch × 16px; every row is drawn by the design sheet's renderer (window.TUI) */
+.term{position:relative;box-sizing:border-box;background:var(--term-bg);color:var(--term-body,var(--ink-2));font:400 13.333px/16px var(--font-mono);letter-spacing:0;overflow:hidden;cursor:text;padding:8px 12px}
+.term .grid{white-space:normal;font-variant-ligatures:none}
+.term .ln{height:16px;white-space:pre;overflow:hidden}
+.term .lnb{display:flex}
+.term .measure{position:absolute;visibility:hidden;white-space:pre;left:-9999px;top:0}
+.term .kbd{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;overflow:hidden}
+.term .cl{display:inline-block;height:16px;vertical-align:top;overflow:visible}.term .cl.run{overflow:hidden}
+/* box drawing is drawn, not typed: no font has to own these glyphs, so lines meet exactly at every width */
+.term .bx{display:inline-block;position:relative;height:16px;vertical-align:top;-webkit-text-fill-color:transparent}
+.term .bx::before{content:"";position:absolute;border:0 solid currentColor;box-sizing:border-box}
+.term .bx.h::before{left:0;right:0;top:7.5px;border-top-width:1px}
+.term .bx.v::before{top:0;bottom:0;left:calc(50% - .5px);border-left-width:1px}
+.term .bx.tl::before{left:calc(50% - .5px);right:0;top:7.5px;bottom:0;border-top-width:1px;border-left-width:1px}
+.term .bx.tr::before{left:0;right:calc(50% - .5px);top:7.5px;bottom:0;border-top-width:1px;border-right-width:1px}
+.term .bx.bl::before{left:calc(50% - .5px);right:0;top:0;bottom:calc(8.5px - 1px);border-bottom-width:1px;border-left-width:1px}
+.term .bx.br::before{left:0;right:calc(50% - .5px);top:0;bottom:calc(8.5px - 1px);border-bottom-width:1px;border-right-width:1px}
+.term .bx.rd.tl::before{border-top-left-radius:5px}.term .bx.rd.tr::before{border-top-right-radius:5px}.term .bx.rd.bl::before{border-bottom-left-radius:5px}.term .bx.rd.br::before{border-bottom-right-radius:5px}
+.term .bx.hv.h::before,.term .bx.hv.tl::before,.term .bx.hv.tr::before{border-top-width:2px;top:7px}
+.term .bx.hv.v::before,.term .bx.hv.tl::before,.term .bx.hv.bl::before{border-left-width:2px}
+.term .bx.hv.v::before{left:calc(50% - 1px)}.term .bx.hv.tl::before,.term .bx.hv.bl::before{left:calc(50% - 1px)}.term .bx.hv.tr::before,.term .bx.hv.br::before{right:calc(50% - 1px);border-right-width:2px}
+.term .bx.hv.bl::before,.term .bx.hv.br::before{border-bottom-width:2px;bottom:7px}
+.term .bx.ds::before{border-style:dashed}
+.term .px{display:inline-flex;width:2ch;height:16px;align-items:center;justify-content:center;vertical-align:top}
+.term .mk{display:flex;align-items:center;justify-content:center}
+.term .i{color:var(--ink)}.term .d{color:var(--ink-3)}.term .d2{color:var(--ink-2)}.term .dd{color:var(--ink-4)}
+.term .b{color:var(--ink);font-weight:600}
+.term .ac{color:var(--accent-ink)}.term .lv{color:var(--sem-live,var(--accent-ink))}.term .ok{color:var(--sem-add)}.term .at{color:var(--sem-attn)}.term .er{color:var(--sem-del)}.term .ch{color:var(--brand-3,var(--accent-ink))}
+.term .it{font-style:italic}.term .u{text-decoration:underline}
+.term .bgp{background:var(--panel-2)}
+.term .sel{background:var(--ui-sel)}
+.term .chip,.term .btn{background:var(--panel-3);color:var(--ink)}
+.term .addb{background:color-mix(in oklch,var(--sem-add),transparent 84%);color:var(--ink)}
+.term .delb{background:color-mix(in oklch,var(--sem-del),transparent 84%);color:var(--ink)}
+.term .inv{background:var(--ink);color:var(--term-bg)}
+.term .cur{background:var(--ink-2);animation:tcur 1.06s steps(1) infinite}
+.term .blink{animation:tblink 1.2s ease-in-out infinite}
+.term.mono *{color:var(--ink)!important;background-color:transparent!important;font-weight:400}
+.term.mono .b{font-weight:600}
+.term.mono .cur,.term.mono .sel{background-color:var(--ink-4)!important}
+@keyframes tcur{50%{opacity:0}}
+@keyframes tblink{50%{opacity:.35}}
+@media (prefers-reduced-motion: reduce){.term .cur,.term .blink{animation:none}}

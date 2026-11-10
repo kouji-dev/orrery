@@ -1,6 +1,6 @@
 /* comp-mods.js: mods in their places (decision 0124) and other agents through ACP (decision 0126).
    Designed, not built (plans 50 and 51). Additive: no def() and no screen, so generate.mjs (which lists its
-   files by name) writes no golden from it. Mirrored as-is into design/harness/tui-sheet-next.js.
+   files by name) writes no golden from it. Mirrored as-is into design/harness/shared/tui-sheet-next.js.
    TUI.MODS: tabs · attached · ext · consent · band · footer · frame;
    the example mods' bodies: prBoard · standup · tickets · scratch · steps · runs; ring marks a place in focus. */
 (()=>{

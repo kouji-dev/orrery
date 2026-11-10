@@ -8,7 +8,7 @@ Source-only: no build step. Decision [0010](../../docs/decisions/0010-one-design
 | `tokens.css` | Every token: Graphite + Paper surfaces, ink, accent roles, semantics, `--st-*`, `--vcs-*`, `--log-*`, `--syn-*`, `--term-*`, type, space, density, radius, motion, z. Themes: `data-theme="graphite"` / `"paper"`, or the app names `"orrery"` / `"orrery-light"`; `:root` is Graphite. |
 | `base.css` | Reset, body type, links, focus ring, scrollbars, selection, `code` / `kbd` / `pre`, utilities. |
 | `layout.css` | App frame and flow: `.o-app`, `.o-topbar`, `.o-sidebar`, `.o-main`, `.o-split`, `.o-row` … |
-| `components.css` | The `.o-*` component classes (the contract `@getorrery/ui` renders). Reference: `design/system/README.md`. |
+| `components.css` | The `.o-*` component classes (the contract `@getorrery/ui` renders). Reference: `design/design-system/README.md`. |
 | `kouji.css` | kouji-ui's theme (`--kj-*` for both themes) and the overrides that make every `kj-*` look like its `.o-*` twin. |
 | `index.css` | All of the above, in order. |
 | `tokens.ts` / `tokens.json` | Generated: every colour token resolved to hex, `{ graphite, paper }`, for non-CSS clients (Ink, Monaco, canvas). |
@@ -39,6 +39,6 @@ import { tokenize, highlight, lang } from '@getorrery/styles/syntax';
 - **Apps define no tokens and override no `kj-*` selector.** A missing token or look is added here (or upstream in
   kouji-ui, after asking); the app keeps only its page layout.
 - **Never rename an `.o-*` class**: `@getorrery/ui` and the canvas build against them.
-- `design/system/{tokens,base,layout,components}.css` mirror this package. Edit here, then `pnpm -C ui/styles sync-design`.
+- `design/design-system/{tokens,base,layout,components}.css` mirror this package. Edit here, then `pnpm -C ui/styles sync-design`.
 - After editing `tokens.css`: `pnpm -C ui/styles gen`. `pnpm -C ui/styles check` fails when `tokens.ts` / `tokens.json`
   or the canvas mirror are stale.

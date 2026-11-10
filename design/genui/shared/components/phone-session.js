@@ -2,7 +2,7 @@
 // the shared thread, and with `live` the shared release band and composer. Only the header is drawn here.
 (self.DS = self.DS || []).push(function (ds) {
   class Session extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/phone-session.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/phone-session.css')];
     static attributes = ['session', 'live', 'focus'];
 
     render() {

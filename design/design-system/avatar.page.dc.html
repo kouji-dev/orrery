@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Avatar</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Avatar</h1>
+<p><code>&lt;ds-avatar&gt;</code>: Initials on a tone, for a person or an agent.</p>
+</header>
+<h2>Examples</h2>
+<div class="examples">
+<section class="sx-sec">
+<div class="eyebrow">Card · ds-card, List · ds-list, Avatar, Meter</div>
+<ds-card heading="hetzner-fsn1-02" icon="server">
+<ds-pill slot="actions" state="online">Online</ds-pill>
+<div class="sx-row"><span class="meta">CPU</span><div style="flex: 1"><ds-meter value="34"></ds-meter></div><span class="sx-cap">34%</span></div>
+<div class="sx-row"><span class="meta">Context</span><div style="flex: 1"><ds-meter value="82" max="100"></ds-meter></div><span class="sx-cap">82%</span></div>
+<div class="sx-row"><span class="meta">Spend</span><div style="flex: 1"><ds-meter value="19" max="20"></ds-meter></div><span class="sx-cap">$19 / $20</span></div>
+<ds-button slot="foot" variant="outline" size="sm" icon="terminal">Open shell</ds-button>
+</ds-card>
+<ds-list boxed="" label="Agents">
+<ds-item icon="bot" meta="2m" sub="fix-login-redirect">planner</ds-item>
+<ds-item icon="bot" meta="14s" sub="writing tests" selected="">tester</ds-item>
+<ds-item icon="bot" meta="1h" sub="idle">reviewer</ds-item>
+<ds-item icon="bot" disabled="">archived</ds-item>
+</ds-list>
+<div class="sx-row">
+<ds-avatar name="Driss Najih" tone="1"></ds-avatar><ds-avatar name="planner" tone="2"></ds-avatar><ds-avatar name="tester" tone="3"></ds-avatar>
+<ds-avatar name="reviewer" tone="4"></ds-avatar><ds-avatar name="cloud" tone="5"></ds-avatar><ds-avatar name="phone" tone="6"></ds-avatar><ds-avatar name="relay" tone="7"></ds-avatar>
+<ds-avatar name="Kouji Lab" size="lg"></ds-avatar><ds-avatar name="sm" size="sm" square=""></ds-avatar>
+<ds-logo size="24"></ds-logo><ds-logo size="20" wordmark=""></ds-logo><ds-logo size="32" plate=""></ds-logo><ds-logo size="24" state="running"></ds-logo>
+</div>
+</section>
+</div>
+<h2>API</h2>
+<table class="tokens api">
+<tr><th>Element</th><th>Attributes</th><th>Slots</th><th>Events</th></tr>
+<tr><td><code>&lt;ds-avatar&gt;</code></td><td><code>name</code> <code>tone</code> <code>size</code> <code>square</code></td><td>—</td><td>—</td></tr>
+</table>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":710}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

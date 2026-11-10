@@ -8,7 +8,7 @@
   ];
 
   class NewSession extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/genui.css')];
     static attributes = ['open'];
 
     render() {

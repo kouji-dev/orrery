@@ -6,7 +6,7 @@
     'runs it': 'o-badge--add', consent: 'o-badge--attn', 'stays here': 'o-badge--neutral' };
 
   class Log extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/genui.css'), ds.css('shared/components/log.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/genui.css'), ds.css('shared/components/log.css')];
     static attributes = ['mod'];
 
     render() {

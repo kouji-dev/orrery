@@ -1,7 +1,7 @@
 // <genui-topbar> — the session's header (.o-topbar): where, who runs it, the left pane's toggle, context and cost.
 (self.DS = self.DS || []).push(function (ds) {
   class Topbar extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('../system/layout.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('../design-system/layout.css'), ds.css('shared/components/genui.css')];
     static attributes = ['session'];
 
     render() {

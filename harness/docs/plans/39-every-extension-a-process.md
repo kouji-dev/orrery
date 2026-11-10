@@ -312,7 +312,7 @@ Supersedes where T4.2, T4.4 and P9 put our extensions: nothing is read from besi
   copy the archive's `extensions/` into `~/.orrery/extensions`, replacing only those ids; a
   session pod's init copies them from the image user's home.
 - [x] `ext list`, `ext show`, `--json` and `/extensions` show `FROM` and list a hidden copy as
-  `shadowed` under the one in use (`design/H2-Sessions-31-extensions.dc.html`), in ratatui and Ink.
+  `shadowed` under the one in use (`design/harness-list-2/sessions-31-extensions.page.dc.html`), in ratatui and Ink.
 - [x] Tests run; checked in the real TUI at 80 and 40 columns. *As run 2026-10-23: orrery-cli integration 624/624, cells, ratatui, cells-ts, Ink, ADE install, `fake-release.ps1`; ConPTY at 80 and 40 with a workspace copy of `git` shadowing the user one (`dev-extensions` into a sandbox home). Not run: `fake-release.sh` (Linux/macOS), the node image and a container session.*
 
 ## Later

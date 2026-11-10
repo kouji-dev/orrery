@@ -1,0 +1,2 @@
+/* iso-stack.js draws into its light DOM, styled by the page's CSS; the host adds no box of its own. */
+:host { display: contents; }

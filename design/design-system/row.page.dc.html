@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Setting row</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Setting row</h1>
+<p><code>&lt;ds-row&gt;</code>: A setting row: label, hint, config key and its control.</p>
+</header>
+<h2>Examples</h2>
+<div class="examples">
+<section class="sx-sec">
+<div class="eyebrow">Switch · ds-switch, Checkbox · ds-checkbox</div>
+<div class="sx-row" style="gap: 24px">
+<ds-switch checked="">Notify on phone</ds-switch>
+<ds-switch>Auto-approve reads</ds-switch>
+<ds-switch disabled="">Telemetry</ds-switch>
+</div>
+<div class="sx-row" style="gap: 24px">
+<ds-checkbox checked="">Stage all</ds-checkbox>
+<ds-checkbox>Sign commit</ds-checkbox>
+<ds-checkbox indeterminate="">3 of 7 files</ds-checkbox>
+<ds-checkbox disabled="">Force push</ds-checkbox>
+</div>
+<div class="eyebrow" style="margin-top: 8px">Setting row · ds-row</div>
+<div class="o-card" style="padding: 0 16px">
+<ds-set-group heading="Appearance">
+<ds-row label="Density" config="ui.density" hint="Compact fits more rows; comfy is easier to read.">
+<ds-seg value="regular"><ds-seg-opt value="compact">Compact</ds-seg-opt><ds-seg-opt value="regular">Regular</ds-seg-opt><ds-seg-opt value="comfy">Comfy</ds-seg-opt></ds-seg>
+</ds-row>
+<ds-row label="Reduce motion" config="ui.motion" hint="Stops pulses, rises and shimmers."><ds-switch></ds-switch></ds-row>
+</ds-set-group>
+<ds-set-group heading="Updates">
+<ds-row label="Channel" config="update.channel" hint="Beta receives pre-release builds first."><ds-seg value="stable"><ds-seg-opt value="stable">Stable</ds-seg-opt><ds-seg-opt value="beta">Beta</ds-seg-opt></ds-seg></ds-row>
+</ds-set-group>
+</div>
+</section>
+</div>
+<h2>API</h2>
+<table class="tokens api">
+<tr><th>Element</th><th>Attributes</th><th>Slots</th><th>Events</th></tr>
+<tr><td><code>&lt;ds-row&gt;</code></td><td><code>label</code> <code>hint</code> <code>config</code> <code>wide</code> <code>disabled</code></td><td><code>default</code> <code>hint</code></td><td>—</td></tr>
+</table>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":610}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

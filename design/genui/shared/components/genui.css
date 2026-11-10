@@ -1,4 +1,4 @@
-/* genui's composition glue, shared by its components after ../system/components.css and ../system/layout.css.
+/* genui's composition glue, shared by its components after ../design-system/components.css and ../design-system/layout.css.
    Only layout and the few things the design system has no class for; every look comes from the .o-* classes. */
 :host { display: block; min-width: 0; }
 *, *::before, *::after { box-sizing: border-box; } /* the page's reset does not reach into a shadow root */

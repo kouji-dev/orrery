@@ -28,10 +28,11 @@ for (const f of FILES) {
   if (check) stale.push(`landing/css/${f}`);
   else { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(dest, body); console.log(`wrote landing/css/${f}`); }
 }
-// The site header and the scroll motion (design/system, linked by scripts/site/site-nav.mjs) live here too.
+// The site header and the scroll motion (design/design-system, linked by scripts/site/site-nav.mjs) live here too,
+// with the site's orr- element names (the design system's are ds-).
 for (const f of ['site-nav.css', 'site-motion.css']) {
   fs.mkdirSync(out, { recursive: true });
-  fs.copyFileSync(path.join(repo, 'design', 'system', f), path.join(out, f));
+  fs.writeFileSync(path.join(out, f), fs.readFileSync(path.join(repo, 'design', 'design-system', f), 'utf8').replace(/\bds-(?=[a-z])/g, 'orr-'));
 }
 if (check) {
   if (stale.length) { console.error(`stale: ${stale.join(', ')}\nrun: node scripts/landing-styles.mjs`); process.exit(1); }

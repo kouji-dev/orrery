@@ -3,11 +3,14 @@
 //
 //   node design/tools/harness/bake.mjs [File …]     (no argument: every board below)
 //
-// Loads design/harness/tui-sheet.js and tui-sheet-next.js in a vm, as the conformance
-// generator does, renders every state with the sheet's own renderer (TUI.html) and writes
-// design/<File>.dc.html in the house layout: page head, state badges, node card, one section
+// Loads design/harness/shared/tui-sheet.js and tui-sheet-next.js in a vm, as the conformance
+// generator does, renders every state with the sheet's own renderer (TUI.html) and writes the
+// board's static page in the house layout: page head, state badges, node card, one section
 // per state (80 cols in colour; the default also at 40 cols in colour and in mono). Screen
-// boards are 1472 wide. No dependencies.
+// boards are 1472 wide. No dependencies. A board id maps to its page: H1-Chrome-31-pane ->
+// design/harness-list-1/chrome-31-pane.page.dc.html, H2-* -> harness-list-2/, HS-Screen-* ->
+// design/harness/screen-*.page.dc.html. Pages are static (kouji-design rules): no newline-only
+// text between tags, since without the canvas runtime it would draw as a space.
 //
 // h is the board's height in px, measured from the baked page (playwright screenshot
 // --full-page with h = 0). Re-measure after changing a def: it sizes the canvas frame.
@@ -20,7 +23,7 @@ const design = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..
 const ctx = { console, setInterval: () => 0, document: { querySelectorAll: () => [] } };
 ctx.window = ctx;
 vm.createContext(ctx);
-for (const f of ['tui-sheet.js', 'tui-sheet-next.js']) vm.runInContext(fs.readFileSync(path.join(design, 'harness', f), 'utf8'), ctx, { filename: f });
+for (const f of ['tui-sheet.js', 'tui-sheet-next.js']) vm.runInContext(fs.readFileSync(path.join(design, 'harness', 'shared', f), 'utf8'), ctx, { filename: f });
 const T = ctx.TUI;
 
 const badgeOf = (t) => '<span class="o-badge o-badge--attn">' + t + '</span>';
@@ -111,13 +114,13 @@ const cells = (html) => html
 const dotCss = () => [...dots].sort((a, b) => a - b)
   .map((b) => `.t .bd.p${b.toString(16)}::before{box-shadow:${DOT.filter((_, i) => (b >> i) & 1).map(([x, y]) => x + 'px ' + y + 'px').join(',')}}`).join('\n');
 
-// one terminal, drawn by the sheet: every row padded to W cells, its marks the design system's <orr-logo>
+// one terminal, drawn by the sheet: every row padded to W cells, its marks the design system's <ds-logo>
 function term(lines, W, M) {
   const fill = (l) => (!l || l.skip ? l : l.blk ? { ...l, lines: (l.lines || []).map((x) => T.pad(x, W - l.blk.w)) } : T.pad(l, W));
   return cells(T.html(lines.map(fill), W, M))
     .replace(/width:1ch;/g, 'width:8px;') // the {html} cells the sheet sizes in ch
-    .replace(/<orrery-mark size="(\d+)" state="([\w-]+)"><\/orrery-mark>/g, (_, s, st) => `<orr-logo state="${st}"${s > 16 ? ' type="pixel"' : ''} size="${s}"></orr-logo>`)
-    .replace(/<orrery-pixel [^>]*state="([\w-]+)"[^>]*><\/orrery-pixel>/g, '<orr-logo state="$1" type="pixel" size="16"></orr-logo>');
+    .replace(/<orrery-mark size="(\d+)" state="([\w-]+)"><\/orrery-mark>/g, (_, s, st) => `<ds-logo state="${st}"${s > 16 ? ' type="pixel"' : ''} size="${s}"></ds-logo>`)
+    .replace(/<orrery-pixel [^>]*state="([\w-]+)"[^>]*><\/orrery-pixel>/g, '<ds-logo state="$1" type="pixel" size="16"></ds-logo>');
 }
 const figure = (cap, lines, W, M) =>
   `<figure class="o-col" style="--gap: 5px; margin: 0; flex: none; width: calc(${W}ch + 26px); font-family: var(--font-mono); font-size: 13.333px">` +
@@ -172,7 +175,7 @@ const CSS = `.t{box-shadow:color-mix(in oklch,var(--ink),transparent 90%) 1px 0 
 .t .lnb{display:flex}
 .t .g{display:inline-block;width:8px;height:16px;vertical-align:top;overflow:visible;text-align:center;font-style:normal}
 .t .px{display:inline-flex;width:16px;height:16px;vertical-align:top;align-items:center;justify-content:center}
-.t orr-logo{display:block;line-height:0}
+.t ds-logo{display:block;line-height:0}
 .t .d{color:var(--ink-3)}.t .d2{color:var(--ink-2)}.t .dd{color:var(--ink-4)}.t .b{font-weight:600}
 .t .ac{color:var(--accent-ink)}.t .lv{color:var(--sem-live)}.t .ok{color:var(--sem-add)}.t .at{color:var(--sem-attn)}.t .er{color:var(--sem-del)}.t .ch{color:var(--sem-change)}
 .t .it{font-style:italic}.t .u{text-decoration:underline}
@@ -210,11 +213,13 @@ function page(title, w, h, body) {
 <meta charset="utf-8">
 <title>${esc(title)}</title>
 <script src="./support.js"></script>
-<link rel="stylesheet" href="system/tokens.css">
-<link rel="stylesheet" href="system/base.css">
-<link rel="stylesheet" href="system/layout.css">
-<link rel="stylesheet" href="system/components.css">
-<script src="system/components.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
 </head>
 <body>
 <x-dc>
@@ -228,10 +233,7 @@ ${dotCss()}
 </style>
 </helmet>
 <div data-theme="graphite" style="width: ${w}px; min-height: ${h}px; box-sizing: border-box; padding: 40px 0 40px; padding-left: 32px; padding-right: 32px; background-color: var(--bg); background-image: linear-gradient(var(--bg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px); background-size: 34px 34px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased">
-<div style="box-sizing: border-box; padding: 4px 4px 64px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: normal; letter-spacing: normal">
-${body}
-</div>
-</div>
+<div style="box-sizing: border-box; padding: 4px 4px 64px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: normal; letter-spacing: normal">${body.replace(/>\n+</g, '><')}</div></div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":${w},"height":${h}}}'>
 class Component extends DCLogic {
@@ -257,6 +259,8 @@ for (const [file, id, h, mark] of BOARDS) {
   const doc = sc
     ? page(`Orrery harness — ${sc[1]} · ${sc[2]}`, 1472, h, body)
     : page(`Orrery harness — ${d.list}.${d.no} ${d.name}`, 1228, h, body);
-  fs.writeFileSync(path.join(design, file + '.dc.html'), doc);
-  console.log(`${file}.dc.html  ${sc ? 1472 : 1228}×${h}  ${(doc.length / 1024).toFixed(0)} KB`);
+  const out = path.join(design, file.replace(/^H1-/, 'harness-list-1/').replace(/^H2-/, 'harness-list-2/').replace(/^HS-/, 'harness/').toLowerCase() + '.page.dc.html');
+  const crlf = fs.existsSync(out) && fs.readFileSync(out, 'utf8').includes('\r\n'); // keep the file's line endings
+  fs.writeFileSync(out, crlf ? doc.replace(/\r?\n/g, '\r\n') : doc);
+  console.log(`${path.relative(design, out)}  ${sc ? 1472 : 1228}×${h}  ${(doc.length / 1024).toFixed(0)} KB`);
 }

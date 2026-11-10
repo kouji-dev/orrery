@@ -69,7 +69,7 @@ Designed 2026-10-31 and not built yet. Each board says so; built means its board
 
 - TUI: `H1-Chrome-31-pane`, `H1-Chrome-32-band`, `H1-Content-28-chart`, `H1-Content-29-raster`,
   `H1-Content-30-image`, `H2-Feedback-37-placements` (`/ui`), `HS-Screen-panes`,
-  `HS-Screen-panes-narrow`. Their defs are in `design/harness/tui-sheet-next.js`, kept out of the
+  `HS-Screen-panes-narrow`. Their defs are in `design/harness/shared/tui-sheet-next.js`, kept out of the
   conformance source until built.
 - Chat specs: `ADE-15-placements`, `Cloud-04-placements`, `Phone-02-placements`.
 - The apps: a `placements` start state in `App-00-Agent-mode-prototype`, `CloudApp-00-Prototype`
@@ -92,7 +92,7 @@ Designed 2026-10-31 and not built yet. Each board says so; built means its board
 - [ ] **W0.3 Design follow-ups** — the older `H1`/`H2`/`HS` boards still type box glyphs, which
   the web JetBrains Mono lacks, so their borders misalign: re-bake them with
   `design/tools/harness/bake.mjs`. Chart colours become shared tokens (today the palette lives in
-  `Cloud-04` and `Phone-02` only). `<orr-session>` (`design/system/sessions.js`) gets a slot for
+  `Cloud-04` and `Phone-02` only). `<orr-session>` (`design/design-system/sessions.js`) gets a slot for
   a custom thread item; `App-00` re-inserts its chart card after each repaint until then.
 
 ### Wave 1 · Contracts

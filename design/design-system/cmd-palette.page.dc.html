@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Command palette</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Command palette</h1>
+<p><code>&lt;ds-cmd-palette&gt;</code>: The command palette: type to filter, arrows to move, Enter to run.</p>
+</header>
+<h2>Examples</h2>
+<div class="examples">
+<section class="sx-sec">
+<div class="eyebrow">Command palette · ds-cmd-palette inline</div>
+<ds-cmd-palette open="" inline="" placeholder="Type a command or search">
+<ds-cmd-item group="Agent" icon="plus" shortcut="Ctrl N">New agent</ds-cmd-item>
+<ds-cmd-item group="Agent" icon="bot" sub="planner · 2m">Switch to planner</ds-cmd-item>
+<ds-cmd-item group="Git" icon="git-commit" sub="3 staged">Commit staged</ds-cmd-item>
+<ds-cmd-item group="Git" icon="arrow-up">Push</ds-cmd-item>
+<ds-cmd-item group="View" icon="sun">Theme: Paper</ds-cmd-item>
+</ds-cmd-palette>
+</section>
+</div>
+<h2>API</h2>
+<table class="tokens api">
+<tr><th>Element</th><th>Attributes</th><th>Slots</th><th>Events</th></tr>
+<tr><td><code>&lt;ds-cmd-palette&gt;</code></td><td><code>open</code> <code>placeholder</code> <code>inline</code></td><td><code>default</code></td><td><code>ds-close</code> <code>ds-select</code></td></tr>
+<tr><td><code>&lt;ds-cmd-item&gt;</code></td><td><code>icon</code> <code>group</code> <code>sub</code> <code>shortcut</code> <code>active</code> <code>value</code></td><td><code>default</code></td><td>—</td></tr>
+</table>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":570}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 /**
- * The review card of the Agent-mode thread (`design/App-00-Agent-mode-prototype`, `rv.has`): the host's
+ * The review card of the Agent-mode thread (`design/ade/index`, `rv.has`): the host's
  * queue of line comments, shown above the composer — "Review · N comments in M files · sent as one
  * turn", one editable row per comment, an overall note, `Send review to <agent>` and `Discard`.
  *

@@ -1,0 +1,4 @@
+/* <ds-button> host and parts; the o-* classes come from components.css. */
+:host{display:inline-flex;vertical-align:middle}
+:host([block]){display:flex}
+:host([block]) .o-btn{width:100%}

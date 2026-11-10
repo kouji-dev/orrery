@@ -1,0 +1,2 @@
+/* design/design-system/dc-proto.css — a prototype element draws its markup in light DOM: the host takes no box. */
+:host { display: contents; }

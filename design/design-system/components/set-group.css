@@ -1,0 +1,3 @@
+/* <ds-set-group> host and parts; the o-* classes come from components.css. */
+:host{display:block}
+:host(:last-child) .o-set-group{border-bottom:0}

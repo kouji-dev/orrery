@@ -4,10 +4,10 @@ This audits the readiness §4 row "Every screen of `CloudApp-00-Prototype` built
 graphite + paper". Every page, sheet and component in `cloud/web/src/app` was
 checked against:
 
-- `design/CloudApp-00-Prototype` (desktop), mounted as CloudApp-01…15;
-- `design/PhoneApp-00-Prototype`, mounted as PhoneApp-01…15;
+- `design/cloud/index` (desktop), mounted as CloudApp-01…15;
+- `design/phone/index`, mounted as PhoneApp-01…15;
 - the Cloud-01…03 and Phone-01 specs;
-- the generator that draws them: `design/tools/cloud/cloud-page.mjs`,
+- the generator that drew them: `design/tools/cloud/cloud-page.mjs` (retired 2026-11-10; the prototype is now `ds-cloud-prototype` in `design/design-system/components/`),
   `phone-page.mjs`, `cloud-logic.js` and `phone-logic.js`, with `lib.mjs`
   for the palette.
 

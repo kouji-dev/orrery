@@ -50,7 +50,7 @@
                   ['Orrery for editors (decision 0125)', (e) => e.id === 'editor']];
 
   class Studio extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('../system/layout.css'), ds.css('../harness/tui-sheet.css'),
+    static styles = [ds.css('../design-system/components.css'), ds.css('../design-system/layout.css'), ds.css('../harness/shared/tui-sheet.css'),
       ds.css('shared/components/genui.css'), ds.css('shared/components/studio.css')];
 
     screen(e, client) {

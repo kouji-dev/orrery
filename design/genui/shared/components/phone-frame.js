@@ -2,7 +2,7 @@
 // sheet: the child pane is a bottom sheet over a dimmed screen. hint: a line at the left edge (where pane.left opens from).
 (self.DS = self.DS || []).push(function (ds) {
   class PhoneFrame extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/phone-frame.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/phone-frame.css')];
     static attributes = ['caption', 'badge', 'sheet', 'hint'];
 
     render() {

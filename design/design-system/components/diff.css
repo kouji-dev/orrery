@@ -1,0 +1,4 @@
+/* <ds-diff> host and parts; the o-* classes come from components.css. */
+:host{display:block;min-width:0}
+::slotted(pre){display:none}
+.o-diff{max-height:inherit;height:100%}

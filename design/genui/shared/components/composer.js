@@ -2,7 +2,7 @@
 // for another agent, the model and mode chips come from its ACP config options (decision 0126 §4).
 (self.DS = self.DS || []).push(function (ds) {
   class Composer extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/genui.css')];
     static attributes = ['variant', 'session'];
 
     render() {

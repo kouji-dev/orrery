@@ -1,0 +1,5 @@
+:host { display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); align-items: center; gap: var(--sp-6); padding: var(--sp-4) 0; border-bottom: 1px solid var(--hair); }
+.chip { width: 40px; height: 28px; border-radius: var(--r-sm); border: 1px solid var(--hair-2); }
+code { font: 13px/1.4 var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.use { color: var(--ink); font-size: 14px; }
+.value { color: var(--ink-3); }

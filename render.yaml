@@ -31,7 +31,7 @@ services:
         - landing/**
         - ui/styles/**
         - scripts/landing-styles.mjs
-        - design/system/site-*.css
+        - design/design-system/site-*.css
         - docs-site/**
         - scripts/site/**
       ignoredPaths:

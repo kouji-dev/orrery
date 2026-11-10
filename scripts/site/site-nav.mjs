@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// The shared site header, <orr-site-nav> (design/system/site-nav.{css,js}, the
+// The shared site header, <orr-site-nav> (design/design-system/site-nav.css + components/site-nav.js as <ds-site-nav>, the
 // Landing-* boards): one markup for every landing page and the docs.
 //
 //   node scripts/site/site-nav.mjs   writes it into the landing pages, replacing
 //                                    their header and phone menu, links the scroll
-//                                    motion (design/system/site-motion.css; not the
+//                                    motion (design/design-system/site-motion.css; not the
 //                                    docs), and copies the css and js beside them.
 //
 // build-docs.mjs imports siteNav() for the docs pages.
@@ -82,9 +82,17 @@ export function withSiteNav(html, page) {
 }
 
 if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('site-nav.mjs')) {
-  fs.copyFileSync(path.join(ROOT, 'design/system/site-nav.css'), path.join(LANDING, 'css/site-nav.css'));
-  fs.copyFileSync(path.join(ROOT, 'design/system/site-nav.js'), path.join(LANDING, 'site-nav.js'));
-  fs.copyFileSync(path.join(ROOT, 'design/system/site-motion.css'), path.join(LANDING, 'css/site-motion.css'));
+  // the design system names its elements ds-…; the site keeps orr-…
+  const copy = (from, to, shape = (s) => s) => fs.writeFileSync(to, shape(fs.readFileSync(path.join(ROOT, 'design/design-system', from), 'utf8')).replace(/\bds-(?=[a-z])/g, 'orr-'));
+  copy('site-nav.css', path.join(LANDING, 'css/site-nav.css'));
+  // the design system's element sits on its kit (ds.Base, the DS queue); the site gets it back as a self-contained script
+  copy('components/site-nav.js', path.join(LANDING, 'site-nav.js'), (js) => js
+    .replace(/^\(self\.DS = self\.DS \|\| \[\]\)\.push\(function \(ds\) \{(\r?\n)/m, "(() => {$1  if (customElements.get('ds-site-nav')) return;$1")
+    .replace('class SiteNav extends ds.Base {', 'class SiteNav extends HTMLElement {')
+    .replace(/^ +super\.(connected|disconnected)Callback\(\);.*\r?\n/gm, '')
+    .replace("ds.define('ds-site-nav', SiteNav);", "customElements.define('ds-site-nav', SiteNav);")
+    .replace(/^\}\);(\r?\n)?$/m, '})();$1'));
+  copy('site-motion.css', path.join(LANDING, 'css/site-motion.css'));
   for (const [file, page] of Object.entries(PAGES)) {
     const at = path.join(LANDING, file);
     fs.writeFileSync(at, withSiteNav(fs.readFileSync(at, 'utf8'), page));

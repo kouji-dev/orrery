@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · File tree</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>File tree</h1>
+<p><code>&lt;ds-filetree&gt;</code>: A file tree or the changes list, with keyboard navigation.</p>
+</header>
+<h2>Examples</h2>
+<div class="examples">
+<section class="sx-sec">
+<div class="eyebrow">File tree · ds-filetree (↑ ↓ ← → Enter)</div>
+<div class="o-card" style="max-width: 420px">
+<ds-filetree files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree>
+</div>
+<ds-filetree files="[]"></ds-filetree>
+<span class="sx-cap">empty state above</span>
+<div class="eyebrow">Changes list · ds-filetree mode="tree" | "flat"</div>
+<div style="display: flex; flex-direction: column; gap: 16px; max-width: 420px">
+<div class="o-card" style="height: 300px"><ds-filetree mode="tree" heading="Changed" files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree></div>
+<div class="o-card" style="height: 300px"><ds-filetree mode="flat" heading="Changed" files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree></div>
+</div>
+</section>
+</div>
+<h2>API</h2>
+<table class="tokens api">
+<tr><th>Element</th><th>Attributes</th><th>Slots</th><th>Events</th></tr>
+<tr><td><code>&lt;ds-filetree&gt;</code></td><td><code>files</code> <code>selected</code> <code>flat</code> <code>label</code> <code>mode</code> <code>heading</code> <code>nohead</code></td><td><code>empty</code></td><td><code>ds-change</code> <code>ds-select</code></td></tr>
+</table>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1100}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

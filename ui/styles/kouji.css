@@ -7,7 +7,7 @@
    2. The OVERRIDES: every kj component that has an .o-* twin in components.css looks identical to it (button,
       kbd, badge, input, textarea, select, switch, checkbox, tabs, menu, popover, tooltip, dialog, sheet, command
       palette, toast, skeleton). Merged from ade/src/styles.css and cloud/web/src/styles.css; where the two
-      disagreed, design/system won.
+      disagreed, design/design-system won.
 
    kouji ships its component CSS in `@layer kj.component`; everything below the theme is UNLAYERED on purpose, so
    it wins over kouji's defaults without !important. base.css resets `button, input, select, textarea { font:

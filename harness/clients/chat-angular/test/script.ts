@@ -1,6 +1,6 @@
 /**
  * A scripted session for the specs: the prototype's
- * `api-refactor` (design/CloudApp-00-Prototype.dc.html), as the AG-UI frames a
+ * `api-refactor` (design/cloud/index.dc.html), as the AG-UI frames a
  * node would send — no network, no model. Every frame is the wire's own
  * shape; nothing here is a client-side shortcut.
  */

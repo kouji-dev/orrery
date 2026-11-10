@@ -12,7 +12,7 @@
   const FILTERS = [['all', 'All'], ['review', 'Needs review'], ['mine', 'Mine']];
 
   class Mod extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/genui.css')];
     static attributes = ['mod', 'variant'];
 
     constructor() {

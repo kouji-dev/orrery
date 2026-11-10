@@ -14,7 +14,7 @@ W3.5 (read-only part), W3.8; the user's ADE reports.
 ## Items
 
 ### A · Extensions in the ADE (decisions 0098 §4, 0101)
-- [x] **A2** Interactive prototype `design/App-00-Agent-mode-prototype.dc.html`: Add-ons (two parts),
+- [x] **A2** Interactive prototype `design/ade/index.dc.html`: Add-ons (two parts),
   the chat's extension states (list, `ext.suggest`, batch consent, progress), the update notice and
   its failed state, the first-run roles, offline / list-failed; `/extensions` in the slash menu.
 - [x] **A3** Plan 43 W0.3 board follow-ups (Landing-03/03b, H2-Sessions-40, App-05).

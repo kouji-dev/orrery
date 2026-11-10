@@ -1,0 +1,1156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Components</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+.sx-sec{display:flex;flex-direction:column;gap:12px;min-width:0}
+.sx-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.sx-cap{font-size:var(--fs-badge);color:var(--ink-4);font-family:var(--font-mono)}
+</style>
+</helmet>
+<div data-fill-root="system" style="width: 100%; min-width: 1280px; display: flex; flex-direction: row; font-family: var(--font-ui)">
+<div data-theme="graphite" style="flex: 1 1 0; min-width: 0; background: var(--bg); color: var(--ink); padding: 48px 56px 64px; display: flex; flex-direction: column; gap: 40px; box-sizing: border-box">
+
+<header style="display: flex; align-items: center; gap: 16px">
+<ds-logo size="40"></ds-logo>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="font: 600 28px/1.1 var(--font-brand); letter-spacing: -0.5px">Orrery system · components</div>
+<div class="meta">Graphite · data-theme="graphite" · tokens.css, components.css, components.js</div>
+</div>
+</header>
+
+<section class="sx-sec">
+<div class="eyebrow">Logo · ds-logo (state × type; which mark comes from the nearest data-logo)</div>
+<div class="sx-row" style="gap:6px"><span class="sx-cap" style="width:56px">vector</span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="static" size="32"></ds-logo><span class="sx-cap">static</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="idle" size="32"></ds-logo><span class="sx-cap">idle</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="thinking" size="32"></ds-logo><span class="sx-cap">thinking</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">running</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="needs-you" size="32"></ds-logo><span class="sx-cap">needs-you</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="waiting" size="32"></ds-logo><span class="sx-cap">waiting</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="done" size="32"></ds-logo><span class="sx-cap">done</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="error" size="32"></ds-logo><span class="sx-cap">error</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="offline" size="32"></ds-logo><span class="sx-cap">offline</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loading" size="32"></ds-logo><span class="sx-cap">loading</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loader" size="32"></ds-logo><span class="sx-cap">loader</span></span></div><div class="sx-row" style="gap:6px"><span class="sx-cap" style="width:56px">pixel</span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="static" type="pixel" size="32"></ds-logo><span class="sx-cap">static</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="idle" type="pixel" size="32"></ds-logo><span class="sx-cap">idle</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="thinking" type="pixel" size="32"></ds-logo><span class="sx-cap">thinking</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="running" type="pixel" size="32"></ds-logo><span class="sx-cap">running</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="needs-you" type="pixel" size="32"></ds-logo><span class="sx-cap">needs-you</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="waiting" type="pixel" size="32"></ds-logo><span class="sx-cap">waiting</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="done" type="pixel" size="32"></ds-logo><span class="sx-cap">done</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="error" type="pixel" size="32"></ds-logo><span class="sx-cap">error</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="offline" type="pixel" size="32"></ds-logo><span class="sx-cap">offline</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loading" type="pixel" size="32"></ds-logo><span class="sx-cap">loading</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loader" type="pixel" size="32"></ds-logo><span class="sx-cap">loader</span></span></div>
+<div class="sx-row" style="gap:18px;font:600 22px/1 var(--font-brand)"><ds-logo wordmark=""></ds-logo><ds-logo wordmark="" type="pixel" state="running"></ds-logo><ds-logo size="40" plate=""></ds-logo><ds-logo size="40" plate="" state="running"></ds-logo></div>
+<div class="sx-row" style="gap:4px"><span data-logo="monogram" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="monogram"</span></span><span data-logo="eccentric" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="eccentric"</span></span><span data-logo="rings" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="rings"</span></span><span data-logo="parallel" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="parallel"</span></span><span data-logo="stencil" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="stencil"</span></span></div>
+<span class="sx-cap">&lt;ds-logo state="running" type="pixel" size="24"&gt; · data-logo on &lt;html&gt; (set from OrrLogo.fallback) or any ancestor · wordmark draws the mark as the O</span>
+</section>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 48px">
+
+<section class="sx-sec" data-testid="brand-fills">
+<div class="eyebrow">Brand fills · two different things, picked by name</div>
+<div class="sx-row" style="gap:16px;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:6px;width:300px"><div class="o-fill-gradient" style="display:flex;align-items:center;height:44px;padding:0 14px;border-radius:var(--r-md);font-weight:500">Gradient</div><span class="sx-cap">.o-fill-gradient</span><span style="font-size:12px;color:var(--ink-3)">Three brand colours, flat and clean. The mark's own colours.</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;width:300px"><div class="o-fill-shader" style="display:flex;align-items:center;height:44px;padding:0 14px;border-radius:var(--r-md);font-weight:500">Shader</div><span class="sx-cap">.o-fill-shader</span><span style="font-size:12px;color:var(--ink-3)">Nine colours under the streak texture, as on Join the waitlist and &lt;ds-logo shader&gt;. For one-off calls to action.</span></div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Button · ds-button</div>
+<div class="sx-row">
+<ds-button>Spawn agent</ds-button>
+<ds-button variant="outline">Review diff</ds-button>
+<ds-button variant="ghost">Cancel</ds-button>
+<ds-button variant="destructive">Stop session</ds-button>
+<ds-button variant="link">Open logs</ds-button>
+</div>
+<div class="sx-row">
+<ds-button size="sm" icon="plus">New</ds-button>
+<ds-button size="sm" variant="outline" icon="git-branch">main</ds-button>
+<ds-button size="lg" icon="play">Run harness</ds-button>
+<ds-button variant="outline" icon="settings" label="Settings"></ds-button>
+<ds-button variant="ghost" size="sm" icon="more" label="More"></ds-button>
+</div>
+<div class="sx-row">
+<ds-button disabled="">Disabled</ds-button>
+<ds-button variant="outline" disabled="">Disabled</ds-button>
+<ds-button loading="">Pushing</ds-button>
+<ds-button variant="outline" pressed="true" icon="columns">Split</ds-button>
+<ds-button variant="outline" pressed="false" icon="columns">Split</ds-button>
+</div>
+<div class="sx-row">
+<button class="o-btn" type="button">Class form</button>
+<button class="o-btn o-btn--outline o-btn--sm" type="button">.o-btn--outline.o-btn--sm</button>
+<button class="o-btn o-btn--danger" type="button">Delete machine</button>
+</div>
+<div class="sx-row">
+<ds-button-group label="History">
+<ds-button variant="ghost" icon="arrow-left" label="Back"></ds-button>
+<ds-button variant="ghost" icon="arrow-right" label="Forward"></ds-button>
+</ds-button-group>
+<div class="o-btn-group" role="group" aria-label="App">
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Pause"><ds-icon name="pause" size="sm"></ds-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Theme"><ds-icon name="moon" size="sm"></ds-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Settings"><ds-icon name="settings" size="sm"></ds-icon></button>
+</div>
+<span class="sx-cap">button group</span>
+<div style="display: flex; background: var(--panel); border: 1px solid var(--hair)">
+<ds-button variant="caption" icon="arrow-down" label="Hide to tray"></ds-button>
+<ds-button variant="caption" icon="minus" label="Minimize"></ds-button>
+<ds-button variant="caption" icon="square" label="Restore"></ds-button>
+<ds-button variant="caption-close" icon="x" label="Close"></ds-button>
+</div>
+<span class="sx-cap">caption</span>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Icon · ds-icon (sm 14 / md 16 / lg 20)</div>
+<div class="sx-row" style="gap: 14px; color: var(--ink-2)">
+<ds-tooltip text="check"><ds-icon name="check" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="x"><ds-icon name="x" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="plus"><ds-icon name="plus" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="minus"><ds-icon name="minus" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-down"><ds-icon name="chevron-down" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-up"><ds-icon name="chevron-up" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-left"><ds-icon name="chevron-left" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-right"><ds-icon name="chevron-right" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="search"><ds-icon name="search" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="terminal"><ds-icon name="terminal" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="shield"><ds-icon name="shield" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="git-branch"><ds-icon name="git-branch" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="git-commit"><ds-icon name="git-commit" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="git-pull-request"><ds-icon name="git-pull-request" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="file"><ds-icon name="file" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="folder"><ds-icon name="folder" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="folder-open"><ds-icon name="folder-open" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="play"><ds-icon name="play" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="pause"><ds-icon name="pause" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="square"><ds-icon name="square" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="stop"><ds-icon name="stop" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="bell"><ds-icon name="bell" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="settings"><ds-icon name="settings" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="layers"><ds-icon name="layers" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="columns"><ds-icon name="columns" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="message"><ds-icon name="message" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="send"><ds-icon name="send" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="copy"><ds-icon name="copy" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="external"><ds-icon name="external" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="more"><ds-icon name="more" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="user"><ds-icon name="user" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="cloud"><ds-icon name="cloud" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="server"><ds-icon name="server" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="relay"><ds-icon name="relay" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="phone"><ds-icon name="phone" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="sun"><ds-icon name="sun" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="moon"><ds-icon name="moon" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="maximize"><ds-icon name="maximize" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="minimize"><ds-icon name="minimize" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-up"><ds-icon name="arrow-up" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-down"><ds-icon name="arrow-down" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-left"><ds-icon name="arrow-left" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-right"><ds-icon name="arrow-right" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="alert"><ds-icon name="alert" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="info"><ds-icon name="info" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="check-circle"><ds-icon name="check-circle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="x-circle"><ds-icon name="x-circle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="trash"><ds-icon name="trash" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="edit"><ds-icon name="edit" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="refresh"><ds-icon name="refresh" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="clock"><ds-icon name="clock" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="lock"><ds-icon name="lock" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="eye"><ds-icon name="eye" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="download"><ds-icon name="download" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="upload"><ds-icon name="upload" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="menu"><ds-icon name="menu" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="filter"><ds-icon name="filter" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="sparkle"><ds-icon name="sparkle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="bot"><ds-icon name="bot" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="cpu"><ds-icon name="cpu" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="globe"><ds-icon name="globe" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="link"><ds-icon name="link" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="key"><ds-icon name="key" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="help"><ds-icon name="help" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="home"><ds-icon name="home" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="paperclip"><ds-icon name="paperclip" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="at"><ds-icon name="at" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="zap"><ds-icon name="zap" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="puzzle"><ds-icon name="puzzle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="history"><ds-icon name="history" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="panel-left"><ds-icon name="panel-left" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="panel-right"><ds-icon name="panel-right" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="grip"><ds-icon name="grip" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="monitor"><ds-icon name="monitor" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="repo"><ds-icon name="repo" size="lg"></ds-icon></ds-tooltip>
+</div>
+<div class="sx-row" style="color: var(--ink-2)">
+<ds-icon name="terminal" size="sm"></ds-icon><ds-icon name="terminal"></ds-icon><ds-icon name="terminal" size="lg"></ds-icon>
+<span class="sx-cap">sizes</span>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Status · ds-dot, ds-pill</div>
+<div class="sx-row">
+<ds-dot state="running" pulse=""></ds-dot><span class="sx-cap">running</span>
+<ds-dot state="waiting"></ds-dot><span class="sx-cap">waiting</span>
+<ds-dot state="blocked"></ds-dot><span class="sx-cap">blocked</span>
+<ds-dot state="done"></ds-dot><span class="sx-cap">done</span>
+<ds-dot state="idle"></ds-dot><span class="sx-cap">idle</span>
+<ds-dot state="online"></ds-dot><span class="sx-cap">online</span>
+<ds-dot state="offline"></ds-dot><span class="sx-cap">offline</span>
+</div>
+<div class="sx-row">
+<ds-pill state="running">Running</ds-pill>
+<ds-pill state="waiting">Needs you</ds-pill>
+<ds-pill state="blocked">Failed</ds-pill>
+<ds-pill state="done">Done</ds-pill>
+<ds-pill state="idle">Idle</ds-pill>
+<ds-pill state="online">Online</ds-pill>
+<ds-pill state="offline">Offline</ds-pill>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Chip, kbd, badge</div>
+<div class="sx-row">
+<ds-chip>src/agent</ds-chip>
+<ds-chip icon="file" removable="">plan.md</ds-chip>
+<ds-chip selected="">claude-sonnet</ds-chip>
+<ds-kbd>Ctrl K</ds-kbd>
+<ds-kbd>Ctrl+Shift+P</ds-kbd>
+<ds-kbd>Esc</ds-kbd>
+</div>
+<div class="sx-row">
+<ds-badge tone="add">+128</ds-badge>
+<ds-badge tone="del">−42</ds-badge>
+<ds-badge tone="attn">2 waiting</ds-badge>
+<ds-badge tone="change">M</ds-badge>
+<ds-badge tone="live">live</ds-badge>
+<ds-badge tone="accent">beta</ds-badge>
+<ds-badge>3</ds-badge>
+<ds-badge tone="del" solid="">9</ds-badge>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Tabs · ds-tabs, Segmented · ds-seg</div>
+<ds-tabs value="changes">
+<ds-tab value="chat" icon="message">Chat</ds-tab>
+<ds-tab value="changes" icon="git-pull-request" count="7">Changes</ds-tab>
+<ds-tab value="terminal" icon="terminal">Terminal</ds-tab>
+<ds-tab value="logs" disabled="">Logs</ds-tab>
+</ds-tabs>
+<div class="sx-row">
+<ds-seg value="ask" label="Permission">
+<ds-seg-opt value="ask">Ask</ds-seg-opt>
+<ds-seg-opt value="allow">Allow</ds-seg-opt>
+<ds-seg-opt value="deny">Deny</ds-seg-opt>
+</ds-seg>
+<ds-seg value="split" label="Diff mode">
+<ds-seg-opt value="unified" icon="menu">Unified</ds-seg-opt>
+<ds-seg-opt value="split" icon="columns">Split</ds-seg-opt>
+</ds-seg>
+<ds-seg value="paper" label="Theme">
+<ds-seg-opt value="graphite" icon="moon">Graphite</ds-seg-opt>
+<ds-seg-opt value="paper" icon="sun">Paper</ds-seg-opt>
+</ds-seg>
+</div>
+<div style="width: 360px">
+<ds-seg value="sessions" size="tap" block="" label="Phone view">
+<ds-seg-opt value="sessions">Sessions</ds-seg-opt>
+<ds-seg-opt value="machines">Machines</ds-seg-opt>
+</ds-seg>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Fields · ds-input, ds-textarea, ds-select</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+<ds-input label="Session name" placeholder="fix-login-redirect" hint="Shown in the sidebar and on your phone."></ds-input>
+<ds-input label="Search" icon="search" placeholder="Files, agents, commands"></ds-input>
+<ds-input label="Repository" value="git@github.com:kouji/orrery" error="Cannot reach the remote. Check your SSH key, then retry." mono=""></ds-input>
+<ds-input label="Machine" value="hetzner-fsn1-02" disabled=""></ds-input>
+<ds-select label="Model" value="sonnet">
+<option value="sonnet">claude-sonnet-4.5</option>
+<option value="opus">claude-opus-4.1</option>
+<option value="local">qwen2.5-coder (local)</option>
+</ds-select>
+<ds-textarea label="System prompt" rows="2" placeholder="You are the reviewer agent. Read the diff, then…"></ds-textarea>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Switch · ds-switch, Checkbox · ds-checkbox</div>
+<div class="sx-row" style="gap: 24px">
+<ds-switch checked="">Notify on phone</ds-switch>
+<ds-switch>Auto-approve reads</ds-switch>
+<ds-switch disabled="">Telemetry</ds-switch>
+</div>
+<div class="sx-row" style="gap: 24px">
+<ds-checkbox checked="">Stage all</ds-checkbox>
+<ds-checkbox>Sign commit</ds-checkbox>
+<ds-checkbox indeterminate="">3 of 7 files</ds-checkbox>
+<ds-checkbox disabled="">Force push</ds-checkbox>
+</div>
+<div class="eyebrow" style="margin-top: 8px">Setting row · ds-row</div>
+<div class="o-card" style="padding: 0 16px">
+<ds-set-group heading="Appearance">
+<ds-row label="Density" config="ui.density" hint="Compact fits more rows; comfy is easier to read.">
+<ds-seg value="regular"><ds-seg-opt value="compact">Compact</ds-seg-opt><ds-seg-opt value="regular">Regular</ds-seg-opt><ds-seg-opt value="comfy">Comfy</ds-seg-opt></ds-seg>
+</ds-row>
+<ds-row label="Reduce motion" config="ui.motion" hint="Stops pulses, rises and shimmers."><ds-switch></ds-switch></ds-row>
+</ds-set-group>
+<ds-set-group heading="Updates">
+<ds-row label="Channel" config="update.channel" hint="Beta receives pre-release builds first."><ds-seg value="stable"><ds-seg-opt value="stable">Stable</ds-seg-opt><ds-seg-opt value="beta">Beta</ds-seg-opt></ds-seg></ds-row>
+</ds-set-group>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Menu · ds-menu (icon then text)</div>
+<div class="sx-row" style="align-items: flex-start; gap: 24px">
+<ds-menu label="Agent">
+<ds-menu-label>Agent</ds-menu-label>
+<ds-menu-item icon="edit" shortcut="F2">Rename</ds-menu-item>
+<ds-menu-item icon="copy" shortcut="Ctrl C">Copy session id</ds-menu-item>
+<ds-menu-item icon="external">Open in phone</ds-menu-item>
+<ds-menu-item icon="pause" disabled="">Pause</ds-menu-item>
+<ds-menu-sep></ds-menu-sep>
+<ds-menu-item icon="trash" danger="">Remove agent</ds-menu-item>
+</ds-menu>
+<div style="display: flex; flex-direction: column; gap: 18px; padding-top: 28px">
+<ds-tooltip text="Spawn a new agent (Ctrl N)" open=""><ds-button variant="outline" size="sm" icon="plus">New agent</ds-button></ds-tooltip>
+<span class="sx-cap">ds-tooltip open</span>
+</div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Toast · ds-toast, Banner · ds-banner</div>
+<ds-toast tone="ok" heading="Pushed to origin">feat/login-redirect · 3 commits<ds-button slot="action" variant="ghost" size="sm">View</ds-button></ds-toast>
+<ds-toast tone="info" heading="Relay reconnected">Your phone can attach again.</ds-toast>
+<ds-toast tone="warn" heading="Context at 82%">Compact the session before the next long task.</ds-toast>
+<ds-toast tone="error" heading="Push rejected">The remote has new commits. Pull, then push again.<ds-button slot="action" variant="outline" size="sm">Pull</ds-button></ds-toast>
+<ds-banner tone="attn">2 agents are waiting for your approval.<ds-button slot="action" size="sm">Review</ds-button></ds-banner>
+<ds-banner tone="error" dismissible="">Machine hetzner-fsn1-02 is offline. Sessions on it are hibernated.</ds-banner>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Loading · ds-skeleton, ds-spinner, Empty · ds-empty</div>
+<div class="o-card" style="padding: 16px; gap: 12px">
+<div class="sx-row"><ds-skeleton circle="" w="28px" h="28px"></ds-skeleton><div style="flex: 1"><ds-skeleton lines="2"></ds-skeleton></div></div>
+<ds-skeleton lines="3"></ds-skeleton>
+</div>
+<div class="sx-row"><ds-spinner size="sm"></ds-spinner><ds-spinner></ds-spinner><ds-spinner size="lg"></ds-spinner><span class="sx-cap">sm · md · lg</span></div>
+<div class="o-card">
+<ds-empty icon="layers" heading="No sessions yet">Start one from the ADE, the CLI, or here.<ds-button slot="action" size="sm" icon="plus">New session</ds-button></ds-empty>
+</div>
+<ds-empty line="">Nothing staged.<ds-button slot="action" variant="link">Stage all</ds-button></ds-empty>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Card · ds-card, List · ds-list, Avatar, Meter</div>
+<ds-card heading="hetzner-fsn1-02" icon="server">
+<ds-pill slot="actions" state="online">Online</ds-pill>
+<div class="sx-row"><span class="meta">CPU</span><div style="flex: 1"><ds-meter value="34"></ds-meter></div><span class="sx-cap">34%</span></div>
+<div class="sx-row"><span class="meta">Context</span><div style="flex: 1"><ds-meter value="82" max="100"></ds-meter></div><span class="sx-cap">82%</span></div>
+<div class="sx-row"><span class="meta">Spend</span><div style="flex: 1"><ds-meter value="19" max="20"></ds-meter></div><span class="sx-cap">$19 / $20</span></div>
+<ds-button slot="foot" variant="outline" size="sm" icon="terminal">Open shell</ds-button>
+</ds-card>
+<ds-list boxed="" label="Agents">
+<ds-item icon="bot" meta="2m" sub="fix-login-redirect">planner</ds-item>
+<ds-item icon="bot" meta="14s" sub="writing tests" selected="">tester</ds-item>
+<ds-item icon="bot" meta="1h" sub="idle">reviewer</ds-item>
+<ds-item icon="bot" disabled="">archived</ds-item>
+</ds-list>
+<div class="sx-row">
+<ds-avatar name="Driss Najih" tone="1"></ds-avatar><ds-avatar name="planner" tone="2"></ds-avatar><ds-avatar name="tester" tone="3"></ds-avatar>
+<ds-avatar name="reviewer" tone="4"></ds-avatar><ds-avatar name="cloud" tone="5"></ds-avatar><ds-avatar name="phone" tone="6"></ds-avatar><ds-avatar name="relay" tone="7"></ds-avatar>
+<ds-avatar name="Kouji Lab" size="lg"></ds-avatar><ds-avatar name="sm" size="sm" square=""></ds-avatar>
+<ds-logo size="24"></ds-logo><ds-logo size="20" wordmark=""></ds-logo><ds-logo size="32" plate=""></ds-logo><ds-logo size="24" state="running"></ds-logo>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">File tree · ds-filetree (↑ ↓ ← → Enter)</div>
+<div class="o-card" style="max-width: 420px">
+<ds-filetree files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree>
+</div>
+<ds-filetree files="[]"></ds-filetree>
+<span class="sx-cap">empty state above</span>
+<div class="eyebrow">Changes list · ds-filetree mode="tree" | "flat"</div>
+<div style="display: flex; flex-direction: column; gap: 16px; max-width: 420px">
+<div class="o-card" style="height: 300px"><ds-filetree mode="tree" heading="Changed" files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree></div>
+<div class="o-card" style="height: 300px"><ds-filetree mode="flat" heading="Changed" files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree></div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Diff · ds-diff unified (n / p jumps change)</div>
+<div class="o-card" style="max-height: 360px">
+<ds-diff>
+<pre>--- a/src/auth/redirect.ts
++++ b/src/auth/redirect.ts
+@@ -12,9 +12,11 @@ export function redirectAfterLogin(req: Request) {
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }
+
+ export function safePath(p: string) {
+   return p.replace(/\/{2,}/g, "/");
+ }</pre>
+</ds-diff>
+</div>
+</section>
+
+<section class="sx-sec" style="grid-column: 1 / -1">
+<div class="eyebrow">Diff · ds-diff mode="split"</div>
+<div class="o-card" style="max-height: 300px">
+<ds-diff mode="split">
+<pre>+++ b/src/auth/redirect.ts
+@@ -12,6 +12,8 @@
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }</pre>
+</ds-diff>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Code · ds-code, Terminal · ds-terminal</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<ds-code lang="rs"><pre>fn main() {
+    let v: Vec&lt;u8&gt; = vec![1, 2]; // bytes
+    println!("{}", v.len());
+}</pre></ds-code>
+<ds-code lang="toml"><pre>[package]
+name = "orrery"
+version = "0.24.6"
+edition = "2021"</pre></ds-code>
+<ds-code lang="json"><pre>{ "agent": "planner", "tokens": 1200, "ok": true }</pre></ds-code>
+<ds-code lang="css"><pre>.o-btn { height: var(--ctl-h); padding: 0 10px; }</pre></ds-code>
+<ds-code lang="md"><pre># Fix redirect
+Use `safePath` and **never** trust `next`.</pre></ds-code>
+</div>
+<ds-code lang="ts" highlight="3"><pre>export function safePath(p: string) {
+  // collapse doubled slashes
+  return p.replace(/\/{2,}/g, "/");
+}</pre></ds-code>
+<ds-terminal prompt="$" cursor="">
+<div>$ orrery run -p "fix the login redirect" --json</div>
+<div class="o-term__line--sys">session 7f3a attached · fixture provider</div>
+<div class="o-term__line--ok">✓ 12 tests passed</div>
+<div class="o-term__line--warn">warn: context at 82%</div>
+<div class="o-term__line--err">error: push rejected (non-fast-forward)</div>
+</ds-terminal>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Chat · ds-message, ds-tool-call, ds-composer</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<ds-message kind="user" author="You" time="10:42">Fix the open redirect after login, then run the auth tests.</ds-message>
+<ds-message kind="agent" author="planner" time="10:42">The redirect trusts any <code>next</code> value. I will restrict it to same-origin paths.</ds-message>
+<ds-tool-call name="Edit" state="ok" arg="src/auth/redirect.ts" time="0.4s"></ds-tool-call>
+<ds-tool-call name="Bash" state="running" arg="pnpm vitest run src/auth" open="">RUN  v2.1.4 src/auth
+ ✓ redirect.test.ts (6)</ds-tool-call>
+<ds-tool-call name="Bash" state="error" arg="git push origin HEAD" time="1.2s"></ds-tool-call>
+<ds-tool-call compact="" name="Read" state="ok" arg="src/auth/redirect.ts" meta="1.2k tok · 48 lines"></ds-tool-call>
+<ds-tool-call compact="" name="Bash" state="running" arg="pnpm vitest run src/auth" meta="run 4s"></ds-tool-call>
+<ds-message kind="tool">Read 3 files · 412 lines</ds-message>
+<ds-message kind="system">Session resumed from hibernation</ds-message>
+</div>
+<ds-composer placeholder="Ask, or type / for commands">
+<ds-button slot="tools" variant="ghost" size="sm" icon="paperclip" label="Attach"></ds-button>
+<ds-button slot="tools" variant="ghost" size="sm" icon="at" label="Mention"></ds-button>
+<span slot="meta" class="sx-cap">sonnet · 41%</span>
+</ds-composer>
+<ds-composer busy="" value="Also update the changelog"></ds-composer>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Consent · ds-consent (y / a / n)</div>
+<ds-consent command="rm -rf node_modules &amp;&amp; pnpm install" rule="Bash(pnpm install:*)" age="12s" tool="Bash"></ds-consent>
+<ds-consent command="git push --force-with-lease origin feat/login" age="2m" decided="deny"></ds-consent>
+<div class="eyebrow" style="margin-top: 8px">Status bar · ds-statusbar</div>
+<ds-statusbar>
+<span class="o-status__item"><ds-icon name="git-branch" size="sm"></ds-icon>feat/login-redirect</span>
+<span class="o-status__item"><ds-dot state="running" pulse=""></ds-dot>3 running</span>
+<span class="o-status__item"><ds-dot state="waiting"></ds-dot>1 waiting</span>
+<span slot="right" class="o-status__item"><ds-icon name="relay" size="sm"></ds-icon>relay ok</span>
+<span slot="right" class="o-status__item">UTF-8 · LF</span>
+</ds-statusbar>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Command palette · ds-cmd-palette inline</div>
+<ds-cmd-palette open="" inline="" placeholder="Type a command or search">
+<ds-cmd-item group="Agent" icon="plus" shortcut="Ctrl N">New agent</ds-cmd-item>
+<ds-cmd-item group="Agent" icon="bot" sub="planner · 2m">Switch to planner</ds-cmd-item>
+<ds-cmd-item group="Git" icon="git-commit" sub="3 staged">Commit staged</ds-cmd-item>
+<ds-cmd-item group="Git" icon="arrow-up">Push</ds-cmd-item>
+<ds-cmd-item group="View" icon="sun">Theme: Paper</ds-cmd-item>
+</ds-cmd-palette>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Split button · popover · nav bar item · search trigger</div>
+<div class="sx-row">
+<div class="o-split-btn"><button class="o-btn o-btn--ghost" type="button"><ds-icon name="git-commit" size="sm"></ds-icon>Commit</button><button class="o-btn o-btn--ghost" type="button"><ds-icon name="sparkle" size="sm"></ds-icon>AI message <span class="o-split-btn__chip">~1.2k · $0.004</span></button></div>
+<button class="o-search-trigger" type="button" aria-label="Search everywhere"><ds-icon name="search" size="sm"></ds-icon><span>Search</span><ds-kbd>Ctrl K</ds-kbd></button>
+<ds-button variant="outline" size="sm" icon="terminal">Terminal<ds-kbd>Ctrl `</ds-kbd></ds-button>
+<ds-button size="sm" icon="play">Run<ds-kbd>F5</ds-kbd></ds-button>
+</div>
+<div class="sx-row" style="align-items: flex-start; gap: 24px">
+<div class="o-popover" role="dialog" aria-label="Language servers">
+<div class="o-popover__head"><span class="o-popover__title">Language servers</span><span class="o-popover__meta">2 running</span></div>
+<div class="o-popover__body">
+<div class="o-popover__row"><ds-dot state="running"></ds-dot><span class="grow">typescript-language-server</span><span class="meta">4.3.3</span></div>
+<div class="o-popover__row"><ds-dot state="idle"></ds-dot><span class="grow">rust-analyzer</span><span class="meta">stopped</span></div>
+</div>
+<div class="o-popover__foot"><a href="#">Manage extensions</a></div>
+</div>
+<ds-list bar="" label="Extensions sections" style="width: 200px">
+<ds-item icon="puzzle" selected="">Installed</ds-item>
+<ds-item icon="download">Marketplace</ds-item>
+<ds-item icon="refresh">Updates</ds-item>
+</ds-list>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Page head · .o-page-head</div>
+<header class="o-page-head o-page-head--rule">
+<span class="o-page-head__eyebrow">Settings</span>
+<div class="o-page-head__row">
+<h2 class="o-page-head__title o-page-head__title--sm">Permissions</h2>
+<div class="o-page-head__actions"><button class="o-btn o-btn--outline o-btn--sm" type="button">Reset</button><button class="o-btn o-btn--sm" type="button">Save</button></div>
+</div>
+<p class="o-page-head__sub">What agents may run without asking. Rules apply to every session on this machine.</p>
+<div class="o-page-head__meta"><span>12 rules</span><span>Edited 2m ago</span></div>
+</header>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Table · .o-table</div>
+<table class="o-table">
+<thead><tr><th>Prop</th><th>Type</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td class="o-table__key">variant</td><td>default · outline · ghost · destructive · link</td><td class="o-table__muted">default</td></tr>
+<tr><td class="o-table__key">size</td><td>sm · md · lg · tap</td><td class="o-table__muted">md</td></tr>
+<tr><td class="o-table__key">loading</td><td>boolean</td><td class="o-table__muted">absent</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Dialog · ds-dialog open, in a .o-sheet-host frame</div>
+<div class="o-sheet-host" style="height: 380px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--bg)">
+<ds-dialog open="" heading="Close account" sub="This cannot be undone." icon="trash" tone="danger" size="sm" nofocus="">
+<p style="margin: 0">Your 3 machines are deleted and running sessions end. Local repositories are not touched.</p>
+<ds-input label="Type your email to confirm" placeholder="you@example.com"></ds-input>
+<span slot="foot" class="o-hint" style="margin-right: auto">Esc to cancel</span>
+<ds-button slot="foot" variant="ghost">Cancel</ds-button>
+<ds-button slot="foot" variant="destructive">Close account</ds-button>
+</ds-dialog>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Sheet · ds-sheet open, phone width 390</div>
+<div class="o-sheet-host" style="width: 390px; height: 480px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--bg)">
+<ds-sheet open="" heading="Allow this command?" nofocus="">
+<div class="o-consent__cmd">pnpm vitest run src/auth</div>
+<span class="meta">Requested by tester · 8s ago</span>
+<ds-button slot="foot" variant="outline" size="lg">Deny</ds-button>
+<ds-button slot="foot" size="lg">Allow once</ds-button>
+</ds-sheet>
+</div>
+<div class="eyebrow">Phone tab bar · ds-tabbar</div>
+<div style="width: 390px; border: 1px solid var(--hair); border-radius: var(--r-lg); overflow: hidden">
+<ds-tabbar value="sessions" label="Sections">
+<ds-tabbar-item value="sessions" icon="message">Sessions</ds-tabbar-item>
+<ds-tabbar-item value="machines" icon="server" badge="2">Machines</ds-tabbar-item>
+<ds-tabbar-item value="settings" icon="settings">Settings</ds-tabbar-item>
+</ds-tabbar>
+</div>
+</section>
+
+</div>
+</div>
+<div data-theme="paper" style="flex: 1 1 0; min-width: 0; background: var(--bg); color: var(--ink); padding: 48px 56px 64px; display: flex; flex-direction: column; gap: 40px; box-sizing: border-box">
+
+<header style="display: flex; align-items: center; gap: 16px">
+<ds-logo size="40"></ds-logo>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="font: 600 28px/1.1 var(--font-brand); letter-spacing: -0.5px">Orrery system · components</div>
+<div class="meta">Paper · data-theme="paper" · tokens.css, components.css, components.js</div>
+</div>
+</header>
+
+<section class="sx-sec">
+<div class="eyebrow">Logo · ds-logo (state × type; which mark comes from the nearest data-logo)</div>
+<div class="sx-row" style="gap:6px"><span class="sx-cap" style="width:56px">vector</span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="static" size="32"></ds-logo><span class="sx-cap">static</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="idle" size="32"></ds-logo><span class="sx-cap">idle</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="thinking" size="32"></ds-logo><span class="sx-cap">thinking</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">running</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="needs-you" size="32"></ds-logo><span class="sx-cap">needs-you</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="waiting" size="32"></ds-logo><span class="sx-cap">waiting</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="done" size="32"></ds-logo><span class="sx-cap">done</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="error" size="32"></ds-logo><span class="sx-cap">error</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="offline" size="32"></ds-logo><span class="sx-cap">offline</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loading" size="32"></ds-logo><span class="sx-cap">loading</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loader" size="32"></ds-logo><span class="sx-cap">loader</span></span></div><div class="sx-row" style="gap:6px"><span class="sx-cap" style="width:56px">pixel</span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="static" type="pixel" size="32"></ds-logo><span class="sx-cap">static</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="idle" type="pixel" size="32"></ds-logo><span class="sx-cap">idle</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="thinking" type="pixel" size="32"></ds-logo><span class="sx-cap">thinking</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="running" type="pixel" size="32"></ds-logo><span class="sx-cap">running</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="needs-you" type="pixel" size="32"></ds-logo><span class="sx-cap">needs-you</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="waiting" type="pixel" size="32"></ds-logo><span class="sx-cap">waiting</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="done" type="pixel" size="32"></ds-logo><span class="sx-cap">done</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="error" type="pixel" size="32"></ds-logo><span class="sx-cap">error</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="offline" type="pixel" size="32"></ds-logo><span class="sx-cap">offline</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loading" type="pixel" size="32"></ds-logo><span class="sx-cap">loading</span></span><span style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:64px"><ds-logo state="loader" type="pixel" size="32"></ds-logo><span class="sx-cap">loader</span></span></div>
+<div class="sx-row" style="gap:18px;font:600 22px/1 var(--font-brand)"><ds-logo wordmark=""></ds-logo><ds-logo wordmark="" type="pixel" state="running"></ds-logo><ds-logo size="40" plate=""></ds-logo><ds-logo size="40" plate="" state="running"></ds-logo></div>
+<div class="sx-row" style="gap:4px"><span data-logo="monogram" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="monogram"</span></span><span data-logo="eccentric" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="eccentric"</span></span><span data-logo="rings" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="rings"</span></span><span data-logo="parallel" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="parallel"</span></span><span data-logo="stencil" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:150px"><ds-logo state="running" size="32"></ds-logo><span class="sx-cap">data-logo="stencil"</span></span></div>
+<span class="sx-cap">&lt;ds-logo state="running" type="pixel" size="24"&gt; · data-logo on &lt;html&gt; (set from OrrLogo.fallback) or any ancestor · wordmark draws the mark as the O</span>
+</section>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 48px">
+
+<section class="sx-sec" data-testid="brand-fills">
+<div class="eyebrow">Brand fills · two different things, picked by name</div>
+<div class="sx-row" style="gap:16px;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:6px;width:300px"><div class="o-fill-gradient" style="display:flex;align-items:center;height:44px;padding:0 14px;border-radius:var(--r-md);font-weight:500">Gradient</div><span class="sx-cap">.o-fill-gradient</span><span style="font-size:12px;color:var(--ink-3)">Three brand colours, flat and clean. The mark's own colours.</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;width:300px"><div class="o-fill-shader" style="display:flex;align-items:center;height:44px;padding:0 14px;border-radius:var(--r-md);font-weight:500">Shader</div><span class="sx-cap">.o-fill-shader</span><span style="font-size:12px;color:var(--ink-3)">Nine colours under the streak texture, as on Join the waitlist and &lt;ds-logo shader&gt;. For one-off calls to action.</span></div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Button · ds-button</div>
+<div class="sx-row">
+<ds-button>Spawn agent</ds-button>
+<ds-button variant="outline">Review diff</ds-button>
+<ds-button variant="ghost">Cancel</ds-button>
+<ds-button variant="destructive">Stop session</ds-button>
+<ds-button variant="link">Open logs</ds-button>
+</div>
+<div class="sx-row">
+<ds-button size="sm" icon="plus">New</ds-button>
+<ds-button size="sm" variant="outline" icon="git-branch">main</ds-button>
+<ds-button size="lg" icon="play">Run harness</ds-button>
+<ds-button variant="outline" icon="settings" label="Settings"></ds-button>
+<ds-button variant="ghost" size="sm" icon="more" label="More"></ds-button>
+</div>
+<div class="sx-row">
+<ds-button disabled="">Disabled</ds-button>
+<ds-button variant="outline" disabled="">Disabled</ds-button>
+<ds-button loading="">Pushing</ds-button>
+<ds-button variant="outline" pressed="true" icon="columns">Split</ds-button>
+<ds-button variant="outline" pressed="false" icon="columns">Split</ds-button>
+</div>
+<div class="sx-row">
+<button class="o-btn" type="button">Class form</button>
+<button class="o-btn o-btn--outline o-btn--sm" type="button">.o-btn--outline.o-btn--sm</button>
+<button class="o-btn o-btn--danger" type="button">Delete machine</button>
+</div>
+<div class="sx-row">
+<ds-button-group label="History">
+<ds-button variant="ghost" icon="arrow-left" label="Back"></ds-button>
+<ds-button variant="ghost" icon="arrow-right" label="Forward"></ds-button>
+</ds-button-group>
+<div class="o-btn-group" role="group" aria-label="App">
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Pause"><ds-icon name="pause" size="sm"></ds-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Theme"><ds-icon name="moon" size="sm"></ds-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Settings"><ds-icon name="settings" size="sm"></ds-icon></button>
+</div>
+<span class="sx-cap">button group</span>
+<div style="display: flex; background: var(--panel); border: 1px solid var(--hair)">
+<ds-button variant="caption" icon="arrow-down" label="Hide to tray"></ds-button>
+<ds-button variant="caption" icon="minus" label="Minimize"></ds-button>
+<ds-button variant="caption" icon="square" label="Restore"></ds-button>
+<ds-button variant="caption-close" icon="x" label="Close"></ds-button>
+</div>
+<span class="sx-cap">caption</span>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Icon · ds-icon (sm 14 / md 16 / lg 20)</div>
+<div class="sx-row" style="gap: 14px; color: var(--ink-2)">
+<ds-tooltip text="check"><ds-icon name="check" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="x"><ds-icon name="x" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="plus"><ds-icon name="plus" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="minus"><ds-icon name="minus" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-down"><ds-icon name="chevron-down" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-up"><ds-icon name="chevron-up" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-left"><ds-icon name="chevron-left" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="chevron-right"><ds-icon name="chevron-right" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="search"><ds-icon name="search" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="terminal"><ds-icon name="terminal" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="shield"><ds-icon name="shield" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="git-branch"><ds-icon name="git-branch" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="git-commit"><ds-icon name="git-commit" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="git-pull-request"><ds-icon name="git-pull-request" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="file"><ds-icon name="file" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="folder"><ds-icon name="folder" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="folder-open"><ds-icon name="folder-open" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="play"><ds-icon name="play" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="pause"><ds-icon name="pause" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="square"><ds-icon name="square" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="stop"><ds-icon name="stop" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="bell"><ds-icon name="bell" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="settings"><ds-icon name="settings" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="layers"><ds-icon name="layers" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="columns"><ds-icon name="columns" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="message"><ds-icon name="message" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="send"><ds-icon name="send" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="copy"><ds-icon name="copy" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="external"><ds-icon name="external" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="more"><ds-icon name="more" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="user"><ds-icon name="user" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="cloud"><ds-icon name="cloud" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="server"><ds-icon name="server" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="relay"><ds-icon name="relay" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="phone"><ds-icon name="phone" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="sun"><ds-icon name="sun" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="moon"><ds-icon name="moon" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="maximize"><ds-icon name="maximize" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="minimize"><ds-icon name="minimize" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-up"><ds-icon name="arrow-up" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-down"><ds-icon name="arrow-down" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-left"><ds-icon name="arrow-left" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="arrow-right"><ds-icon name="arrow-right" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="alert"><ds-icon name="alert" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="info"><ds-icon name="info" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="check-circle"><ds-icon name="check-circle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="x-circle"><ds-icon name="x-circle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="trash"><ds-icon name="trash" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="edit"><ds-icon name="edit" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="refresh"><ds-icon name="refresh" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="clock"><ds-icon name="clock" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="lock"><ds-icon name="lock" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="eye"><ds-icon name="eye" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="download"><ds-icon name="download" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="upload"><ds-icon name="upload" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="menu"><ds-icon name="menu" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="filter"><ds-icon name="filter" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="sparkle"><ds-icon name="sparkle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="bot"><ds-icon name="bot" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="cpu"><ds-icon name="cpu" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="globe"><ds-icon name="globe" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="link"><ds-icon name="link" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="key"><ds-icon name="key" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="help"><ds-icon name="help" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="home"><ds-icon name="home" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="paperclip"><ds-icon name="paperclip" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="at"><ds-icon name="at" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="zap"><ds-icon name="zap" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="puzzle"><ds-icon name="puzzle" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="history"><ds-icon name="history" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="panel-left"><ds-icon name="panel-left" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="panel-right"><ds-icon name="panel-right" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="grip"><ds-icon name="grip" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="monitor"><ds-icon name="monitor" size="lg"></ds-icon></ds-tooltip>
+<ds-tooltip text="repo"><ds-icon name="repo" size="lg"></ds-icon></ds-tooltip>
+</div>
+<div class="sx-row" style="color: var(--ink-2)">
+<ds-icon name="terminal" size="sm"></ds-icon><ds-icon name="terminal"></ds-icon><ds-icon name="terminal" size="lg"></ds-icon>
+<span class="sx-cap">sizes</span>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Status · ds-dot, ds-pill</div>
+<div class="sx-row">
+<ds-dot state="running" pulse=""></ds-dot><span class="sx-cap">running</span>
+<ds-dot state="waiting"></ds-dot><span class="sx-cap">waiting</span>
+<ds-dot state="blocked"></ds-dot><span class="sx-cap">blocked</span>
+<ds-dot state="done"></ds-dot><span class="sx-cap">done</span>
+<ds-dot state="idle"></ds-dot><span class="sx-cap">idle</span>
+<ds-dot state="online"></ds-dot><span class="sx-cap">online</span>
+<ds-dot state="offline"></ds-dot><span class="sx-cap">offline</span>
+</div>
+<div class="sx-row">
+<ds-pill state="running">Running</ds-pill>
+<ds-pill state="waiting">Needs you</ds-pill>
+<ds-pill state="blocked">Failed</ds-pill>
+<ds-pill state="done">Done</ds-pill>
+<ds-pill state="idle">Idle</ds-pill>
+<ds-pill state="online">Online</ds-pill>
+<ds-pill state="offline">Offline</ds-pill>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Chip, kbd, badge</div>
+<div class="sx-row">
+<ds-chip>src/agent</ds-chip>
+<ds-chip icon="file" removable="">plan.md</ds-chip>
+<ds-chip selected="">claude-sonnet</ds-chip>
+<ds-kbd>Ctrl K</ds-kbd>
+<ds-kbd>Ctrl+Shift+P</ds-kbd>
+<ds-kbd>Esc</ds-kbd>
+</div>
+<div class="sx-row">
+<ds-badge tone="add">+128</ds-badge>
+<ds-badge tone="del">−42</ds-badge>
+<ds-badge tone="attn">2 waiting</ds-badge>
+<ds-badge tone="change">M</ds-badge>
+<ds-badge tone="live">live</ds-badge>
+<ds-badge tone="accent">beta</ds-badge>
+<ds-badge>3</ds-badge>
+<ds-badge tone="del" solid="">9</ds-badge>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Tabs · ds-tabs, Segmented · ds-seg</div>
+<ds-tabs value="changes">
+<ds-tab value="chat" icon="message">Chat</ds-tab>
+<ds-tab value="changes" icon="git-pull-request" count="7">Changes</ds-tab>
+<ds-tab value="terminal" icon="terminal">Terminal</ds-tab>
+<ds-tab value="logs" disabled="">Logs</ds-tab>
+</ds-tabs>
+<div class="sx-row">
+<ds-seg value="ask" label="Permission">
+<ds-seg-opt value="ask">Ask</ds-seg-opt>
+<ds-seg-opt value="allow">Allow</ds-seg-opt>
+<ds-seg-opt value="deny">Deny</ds-seg-opt>
+</ds-seg>
+<ds-seg value="split" label="Diff mode">
+<ds-seg-opt value="unified" icon="menu">Unified</ds-seg-opt>
+<ds-seg-opt value="split" icon="columns">Split</ds-seg-opt>
+</ds-seg>
+<ds-seg value="paper" label="Theme">
+<ds-seg-opt value="graphite" icon="moon">Graphite</ds-seg-opt>
+<ds-seg-opt value="paper" icon="sun">Paper</ds-seg-opt>
+</ds-seg>
+</div>
+<div style="width: 360px">
+<ds-seg value="sessions" size="tap" block="" label="Phone view">
+<ds-seg-opt value="sessions">Sessions</ds-seg-opt>
+<ds-seg-opt value="machines">Machines</ds-seg-opt>
+</ds-seg>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Fields · ds-input, ds-textarea, ds-select</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+<ds-input label="Session name" placeholder="fix-login-redirect" hint="Shown in the sidebar and on your phone."></ds-input>
+<ds-input label="Search" icon="search" placeholder="Files, agents, commands"></ds-input>
+<ds-input label="Repository" value="git@github.com:kouji/orrery" error="Cannot reach the remote. Check your SSH key, then retry." mono=""></ds-input>
+<ds-input label="Machine" value="hetzner-fsn1-02" disabled=""></ds-input>
+<ds-select label="Model" value="sonnet">
+<option value="sonnet">claude-sonnet-4.5</option>
+<option value="opus">claude-opus-4.1</option>
+<option value="local">qwen2.5-coder (local)</option>
+</ds-select>
+<ds-textarea label="System prompt" rows="2" placeholder="You are the reviewer agent. Read the diff, then…"></ds-textarea>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Switch · ds-switch, Checkbox · ds-checkbox</div>
+<div class="sx-row" style="gap: 24px">
+<ds-switch checked="">Notify on phone</ds-switch>
+<ds-switch>Auto-approve reads</ds-switch>
+<ds-switch disabled="">Telemetry</ds-switch>
+</div>
+<div class="sx-row" style="gap: 24px">
+<ds-checkbox checked="">Stage all</ds-checkbox>
+<ds-checkbox>Sign commit</ds-checkbox>
+<ds-checkbox indeterminate="">3 of 7 files</ds-checkbox>
+<ds-checkbox disabled="">Force push</ds-checkbox>
+</div>
+<div class="eyebrow" style="margin-top: 8px">Setting row · ds-row</div>
+<div class="o-card" style="padding: 0 16px">
+<ds-set-group heading="Appearance">
+<ds-row label="Density" config="ui.density" hint="Compact fits more rows; comfy is easier to read.">
+<ds-seg value="regular"><ds-seg-opt value="compact">Compact</ds-seg-opt><ds-seg-opt value="regular">Regular</ds-seg-opt><ds-seg-opt value="comfy">Comfy</ds-seg-opt></ds-seg>
+</ds-row>
+<ds-row label="Reduce motion" config="ui.motion" hint="Stops pulses, rises and shimmers."><ds-switch></ds-switch></ds-row>
+</ds-set-group>
+<ds-set-group heading="Updates">
+<ds-row label="Channel" config="update.channel" hint="Beta receives pre-release builds first."><ds-seg value="stable"><ds-seg-opt value="stable">Stable</ds-seg-opt><ds-seg-opt value="beta">Beta</ds-seg-opt></ds-seg></ds-row>
+</ds-set-group>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Menu · ds-menu (icon then text)</div>
+<div class="sx-row" style="align-items: flex-start; gap: 24px">
+<ds-menu label="Agent">
+<ds-menu-label>Agent</ds-menu-label>
+<ds-menu-item icon="edit" shortcut="F2">Rename</ds-menu-item>
+<ds-menu-item icon="copy" shortcut="Ctrl C">Copy session id</ds-menu-item>
+<ds-menu-item icon="external">Open in phone</ds-menu-item>
+<ds-menu-item icon="pause" disabled="">Pause</ds-menu-item>
+<ds-menu-sep></ds-menu-sep>
+<ds-menu-item icon="trash" danger="">Remove agent</ds-menu-item>
+</ds-menu>
+<div style="display: flex; flex-direction: column; gap: 18px; padding-top: 28px">
+<ds-tooltip text="Spawn a new agent (Ctrl N)" open=""><ds-button variant="outline" size="sm" icon="plus">New agent</ds-button></ds-tooltip>
+<span class="sx-cap">ds-tooltip open</span>
+</div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Toast · ds-toast, Banner · ds-banner</div>
+<ds-toast tone="ok" heading="Pushed to origin">feat/login-redirect · 3 commits<ds-button slot="action" variant="ghost" size="sm">View</ds-button></ds-toast>
+<ds-toast tone="info" heading="Relay reconnected">Your phone can attach again.</ds-toast>
+<ds-toast tone="warn" heading="Context at 82%">Compact the session before the next long task.</ds-toast>
+<ds-toast tone="error" heading="Push rejected">The remote has new commits. Pull, then push again.<ds-button slot="action" variant="outline" size="sm">Pull</ds-button></ds-toast>
+<ds-banner tone="attn">2 agents are waiting for your approval.<ds-button slot="action" size="sm">Review</ds-button></ds-banner>
+<ds-banner tone="error" dismissible="">Machine hetzner-fsn1-02 is offline. Sessions on it are hibernated.</ds-banner>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Loading · ds-skeleton, ds-spinner, Empty · ds-empty</div>
+<div class="o-card" style="padding: 16px; gap: 12px">
+<div class="sx-row"><ds-skeleton circle="" w="28px" h="28px"></ds-skeleton><div style="flex: 1"><ds-skeleton lines="2"></ds-skeleton></div></div>
+<ds-skeleton lines="3"></ds-skeleton>
+</div>
+<div class="sx-row"><ds-spinner size="sm"></ds-spinner><ds-spinner></ds-spinner><ds-spinner size="lg"></ds-spinner><span class="sx-cap">sm · md · lg</span></div>
+<div class="o-card">
+<ds-empty icon="layers" heading="No sessions yet">Start one from the ADE, the CLI, or here.<ds-button slot="action" size="sm" icon="plus">New session</ds-button></ds-empty>
+</div>
+<ds-empty line="">Nothing staged.<ds-button slot="action" variant="link">Stage all</ds-button></ds-empty>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Card · ds-card, List · ds-list, Avatar, Meter</div>
+<ds-card heading="hetzner-fsn1-02" icon="server">
+<ds-pill slot="actions" state="online">Online</ds-pill>
+<div class="sx-row"><span class="meta">CPU</span><div style="flex: 1"><ds-meter value="34"></ds-meter></div><span class="sx-cap">34%</span></div>
+<div class="sx-row"><span class="meta">Context</span><div style="flex: 1"><ds-meter value="82" max="100"></ds-meter></div><span class="sx-cap">82%</span></div>
+<div class="sx-row"><span class="meta">Spend</span><div style="flex: 1"><ds-meter value="19" max="20"></ds-meter></div><span class="sx-cap">$19 / $20</span></div>
+<ds-button slot="foot" variant="outline" size="sm" icon="terminal">Open shell</ds-button>
+</ds-card>
+<ds-list boxed="" label="Agents">
+<ds-item icon="bot" meta="2m" sub="fix-login-redirect">planner</ds-item>
+<ds-item icon="bot" meta="14s" sub="writing tests" selected="">tester</ds-item>
+<ds-item icon="bot" meta="1h" sub="idle">reviewer</ds-item>
+<ds-item icon="bot" disabled="">archived</ds-item>
+</ds-list>
+<div class="sx-row">
+<ds-avatar name="Driss Najih" tone="1"></ds-avatar><ds-avatar name="planner" tone="2"></ds-avatar><ds-avatar name="tester" tone="3"></ds-avatar>
+<ds-avatar name="reviewer" tone="4"></ds-avatar><ds-avatar name="cloud" tone="5"></ds-avatar><ds-avatar name="phone" tone="6"></ds-avatar><ds-avatar name="relay" tone="7"></ds-avatar>
+<ds-avatar name="Kouji Lab" size="lg"></ds-avatar><ds-avatar name="sm" size="sm" square=""></ds-avatar>
+<ds-logo size="24"></ds-logo><ds-logo size="20" wordmark=""></ds-logo><ds-logo size="32" plate=""></ds-logo><ds-logo size="24" state="running"></ds-logo>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">File tree · ds-filetree (↑ ↓ ← → Enter)</div>
+<div class="o-card" style="max-width: 420px">
+<ds-filetree files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree>
+</div>
+<ds-filetree files="[]"></ds-filetree>
+<span class="sx-cap">empty state above</span>
+<div class="eyebrow">Changes list · ds-filetree mode="tree" | "flat"</div>
+<div style="display: flex; flex-direction: column; gap: 16px; max-width: 420px">
+<div class="o-card" style="height: 300px"><ds-filetree mode="tree" heading="Changed" files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree></div>
+<div class="o-card" style="height: 300px"><ds-filetree mode="flat" heading="Changed" files="[{&quot;path&quot;:&quot;src/auth/redirect.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:5,&quot;del&quot;:2},{&quot;path&quot;:&quot;src/auth/redirect.test.ts&quot;,&quot;status&quot;:&quot;A&quot;,&quot;add&quot;:48},{&quot;path&quot;:&quot;src/auth/session.ts&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1},{&quot;path&quot;:&quot;src/legacy/login.ts&quot;,&quot;status&quot;:&quot;D&quot;,&quot;del&quot;:120},{&quot;path&quot;:&quot;docs/auth.md&quot;,&quot;status&quot;:&quot;R&quot;,&quot;from&quot;:&quot;docs/login.md&quot;,&quot;add&quot;:3,&quot;del&quot;:3},{&quot;path&quot;:&quot;package.json&quot;,&quot;status&quot;:&quot;M&quot;,&quot;add&quot;:1,&quot;del&quot;:1}]" selected="src/auth/redirect.ts"></ds-filetree></div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Diff · ds-diff unified (n / p jumps change)</div>
+<div class="o-card" style="max-height: 360px">
+<ds-diff>
+<pre>--- a/src/auth/redirect.ts
++++ b/src/auth/redirect.ts
+@@ -12,9 +12,11 @@ export function redirectAfterLogin(req: Request) {
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }
+
+ export function safePath(p: string) {
+   return p.replace(/\/{2,}/g, "/");
+ }</pre>
+</ds-diff>
+</div>
+</section>
+
+<section class="sx-sec" style="grid-column: 1 / -1">
+<div class="eyebrow">Diff · ds-diff mode="split"</div>
+<div class="o-card" style="max-height: 300px">
+<ds-diff mode="split">
+<pre>+++ b/src/auth/redirect.ts
+@@ -12,6 +12,8 @@
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }</pre>
+</ds-diff>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Code · ds-code, Terminal · ds-terminal</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<ds-code lang="rs"><pre>fn main() {
+    let v: Vec&lt;u8&gt; = vec![1, 2]; // bytes
+    println!("{}", v.len());
+}</pre></ds-code>
+<ds-code lang="toml"><pre>[package]
+name = "orrery"
+version = "0.24.6"
+edition = "2021"</pre></ds-code>
+<ds-code lang="json"><pre>{ "agent": "planner", "tokens": 1200, "ok": true }</pre></ds-code>
+<ds-code lang="css"><pre>.o-btn { height: var(--ctl-h); padding: 0 10px; }</pre></ds-code>
+<ds-code lang="md"><pre># Fix redirect
+Use `safePath` and **never** trust `next`.</pre></ds-code>
+</div>
+<ds-code lang="ts" highlight="3"><pre>export function safePath(p: string) {
+  // collapse doubled slashes
+  return p.replace(/\/{2,}/g, "/");
+}</pre></ds-code>
+<ds-terminal prompt="$" cursor="">
+<div>$ orrery run -p "fix the login redirect" --json</div>
+<div class="o-term__line--sys">session 7f3a attached · fixture provider</div>
+<div class="o-term__line--ok">✓ 12 tests passed</div>
+<div class="o-term__line--warn">warn: context at 82%</div>
+<div class="o-term__line--err">error: push rejected (non-fast-forward)</div>
+</ds-terminal>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Chat · ds-message, ds-tool-call, ds-composer</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<ds-message kind="user" author="You" time="10:42">Fix the open redirect after login, then run the auth tests.</ds-message>
+<ds-message kind="agent" author="planner" time="10:42">The redirect trusts any <code>next</code> value. I will restrict it to same-origin paths.</ds-message>
+<ds-tool-call name="Edit" state="ok" arg="src/auth/redirect.ts" time="0.4s"></ds-tool-call>
+<ds-tool-call name="Bash" state="running" arg="pnpm vitest run src/auth" open="">RUN  v2.1.4 src/auth
+ ✓ redirect.test.ts (6)</ds-tool-call>
+<ds-tool-call name="Bash" state="error" arg="git push origin HEAD" time="1.2s"></ds-tool-call>
+<ds-tool-call compact="" name="Read" state="ok" arg="src/auth/redirect.ts" meta="1.2k tok · 48 lines"></ds-tool-call>
+<ds-tool-call compact="" name="Bash" state="running" arg="pnpm vitest run src/auth" meta="run 4s"></ds-tool-call>
+<ds-message kind="tool">Read 3 files · 412 lines</ds-message>
+<ds-message kind="system">Session resumed from hibernation</ds-message>
+</div>
+<ds-composer placeholder="Ask, or type / for commands">
+<ds-button slot="tools" variant="ghost" size="sm" icon="paperclip" label="Attach"></ds-button>
+<ds-button slot="tools" variant="ghost" size="sm" icon="at" label="Mention"></ds-button>
+<span slot="meta" class="sx-cap">sonnet · 41%</span>
+</ds-composer>
+<ds-composer busy="" value="Also update the changelog"></ds-composer>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Consent · ds-consent (y / a / n)</div>
+<ds-consent command="rm -rf node_modules &amp;&amp; pnpm install" rule="Bash(pnpm install:*)" age="12s" tool="Bash"></ds-consent>
+<ds-consent command="git push --force-with-lease origin feat/login" age="2m" decided="deny"></ds-consent>
+<div class="eyebrow" style="margin-top: 8px">Status bar · ds-statusbar</div>
+<ds-statusbar>
+<span class="o-status__item"><ds-icon name="git-branch" size="sm"></ds-icon>feat/login-redirect</span>
+<span class="o-status__item"><ds-dot state="running" pulse=""></ds-dot>3 running</span>
+<span class="o-status__item"><ds-dot state="waiting"></ds-dot>1 waiting</span>
+<span slot="right" class="o-status__item"><ds-icon name="relay" size="sm"></ds-icon>relay ok</span>
+<span slot="right" class="o-status__item">UTF-8 · LF</span>
+</ds-statusbar>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Command palette · ds-cmd-palette inline</div>
+<ds-cmd-palette open="" inline="" placeholder="Type a command or search">
+<ds-cmd-item group="Agent" icon="plus" shortcut="Ctrl N">New agent</ds-cmd-item>
+<ds-cmd-item group="Agent" icon="bot" sub="planner · 2m">Switch to planner</ds-cmd-item>
+<ds-cmd-item group="Git" icon="git-commit" sub="3 staged">Commit staged</ds-cmd-item>
+<ds-cmd-item group="Git" icon="arrow-up">Push</ds-cmd-item>
+<ds-cmd-item group="View" icon="sun">Theme: Paper</ds-cmd-item>
+</ds-cmd-palette>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Split button · popover · nav bar item · search trigger</div>
+<div class="sx-row">
+<div class="o-split-btn"><button class="o-btn o-btn--ghost" type="button"><ds-icon name="git-commit" size="sm"></ds-icon>Commit</button><button class="o-btn o-btn--ghost" type="button"><ds-icon name="sparkle" size="sm"></ds-icon>AI message <span class="o-split-btn__chip">~1.2k · $0.004</span></button></div>
+<button class="o-search-trigger" type="button" aria-label="Search everywhere"><ds-icon name="search" size="sm"></ds-icon><span>Search</span><ds-kbd>Ctrl K</ds-kbd></button>
+<ds-button variant="outline" size="sm" icon="terminal">Terminal<ds-kbd>Ctrl `</ds-kbd></ds-button>
+<ds-button size="sm" icon="play">Run<ds-kbd>F5</ds-kbd></ds-button>
+</div>
+<div class="sx-row" style="align-items: flex-start; gap: 24px">
+<div class="o-popover" role="dialog" aria-label="Language servers">
+<div class="o-popover__head"><span class="o-popover__title">Language servers</span><span class="o-popover__meta">2 running</span></div>
+<div class="o-popover__body">
+<div class="o-popover__row"><ds-dot state="running"></ds-dot><span class="grow">typescript-language-server</span><span class="meta">4.3.3</span></div>
+<div class="o-popover__row"><ds-dot state="idle"></ds-dot><span class="grow">rust-analyzer</span><span class="meta">stopped</span></div>
+</div>
+<div class="o-popover__foot"><a href="#">Manage extensions</a></div>
+</div>
+<ds-list bar="" label="Extensions sections" style="width: 200px">
+<ds-item icon="puzzle" selected="">Installed</ds-item>
+<ds-item icon="download">Marketplace</ds-item>
+<ds-item icon="refresh">Updates</ds-item>
+</ds-list>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Page head · .o-page-head</div>
+<header class="o-page-head o-page-head--rule">
+<span class="o-page-head__eyebrow">Settings</span>
+<div class="o-page-head__row">
+<h2 class="o-page-head__title o-page-head__title--sm">Permissions</h2>
+<div class="o-page-head__actions"><button class="o-btn o-btn--outline o-btn--sm" type="button">Reset</button><button class="o-btn o-btn--sm" type="button">Save</button></div>
+</div>
+<p class="o-page-head__sub">What agents may run without asking. Rules apply to every session on this machine.</p>
+<div class="o-page-head__meta"><span>12 rules</span><span>Edited 2m ago</span></div>
+</header>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Table · .o-table</div>
+<table class="o-table">
+<thead><tr><th>Prop</th><th>Type</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td class="o-table__key">variant</td><td>default · outline · ghost · destructive · link</td><td class="o-table__muted">default</td></tr>
+<tr><td class="o-table__key">size</td><td>sm · md · lg · tap</td><td class="o-table__muted">md</td></tr>
+<tr><td class="o-table__key">loading</td><td>boolean</td><td class="o-table__muted">absent</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Dialog · ds-dialog open, in a .o-sheet-host frame</div>
+<div class="o-sheet-host" style="height: 380px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--bg)">
+<ds-dialog open="" heading="Close account" sub="This cannot be undone." icon="trash" tone="danger" size="sm" nofocus="">
+<p style="margin: 0">Your 3 machines are deleted and running sessions end. Local repositories are not touched.</p>
+<ds-input label="Type your email to confirm" placeholder="you@example.com"></ds-input>
+<span slot="foot" class="o-hint" style="margin-right: auto">Esc to cancel</span>
+<ds-button slot="foot" variant="ghost">Cancel</ds-button>
+<ds-button slot="foot" variant="destructive">Close account</ds-button>
+</ds-dialog>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Sheet · ds-sheet open, phone width 390</div>
+<div class="o-sheet-host" style="width: 390px; height: 480px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--bg)">
+<ds-sheet open="" heading="Allow this command?" nofocus="">
+<div class="o-consent__cmd">pnpm vitest run src/auth</div>
+<span class="meta">Requested by tester · 8s ago</span>
+<ds-button slot="foot" variant="outline" size="lg">Deny</ds-button>
+<ds-button slot="foot" size="lg">Allow once</ds-button>
+</ds-sheet>
+</div>
+<div class="eyebrow">Phone tab bar · ds-tabbar</div>
+<div style="width: 390px; border: 1px solid var(--hair); border-radius: var(--r-lg); overflow: hidden">
+<ds-tabbar value="sessions" label="Sections">
+<ds-tabbar-item value="sessions" icon="message">Sessions</ds-tabbar-item>
+<ds-tabbar-item value="machines" icon="server" badge="2">Machines</ds-tabbar-item>
+<ds-tabbar-item value="settings" icon="settings">Settings</ds-tabbar-item>
+</ds-tabbar>
+</div>
+</section>
+
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":8111}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

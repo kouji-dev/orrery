@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery — changelog</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/store.js"></script>
+<script src="shared/components.js"></script>
+</head>
+<body>
+<x-dc><helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#07080d}
+:root{--sh-1:inset 0 1px 0 rgba(255,255,255,.035),0 1px 2px rgba(0,0,0,.35),0 10px 26px -14px rgba(0,0,0,.6);--sh-2:inset 0 1px 0 rgba(255,255,255,.05),0 2px 6px rgba(0,0,0,.35),0 28px 56px -24px rgba(0,0,0,.8)}
+.lp[data-preset="nebula"]{--bg:#07080d;--panel:#0e1018;--panel-2:#11141e;--panel-3:#161a26;--elev:#1a1f2e;--hair:rgba(255,255,255,.07);--hair-2:rgba(255,255,255,.12);--well:#06070b;--ink:#e8ebf2;--ink-2:#aab2c5;--ink-3:#8a93a8;--ink-4:#6b7489;
+  background-color:#07080d;
+  background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(180deg,#11131d 0,#0c0e16 900px,#08090f 2200px,#050609 100%);
+  background-size:38px 38px,38px 38px,100% 100%}
+a{color:#c39afc}a:hover{color:#dee0e2}
+.lp{position:relative;min-height:100vh;color:var(--ink);font-family:var(--font-ui);overflow-x:clip}
+.lp .sc-interp{display:inline!important;font:inherit!important;color:inherit!important;margin:0!important;padding:0!important;letter-spacing:inherit!important;text-transform:inherit!important}
+.lp-glow{position:absolute;top:0;left:0;right:0;height:700px;pointer-events:none;background:radial-gradient(40% 70% at 50% -12%,rgba(168,85,247,.2),transparent 66%),radial-gradient(30% 50% at 85% 10%,rgba(34,211,238,.07),transparent 70%)}
+.lp-wrap{position:relative;max-width:1240px;margin:0 auto;padding:0 clamp(20px,4vw,48px)}
+.grad{background:linear-gradient(100deg,var(--brand-1),var(--brand-2),var(--brand-3));-webkit-background-clip:text;background-clip:text;color:transparent}
+.px{display:inline-block;overflow:hidden;flex:none;image-rendering:pixelated}
+.px img{display:block;height:100%;width:auto;max-width:none;image-rendering:pixelated}
+@keyframes px-run{to{transform:translateX(-100%)}}
+.lp-nav{position:sticky;top:0;z-index:30;border-bottom:1px solid var(--hair);background:rgba(7,8,13,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.lp-nav .lp-wrap{display:flex;align-items:center;gap:20px;height:66px}
+.lp-brand{display:flex;align-items:center;gap:9px;text-decoration:none}
+.lp-brand:hover{text-decoration:none}
+.lp-links{display:flex;gap:4px;margin-left:18px}
+.lp-links a{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-3);text-decoration:none;padding:7px 11px;border-radius:8px;transition:color .15s,background .15s}
+.lp-out{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-4);text-decoration:none;padding:7px 8px;white-space:nowrap}
+.lp-out:hover{color:var(--ink);text-decoration:none}
+.lp-links a:hover,.lp-links a.on{color:var(--ink);background:rgba(255,255,255,.03);text-decoration:none}
+.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:46px;padding:0 20px;border-radius:11px;font-family:var(--font-brand);font-weight:600;font-size:15px;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:transform .2s var(--ease),filter .2s,border-color .2s}
+.lp-btn:hover{text-decoration:none;transform:translateY(-1px)}
+.lp-btn svg{width:16px;height:16px}
+.lp-btn--fill{background:var(--accent-fill);color:var(--accent-on);box-shadow:0 12px 32px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.25)}
+.lp-btn--fill:hover{filter:brightness(1.07);color:var(--accent-on)}
+.lp-btn--ghost{background:rgba(255,255,255,.02);color:var(--ink);border-color:var(--hair-2)}
+.lp-btn--ghost:hover{border-color:var(--ink-4);color:var(--ink)}
+.lp-btn--sm{height:36px;padding:0 14px;font-size:13.5px;border-radius:9px}
+.lp-kick{display:inline-flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:11.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-4)}
+.lp-kick b{font-weight:400;color:var(--accent-ink)}
+.lp-foot{position:relative;z-index:2;border-top:1px solid var(--hair);padding:28px 0 40px}
+.lp-foot .lp-wrap{display:flex;align-items:center;gap:18px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-4)}
+.lp-foot a{color:var(--ink-3);text-decoration:none}
+.lp-foot a:hover{color:var(--ink)}
+.lp-foot .r{margin-left:auto;display:flex;gap:18px}
+.cl-head{position:relative;z-index:2;padding:76px 0 0}
+.cl-head h1{font-family:var(--font-brand);font-weight:600;font-size:56px;letter-spacing:-.04em;line-height:1.02;margin-top:16px}
+.cl-head p{font-size:16.5px;line-height:1.65;color:var(--ink-2);max-width:620px;margin-top:16px}
+.cl-bar{display:flex;align-items:center;gap:14px;margin-top:30px;padding-bottom:22px;border-bottom:1px solid var(--hair)}
+.cl-tabs{display:flex;gap:4px;padding:4px;border-radius:12px;border:1px solid var(--hair);background:var(--panel)}
+.cl-tabs button{height:34px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--ink-3);font-family:var(--font-mono);font-size:12px;cursor:pointer;transition:all .15s}
+.cl-tabs button:hover{color:var(--ink)}
+.cl-tabs button.on{background:var(--panel-3);color:var(--ink);box-shadow:0 0 0 1px var(--hair-2)}
+.cl-bar small{margin-left:auto;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-4)}
+.cl-list{position:relative;z-index:2;padding:12px 0 96px}
+.rel{display:grid;grid-template-columns:240px minmax(0,1fr);gap:40px;padding:40px 0;border-bottom:1px solid var(--hair);animation:o-fade .3s ease}
+.rel-side{position:sticky;top:96px;align-self:start}
+.rel-prod{display:inline-flex;align-items:center;gap:7px;height:24px;padding:0 10px;border-radius:999px;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.06em;color:var(--pc);border:1px solid color-mix(in oklch,var(--pc),transparent 60%);background:color-mix(in oklch,var(--pc),transparent 90%)}
+.rel-prod i{width:6px;height:6px;border-radius:50%;background:var(--pc)}
+.rel-ver{font-family:var(--font-brand);font-size:30px;font-weight:600;letter-spacing:-.03em;margin-top:14px;font-variant-numeric:tabular-nums}
+.rel-date{font-family:var(--font-mono);font-size:12px;color:var(--ink-4);margin-top:6px}
+.rel-body h2{font-family:var(--font-brand);font-size:24px;font-weight:600;letter-spacing:-.02em}
+.rel-body>p{font-size:15px;line-height:1.65;color:var(--ink-2);margin-top:10px;max-width:720px}
+.rel-feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:22px}
+.rel-feat div{padding:16px 18px;border-radius:14px;border:1px solid var(--hair);background:var(--panel);box-shadow:var(--sh-1)}
+.rel-feat b{display:block;font-family:var(--font-brand);font-size:15.5px;font-weight:600}
+.rel-feat span{display:block;font-size:13.5px;line-height:1.55;color:var(--ink-3);margin-top:5px}
+.rel-items{list-style:none;padding:0;margin:14px 0 0;display:flex;flex-direction:column}
+.rel-items li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:baseline;padding:10px 0;border-top:1px solid rgba(255,255,255,.04);font-size:14px;line-height:1.55;color:var(--ink)}
+.rel-items li:first-child{border-top:0}
+.ty{justify-self:start;font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:5px}
+.ty.new{color:var(--brand-3);background:rgba(34,211,238,.12)}
+.ty.fix{color:var(--sem-add);background:rgba(87,201,138,.12)}
+.ty.ops{color:var(--ink-3);background:rgba(255,255,255,.05)}
+.rel-items code{font-size:.86em}
+.cl-sub{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:40px;padding:26px 30px;border-radius:16px;border:1px solid var(--hair-2);background:radial-gradient(60% 140% at 0% 0%,rgba(168,85,247,.16),transparent 70%),var(--panel)}
+.cl-sub b{display:block;font-family:var(--font-brand);font-size:19px;font-weight:600}
+.cl-sub span{display:block;font-size:14px;color:var(--ink-3);margin-top:4px}
+/* fluid page: one column on a phone-width window */
+@media (max-width:860px){
+.lp-links{display:none}
+.rel,.rel-feat{grid-template-columns:minmax(0,1fr)}
+.rel{gap:16px}
+}
+</style>
+</helmet><div class="lp" data-theme="graphite" data-preset="nebula"
+><div class="lp-glow"></div
+><header class="lp-nav">
+  <div class="lp-wrap">
+    <a class="lp-brand" href="index.dc.html" aria-label="Orrery home">
+      <ds-logo wordmark="" style="font-family: var(--font-brand); font-weight: 600; font-size: 18px; letter-spacing: -.01em; color: var(--ink)"></ds-logo>
+    </a>
+    <nav class="lp-links" aria-label="Site"><a href="index.dc.html#how-it-works">How it works</a><a href="index.dc.html#pricing">Pricing</a><a href="../landing/02-docs.page.dc.html">Docs</a><a href="03-changelog.page.dc.html" class="on" aria-current="page">Changelog</a></nav>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 10px"><a class="lp-out" href="../landing/index.dc.html">Orrery ↗</a><a class="lp-btn lp-btn--fill lp-btn--sm" href="https://app.getorrery.dev/signup">Launch an instance</a></div>
+  </div
+></header
+
+><section class="cl-head">
+  <div class="lp-wrap">
+    <span class="lp-kick">Release notes</span>
+    <h1>What's new in <span class="grad">orbit</span></h1>
+    <p>Every release of the harness, the desktop app and Orrery Cloud, newest first. Each one ships with sha256 checksums.</p>
+    <div class="cl-bar"><cloudsite-changelog region="bar"></cloudsite-changelog></div>
+  </div
+></section
+
+><section class="cl-list">
+  <div class="lp-wrap">
+      <cloudsite-changelog region="release" show="harness">
+      <article class="rel" style="--pc: #a855f7">
+        <div class="rel-side"><span class="rel-prod"><i></i>Harness · ADE · Cloud</span><div class="rel-ver">0.1</div><div class="rel-date">October 2026</div></div>
+        <div class="rel-body">
+          <h2>Orrery 0.1: the harness, everywhere</h2><p>The first release of the new Orrery. One harness you can shape at every level, running on any machine, answered from any screen.</p><div class="rel-feat"><div><b>One harness, every machine</b><span>The orrery CLI and its TUI on Linux and Windows; macOS on Apple silicon in early access.</span></div><div><b>Any model, as an extension</b><span>Anthropic, OpenAI, Gemini, and anything OpenAI-compatible: Ollama, vLLM, OpenRouter, Groq.</span></div><div><b>Machines that dial out</b><span>orrery node join pairs a machine with a device code; it keeps one outbound connection to your relay.</span></div><div><b>Every screen, one session</b><span>The terminal, the desktop app, the browser and your phone attach to the same session. The first answer wins.</span></div><div><b>Orrery Cloud</b><span>Instances that stay on, in the region you pick, a hardened container per session, prorated to the day.</span></div><div><b>Scripts and CI</b><span>orrery run -p is the same harness without the TUI; --json streams every event.</span></div></div>
+          <ul class="rel-items"><li><span class="ty new">New</span><span>Install scripts for Linux, macOS and Windows that check the release sha256 before writing anything</span></li><li><span class="ty new">New</span><span>Push to your phone when a session needs you, with no session content in the push</span></li></ul>
+        </div>
+      </article>
+      </cloudsite-changelog>
+      <cloudsite-changelog region="release" show="ade">
+      <article class="rel" style="--pc: #22d3ee">
+        <div class="rel-side"><span class="rel-prod"><i></i>ADE</span><div class="rel-ver">v0.24.9</div><div class="rel-date">September 19, 2026</div></div>
+        <div class="rel-body">
+          <h2>Steadier diff panes</h2>
+          <ul class="rel-items"><li><span class="ty fix">Fix</span><span>The commit and compare split keeps the pane's full height when folders collapse</span></li></ul>
+        </div>
+      </article>
+      </cloudsite-changelog>
+      <cloudsite-changelog region="release" show="ade">
+      <article class="rel" style="--pc: #22d3ee">
+        <div class="rel-side"><span class="rel-prod"><i></i>ADE</span><div class="rel-ver">v0.24.8</div><div class="rel-date">September 18, 2026</div></div>
+        <div class="rel-body">
+          <h2>One changed-file list for every diff</h2>
+          <ul class="rel-items"><li><span class="ty new">New</span><span>One changed-file list for every diff surface; the compare header names its commits</span></li><li><span class="ty ops">Ops</span><span>The macOS build is parked until the Mac app is ready</span></li></ul>
+        </div>
+      </article>
+      </cloudsite-changelog>
+      <cloudsite-changelog region="release" show="ade">
+      <article class="rel" style="--pc: #22d3ee">
+        <div class="rel-side"><span class="rel-prod"><i></i>ADE</span><div class="rel-ver">v0.24.7</div><div class="rel-date">September 17, 2026</div></div>
+        <div class="rel-body">
+          <h2>Highlighted fences in markdown</h2>
+          <ul class="rel-items"><li><span class="ty new">New</span><span>Syntax highlighting in markdown code fences</span></li><li><span class="ty fix">Fix</span><span>Diagrams open at full size; context menus no longer clip at the window edge</span></li></ul>
+        </div>
+      </article>
+      </cloudsite-changelog>
+      <cloudsite-changelog region="release" show="ade">
+      <article class="rel" style="--pc: #22d3ee">
+        <div class="rel-side"><span class="rel-prod"><i></i>ADE</span><div class="rel-ver">v0.24.6</div><div class="rel-date">September 17, 2026</div></div>
+        <div class="rel-body">
+          <h2>Edit a spawned agent</h2>
+          <ul class="rel-items"><li><span class="ty new">New</span><span>Edit an agent after it was spawned</span></li><li><span class="ty fix">Fix</span><span>Three long-failing specs pass again</span></li></ul>
+        </div>
+      </article>
+      </cloudsite-changelog>
+    <div class="cl-sub">
+      <div><b>Get the release notes by email</b><span>About twice a month. Unsubscribe in one click.</span></div>
+      <a class="lp-btn lp-btn--ghost" href="index.dc.html#updates">Get updates<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+    </div>
+  </div
+></section
+><footer class="lp-foot">
+  <div class="lp-wrap"><ds-logo wordmark="" type="pixel" style="font-size:16.5px"></ds-logo><span>© 2026 Orrery · Made near Paris</span>
+    <span class="r"><a href="index.dc.html">Home</a><a href="index.dc.html#docs">Docs</a><a href="index.dc.html#faq">FAQ</a><a href="index.dc.html#promise">Security</a></span></div
+></footer
+></div
+></x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2193}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

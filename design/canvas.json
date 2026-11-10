@@ -2,7 +2,7 @@
   "v": 3,
   "attachments": {},
   "boards": {
-    "ADE-00-Cover.dc.html": {
+    "ade-foundations/00-cover.page.dc.html": {
       "h": 528,
       "page": "foundations",
       "title": "Spec · cover",
@@ -10,7 +10,7 @@
       "x": 6080,
       "y": 0
     },
-    "ADE-01-principles.dc.html": {
+    "ade-foundations/01-principles.page.dc.html": {
       "h": 626,
       "page": "foundations",
       "title": "Spec 01 · Principles",
@@ -18,7 +18,7 @@
       "x": 7600,
       "y": 0
     },
-    "ADE-02-color.dc.html": {
+    "ade-foundations/02-color.page.dc.html": {
       "h": 1497,
       "page": "foundations",
       "title": "Spec 02 · Color",
@@ -26,7 +26,7 @@
       "x": 9120,
       "y": 0
     },
-    "ADE-03-type.dc.html": {
+    "ade-foundations/03-type.page.dc.html": {
       "h": 1045,
       "page": "foundations",
       "title": "Spec 03 · Type & density",
@@ -34,7 +34,7 @@
       "x": 10640,
       "y": 0
     },
-    "ADE-04-shape.dc.html": {
+    "ade-foundations/04-shape.page.dc.html": {
       "h": 564,
       "page": "foundations",
       "title": "Spec 04 · Shape, depth, texture",
@@ -42,7 +42,7 @@
       "x": 12160,
       "y": 0
     },
-    "ADE-05-motion.dc.html": {
+    "ade-foundations/05-motion.page.dc.html": {
       "h": 569,
       "page": "foundations",
       "title": "Spec 05 · Motion",
@@ -50,7 +50,7 @@
       "x": 13680,
       "y": 0
     },
-    "ADE-06-brand.dc.html": {
+    "ade-foundations/06-brand.page.dc.html": {
       "h": 531,
       "page": "foundations",
       "title": "Spec 06 · Brand",
@@ -58,7 +58,7 @@
       "x": 15200,
       "y": 0
     },
-    "ADE-07-boot.dc.html": {
+    "ade-foundations/07-boot.page.dc.html": {
       "h": 1011,
       "page": "foundations",
       "title": "Spec 07 · Loading",
@@ -66,7 +66,7 @@
       "x": 16720,
       "y": 0
     },
-    "ADE-08-components.dc.html": {
+    "ade-components/08-components.page.dc.html": {
       "h": 1294,
       "page": "ade-components",
       "title": "Spec 08 · Components",
@@ -74,7 +74,7 @@
       "x": 0,
       "y": 0
     },
-    "ADE-09-shell.dc.html": {
+    "ade-components/09-shell.page.dc.html": {
       "h": 4410,
       "page": "ade-components",
       "title": "Spec 09 · Shell & navigation",
@@ -82,7 +82,7 @@
       "x": 1520,
       "y": 0
     },
-    "ADE-10-keys.dc.html": {
+    "ade-components/10-keys.page.dc.html": {
       "h": 1467,
       "page": "ade-components",
       "title": "Spec 10 · Commands",
@@ -90,7 +90,7 @@
       "x": 3040,
       "y": 0
     },
-    "ADE-11-git.dc.html": {
+    "ade-components/11-git.page.dc.html": {
       "h": 3337,
       "page": "ade-components",
       "title": "Spec 11 · Dual-path git",
@@ -98,7 +98,7 @@
       "x": 4560,
       "y": 0
     },
-    "ADE-12-updates.dc.html": {
+    "ade-components/12-updates.page.dc.html": {
       "h": 944,
       "page": "ade-components",
       "title": "Spec 12 · Updates & releases",
@@ -106,7 +106,7 @@
       "x": 6080,
       "y": 0
     },
-    "ADE-13-ext-1.dc.html": {
+    "ade-components/13-ext-1.page.dc.html": {
       "h": 5907,
       "page": "ade-components",
       "title": "Spec 13 · Extensions & symbols (1/2)",
@@ -114,7 +114,7 @@
       "x": 7600,
       "y": 0
     },
-    "ADE-13-ext-2.dc.html": {
+    "ade-components/13-ext-2.page.dc.html": {
       "h": 3492,
       "page": "ade-components",
       "title": "Spec 13 · Extensions & symbols (2/2)",
@@ -122,7 +122,7 @@
       "x": 9120,
       "y": 0
     },
-    "ADE-14-app.dc.html": {
+    "ade-components/14-app.page.dc.html": {
       "h": 384,
       "page": "ade-components",
       "title": "Spec 14 · The app",
@@ -130,7 +130,7 @@
       "x": 10640,
       "y": 0
     },
-    "App-00-Agent-mode-prototype.dc.html": {
+    "ade/index.dc.html": {
       "h": 900,
       "is_interactive": true,
       "page": "ade-screens",
@@ -140,7 +140,7 @@
       "y": 2056,
       "expand": "fill"
     },
-    "App-01-Agent-mode.dc.html": {
+    "ade/01-agent-mode.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · Agent mode",
@@ -148,7 +148,7 @@
       "x": 0,
       "y": 0
     },
-    "App-02-IDE-mode.dc.html": {
+    "ade/02-ide-mode.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · IDE mode",
@@ -156,7 +156,7 @@
       "x": 1520,
       "y": 0
     },
-    "App-03-Search-Everywhere.dc.html": {
+    "ade/03-search-everywhere.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · Search Everywhere",
@@ -164,7 +164,7 @@
       "x": 3040,
       "y": 0
     },
-    "App-04-Needs-you.dc.html": {
+    "ade/04-needs-you.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · Needs you",
@@ -172,7 +172,7 @@
       "x": 4560,
       "y": 0
     },
-    "App-05-Extensions.dc.html": {
+    "ade/05-extensions.page.dc.html": {
       "h": 17311,
       "page": "ade-screens",
       "title": "App · Add-ons — Extensions and IDE add-ons (plan 43, not built)",
@@ -180,7 +180,7 @@
       "x": 6080,
       "y": 0
     },
-    "App-06-Settings.dc.html": {
+    "ade/06-settings.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · Settings",
@@ -188,7 +188,7 @@
       "x": 0,
       "y": 1028
     },
-    "App-08-Dev-console.dc.html": {
+    "ade/08-dev-console.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · Dev console",
@@ -196,7 +196,7 @@
       "x": 1520,
       "y": 1028
     },
-    "App-09-Feedback.dc.html": {
+    "ade/09-feedback.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · Feedback",
@@ -204,7 +204,7 @@
       "x": 3040,
       "y": 1028
     },
-    "App-10-Light-theme.dc.html": {
+    "ade/10-light-theme.page.dc.html": {
       "h": 908,
       "page": "ade-screens",
       "title": "App · Light theme",
@@ -212,7 +212,7 @@
       "x": 4560,
       "y": 1028
     },
-    "Cloud-00-Cover.dc.html": {
+    "cloud-foundations/index.dc.html": {
       "h": 560,
       "page": "cloud-system",
       "title": "Cloud spec · cover",
@@ -220,7 +220,7 @@
       "x": 0,
       "y": 0
     },
-    "Cloud-01-principles.dc.html": {
+    "cloud-foundations/01-principles.page.dc.html": {
       "h": 1180,
       "page": "cloud-system",
       "title": "Cloud spec 01 · Principles",
@@ -228,7 +228,7 @@
       "x": 1520,
       "y": 0
     },
-    "Cloud-02-components.dc.html": {
+    "cloud-foundations/02-components.page.dc.html": {
       "h": 1640,
       "page": "cloud-system",
       "title": "Cloud spec 02 · Components",
@@ -236,7 +236,7 @@
       "x": 3040,
       "y": 0
     },
-    "Cloud-03-shell.dc.html": {
+    "cloud-foundations/03-shell.page.dc.html": {
       "h": 1080,
       "page": "cloud-system",
       "title": "Cloud spec 03 · Shell",
@@ -244,7 +244,7 @@
       "x": 4560,
       "y": 0
     },
-    "CloudApp-00-Prototype.dc.html": {
+    "cloud/index.dc.html": {
       "h": 908,
       "is_interactive": true,
       "page": "cloud-screens",
@@ -254,7 +254,7 @@
       "y": 0,
       "expand": "fill"
     },
-    "CloudApp-01-Machines.dc.html": {
+    "cloud/01-machines.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Machines",
@@ -262,7 +262,7 @@
       "x": 0,
       "y": 1400
     },
-    "CloudApp-02-Machine-detail.dc.html": {
+    "cloud/02-machine-detail.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Machine details",
@@ -270,7 +270,7 @@
       "x": 1520,
       "y": 1400
     },
-    "CloudApp-03-Session.dc.html": {
+    "cloud/03-session.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Session · needs you",
@@ -278,7 +278,7 @@
       "x": 3040,
       "y": 1400
     },
-    "CloudApp-04-Session-details.dc.html": {
+    "cloud/04-session-details.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Session · details open",
@@ -286,7 +286,7 @@
       "x": 0,
       "y": 2428
     },
-    "CloudApp-05-Session-push.dc.html": {
+    "cloud/05-session-push.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Session · tests pass, asks to push",
@@ -294,7 +294,7 @@
       "x": 1520,
       "y": 2428
     },
-    "CloudApp-06-Session-done.dc.html": {
+    "cloud/06-session-done.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Session · pushed, PR open",
@@ -302,7 +302,7 @@
       "x": 3040,
       "y": 2428
     },
-    "CloudApp-07-Extensions.dc.html": {
+    "cloud/07-extensions.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Extensions · pending change",
@@ -310,7 +310,7 @@
       "x": 0,
       "y": 3456
     },
-    "CloudApp-08-Agents.dc.html": {
+    "cloud/08-agents.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Agents",
@@ -318,7 +318,7 @@
       "x": 1520,
       "y": 3456
     },
-    "CloudApp-09-Providers.dc.html": {
+    "cloud/09-providers.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Providers · configured centrally",
@@ -326,7 +326,7 @@
       "x": 3040,
       "y": 3456
     },
-    "CloudApp-10-Permissions.dc.html": {
+    "cloud/10-permissions.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Permissions · commit and push",
@@ -334,7 +334,7 @@
       "x": 0,
       "y": 4484
     },
-    "CloudApp-11-Add-machine.dc.html": {
+    "cloud/11-add-machine.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Add a machine · create an instance",
@@ -342,7 +342,7 @@
       "x": 1520,
       "y": 4484
     },
-    "CloudApp-12-Provisioning.dc.html": {
+    "cloud/12-provisioning.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Creating an instance",
@@ -350,7 +350,7 @@
       "x": 3040,
       "y": 4484
     },
-    "CloudApp-13-Settings.dc.html": {
+    "cloud/13-settings.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Settings · instances and billing",
@@ -358,7 +358,7 @@
       "x": 0,
       "y": 5512
     },
-    "CloudApp-14-Search.dc.html": {
+    "cloud/14-search.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · Search Ctrl K",
@@ -366,7 +366,7 @@
       "x": 1520,
       "y": 5512
     },
-    "CloudApp-15-New-session.dc.html": {
+    "cloud/15-new-session.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud app · New session · repo first",
@@ -374,7 +374,7 @@
       "x": 3040,
       "y": 5512
     },
-    "CloudLanding-01-Home.dc.html": {
+    "cloud-landing/index.dc.html": {
       "expand": "fill",
       "h": 8000,
       "is_interactive": true,
@@ -384,7 +384,7 @@
       "x": 0,
       "y": 0
     },
-    "CloudLanding-02-Home-phone.dc.html": {
+    "cloud-landing/02-home-phone.page.dc.html": {
       "expand": "fill",
       "h": 8000,
       "is_interactive": true,
@@ -394,7 +394,7 @@
       "x": 1520,
       "y": 0
     },
-    "CloudLanding-03-Changelog.dc.html": {
+    "cloud-landing/03-changelog.page.dc.html": {
       "expand": "fill",
       "h": 2193,
       "is_interactive": true,
@@ -404,7 +404,7 @@
       "x": 1990,
       "y": 0
     },
-    "CloudLanding-04-404.dc.html": {
+    "cloud-landing/04-404.page.dc.html": {
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
@@ -414,7 +414,7 @@
       "x": 3510,
       "y": 0
     },
-    "CloudLanding-06-Social-card.dc.html": {
+    "cloud-landing/06-social-card.page.dc.html": {
       "h": 630,
       "page": "cloud-landing",
       "title": "Cloud landing · Social card (Open Graph, 1200×630)",
@@ -422,7 +422,7 @@
       "x": 5030,
       "y": 0
     },
-    "H1-Chrome-01-banner.dc.html": {
+    "harness-list-1/chrome-01-banner.page.dc.html": {
       "h": 1980,
       "page": "harness-list1",
       "title": "Harness · 1.1 Banner",
@@ -430,7 +430,7 @@
       "x": 0,
       "y": 0
     },
-    "H1-Chrome-02-thread.dc.html": {
+    "harness-list-1/chrome-02-thread.page.dc.html": {
       "h": 1890,
       "page": "harness-list1",
       "title": "Harness · 1.2 Thread",
@@ -438,7 +438,7 @@
       "x": 1308,
       "y": 0
     },
-    "H1-Chrome-03-message.dc.html": {
+    "harness-list-1/chrome-03-message.page.dc.html": {
       "h": 1681,
       "page": "harness-list1",
       "title": "Harness · 1.3 Message / turn",
@@ -446,7 +446,7 @@
       "x": 2616,
       "y": 0
     },
-    "H1-Chrome-04-status.dc.html": {
+    "harness-list-1/chrome-04-status.page.dc.html": {
       "h": 1951,
       "page": "harness-list1",
       "title": "Harness · 1.4 Agent status pin",
@@ -454,7 +454,7 @@
       "x": 3924,
       "y": 0
     },
-    "H1-Chrome-05-fold.dc.html": {
+    "harness-list-1/chrome-05-fold.page.dc.html": {
       "h": 1478,
       "page": "harness-list1",
       "title": "Harness · 1.5 Reasoning fold",
@@ -462,7 +462,7 @@
       "x": 5232,
       "y": 0
     },
-    "H1-Chrome-06-dock.dc.html": {
+    "harness-list-1/chrome-06-dock.page.dc.html": {
       "h": 1506,
       "page": "harness-list1",
       "title": "Harness · 1.6 Dock",
@@ -470,7 +470,7 @@
       "x": 6540,
       "y": 0
     },
-    "H1-Chrome-07-consent.dc.html": {
+    "harness-list-1/chrome-07-consent.page.dc.html": {
       "h": 1749,
       "page": "harness-list1",
       "title": "Harness · 1.7 Consent bar",
@@ -478,7 +478,7 @@
       "x": 0,
       "y": 2100
     },
-    "H1-Chrome-08-input.dc.html": {
+    "harness-list-1/chrome-08-input.page.dc.html": {
       "h": 2128,
       "page": "harness-list1",
       "title": "Harness · 1.8 Input",
@@ -486,7 +486,7 @@
       "x": 1308,
       "y": 2100
     },
-    "H1-Chrome-09-slash.dc.html": {
+    "harness-list-1/chrome-09-slash.page.dc.html": {
       "h": 2328,
       "page": "harness-list1",
       "title": "Harness · 1.9 Slash-command completion",
@@ -494,7 +494,7 @@
       "x": 2616,
       "y": 2100
     },
-    "H1-Chrome-10-queue.dc.html": {
+    "harness-list-1/chrome-10-queue.page.dc.html": {
       "h": 1144,
       "page": "harness-list1",
       "title": "Harness · 1.10 Queued messages",
@@ -502,7 +502,7 @@
       "x": 3924,
       "y": 2100
     },
-    "H1-Chrome-11-footer.dc.html": {
+    "harness-list-1/chrome-11-footer.page.dc.html": {
       "h": 2276,
       "page": "harness-list1",
       "title": "Harness · 1.11 Footer",
@@ -510,7 +510,7 @@
       "x": 5232,
       "y": 2100
     },
-    "H1-Content-12-text.dc.html": {
+    "harness-list-1/content-12-text.page.dc.html": {
       "h": 1189,
       "page": "harness-list1",
       "title": "Harness · 1.12 text",
@@ -518,7 +518,7 @@
       "x": 0,
       "y": 4896
     },
-    "H1-Content-13-markdown.dc.html": {
+    "harness-list-1/content-13-markdown.page.dc.html": {
       "h": 1519,
       "page": "harness-list1",
       "title": "Harness · 1.13 markdown",
@@ -526,7 +526,7 @@
       "x": 1308,
       "y": 4896
     },
-    "H1-Content-14-table.dc.html": {
+    "harness-list-1/content-14-table.page.dc.html": {
       "h": 1355,
       "page": "harness-list1",
       "title": "Harness · 1.14 table",
@@ -534,7 +534,7 @@
       "x": 2616,
       "y": 4896
     },
-    "H1-Content-15-tree.dc.html": {
+    "harness-list-1/content-15-tree.page.dc.html": {
       "h": 1410,
       "page": "harness-list1",
       "title": "Harness · 1.15 tree",
@@ -542,7 +542,7 @@
       "x": 3924,
       "y": 4896
     },
-    "H1-Content-16-diff.dc.html": {
+    "harness-list-1/content-16-diff.page.dc.html": {
       "h": 1433,
       "page": "harness-list1",
       "title": "Harness · 1.16 diff",
@@ -550,7 +550,7 @@
       "x": 5232,
       "y": 4896
     },
-    "H1-Content-17-progress.dc.html": {
+    "harness-list-1/content-17-progress.page.dc.html": {
       "h": 1146,
       "page": "harness-list1",
       "title": "Harness · 1.17 progress",
@@ -558,7 +558,7 @@
       "x": 6540,
       "y": 4896
     },
-    "H1-Content-18-stream.dc.html": {
+    "harness-list-1/content-18-stream.page.dc.html": {
       "h": 1336,
       "page": "harness-list1",
       "title": "Harness · 1.18 stream",
@@ -566,7 +566,7 @@
       "x": 0,
       "y": 6535
     },
-    "H1-Content-19-task.dc.html": {
+    "harness-list-1/content-19-task.page.dc.html": {
       "h": 1410,
       "page": "harness-list1",
       "title": "Harness · 1.19 task",
@@ -574,7 +574,7 @@
       "x": 1308,
       "y": 6535
     },
-    "H1-Content-20-question.dc.html": {
+    "harness-list-1/content-20-question.page.dc.html": {
       "h": 3570,
       "page": "harness-list1",
       "title": "Harness · 1.20 question",
@@ -582,7 +582,7 @@
       "x": 2616,
       "y": 6535
     },
-    "H1-Content-21-form.dc.html": {
+    "harness-list-1/content-21-form.page.dc.html": {
       "h": 1672,
       "page": "harness-list1",
       "title": "Harness · 1.21 form",
@@ -590,7 +590,7 @@
       "x": 3924,
       "y": 6535
     },
-    "H1-Content-22-stack.dc.html": {
+    "harness-list-1/content-22-stack.page.dc.html": {
       "h": 2627,
       "page": "harness-list1",
       "title": "Harness · 1.22 stack / section · row, column",
@@ -598,7 +598,7 @@
       "x": 5232,
       "y": 6535
     },
-    "H1-Content-23-list.dc.html": {
+    "harness-list-1/content-23-list.page.dc.html": {
       "h": 3244,
       "page": "harness-list1",
       "title": "Harness · 1.23 list",
@@ -606,7 +606,7 @@
       "x": 6540,
       "y": 6535
     },
-    "H1-Content-24-button.dc.html": {
+    "harness-list-1/content-24-button.page.dc.html": {
       "h": 2372,
       "page": "harness-list1",
       "title": "Harness · 1.24 button",
@@ -614,7 +614,7 @@
       "x": 0,
       "y": 10225
     },
-    "H1-Content-25-command.dc.html": {
+    "harness-list-1/content-25-command.page.dc.html": {
       "h": 2221,
       "page": "harness-list1",
       "title": "Harness · 1.25 command",
@@ -622,7 +622,7 @@
       "x": 1308,
       "y": 10225
     },
-    "H1-Content-26-collapsible.dc.html": {
+    "harness-list-1/content-26-collapsible.page.dc.html": {
       "h": 2001,
       "page": "harness-list1",
       "title": "Harness · 1.26 collapsible",
@@ -630,7 +630,7 @@
       "x": 2616,
       "y": 10225
     },
-    "H1-Content-27-custom.dc.html": {
+    "harness-list-1/content-27-custom.page.dc.html": {
       "h": 1424,
       "page": "harness-list1",
       "title": "Harness · 1.27 custom (extension fallback)",
@@ -638,7 +638,7 @@
       "x": 3924,
       "y": 10225
     },
-    "H2-Agent-09-mode.dc.html": {
+    "harness-list-2/agent-09-mode.page.dc.html": {
       "h": 1448,
       "page": "harness-list2",
       "title": "Harness · 2.9 Permission-mode switcher",
@@ -646,7 +646,7 @@
       "x": 0,
       "y": 4238
     },
-    "H2-Agent-10-plan.dc.html": {
+    "harness-list-2/agent-10-plan.page.dc.html": {
       "h": 1652,
       "page": "harness-list2",
       "title": "Harness · 2.10 Plan-mode proposal card",
@@ -654,7 +654,7 @@
       "x": 1308,
       "y": 4238
     },
-    "H2-Agent-11-todos.dc.html": {
+    "harness-list-2/agent-11-todos.page.dc.html": {
       "h": 1367,
       "page": "harness-list2",
       "title": "Harness · 2.11 Pinned todo panel",
@@ -662,7 +662,7 @@
       "x": 2616,
       "y": 4238
     },
-    "H2-Agent-12-editapprove.dc.html": {
+    "harness-list-2/agent-12-editapprove.page.dc.html": {
       "h": 1336,
       "page": "harness-list2",
       "title": "Harness · 2.12 Edit approval",
@@ -670,7 +670,7 @@
       "x": 3924,
       "y": 4238
     },
-    "H2-Agent-13-toolcard.dc.html": {
+    "harness-list-2/agent-13-toolcard.page.dc.html": {
       "h": 3226,
       "page": "harness-list2",
       "title": "Harness · 2.13 Tool call card",
@@ -678,7 +678,7 @@
       "x": 5232,
       "y": 4238
     },
-    "H2-Agent-14-agents.dc.html": {
+    "harness-list-2/agent-14-agents.page.dc.html": {
       "h": 1316,
       "page": "harness-list2",
       "title": "Harness · 2.14 Subagents panel",
@@ -686,7 +686,7 @@
       "x": 6540,
       "y": 4238
     },
-    "H2-Agent-15-bg.dc.html": {
+    "harness-list-2/agent-15-bg.page.dc.html": {
       "h": 1208,
       "page": "harness-list2",
       "title": "Harness · 2.15 Background processes",
@@ -694,7 +694,7 @@
       "x": 0,
       "y": 7584
     },
-    "H2-Agent-16-steer.dc.html": {
+    "harness-list-2/agent-16-steer.page.dc.html": {
       "h": 1215,
       "page": "harness-list2",
       "title": "Harness · 2.16 Steering / interject",
@@ -702,7 +702,7 @@
       "x": 1308,
       "y": 7584
     },
-    "H2-Context-17-ctxmeter.dc.html": {
+    "harness-list-2/context-17-ctxmeter.page.dc.html": {
       "h": 1884,
       "page": "harness-list2",
       "title": "Harness · 2.17 Context-window meter",
@@ -710,7 +710,7 @@
       "x": 0,
       "y": 9319
     },
-    "H2-Context-18-context.dc.html": {
+    "harness-list-2/context-18-context.page.dc.html": {
       "h": 2414,
       "page": "harness-list2",
       "title": "Harness · 2.18 Context breakdown (/context)",
@@ -718,7 +718,7 @@
       "x": 1308,
       "y": 9319
     },
-    "H2-Context-19-cost.dc.html": {
+    "harness-list-2/context-19-cost.page.dc.html": {
       "h": 1573,
       "page": "harness-list2",
       "title": "Harness · 2.19 Cost / usage (/cost)",
@@ -726,7 +726,7 @@
       "x": 2616,
       "y": 9319
     },
-    "H2-Context-20-models.dc.html": {
+    "harness-list-2/context-20-models.page.dc.html": {
       "h": 1940,
       "page": "harness-list2",
       "title": "Harness · 2.20 Model picker",
@@ -734,7 +734,7 @@
       "x": 3924,
       "y": 9319
     },
-    "H2-Context-21-compact.dc.html": {
+    "harness-list-2/context-21-compact.page.dc.html": {
       "h": 2646,
       "page": "harness-list2",
       "title": "Harness · 2.21 Compaction marker",
@@ -742,7 +742,7 @@
       "x": 5232,
       "y": 9319
     },
-    "H2-Feedback-30-toast.dc.html": {
+    "harness-list-2/feedback-30-toast.page.dc.html": {
       "h": 2609,
       "page": "harness-list2",
       "title": "Harness · 2.30 Toasts",
@@ -750,7 +750,7 @@
       "x": 0,
       "y": 17193
     },
-    "H2-Feedback-31-retry.dc.html": {
+    "harness-list-2/feedback-31-retry.page.dc.html": {
       "h": 1246,
       "page": "harness-list2",
       "title": "Harness · 2.31 Retry banner",
@@ -758,7 +758,7 @@
       "x": 1308,
       "y": 17193
     },
-    "H2-Feedback-32-update.dc.html": {
+    "harness-list-2/feedback-32-update.page.dc.html": {
       "h": 1137,
       "page": "harness-list2",
       "title": "Harness · 2.32 Update-available notice",
@@ -766,7 +766,7 @@
       "x": 2616,
       "y": 17193
     },
-    "H2-Feedback-33-git.dc.html": {
+    "harness-list-2/feedback-33-git.page.dc.html": {
       "h": 1185,
       "page": "harness-list2",
       "title": "Harness · 2.33 Git status slot",
@@ -774,7 +774,7 @@
       "x": 3924,
       "y": 17193
     },
-    "H2-Feedback-34-statusline.dc.html": {
+    "harness-list-2/feedback-34-statusline.page.dc.html": {
       "h": 1946,
       "page": "harness-list2",
       "title": "Harness · 2.34 Customizable status line",
@@ -782,7 +782,7 @@
       "x": 5232,
       "y": 17193
     },
-    "H2-Feedback-35-exit.dc.html": {
+    "harness-list-2/feedback-35-exit.page.dc.html": {
       "h": 1219,
       "page": "harness-list2",
       "title": "Harness · 2.35 Exit summary",
@@ -790,7 +790,7 @@
       "x": 6540,
       "y": 17193
     },
-    "H2-Feedback-36-notify.dc.html": {
+    "harness-list-2/feedback-36-notify.page.dc.html": {
       "h": 1394,
       "page": "harness-list2",
       "title": "Harness · 2.36 Turn-complete notification",
@@ -798,7 +798,7 @@
       "x": 0,
       "y": 19922
     },
-    "H2-Input-01-mention.dc.html": {
+    "harness-list-2/input-01-mention.page.dc.html": {
       "h": 1660,
       "page": "harness-list2",
       "title": "Harness · 2.1 @-mention file picker",
@@ -806,7 +806,7 @@
       "x": 0,
       "y": 0
     },
-    "H2-Input-02-attach.dc.html": {
+    "harness-list-2/input-02-attach.page.dc.html": {
       "h": 1371,
       "page": "harness-list2",
       "title": "Harness · 2.2 Attachment chips",
@@ -814,7 +814,7 @@
       "x": 1308,
       "y": 0
     },
-    "H2-Input-03-palette.dc.html": {
+    "harness-list-2/input-03-palette.page.dc.html": {
       "h": 1888,
       "page": "harness-list2",
       "title": "Harness · 2.3 Command palette",
@@ -822,7 +822,7 @@
       "x": 2616,
       "y": 0
     },
-    "H2-Input-04-search.dc.html": {
+    "harness-list-2/input-04-search.page.dc.html": {
       "h": 1387,
       "page": "harness-list2",
       "title": "Harness · 2.4 History & transcript search",
@@ -830,7 +830,7 @@
       "x": 3924,
       "y": 0
     },
-    "H2-Input-05-help.dc.html": {
+    "harness-list-2/input-05-help.page.dc.html": {
       "h": 1470,
       "page": "harness-list2",
       "title": "Harness · 2.5 Help & key sheet",
@@ -838,7 +838,7 @@
       "x": 5232,
       "y": 0
     },
-    "H2-Input-06-vim.dc.html": {
+    "harness-list-2/input-06-vim.page.dc.html": {
       "h": 1219,
       "page": "harness-list2",
       "title": "Harness · 2.6 Vim-mode indicator",
@@ -846,7 +846,7 @@
       "x": 6540,
       "y": 0
     },
-    "H2-Input-07-actions.dc.html": {
+    "harness-list-2/input-07-actions.page.dc.html": {
       "h": 1185,
       "page": "harness-list2",
       "title": "Harness · 2.7 Message actions",
@@ -854,7 +854,7 @@
       "x": 0,
       "y": 2008
     },
-    "H2-Input-08-rewind.dc.html": {
+    "harness-list-2/input-08-rewind.page.dc.html": {
       "h": 1710,
       "page": "harness-list2",
       "title": "Harness · 2.8 Rewind / checkpoint picker",
@@ -862,7 +862,7 @@
       "x": 1308,
       "y": 2008
     },
-    "H2-Sessions-22-resume.dc.html": {
+    "harness-list-2/sessions-22-resume.page.dc.html": {
       "h": 1616,
       "page": "harness-list2",
       "title": "Harness · 2.22 Session resume picker",
@@ -870,7 +870,7 @@
       "x": 0,
       "y": 12085
     },
-    "H2-Sessions-23-tree2.dc.html": {
+    "harness-list-2/sessions-23-tree2.page.dc.html": {
       "h": 1277,
       "page": "harness-list2",
       "title": "Harness · 2.23 Session tree / branches",
@@ -878,7 +878,7 @@
       "x": 1308,
       "y": 12085
     },
-    "H2-Sessions-24-oauth.dc.html": {
+    "harness-list-2/sessions-24-oauth.page.dc.html": {
       "h": 1994,
       "page": "harness-list2",
       "title": "Harness · 2.24 Provider / OAuth screen",
@@ -886,7 +886,7 @@
       "x": 2616,
       "y": 12085
     },
-    "H2-Sessions-25-mcp.dc.html": {
+    "harness-list-2/sessions-25-mcp.page.dc.html": {
       "h": 1587,
       "page": "harness-list2",
       "title": "Harness · 2.25 MCP servers view",
@@ -894,7 +894,7 @@
       "x": 3924,
       "y": 12085
     },
-    "H2-Sessions-26-skills.dc.html": {
+    "harness-list-2/sessions-26-skills.page.dc.html": {
       "h": 2269,
       "page": "harness-list2",
       "title": "Harness · 2.26 Skills / extensions manager",
@@ -902,7 +902,7 @@
       "x": 5232,
       "y": 12085
     },
-    "H2-Sessions-27-trust.dc.html": {
+    "harness-list-2/sessions-27-trust.page.dc.html": {
       "h": 2529,
       "page": "harness-list2",
       "title": "Harness · 2.27 Workspace trust prompt",
@@ -910,7 +910,7 @@
       "x": 6540,
       "y": 12085
     },
-    "H2-Sessions-28-firstrun.dc.html": {
+    "harness-list-2/sessions-28-firstrun.page.dc.html": {
       "h": 1551,
       "page": "harness-list2",
       "title": "Harness · 2.28 First-run / empty state",
@@ -918,7 +918,7 @@
       "x": 0,
       "y": 14734
     },
-    "H2-Sessions-29-theme.dc.html": {
+    "harness-list-2/sessions-29-theme.page.dc.html": {
       "h": 1939,
       "page": "harness-list2",
       "title": "Harness · 2.29 Theme picker",
@@ -926,7 +926,7 @@
       "x": 1308,
       "y": 14734
     },
-    "H2-Sessions-30-handoff.dc.html": {
+    "harness-list-2/sessions-30-handoff.page.dc.html": {
       "h": 1600,
       "page": "harness-list2",
       "title": "Harness · 2.30 /handoff — move a session",
@@ -934,7 +934,7 @@
       "x": 2616,
       "y": 14734
     },
-    "H2-Sessions-31-extensions.dc.html": {
+    "harness-list-2/sessions-31-extensions.page.dc.html": {
       "h": 1600,
       "page": "harness-list2",
       "title": "Harness · 2.31 /extensions — extensions and their processes",
@@ -942,7 +942,7 @@
       "x": 3924,
       "y": 14734
     },
-    "HS-Screen-agents.dc.html": {
+    "harness/screen-agents.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 9 · Subagents running",
@@ -950,7 +950,7 @@
       "x": 6208,
       "y": 7397
     },
-    "HS-Screen-consent.dc.html": {
+    "harness/screen-consent.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 5 · Consent asked",
@@ -958,7 +958,7 @@
       "x": 0,
       "y": 7397
     },
-    "HS-Screen-dock.dc.html": {
+    "harness/screen-dock.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 6 · Dock with a form",
@@ -966,7 +966,7 @@
       "x": 1552,
       "y": 7397
     },
-    "HS-Screen-error.dc.html": {
+    "harness/screen-error.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 8 · Error",
@@ -974,7 +974,7 @@
       "x": 4656,
       "y": 7397
     },
-    "HS-Screen-first.dc.html": {
+    "harness/screen-first.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 1 · First run",
@@ -982,7 +982,7 @@
       "x": 2616,
       "y": 0
     },
-    "HS-Screen-idle.dc.html": {
+    "harness/screen-idle.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 2 · Idle",
@@ -990,7 +990,7 @@
       "x": 4168,
       "y": 0
     },
-    "HS-Screen-scrolled.dc.html": {
+    "harness/screen-scrolled.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 7 · Scrolled up, new content",
@@ -998,7 +998,7 @@
       "x": 3104,
       "y": 7397
     },
-    "HS-Screen-stream.dc.html": {
+    "harness/screen-stream.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 3 · Streaming with reasoning",
@@ -1006,7 +1006,7 @@
       "x": 5720,
       "y": 0
     },
-    "HS-Screen-tool.dc.html": {
+    "harness/screen-tool.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 4 · Tool running",
@@ -1014,7 +1014,7 @@
       "x": 7272,
       "y": 0
     },
-    "HX-Light.dc.html": {
+    "harness/light.page.dc.html": {
       "h": 7277,
       "page": "harness-system",
       "title": "Harness · Light theme",
@@ -1022,7 +1022,7 @@
       "x": 1308,
       "y": 0
     },
-    "HX-System.dc.html": {
+    "harness/system.page.dc.html": {
       "h": 2172,
       "page": "harness-system",
       "title": "Harness · System",
@@ -1030,7 +1030,7 @@
       "x": 0,
       "y": 0
     },
-    "Landing-01-Home.dc.html": {
+    "landing/index.dc.html": {
       "expand": "fill",
       "h": 6803,
       "is_interactive": true,
@@ -1040,7 +1040,7 @@
       "x": 0,
       "y": 0
     },
-    "Landing-01b-Home-phone.dc.html": {
+    "landing/01b-home-phone.page.dc.html": {
       "expand": "fill",
       "h": 8000,
       "is_interactive": true,
@@ -1050,7 +1050,7 @@
       "x": 1520,
       "y": 0
     },
-    "Landing-02-Docs.dc.html": {
+    "landing/02-docs.page.dc.html": {
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
@@ -1060,7 +1060,7 @@
       "x": 1990,
       "y": 0
     },
-    "Landing-02b-Docs-phone.dc.html": {
+    "landing/02b-docs-phone.page.dc.html": {
       "expand": "fill",
       "h": 844,
       "is_interactive": true,
@@ -1070,7 +1070,7 @@
       "x": 3510,
       "y": 0
     },
-    "Landing-03-Extensions.dc.html": {
+    "landing/03-extensions.page.dc.html": {
       "expand": "fill",
       "h": 2402,
       "is_interactive": true,
@@ -1080,7 +1080,7 @@
       "x": 3980,
       "y": 0
     },
-    "Landing-03b-Extensions-phone.dc.html": {
+    "landing/03b-extensions-phone.page.dc.html": {
       "expand": "fill",
       "h": 5107,
       "is_interactive": true,
@@ -1090,7 +1090,7 @@
       "x": 5500,
       "y": 0
     },
-    "Landing-04-Extension.dc.html": {
+    "landing/04-extension.page.dc.html": {
       "expand": "fill",
       "h": 1863,
       "is_interactive": true,
@@ -1100,7 +1100,7 @@
       "x": 5970,
       "y": 0
     },
-    "Landing-04b-Extension-phone.dc.html": {
+    "landing/04b-extension-phone.page.dc.html": {
       "expand": "fill",
       "h": 3188,
       "is_interactive": true,
@@ -1110,7 +1110,7 @@
       "x": 7490,
       "y": 0
     },
-    "Landing-05-Changelog.dc.html": {
+    "landing/05-changelog.page.dc.html": {
       "expand": "fill",
       "h": 1724,
       "is_interactive": true,
@@ -1120,7 +1120,7 @@
       "x": 7960,
       "y": 0
     },
-    "Landing-06-404.dc.html": {
+    "landing/06-404.page.dc.html": {
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
@@ -1130,7 +1130,7 @@
       "x": 9480,
       "y": 0
     },
-    "Landing-07-Compare.dc.html": {
+    "landing/07-compare.page.dc.html": {
       "expand": "fill",
       "h": 3847,
       "is_interactive": true,
@@ -1140,7 +1140,7 @@
       "x": 11000,
       "y": 0
     },
-    "Landing-07b-Compare-phone.dc.html": {
+    "landing/07b-compare-phone.page.dc.html": {
       "expand": "fill",
       "h": 5791,
       "is_interactive": true,
@@ -1150,7 +1150,7 @@
       "x": 12520,
       "y": 0
     },
-    "Landing-08-ADE.dc.html": {
+    "landing/08-ade.page.dc.html": {
       "expand": "fill",
       "h": 3945,
       "is_interactive": true,
@@ -1160,7 +1160,7 @@
       "x": 12990,
       "y": 0
     },
-    "Landing-08b-ADE-phone.dc.html": {
+    "landing/08b-ade-phone.page.dc.html": {
       "expand": "fill",
       "h": 5302,
       "is_interactive": true,
@@ -1170,7 +1170,7 @@
       "x": 14510,
       "y": 0
     },
-    "Main.dc.html": {
+    "ade-foundations/index.dc.html": {
       "h": 849,
       "page": "foundations",
       "title": "Orrery — Overview & principles",
@@ -1178,7 +1178,7 @@
       "x": 0,
       "y": 0
     },
-    "Phone-00-Cover.dc.html": {
+    "phone-foundations/index.dc.html": {
       "h": 1240,
       "page": "phone-system",
       "title": "Phone spec · cover & principles",
@@ -1186,7 +1186,7 @@
       "x": 0,
       "y": 0
     },
-    "Phone-01-components.dc.html": {
+    "phone-foundations/01-components.page.dc.html": {
       "h": 1500,
       "page": "phone-system",
       "title": "Phone spec 02 · Sizes & components",
@@ -1194,7 +1194,7 @@
       "x": 1520,
       "y": 0
     },
-    "PhoneApp-00-Prototype.dc.html": {
+    "phone/index.dc.html": {
       "h": 844,
       "is_interactive": true,
       "page": "phone-screens",
@@ -1204,7 +1204,7 @@
       "y": 0,
       "expand": "fill"
     },
-    "PhoneApp-01-Boot.dc.html": {
+    "phone/01-boot.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Boot",
@@ -1212,7 +1212,7 @@
       "x": 0,
       "y": 1300
     },
-    "PhoneApp-02-Home.dc.html": {
+    "phone/02-home.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Home",
@@ -1220,7 +1220,7 @@
       "x": 470,
       "y": 1300
     },
-    "PhoneApp-03-Push.dc.html": {
+    "phone/03-push.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Push arrives",
@@ -1228,7 +1228,7 @@
       "x": 940,
       "y": 1300
     },
-    "PhoneApp-04-Consent.dc.html": {
+    "phone/04-consent.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Consent sheet",
@@ -1236,7 +1236,7 @@
       "x": 1410,
       "y": 1300
     },
-    "PhoneApp-05-Chat-waiting.dc.html": {
+    "phone/05-chat-waiting.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Chat · waiting on you",
@@ -1244,7 +1244,7 @@
       "x": 1880,
       "y": 1300
     },
-    "PhoneApp-06-Chat-details.dc.html": {
+    "phone/06-chat-details.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Chat · details open",
@@ -1252,7 +1252,7 @@
       "x": 2350,
       "y": 1300
     },
-    "PhoneApp-07-Push-consent.dc.html": {
+    "phone/07-push-consent.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Consent · push and open a PR",
@@ -1260,7 +1260,7 @@
       "x": 2820,
       "y": 1300
     },
-    "PhoneApp-08-Chat-running.dc.html": {
+    "phone/08-chat-running.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Chat · running",
@@ -1268,7 +1268,7 @@
       "x": 0,
       "y": 2264
     },
-    "PhoneApp-09-Session-info.dc.html": {
+    "phone/09-session-info.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Session info",
@@ -1276,7 +1276,7 @@
       "x": 470,
       "y": 2264
     },
-    "PhoneApp-10-Commands.dc.html": {
+    "phone/10-commands.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Slash commands",
@@ -1284,7 +1284,7 @@
       "x": 940,
       "y": 2264
     },
-    "PhoneApp-11-New-session.dc.html": {
+    "phone/11-new-session.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · New session",
@@ -1292,7 +1292,7 @@
       "x": 1410,
       "y": 2264
     },
-    "PhoneApp-12-Machines.dc.html": {
+    "phone/12-machines.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Machines",
@@ -1300,7 +1300,7 @@
       "x": 1880,
       "y": 2264
     },
-    "PhoneApp-13-Machine.dc.html": {
+    "phone/13-machine.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Machine",
@@ -1308,7 +1308,7 @@
       "x": 2350,
       "y": 2264
     },
-    "PhoneApp-14-Settings.dc.html": {
+    "phone/14-settings.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Settings",
@@ -1316,7 +1316,7 @@
       "x": 2820,
       "y": 2264
     },
-    "PhoneApp-15-Chat-done.dc.html": {
+    "phone/15-chat-done.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Chat · pushed, PR open",
@@ -1324,8 +1324,8 @@
       "x": 3290,
       "y": 1300
     },
-    "System-00-Components.dc.html": {
-      "h": 6598,
+    "design-system/components.page.dc.html": {
+      "h": 8111,
       "is_interactive": true,
       "page": "system",
       "title": "System 00 · Components (Graphite | Paper)",
@@ -1334,7 +1334,7 @@
       "y": 0,
       "expand": "fill"
     },
-    "Tokens-1.dc.html": {
+    "ade-foundations/tokens-1.page.dc.html": {
       "h": 6587,
       "page": "foundations",
       "title": "All design tokens (1/3)",
@@ -1342,7 +1342,7 @@
       "x": 1520,
       "y": 0
     },
-    "Tokens-2.dc.html": {
+    "ade-foundations/tokens-2.page.dc.html": {
       "h": 7267,
       "page": "foundations",
       "title": "All design tokens (2/3)",
@@ -1350,7 +1350,7 @@
       "x": 3040,
       "y": 0
     },
-    "Tokens-3.dc.html": {
+    "ade-foundations/tokens-3.page.dc.html": {
       "h": 3241,
       "page": "foundations",
       "title": "All design tokens (3/3)",
@@ -1358,7 +1358,7 @@
       "x": 4560,
       "y": 0
     },
-    "Harness-00-TUI-prototype.dc.html": {
+    "harness/index.dc.html": {
       "x": 0,
       "y": 8424,
       "w": 1280,
@@ -1368,7 +1368,7 @@
       "expand": "fill",
       "is_interactive": true
     },
-    "Logo-00-Directions.dc.html": {
+    "brand/index.dc.html": {
       "x": 0,
       "y": 0,
       "w": 1440,
@@ -1376,7 +1376,7 @@
       "page": "logos",
       "title": "Logo 00 · Directions"
     },
-    "Logo-01-Knot.dc.html": {
+    "brand/logo-01-knot.page.dc.html": {
       "x": 1520,
       "y": 0,
       "w": 1440,
@@ -1384,7 +1384,7 @@
       "page": "logos",
       "title": "Logo 01 · Knot"
     },
-    "Logo-02-Link.dc.html": {
+    "brand/logo-02-link.page.dc.html": {
       "x": 3040,
       "y": 0,
       "w": 1440,
@@ -1392,7 +1392,7 @@
       "page": "logos",
       "title": "Logo 02 · Link"
     },
-    "Logo-03-Prism.dc.html": {
+    "brand/logo-03-prism.page.dc.html": {
       "x": 4560,
       "y": 0,
       "w": 1440,
@@ -1400,7 +1400,7 @@
       "page": "logos",
       "title": "Logo 03 · Prism"
     },
-    "Logo-04-Orbits.dc.html": {
+    "brand/logo-04-orbits.page.dc.html": {
       "x": 6080,
       "y": 0,
       "w": 1440,
@@ -1408,7 +1408,7 @@
       "page": "logos",
       "title": "Logo 04 · Orbits"
     },
-    "Logo-06-Monogram.dc.html": {
+    "brand/logo-06-monogram.page.dc.html": {
       "x": 7600,
       "y": 0,
       "w": 1440,
@@ -1416,7 +1416,7 @@
       "page": "logos",
       "title": "Logo 06 · Monogram"
     },
-    "Logo-10-Round-2.dc.html": {
+    "brand/logo-10-round-2.page.dc.html": {
       "x": 0,
       "y": 1850,
       "w": 1440,
@@ -1424,7 +1424,7 @@
       "page": "logos",
       "title": "Logo 10 · Round 2"
     },
-    "Logo-11-Monogram-Trail.dc.html": {
+    "brand/logo-11-monogram-trail.page.dc.html": {
       "x": 1520,
       "y": 1850,
       "w": 1440,
@@ -1432,7 +1432,7 @@
       "page": "logos",
       "title": "Logo 11 · Monogram Trail"
     },
-    "Logo-12-Prism-Hex-O.dc.html": {
+    "brand/logo-12-prism-hex-o.page.dc.html": {
       "x": 3040,
       "y": 1850,
       "w": 1440,
@@ -1440,7 +1440,7 @@
       "page": "logos",
       "title": "Logo 12 · Prism Hex O"
     },
-    "Logo-20-Round-3.dc.html": {
+    "brand/logo-20-round-3.page.dc.html": {
       "x": 0,
       "y": 3610,
       "w": 1440,
@@ -1448,7 +1448,7 @@
       "page": "logos",
       "title": "Logo 20 · Round 3 · a more disciplined mark"
     },
-    "Motion-01-Monogram.dc.html": {
+    "brand/motion-01-monogram.page.dc.html": {
       "x": 0,
       "y": 6670,
       "w": 1440,
@@ -1456,7 +1456,7 @@
       "page": "logos",
       "title": "Motion 01 · Monogram · agent states and loading"
     },
-    "Motion-02-Eccentric.dc.html": {
+    "brand/motion-02-eccentric.page.dc.html": {
       "x": 1520,
       "y": 6670,
       "w": 1440,
@@ -1464,7 +1464,7 @@
       "page": "logos",
       "title": "Motion 02 · Eccentric · agent states and loading"
     },
-    "Motion-03-Rings.dc.html": {
+    "brand/motion-03-rings.page.dc.html": {
       "x": 3040,
       "y": 6670,
       "w": 1440,
@@ -1472,7 +1472,7 @@
       "page": "logos",
       "title": "Motion 03 · Rings · agent states and loading"
     },
-    "Motion-04-Parallel.dc.html": {
+    "brand/motion-04-parallel.page.dc.html": {
       "x": 4560,
       "y": 6670,
       "w": 1440,
@@ -1480,7 +1480,7 @@
       "page": "logos",
       "title": "Motion 04 · Parallel · agent states and loading"
     },
-    "Motion-05-Stencil.dc.html": {
+    "brand/motion-05-stencil.page.dc.html": {
       "x": 6080,
       "y": 6670,
       "w": 1440,
@@ -1488,7 +1488,7 @@
       "page": "logos",
       "title": "Motion 05 · Stencil · agent states and loading"
     },
-    "CloudLanding-07-Hero-iso.dc.html": {
+    "cloud-landing/07-hero-iso.page.dc.html": {
       "x": -1560,
       "y": 0,
       "w": 1440,
@@ -1496,7 +1496,7 @@
       "page": "cloud-landing",
       "title": "Cloud landing · isometric hero & levels, told as a story (proposal)"
     },
-    "H1-Chrome-31-pane.dc.html": {
+    "harness-list-1/chrome-31-pane.page.dc.html": {
       "h": 4113,
       "page": "harness-list1",
       "title": "Harness · 1.31 Pane (pane.left / pane.right)",
@@ -1504,7 +1504,7 @@
       "x": 7848,
       "y": 0
     },
-    "H1-Chrome-32-band.dc.html": {
+    "harness-list-1/chrome-32-band.page.dc.html": {
       "h": 3038,
       "page": "harness-list1",
       "title": "Harness · 1.32 Band (above the input)",
@@ -1512,7 +1512,7 @@
       "x": 9156,
       "y": 0
     },
-    "H1-Content-28-chart.dc.html": {
+    "harness-list-1/content-28-chart.page.dc.html": {
       "h": 3773,
       "page": "harness-list1",
       "title": "Harness · 1.28 chart",
@@ -1520,7 +1520,7 @@
       "x": 5232,
       "y": 10225
     },
-    "H1-Content-29-raster.dc.html": {
+    "harness-list-1/content-29-raster.page.dc.html": {
       "h": 2186,
       "page": "harness-list1",
       "title": "Harness · 1.29 raster",
@@ -1528,7 +1528,7 @@
       "x": 6540,
       "y": 10225
     },
-    "H1-Content-30-image.dc.html": {
+    "harness-list-1/content-30-image.page.dc.html": {
       "h": 2478,
       "page": "harness-list1",
       "title": "Harness · 1.30 image",
@@ -1536,7 +1536,7 @@
       "x": 7848,
       "y": 10225
     },
-    "H2-Feedback-37-placements.dc.html": {
+    "harness-list-2/feedback-37-placements.page.dc.html": {
       "h": 2957,
       "page": "harness-list2",
       "title": "Harness · 2.37 /ui — placements",
@@ -1544,7 +1544,7 @@
       "x": 1308,
       "y": 19922
     },
-    "HS-Screen-panes.dc.html": {
+    "harness/screen-panes.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 10 · Pane, band and a chart",
@@ -1552,7 +1552,7 @@
       "x": 7760,
       "y": 7397
     },
-    "HS-Screen-panes-narrow.dc.html": {
+    "harness/screen-panes-narrow.page.dc.html": {
       "h": 867,
       "page": "harness-system",
       "title": "Harness screen · 11 · Narrow: the pane folds into the band",
@@ -1560,7 +1560,7 @@
       "x": 9312,
       "y": 7397
     },
-    "ADE-15-placements.dc.html": {
+    "ade-components/15-placements.page.dc.html": {
       "h": 8309,
       "page": "ade-components",
       "title": "Spec 15 · Placements: panes, band, chart, raster, image",
@@ -1568,7 +1568,7 @@
       "x": 12160,
       "y": 0
     },
-    "Cloud-04-placements.dc.html": {
+    "cloud-foundations/04-placements.page.dc.html": {
       "h": 11957,
       "page": "cloud-system",
       "title": "Cloud spec 04 · Placements",
@@ -1576,7 +1576,7 @@
       "x": 6080,
       "y": 0
     },
-    "Phone-02-placements.dc.html": {
+    "phone-foundations/02-placements.page.dc.html": {
       "h": 9019,
       "page": "phone-system",
       "title": "Phone spec 03 · Placements",
@@ -1584,7 +1584,7 @@
       "x": 3040,
       "y": 0
     },
-    "App-11-Placements.dc.html": {
+    "ade/11-placements.page.dc.html": {
       "h": 948,
       "page": "ade-screens",
       "title": "Agent mode · placements: pane, band, chart (not built)",
@@ -1592,7 +1592,7 @@
       "x": 7600,
       "y": 0
     },
-    "App-12-macOS.dc.html": {
+    "ade/12-macos.page.dc.html": {
       "h": 880,
       "page": "ade-screens",
       "title": "macOS: traffic lights, close hides, Dock badge",
@@ -1600,7 +1600,7 @@
       "x": 9120,
       "y": 0
     },
-    "CloudApp-16-Placements.dc.html": {
+    "cloud/16-placements.page.dc.html": {
       "h": 908,
       "page": "cloud-screens",
       "title": "Cloud · Session with placements (not built)",
@@ -1608,7 +1608,7 @@
       "x": 0,
       "y": 6540
     },
-    "PhoneApp-16-Placements.dc.html": {
+    "phone/16-placements.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Chat with placements (not built)",
@@ -1616,7 +1616,7 @@
       "x": 3290,
       "y": 2264
     },
-    "PhoneApp-17-Placements-sheet.dc.html": {
+    "phone/17-placements-sheet.page.dc.html": {
       "h": 844,
       "page": "phone-screens",
       "title": "Phone · Placements: the pane as a sheet (not built)",
@@ -1624,7 +1624,7 @@
       "x": 3760,
       "y": 2264
     },
-    "H1-Content-33-box.dc.html": {
+    "harness-list-1/content-33-box.page.dc.html": {
       "h": 2986,
       "page": "harness-list1",
       "title": "Harness · 1.33 box",
@@ -1632,7 +1632,7 @@
       "x": 0,
       "y": 14118
     },
-    "H1-Content-34-divider.dc.html": {
+    "harness-list-1/content-34-divider.page.dc.html": {
       "h": 1758,
       "page": "harness-list1",
       "title": "Harness · 1.34 divider",
@@ -1640,7 +1640,7 @@
       "x": 1308,
       "y": 14118
     },
-    "H1-Content-35-tabs.dc.html": {
+    "harness-list-1/content-35-tabs.page.dc.html": {
       "h": 2075,
       "page": "harness-list1",
       "title": "Harness · 1.35 tabs",
@@ -1648,7 +1648,7 @@
       "x": 2616,
       "y": 14118
     },
-    "H1-Content-36-ci-watch.dc.html": {
+    "harness-list-1/content-36-ci-watch.page.dc.html": {
       "h": 6587,
       "page": "harness-list1",
       "title": "Harness · 1.36 Composed: ci-watch panel (pane, band)",
@@ -1656,7 +1656,7 @@
       "x": 3924,
       "y": 14118
     },
-    "H2-Input-38-keys.dc.html": {
+    "harness-list-2/input-38-keys.page.dc.html": {
       "h": 5980,
       "page": "harness-list2",
       "title": "Harness · 2.38 Keys inside a focused component",
@@ -1664,7 +1664,7 @@
       "x": 2616,
       "y": 19922
     },
-    "H2-Feedback-39-states.dc.html": {
+    "harness-list-2/feedback-39-states.page.dc.html": {
       "h": 4439,
       "page": "harness-list2",
       "title": "Harness · 2.39 Empty, loading and refused",
@@ -1672,7 +1672,7 @@
       "x": 3924,
       "y": 19922
     },
-    "ADE-16-catalog.dc.html": {
+    "ade-components/16-catalog.page.dc.html": {
       "h": 6100,
       "page": "ade-components",
       "title": "Spec 16 · The catalog orrery/1 on the web shell, rows 1–16",
@@ -1680,7 +1680,7 @@
       "x": 13680,
       "y": 0
     },
-    "Phone-03-catalog.dc.html": {
+    "phone-foundations/03-catalog.page.dc.html": {
       "h": 2500,
       "page": "phone-system",
       "title": "Phone spec 04 · The catalog in a sheet, rows 1–16",
@@ -1688,7 +1688,7 @@
       "x": 4560,
       "y": 0
     },
-    "H1-Content-40-heading.dc.html": {
+    "harness-list-1/content-40-heading.page.dc.html": {
       "h": 2011,
       "page": "harness-list1",
       "title": "Harness · 1.40 heading",
@@ -1696,7 +1696,7 @@
       "x": 0,
       "y": 20825
     },
-    "H1-Content-41-text-spans.dc.html": {
+    "harness-list-1/content-41-text-spans.page.dc.html": {
       "h": 1212,
       "page": "harness-list1",
       "title": "Harness · 1.41 text · spans",
@@ -1704,7 +1704,7 @@
       "x": 1308,
       "y": 20825
     },
-    "H1-Content-42-badge.dc.html": {
+    "harness-list-1/content-42-badge.page.dc.html": {
       "h": 1899,
       "page": "harness-list1",
       "title": "Harness · 1.42 badge",
@@ -1712,7 +1712,7 @@
       "x": 2616,
       "y": 20825
     },
-    "H1-Content-43-callout.dc.html": {
+    "harness-list-1/content-43-callout.page.dc.html": {
       "h": 2042,
       "page": "harness-list1",
       "title": "Harness · 1.43 callout",
@@ -1720,7 +1720,7 @@
       "x": 3924,
       "y": 20825
     },
-    "H1-Content-44-kv.dc.html": {
+    "harness-list-1/content-44-kv.page.dc.html": {
       "h": 1907,
       "page": "harness-list1",
       "title": "Harness · 1.44 kv",
@@ -1728,7 +1728,7 @@
       "x": 5232,
       "y": 20825
     },
-    "H1-Content-45-link.dc.html": {
+    "harness-list-1/content-45-link.page.dc.html": {
       "h": 1315,
       "page": "harness-list1",
       "title": "Harness · 1.45 link",
@@ -1736,7 +1736,7 @@
       "x": 6540,
       "y": 20825
     },
-    "H1-Content-46-code.dc.html": {
+    "harness-list-1/content-46-code.page.dc.html": {
       "h": 1792,
       "page": "harness-list1",
       "title": "Harness · 1.46 code",
@@ -1744,7 +1744,7 @@
       "x": 7848,
       "y": 20825
     },
-    "H1-Content-47-table.dc.html": {
+    "harness-list-1/content-47-table.page.dc.html": {
       "h": 1624,
       "page": "harness-list1",
       "title": "Harness · 1.47 table · plan 42",
@@ -1752,7 +1752,7 @@
       "x": 0,
       "y": 22987
     },
-    "H1-Content-48-tree.dc.html": {
+    "harness-list-1/content-48-tree.page.dc.html": {
       "h": 1455,
       "page": "harness-list1",
       "title": "Harness · 1.48 tree · plan 42",
@@ -1760,7 +1760,7 @@
       "x": 1308,
       "y": 22987
     },
-    "H1-Content-49-stream.dc.html": {
+    "harness-list-1/content-49-stream.page.dc.html": {
       "h": 1344,
       "page": "harness-list1",
       "title": "Harness · 1.49 stream · plan 42",
@@ -1768,7 +1768,7 @@
       "x": 2616,
       "y": 22987
     },
-    "H1-Content-50-stat.dc.html": {
+    "harness-list-1/content-50-stat.page.dc.html": {
       "h": 1963,
       "page": "harness-list1",
       "title": "Harness · 1.50 stat",
@@ -1776,7 +1776,7 @@
       "x": 3924,
       "y": 22987
     },
-    "H1-Content-51-files.dc.html": {
+    "harness-list-1/content-51-files.page.dc.html": {
       "h": 1749,
       "page": "harness-list1",
       "title": "Harness · 1.51 files",
@@ -1784,7 +1784,7 @@
       "x": 5232,
       "y": 22987
     },
-    "H1-Content-52-form.dc.html": {
+    "harness-list-1/content-52-form.page.dc.html": {
       "h": 1769,
       "page": "harness-list1",
       "title": "Harness · 1.52 form · plan 42",
@@ -1792,7 +1792,7 @@
       "x": 6540,
       "y": 22987
     },
-    "H1-Content-53-textarea.dc.html": {
+    "harness-list-1/content-53-textarea.page.dc.html": {
       "h": 2545,
       "page": "harness-list1",
       "title": "Harness · 1.53 textarea",
@@ -1800,7 +1800,7 @@
       "x": 7848,
       "y": 22987
     },
-    "H1-Content-54-task-pipeline.dc.html": {
+    "harness-list-1/content-54-task-pipeline.page.dc.html": {
       "h": 1535,
       "page": "harness-list1",
       "title": "Harness · 1.54 task · pipeline",
@@ -1808,7 +1808,7 @@
       "x": 0,
       "y": 25652
     },
-    "H1-Content-55-own-client.dc.html": {
+    "harness-list-1/content-55-own-client.page.dc.html": {
       "h": 2173,
       "page": "harness-list1",
       "title": "Harness · 1.55 A person's own client: acme.gantt",
@@ -1816,7 +1816,7 @@
       "x": 1308,
       "y": 25652
     },
-    "H1-Chrome-56-band-panels.dc.html": {
+    "harness-list-1/chrome-56-band-panels.page.dc.html": {
       "h": 3390,
       "page": "harness-list1",
       "title": "Harness · 1.56 Band: a composed panel",
@@ -1824,7 +1824,7 @@
       "x": 2616,
       "y": 25652
     },
-    "ADE-17-catalog-data.dc.html": {
+    "ade-components/17-catalog-data.page.dc.html": {
       "h": 7763,
       "page": "ade-components",
       "title": "Spec 17 · The catalog orrery/1 on the web shell, rows 17–30",
@@ -1832,7 +1832,7 @@
       "x": 15200,
       "y": 0
     },
-    "Phone-04-catalog-data.dc.html": {
+    "phone-foundations/04-catalog-data.page.dc.html": {
       "h": 2663,
       "page": "phone-system",
       "title": "Phone spec 05 · The catalog in a sheet, rows 17–30",
@@ -1840,7 +1840,7 @@
       "x": 6080,
       "y": 0
     },
-    "H2-Sessions-40-extensions-manage.dc.html": {
+    "harness-list-2/sessions-40-extensions-manage.page.dc.html": {
       "h": 27229,
       "page": "harness-list2",
       "title": "Harness · 2.40 /extensions — browse, install, manage (plan 43, not built)",
@@ -1848,7 +1848,7 @@
       "x": 5232,
       "y": 19922
     },
-    "ADE-18-chat-extensions.dc.html": {
+    "ade-components/18-chat-extensions.page.dc.html": {
       "h": 7600,
       "page": "ade-components",
       "title": "Spec 18 · Browse and install from the chat, agent view and Cloud web (plan 43, not built)",
@@ -1856,7 +1856,7 @@
       "x": 16720,
       "y": 0
     },
-    "Phone-05-chat-extensions.dc.html": {
+    "phone-foundations/05-chat-extensions.page.dc.html": {
       "h": 5600,
       "page": "phone-system",
       "title": "Phone spec 06 · Browse and install from the chat (plan 43, not built)",
@@ -1864,7 +1864,7 @@
       "x": 7600,
       "y": 0
     },
-    "ADE-19-first-run-roles.dc.html": {
+    "ade-components/19-first-run-roles.page.dc.html": {
       "h": 3000,
       "page": "ade-components",
       "title": "Spec 19 · First run: the required roles (plan 43, not built)",
@@ -1872,7 +1872,7 @@
       "x": 18320,
       "y": 0
     },
-    "Logo-21-Relay-R.dc.html": {
+    "brand/logo-21-relay-r.page.dc.html": {
       "x": 1520,
       "y": 3610,
       "w": 1440,
@@ -1880,7 +1880,7 @@
       "page": "logos",
       "title": "Logo 21 · Relay R · the mark spelled for Orrery Relay"
     },
-    "Logo-30-App-icon.dc.html": {
+    "brand/logo-30-app-icon.page.dc.html": {
       "x": 3000,
       "y": 3610,
       "w": 1120,
@@ -1895,6 +1895,462 @@
       "h": 1720,
       "page": "genui",
       "title": "genui · Mods and agents, running"
+    },
+    "harness-list-2/feedback-38-ext-updates.page.dc.html": {
+      "x": 7848,
+      "y": 0,
+      "w": 1228,
+      "h": 5460,
+      "page": "harness-list2",
+      "title": "H2 Feedback 38 ext updates"
+    },
+    "harness-list-2/sessions-41-required-roles.page.dc.html": {
+      "x": 9156,
+      "y": 0,
+      "w": 1228,
+      "h": 4700,
+      "page": "harness-list2",
+      "title": "H2 Sessions 41 required roles"
+    },
+    "ade-components/index.dc.html": {
+      "x": -1360,
+      "y": 0,
+      "w": 1280,
+      "h": 636,
+      "page": "ade-components",
+      "title": "ADE · Components"
+    },
+    "harness-list-1/index.dc.html": {
+      "x": -1360,
+      "y": 0,
+      "w": 1280,
+      "h": 1916,
+      "page": "harness-list1",
+      "title": "Harness · List 1 components"
+    },
+    "harness-list-2/index.dc.html": {
+      "x": -1360,
+      "y": 0,
+      "w": 1280,
+      "h": 1628,
+      "page": "harness-list2",
+      "title": "Harness · List 2 components"
+    },
+    "design-system/index.dc.html": {
+      "x": -1360,
+      "y": 0,
+      "w": 1280,
+      "h": 2200,
+      "page": "system",
+      "title": "Design system"
+    },
+    "design-system/avatar.page.dc.html": {
+      "x": 2640,
+      "y": 0,
+      "w": 1280,
+      "h": 710,
+      "page": "system",
+      "title": "Design system · Avatar"
+    },
+    "design-system/badge.page.dc.html": {
+      "x": 4000,
+      "y": 0,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Badge"
+    },
+    "design-system/banner.page.dc.html": {
+      "x": 5360,
+      "y": 0,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Banner"
+    },
+    "design-system/button-group.page.dc.html": {
+      "x": 6720,
+      "y": 0,
+      "w": 1280,
+      "h": 760,
+      "page": "system",
+      "title": "Design system · Button group"
+    },
+    "design-system/button.page.dc.html": {
+      "x": 8080,
+      "y": 0,
+      "w": 1280,
+      "h": 760,
+      "page": "system",
+      "title": "Design system · Button"
+    },
+    "design-system/card.page.dc.html": {
+      "x": 9440,
+      "y": 0,
+      "w": 1280,
+      "h": 710,
+      "page": "system",
+      "title": "Design system · Card"
+    },
+    "design-system/checkbox.page.dc.html": {
+      "x": 2640,
+      "y": 880,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Checkbox"
+    },
+    "design-system/chip.page.dc.html": {
+      "x": 4000,
+      "y": 880,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Chip"
+    },
+    "design-system/choices.page.dc.html": {
+      "x": 5360,
+      "y": 880,
+      "w": 1280,
+      "h": 570,
+      "page": "system",
+      "title": "Design system · Choice cards"
+    },
+    "design-system/cmd-palette.page.dc.html": {
+      "x": 6720,
+      "y": 880,
+      "w": 1280,
+      "h": 570,
+      "page": "system",
+      "title": "Design system · Command palette"
+    },
+    "design-system/code.page.dc.html": {
+      "x": 8080,
+      "y": 880,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Code"
+    },
+    "design-system/colors.page.dc.html": {
+      "x": 9440,
+      "y": 880,
+      "w": 1280,
+      "h": 2700,
+      "page": "system",
+      "title": "Design system · Colors"
+    },
+    "design-system/composer.page.dc.html": {
+      "x": 2640,
+      "y": 3700,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Composer"
+    },
+    "design-system/consent.page.dc.html": {
+      "x": 4000,
+      "y": 3700,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Consent"
+    },
+    "design-system/dialog.page.dc.html": {
+      "x": 5360,
+      "y": 3700,
+      "w": 1280,
+      "h": 880,
+      "page": "system",
+      "title": "Design system · Dialog"
+    },
+    "design-system/diff.page.dc.html": {
+      "x": 6720,
+      "y": 3700,
+      "w": 1280,
+      "h": 1240,
+      "page": "system",
+      "title": "Design system · Diff"
+    },
+    "design-system/dot.page.dc.html": {
+      "x": 8080,
+      "y": 3700,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Dot"
+    },
+    "design-system/empty.page.dc.html": {
+      "x": 9440,
+      "y": 3700,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Empty state"
+    },
+    "design-system/filetree.page.dc.html": {
+      "x": 2640,
+      "y": 5060,
+      "w": 1280,
+      "h": 1100,
+      "page": "system",
+      "title": "Design system · File tree"
+    },
+    "design-system/icon.page.dc.html": {
+      "x": 4000,
+      "y": 5060,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Icon"
+    },
+    "design-system/input.page.dc.html": {
+      "x": 5360,
+      "y": 5060,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Input"
+    },
+    "design-system/kbd.page.dc.html": {
+      "x": 6720,
+      "y": 5060,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Keys"
+    },
+    "design-system/list.page.dc.html": {
+      "x": 8080,
+      "y": 5060,
+      "w": 1280,
+      "h": 780,
+      "page": "system",
+      "title": "Design system · List"
+    },
+    "design-system/logo.page.dc.html": {
+      "x": 9440,
+      "y": 5060,
+      "w": 1280,
+      "h": 780,
+      "page": "system",
+      "title": "Design system · Logo"
+    },
+    "design-system/menu.page.dc.html": {
+      "x": 2640,
+      "y": 6280,
+      "w": 1280,
+      "h": 750,
+      "page": "system",
+      "title": "Design system · Menu"
+    },
+    "design-system/message.page.dc.html": {
+      "x": 4000,
+      "y": 6280,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Message"
+    },
+    "design-system/meter.page.dc.html": {
+      "x": 5360,
+      "y": 6280,
+      "w": 1280,
+      "h": 710,
+      "page": "system",
+      "title": "Design system · Meter"
+    },
+    "design-system/motion.page.dc.html": {
+      "x": 6720,
+      "y": 6280,
+      "w": 1280,
+      "h": 1000,
+      "page": "system",
+      "title": "Design system · Motion"
+    },
+    "design-system/pill.page.dc.html": {
+      "x": 8080,
+      "y": 6280,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Pill"
+    },
+    "design-system/prototypes.page.dc.html": {
+      "x": 9440,
+      "y": 6280,
+      "w": 1280,
+      "h": 1300,
+      "page": "system",
+      "title": "Design system · App prototypes"
+    },
+    "design-system/radii.page.dc.html": {
+      "x": 2640,
+      "y": 7700,
+      "w": 1280,
+      "h": 720,
+      "page": "system",
+      "title": "Design system · Radii"
+    },
+    "design-system/row.page.dc.html": {
+      "x": 4000,
+      "y": 7700,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Setting row"
+    },
+    "design-system/seg.page.dc.html": {
+      "x": 5360,
+      "y": 7700,
+      "w": 1280,
+      "h": 620,
+      "page": "system",
+      "title": "Design system · Segmented control"
+    },
+    "design-system/select.page.dc.html": {
+      "x": 6720,
+      "y": 7700,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Select"
+    },
+    "design-system/session.page.dc.html": {
+      "x": 8080,
+      "y": 7700,
+      "w": 1280,
+      "h": 1060,
+      "page": "system",
+      "title": "Design system · Session"
+    },
+    "design-system/set-group.page.dc.html": {
+      "x": 9440,
+      "y": 7700,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Settings group"
+    },
+    "design-system/sheet.page.dc.html": {
+      "x": 2640,
+      "y": 8880,
+      "w": 1280,
+      "h": 980,
+      "page": "system",
+      "title": "Design system · Sheet"
+    },
+    "design-system/site-nav.page.dc.html": {
+      "x": 4000,
+      "y": 8880,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Site header"
+    },
+    "design-system/skeleton.page.dc.html": {
+      "x": 5360,
+      "y": 8880,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Skeleton"
+    },
+    "design-system/spacing.page.dc.html": {
+      "x": 6720,
+      "y": 8880,
+      "w": 1280,
+      "h": 1500,
+      "page": "system",
+      "title": "Design system · Spacing"
+    },
+    "design-system/spinner.page.dc.html": {
+      "x": 8080,
+      "y": 8880,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Spinner"
+    },
+    "design-system/statusbar.page.dc.html": {
+      "x": 9440,
+      "y": 8880,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Status bar"
+    },
+    "design-system/switch.page.dc.html": {
+      "x": 2640,
+      "y": 10500,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Switch"
+    },
+    "design-system/tabbar.page.dc.html": {
+      "x": 4000,
+      "y": 10500,
+      "w": 1280,
+      "h": 1050,
+      "page": "system",
+      "title": "Design system · Tab bar"
+    },
+    "design-system/tabs.page.dc.html": {
+      "x": 5360,
+      "y": 10500,
+      "w": 1280,
+      "h": 620,
+      "page": "system",
+      "title": "Design system · Tabs"
+    },
+    "design-system/terminal.page.dc.html": {
+      "x": 6720,
+      "y": 10500,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Terminal"
+    },
+    "design-system/textarea.page.dc.html": {
+      "x": 8080,
+      "y": 10500,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Textarea"
+    },
+    "design-system/toast.page.dc.html": {
+      "x": 9440,
+      "y": 10500,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Toast"
+    },
+    "design-system/tool-call.page.dc.html": {
+      "x": 2640,
+      "y": 11670,
+      "w": 1280,
+      "h": 500,
+      "page": "system",
+      "title": "Design system · Tool call"
+    },
+    "design-system/tooltip.page.dc.html": {
+      "x": 4000,
+      "y": 11670,
+      "w": 1280,
+      "h": 610,
+      "page": "system",
+      "title": "Design system · Tooltip"
+    },
+    "design-system/typography.page.dc.html": {
+      "x": 5360,
+      "y": 11670,
+      "w": 1280,
+      "h": 2050,
+      "page": "system",
+      "title": "Design system · Typography"
     }
   },
   "createdOnFiles": {
@@ -2128,237 +2584,294 @@
     }
   },
   "order": [
-    "Main.dc.html",
-    "Tokens-1.dc.html",
-    "Tokens-2.dc.html",
-    "Tokens-3.dc.html",
-    "ADE-00-Cover.dc.html",
-    "ADE-01-principles.dc.html",
-    "ADE-02-color.dc.html",
-    "ADE-03-type.dc.html",
-    "ADE-04-shape.dc.html",
-    "ADE-05-motion.dc.html",
-    "ADE-06-brand.dc.html",
-    "ADE-07-boot.dc.html",
-    "ADE-08-components.dc.html",
-    "ADE-09-shell.dc.html",
-    "ADE-10-keys.dc.html",
-    "ADE-11-git.dc.html",
-    "ADE-12-updates.dc.html",
-    "ADE-13-ext-1.dc.html",
-    "ADE-13-ext-2.dc.html",
-    "ADE-14-app.dc.html",
-    "ADE-15-placements.dc.html",
-    "ADE-16-catalog.dc.html",
-    "ADE-17-catalog-data.dc.html",
-    "ADE-18-chat-extensions.dc.html",
-    "ADE-19-first-run-roles.dc.html",
-    "App-00-Agent-mode-prototype.dc.html",
-    "App-01-Agent-mode.dc.html",
-    "App-02-IDE-mode.dc.html",
-    "App-03-Search-Everywhere.dc.html",
-    "App-04-Needs-you.dc.html",
-    "App-05-Extensions.dc.html",
-    "App-06-Settings.dc.html",
-    "App-08-Dev-console.dc.html",
-    "App-09-Feedback.dc.html",
-    "App-10-Light-theme.dc.html",
-    "App-11-Placements.dc.html",
-    "App-12-macOS.dc.html",
-    "HX-System.dc.html",
-    "HX-Light.dc.html",
-    "HS-Screen-first.dc.html",
-    "HS-Screen-idle.dc.html",
-    "HS-Screen-stream.dc.html",
-    "HS-Screen-tool.dc.html",
-    "HS-Screen-consent.dc.html",
-    "HS-Screen-dock.dc.html",
-    "HS-Screen-scrolled.dc.html",
-    "HS-Screen-error.dc.html",
-    "HS-Screen-agents.dc.html",
-    "HS-Screen-panes.dc.html",
-    "HS-Screen-panes-narrow.dc.html",
-    "H1-Chrome-01-banner.dc.html",
-    "H1-Chrome-02-thread.dc.html",
-    "H1-Chrome-03-message.dc.html",
-    "H1-Chrome-04-status.dc.html",
-    "H1-Chrome-05-fold.dc.html",
-    "H1-Chrome-06-dock.dc.html",
-    "H1-Chrome-07-consent.dc.html",
-    "H1-Chrome-08-input.dc.html",
-    "H1-Chrome-09-slash.dc.html",
-    "H1-Chrome-10-queue.dc.html",
-    "H1-Chrome-11-footer.dc.html",
-    "H1-Chrome-31-pane.dc.html",
-    "H1-Chrome-32-band.dc.html",
-    "H1-Content-12-text.dc.html",
-    "H1-Content-13-markdown.dc.html",
-    "H1-Content-14-table.dc.html",
-    "H1-Content-15-tree.dc.html",
-    "H1-Content-16-diff.dc.html",
-    "H1-Content-17-progress.dc.html",
-    "H1-Content-18-stream.dc.html",
-    "H1-Content-19-task.dc.html",
-    "H1-Content-20-question.dc.html",
-    "H1-Content-21-form.dc.html",
-    "H1-Content-22-stack.dc.html",
-    "H1-Content-23-list.dc.html",
-    "H1-Content-24-button.dc.html",
-    "H1-Content-25-command.dc.html",
-    "H1-Content-26-collapsible.dc.html",
-    "H1-Content-27-custom.dc.html",
-    "H1-Content-28-chart.dc.html",
-    "H1-Content-29-raster.dc.html",
-    "H1-Content-30-image.dc.html",
-    "H1-Content-33-box.dc.html",
-    "H1-Content-34-divider.dc.html",
-    "H1-Content-35-tabs.dc.html",
-    "H1-Content-36-ci-watch.dc.html",
-    "H1-Content-40-heading.dc.html",
-    "H1-Content-41-text-spans.dc.html",
-    "H1-Content-42-badge.dc.html",
-    "H1-Content-43-callout.dc.html",
-    "H1-Content-44-kv.dc.html",
-    "H1-Content-45-link.dc.html",
-    "H1-Content-46-code.dc.html",
-    "H1-Content-47-table.dc.html",
-    "H1-Content-48-tree.dc.html",
-    "H1-Content-49-stream.dc.html",
-    "H1-Content-50-stat.dc.html",
-    "H1-Content-51-files.dc.html",
-    "H1-Content-52-form.dc.html",
-    "H1-Content-53-textarea.dc.html",
-    "H1-Content-54-task-pipeline.dc.html",
-    "H1-Content-55-own-client.dc.html",
-    "H1-Chrome-56-band-panels.dc.html",
-    "H2-Input-01-mention.dc.html",
-    "H2-Input-02-attach.dc.html",
-    "H2-Input-03-palette.dc.html",
-    "H2-Input-04-search.dc.html",
-    "H2-Input-05-help.dc.html",
-    "H2-Input-06-vim.dc.html",
-    "H2-Input-07-actions.dc.html",
-    "H2-Input-08-rewind.dc.html",
-    "H2-Agent-09-mode.dc.html",
-    "H2-Agent-10-plan.dc.html",
-    "H2-Agent-11-todos.dc.html",
-    "H2-Agent-12-editapprove.dc.html",
-    "H2-Agent-13-toolcard.dc.html",
-    "H2-Agent-14-agents.dc.html",
-    "H2-Agent-15-bg.dc.html",
-    "H2-Agent-16-steer.dc.html",
-    "H2-Context-17-ctxmeter.dc.html",
-    "H2-Context-18-context.dc.html",
-    "H2-Context-19-cost.dc.html",
-    "H2-Context-20-models.dc.html",
-    "H2-Context-21-compact.dc.html",
-    "H2-Sessions-22-resume.dc.html",
-    "H2-Sessions-23-tree2.dc.html",
-    "H2-Sessions-24-oauth.dc.html",
-    "H2-Sessions-25-mcp.dc.html",
-    "H2-Sessions-26-skills.dc.html",
-    "H2-Sessions-27-trust.dc.html",
-    "H2-Sessions-28-firstrun.dc.html",
-    "H2-Sessions-29-theme.dc.html",
-    "H2-Feedback-30-toast.dc.html",
-    "H2-Feedback-31-retry.dc.html",
-    "H2-Feedback-32-update.dc.html",
-    "H2-Feedback-33-git.dc.html",
-    "H2-Feedback-34-statusline.dc.html",
-    "H2-Feedback-35-exit.dc.html",
-    "H2-Feedback-36-notify.dc.html",
-    "H2-Feedback-37-placements.dc.html",
-    "H2-Input-38-keys.dc.html",
-    "H2-Feedback-39-states.dc.html",
-    "H2-Sessions-40-extensions-manage.dc.html",
-    "Cloud-00-Cover.dc.html",
-    "Cloud-01-principles.dc.html",
-    "Cloud-02-components.dc.html",
-    "Cloud-03-shell.dc.html",
-    "Cloud-04-placements.dc.html",
-    "Phone-00-Cover.dc.html",
-    "Phone-01-components.dc.html",
-    "Phone-02-placements.dc.html",
-    "Phone-03-catalog.dc.html",
-    "Phone-04-catalog-data.dc.html",
-    "Phone-05-chat-extensions.dc.html",
-    "Landing-05-Changelog.dc.html",
-    "Landing-06-404.dc.html",
-    "Landing-07-Compare.dc.html",
-    "Landing-07b-Compare-phone.dc.html",
-    "Landing-08-ADE.dc.html",
-    "Landing-08b-ADE-phone.dc.html",
-    "CloudApp-00-Prototype.dc.html",
-    "CloudApp-01-Machines.dc.html",
-    "CloudApp-02-Machine-detail.dc.html",
-    "CloudApp-03-Session.dc.html",
-    "CloudApp-04-Session-details.dc.html",
-    "CloudApp-05-Session-push.dc.html",
-    "CloudApp-06-Session-done.dc.html",
-    "CloudApp-07-Extensions.dc.html",
-    "CloudApp-08-Agents.dc.html",
-    "CloudApp-09-Providers.dc.html",
-    "CloudApp-10-Permissions.dc.html",
-    "CloudApp-11-Add-machine.dc.html",
-    "CloudApp-12-Provisioning.dc.html",
-    "CloudApp-13-Settings.dc.html",
-    "CloudApp-14-Search.dc.html",
-    "CloudApp-15-New-session.dc.html",
-    "CloudApp-16-Placements.dc.html",
-    "PhoneApp-00-Prototype.dc.html",
-    "PhoneApp-01-Boot.dc.html",
-    "PhoneApp-02-Home.dc.html",
-    "PhoneApp-03-Push.dc.html",
-    "PhoneApp-04-Consent.dc.html",
-    "PhoneApp-05-Chat-waiting.dc.html",
-    "PhoneApp-06-Chat-details.dc.html",
-    "PhoneApp-07-Push-consent.dc.html",
-    "PhoneApp-15-Chat-done.dc.html",
-    "PhoneApp-16-Placements.dc.html",
-    "PhoneApp-17-Placements-sheet.dc.html",
-    "PhoneApp-08-Chat-running.dc.html",
-    "PhoneApp-09-Session-info.dc.html",
-    "PhoneApp-10-Commands.dc.html",
-    "PhoneApp-11-New-session.dc.html",
-    "PhoneApp-12-Machines.dc.html",
-    "PhoneApp-13-Machine.dc.html",
-    "PhoneApp-14-Settings.dc.html",
-    "System-00-Components.dc.html",
-    "CloudLanding-01-Home.dc.html",
-    "CloudLanding-02-Home-phone.dc.html",
-    "CloudLanding-03-Changelog.dc.html",
-    "CloudLanding-04-404.dc.html",
-    "CloudLanding-06-Social-card.dc.html",
-    "Landing-02-Docs.dc.html",
-    "Landing-02b-Docs-phone.dc.html",
-    "Landing-03-Extensions.dc.html",
-    "Landing-03b-Extensions-phone.dc.html",
-    "Landing-04-Extension.dc.html",
-    "Landing-04b-Extension-phone.dc.html",
-    "Landing-01-Home.dc.html",
-    "Landing-01b-Home-phone.dc.html",
-    "H2-Sessions-30-handoff.dc.html",
-    "H2-Sessions-31-extensions.dc.html",
-    "Harness-00-TUI-prototype.dc.html",
-    "Logo-00-Directions.dc.html",
-    "Logo-01-Knot.dc.html",
-    "Logo-02-Link.dc.html",
-    "Logo-03-Prism.dc.html",
-    "Logo-04-Orbits.dc.html",
-    "Logo-06-Monogram.dc.html",
-    "Logo-10-Round-2.dc.html",
-    "Logo-11-Monogram-Trail.dc.html",
-    "Logo-12-Prism-Hex-O.dc.html",
-    "Logo-20-Round-3.dc.html",
-    "Logo-21-Relay-R.dc.html",
-    "Logo-30-App-icon.dc.html",
-    "Motion-01-Monogram.dc.html",
-    "Motion-02-Eccentric.dc.html",
-    "Motion-03-Rings.dc.html",
-    "Motion-04-Parallel.dc.html",
-    "Motion-05-Stencil.dc.html",
-    "CloudLanding-07-Hero-iso.dc.html",
-    "genui/index.dc.html"
+    "ade-components/index.dc.html",
+    "harness-list-1/index.dc.html",
+    "harness-list-2/index.dc.html",
+    "design-system/index.dc.html",
+    "ade-foundations/index.dc.html",
+    "ade-foundations/tokens-1.page.dc.html",
+    "ade-foundations/tokens-2.page.dc.html",
+    "ade-foundations/tokens-3.page.dc.html",
+    "ade-foundations/00-cover.page.dc.html",
+    "ade-foundations/01-principles.page.dc.html",
+    "ade-foundations/02-color.page.dc.html",
+    "ade-foundations/03-type.page.dc.html",
+    "ade-foundations/04-shape.page.dc.html",
+    "ade-foundations/05-motion.page.dc.html",
+    "ade-foundations/06-brand.page.dc.html",
+    "ade-foundations/07-boot.page.dc.html",
+    "ade-components/08-components.page.dc.html",
+    "ade-components/09-shell.page.dc.html",
+    "ade-components/10-keys.page.dc.html",
+    "ade-components/11-git.page.dc.html",
+    "ade-components/12-updates.page.dc.html",
+    "ade-components/13-ext-1.page.dc.html",
+    "ade-components/13-ext-2.page.dc.html",
+    "ade-components/14-app.page.dc.html",
+    "ade-components/15-placements.page.dc.html",
+    "ade-components/16-catalog.page.dc.html",
+    "ade-components/17-catalog-data.page.dc.html",
+    "ade-components/18-chat-extensions.page.dc.html",
+    "ade-components/19-first-run-roles.page.dc.html",
+    "ade/index.dc.html",
+    "ade/01-agent-mode.page.dc.html",
+    "ade/02-ide-mode.page.dc.html",
+    "ade/03-search-everywhere.page.dc.html",
+    "ade/04-needs-you.page.dc.html",
+    "ade/05-extensions.page.dc.html",
+    "ade/06-settings.page.dc.html",
+    "ade/08-dev-console.page.dc.html",
+    "ade/09-feedback.page.dc.html",
+    "ade/10-light-theme.page.dc.html",
+    "ade/11-placements.page.dc.html",
+    "ade/12-macos.page.dc.html",
+    "harness/system.page.dc.html",
+    "harness/light.page.dc.html",
+    "harness/screen-first.page.dc.html",
+    "harness/screen-idle.page.dc.html",
+    "harness/screen-stream.page.dc.html",
+    "harness/screen-tool.page.dc.html",
+    "harness/screen-consent.page.dc.html",
+    "harness/screen-dock.page.dc.html",
+    "harness/screen-scrolled.page.dc.html",
+    "harness/screen-error.page.dc.html",
+    "harness/screen-agents.page.dc.html",
+    "harness/screen-panes.page.dc.html",
+    "harness/screen-panes-narrow.page.dc.html",
+    "harness-list-1/chrome-01-banner.page.dc.html",
+    "harness-list-1/chrome-02-thread.page.dc.html",
+    "harness-list-1/chrome-03-message.page.dc.html",
+    "harness-list-1/chrome-04-status.page.dc.html",
+    "harness-list-1/chrome-05-fold.page.dc.html",
+    "harness-list-1/chrome-06-dock.page.dc.html",
+    "harness-list-1/chrome-07-consent.page.dc.html",
+    "harness-list-1/chrome-08-input.page.dc.html",
+    "harness-list-1/chrome-09-slash.page.dc.html",
+    "harness-list-1/chrome-10-queue.page.dc.html",
+    "harness-list-1/chrome-11-footer.page.dc.html",
+    "harness-list-1/chrome-31-pane.page.dc.html",
+    "harness-list-1/chrome-32-band.page.dc.html",
+    "harness-list-1/content-12-text.page.dc.html",
+    "harness-list-1/content-13-markdown.page.dc.html",
+    "harness-list-1/content-14-table.page.dc.html",
+    "harness-list-1/content-15-tree.page.dc.html",
+    "harness-list-1/content-16-diff.page.dc.html",
+    "harness-list-1/content-17-progress.page.dc.html",
+    "harness-list-1/content-18-stream.page.dc.html",
+    "harness-list-1/content-19-task.page.dc.html",
+    "harness-list-1/content-20-question.page.dc.html",
+    "harness-list-1/content-21-form.page.dc.html",
+    "harness-list-1/content-22-stack.page.dc.html",
+    "harness-list-1/content-23-list.page.dc.html",
+    "harness-list-1/content-24-button.page.dc.html",
+    "harness-list-1/content-25-command.page.dc.html",
+    "harness-list-1/content-26-collapsible.page.dc.html",
+    "harness-list-1/content-27-custom.page.dc.html",
+    "harness-list-1/content-28-chart.page.dc.html",
+    "harness-list-1/content-29-raster.page.dc.html",
+    "harness-list-1/content-30-image.page.dc.html",
+    "harness-list-1/content-33-box.page.dc.html",
+    "harness-list-1/content-34-divider.page.dc.html",
+    "harness-list-1/content-35-tabs.page.dc.html",
+    "harness-list-1/content-36-ci-watch.page.dc.html",
+    "harness-list-1/content-40-heading.page.dc.html",
+    "harness-list-1/content-41-text-spans.page.dc.html",
+    "harness-list-1/content-42-badge.page.dc.html",
+    "harness-list-1/content-43-callout.page.dc.html",
+    "harness-list-1/content-44-kv.page.dc.html",
+    "harness-list-1/content-45-link.page.dc.html",
+    "harness-list-1/content-46-code.page.dc.html",
+    "harness-list-1/content-47-table.page.dc.html",
+    "harness-list-1/content-48-tree.page.dc.html",
+    "harness-list-1/content-49-stream.page.dc.html",
+    "harness-list-1/content-50-stat.page.dc.html",
+    "harness-list-1/content-51-files.page.dc.html",
+    "harness-list-1/content-52-form.page.dc.html",
+    "harness-list-1/content-53-textarea.page.dc.html",
+    "harness-list-1/content-54-task-pipeline.page.dc.html",
+    "harness-list-1/content-55-own-client.page.dc.html",
+    "harness-list-1/chrome-56-band-panels.page.dc.html",
+    "harness-list-2/input-01-mention.page.dc.html",
+    "harness-list-2/input-02-attach.page.dc.html",
+    "harness-list-2/input-03-palette.page.dc.html",
+    "harness-list-2/input-04-search.page.dc.html",
+    "harness-list-2/input-05-help.page.dc.html",
+    "harness-list-2/input-06-vim.page.dc.html",
+    "harness-list-2/input-07-actions.page.dc.html",
+    "harness-list-2/input-08-rewind.page.dc.html",
+    "harness-list-2/agent-09-mode.page.dc.html",
+    "harness-list-2/agent-10-plan.page.dc.html",
+    "harness-list-2/agent-11-todos.page.dc.html",
+    "harness-list-2/agent-12-editapprove.page.dc.html",
+    "harness-list-2/agent-13-toolcard.page.dc.html",
+    "harness-list-2/agent-14-agents.page.dc.html",
+    "harness-list-2/agent-15-bg.page.dc.html",
+    "harness-list-2/agent-16-steer.page.dc.html",
+    "harness-list-2/context-17-ctxmeter.page.dc.html",
+    "harness-list-2/context-18-context.page.dc.html",
+    "harness-list-2/context-19-cost.page.dc.html",
+    "harness-list-2/context-20-models.page.dc.html",
+    "harness-list-2/context-21-compact.page.dc.html",
+    "harness-list-2/sessions-22-resume.page.dc.html",
+    "harness-list-2/sessions-23-tree2.page.dc.html",
+    "harness-list-2/sessions-24-oauth.page.dc.html",
+    "harness-list-2/sessions-25-mcp.page.dc.html",
+    "harness-list-2/sessions-26-skills.page.dc.html",
+    "harness-list-2/sessions-27-trust.page.dc.html",
+    "harness-list-2/sessions-28-firstrun.page.dc.html",
+    "harness-list-2/sessions-29-theme.page.dc.html",
+    "harness-list-2/feedback-30-toast.page.dc.html",
+    "harness-list-2/feedback-31-retry.page.dc.html",
+    "harness-list-2/feedback-32-update.page.dc.html",
+    "harness-list-2/feedback-33-git.page.dc.html",
+    "harness-list-2/feedback-34-statusline.page.dc.html",
+    "harness-list-2/feedback-35-exit.page.dc.html",
+    "harness-list-2/feedback-36-notify.page.dc.html",
+    "harness-list-2/feedback-37-placements.page.dc.html",
+    "harness-list-2/input-38-keys.page.dc.html",
+    "harness-list-2/feedback-39-states.page.dc.html",
+    "harness-list-2/sessions-40-extensions-manage.page.dc.html",
+    "cloud-foundations/index.dc.html",
+    "cloud-foundations/01-principles.page.dc.html",
+    "cloud-foundations/02-components.page.dc.html",
+    "cloud-foundations/03-shell.page.dc.html",
+    "cloud-foundations/04-placements.page.dc.html",
+    "phone-foundations/index.dc.html",
+    "phone-foundations/01-components.page.dc.html",
+    "phone-foundations/02-placements.page.dc.html",
+    "phone-foundations/03-catalog.page.dc.html",
+    "phone-foundations/04-catalog-data.page.dc.html",
+    "phone-foundations/05-chat-extensions.page.dc.html",
+    "landing/05-changelog.page.dc.html",
+    "landing/06-404.page.dc.html",
+    "landing/07-compare.page.dc.html",
+    "landing/07b-compare-phone.page.dc.html",
+    "landing/08-ade.page.dc.html",
+    "landing/08b-ade-phone.page.dc.html",
+    "cloud/index.dc.html",
+    "cloud/01-machines.page.dc.html",
+    "cloud/02-machine-detail.page.dc.html",
+    "cloud/03-session.page.dc.html",
+    "cloud/04-session-details.page.dc.html",
+    "cloud/05-session-push.page.dc.html",
+    "cloud/06-session-done.page.dc.html",
+    "cloud/07-extensions.page.dc.html",
+    "cloud/08-agents.page.dc.html",
+    "cloud/09-providers.page.dc.html",
+    "cloud/10-permissions.page.dc.html",
+    "cloud/11-add-machine.page.dc.html",
+    "cloud/12-provisioning.page.dc.html",
+    "cloud/13-settings.page.dc.html",
+    "cloud/14-search.page.dc.html",
+    "cloud/15-new-session.page.dc.html",
+    "cloud/16-placements.page.dc.html",
+    "phone/index.dc.html",
+    "phone/01-boot.page.dc.html",
+    "phone/02-home.page.dc.html",
+    "phone/03-push.page.dc.html",
+    "phone/04-consent.page.dc.html",
+    "phone/05-chat-waiting.page.dc.html",
+    "phone/06-chat-details.page.dc.html",
+    "phone/07-push-consent.page.dc.html",
+    "phone/15-chat-done.page.dc.html",
+    "phone/16-placements.page.dc.html",
+    "phone/17-placements-sheet.page.dc.html",
+    "phone/08-chat-running.page.dc.html",
+    "phone/09-session-info.page.dc.html",
+    "phone/10-commands.page.dc.html",
+    "phone/11-new-session.page.dc.html",
+    "phone/12-machines.page.dc.html",
+    "phone/13-machine.page.dc.html",
+    "phone/14-settings.page.dc.html",
+    "design-system/components.page.dc.html",
+    "cloud-landing/index.dc.html",
+    "cloud-landing/02-home-phone.page.dc.html",
+    "cloud-landing/03-changelog.page.dc.html",
+    "cloud-landing/04-404.page.dc.html",
+    "cloud-landing/06-social-card.page.dc.html",
+    "landing/02-docs.page.dc.html",
+    "landing/02b-docs-phone.page.dc.html",
+    "landing/03-extensions.page.dc.html",
+    "landing/03b-extensions-phone.page.dc.html",
+    "landing/04-extension.page.dc.html",
+    "landing/04b-extension-phone.page.dc.html",
+    "landing/index.dc.html",
+    "landing/01b-home-phone.page.dc.html",
+    "harness-list-2/sessions-30-handoff.page.dc.html",
+    "harness-list-2/sessions-31-extensions.page.dc.html",
+    "harness/index.dc.html",
+    "brand/index.dc.html",
+    "brand/logo-01-knot.page.dc.html",
+    "brand/logo-02-link.page.dc.html",
+    "brand/logo-03-prism.page.dc.html",
+    "brand/logo-04-orbits.page.dc.html",
+    "brand/logo-06-monogram.page.dc.html",
+    "brand/logo-10-round-2.page.dc.html",
+    "brand/logo-11-monogram-trail.page.dc.html",
+    "brand/logo-12-prism-hex-o.page.dc.html",
+    "brand/logo-20-round-3.page.dc.html",
+    "brand/logo-21-relay-r.page.dc.html",
+    "brand/logo-30-app-icon.page.dc.html",
+    "brand/motion-01-monogram.page.dc.html",
+    "brand/motion-02-eccentric.page.dc.html",
+    "brand/motion-03-rings.page.dc.html",
+    "brand/motion-04-parallel.page.dc.html",
+    "brand/motion-05-stencil.page.dc.html",
+    "cloud-landing/07-hero-iso.page.dc.html",
+    "genui/index.dc.html",
+    "harness-list-2/feedback-38-ext-updates.page.dc.html",
+    "harness-list-2/sessions-41-required-roles.page.dc.html",
+    "design-system/avatar.page.dc.html",
+    "design-system/badge.page.dc.html",
+    "design-system/banner.page.dc.html",
+    "design-system/button-group.page.dc.html",
+    "design-system/button.page.dc.html",
+    "design-system/card.page.dc.html",
+    "design-system/checkbox.page.dc.html",
+    "design-system/chip.page.dc.html",
+    "design-system/choices.page.dc.html",
+    "design-system/cmd-palette.page.dc.html",
+    "design-system/code.page.dc.html",
+    "design-system/colors.page.dc.html",
+    "design-system/composer.page.dc.html",
+    "design-system/consent.page.dc.html",
+    "design-system/dialog.page.dc.html",
+    "design-system/diff.page.dc.html",
+    "design-system/dot.page.dc.html",
+    "design-system/empty.page.dc.html",
+    "design-system/filetree.page.dc.html",
+    "design-system/icon.page.dc.html",
+    "design-system/input.page.dc.html",
+    "design-system/kbd.page.dc.html",
+    "design-system/list.page.dc.html",
+    "design-system/logo.page.dc.html",
+    "design-system/menu.page.dc.html",
+    "design-system/message.page.dc.html",
+    "design-system/meter.page.dc.html",
+    "design-system/motion.page.dc.html",
+    "design-system/pill.page.dc.html",
+    "design-system/prototypes.page.dc.html",
+    "design-system/radii.page.dc.html",
+    "design-system/row.page.dc.html",
+    "design-system/seg.page.dc.html",
+    "design-system/select.page.dc.html",
+    "design-system/session.page.dc.html",
+    "design-system/set-group.page.dc.html",
+    "design-system/sheet.page.dc.html",
+    "design-system/site-nav.page.dc.html",
+    "design-system/skeleton.page.dc.html",
+    "design-system/spacing.page.dc.html",
+    "design-system/spinner.page.dc.html",
+    "design-system/statusbar.page.dc.html",
+    "design-system/switch.page.dc.html",
+    "design-system/tabbar.page.dc.html",
+    "design-system/tabs.page.dc.html",
+    "design-system/terminal.page.dc.html",
+    "design-system/textarea.page.dc.html",
+    "design-system/toast.page.dc.html",
+    "design-system/tool-call.page.dc.html",
+    "design-system/tooltip.page.dc.html",
+    "design-system/typography.page.dc.html"
   ],
   "pages": [
     {

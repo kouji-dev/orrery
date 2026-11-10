@@ -2,7 +2,7 @@
  * The open UI (plan 41, decisions 0086, 0087, 0090): `chart`, `raster` and
  * `image` drawn in cells, the text form every client shares, and placed
  * surfaces as pane columns and band rows. Drawn from the boards
- * (`design/harness/tui-sheet-next.js`: H1-Chrome-31/32, H1-Content-28…30).
+ * (`design/harness/shared/tui-sheet-next.js`: H1-Chrome-31/32, H1-Content-28…30).
  *
  * Colour never carries meaning alone (decision 0090 §5): bars and glyphs do,
  * mono swaps colours for the patterns `░▒▓█`, and every value is printed,

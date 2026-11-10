@@ -1,0 +1,8 @@
+/* design-system/components/cloud-prototype.css — the prototype's page CSS (its markup draws in light DOM), from the canvas board's helmet. */
+body{margin:0}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes blink{50%{opacity:0}}
+@keyframes rise{0%{transform:translateY(7px)}100%{transform:none}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes bootpulse{0%,100%{opacity:.9}50%{opacity:.55}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}

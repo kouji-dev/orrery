@@ -4,7 +4,7 @@
 // ADE's toggle; `focus` rings the pane.
 (self.DS = self.DS || []).push(function (ds) {
   class Pane extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/genui.css')];
     static attributes = ['side', 'variant', 'open', 'tab', 'focus'];
 
     constructor() {

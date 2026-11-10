@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · Chip</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../design-system/tokens.css">
+<link rel="stylesheet" href="../design-system/base.css">
+<link rel="stylesheet" href="../design-system/layout.css">
+<link rel="stylesheet" href="../design-system/components.css">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="../design-system/docs.css">
+<script src="../base.js"></script>
+<script src="../design-system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<main class="doc">
+<header>
+<a href="index.dc.html">← Design system</a>
+<h1>Chip</h1>
+<p><code>&lt;ds-chip&gt;</code>: A removable or selectable tag.</p>
+</header>
+<h2>Examples</h2>
+<div class="examples">
+<section class="sx-sec">
+<div class="eyebrow">Chip, kbd, badge</div>
+<div class="sx-row">
+<ds-chip>src/agent</ds-chip>
+<ds-chip icon="file" removable="">plan.md</ds-chip>
+<ds-chip selected="">claude-sonnet</ds-chip>
+<ds-kbd>Ctrl K</ds-kbd>
+<ds-kbd>Ctrl+Shift+P</ds-kbd>
+<ds-kbd>Esc</ds-kbd>
+</div>
+<div class="sx-row">
+<ds-badge tone="add">+128</ds-badge>
+<ds-badge tone="del">−42</ds-badge>
+<ds-badge tone="attn">2 waiting</ds-badge>
+<ds-badge tone="change">M</ds-badge>
+<ds-badge tone="live">live</ds-badge>
+<ds-badge tone="accent">beta</ds-badge>
+<ds-badge>3</ds-badge>
+<ds-badge tone="del" solid="">9</ds-badge>
+</div>
+</section>
+</div>
+<h2>API</h2>
+<table class="tokens api">
+<tr><th>Element</th><th>Attributes</th><th>Slots</th><th>Events</th></tr>
+<tr><td><code>&lt;ds-chip&gt;</code></td><td><code>removable</code> <code>selected</code> <code>icon</code></td><td><code>default</code></td><td><code>ds-close</code></td></tr>
+</table>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":610}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

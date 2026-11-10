@@ -1,0 +1,3 @@
+/* <ds-choice> host and parts; the o-* classes come from components.css. */
+:host{display:flex;flex:var(--seg-flex,0 0 auto)}
+:host([block]){flex:1}

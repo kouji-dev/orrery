@@ -137,7 +137,7 @@ Done; gap list: `08-gap-list.md`.
 
 Decisions taken without the owner:
 - Ctrl K = Search Everywhere; the command palette moves to Ctrl Shift P.
-- Where an app and `design/system` disagreed, `design/system` won. Buttons are 28px / 14px / 400; the
+- Where an app and `design/design-system` disagreed, `design/design-system` won. Buttons are 28px / 14px / 400; the
   primary button is 600.
 - The Monaco `vs` / `vs-dark` syntax colours.
 - The ADE keeps its 6 Settings sections; T06 was rebuilt from them.

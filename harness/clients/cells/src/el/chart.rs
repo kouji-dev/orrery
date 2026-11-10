@@ -1,5 +1,5 @@
 //! `chart`, `raster` and `image` (decision 0090; boards `H1-Content-28`,
-//! `-29`, `-30` in `design/harness/tui-sheet-next.js`).
+//! `-29`, `-30` in `design/harness/shared/tui-sheet-next.js`).
 //!
 //! A chart is drawn in block eighths (bars, columns, sparklines, gauges) and
 //! braille (line, area, scatter, the donut ring); values sit right-aligned in

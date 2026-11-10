@@ -1,6 +1,6 @@
 // <genui-tui-frame cols="120" session="fix-ci" left="" mono="" caption="…" tab="pr-board" ltab="tickets" focus="band"
 // band-open=""> — one TUI frame, drawn by the design
-// sheet's renderer (window.TUI from ../harness/tui-sheet.js + tui-sheet-next.js; the mod pieces are TUI.MODS,
+// sheet's renderer (window.TUI from ../harness/shared/tui-sheet.js + tui-sheet-next.js; the mod pieces are TUI.MODS,
 // comp-mods.js) from the genui store. The rows go in light DOM, so the page's cell CSS (.t …) draws them; the shadow
 // root holds only the figure. Tabs open a mod (g.openTab; with tab / ltab set, only in this frame), consent options
 // record the answer (g.answer), [Review] counts a review (g.review). focus: pane.right | pane.left | band | footer |

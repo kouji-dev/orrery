@@ -1,0 +1,34 @@
+/* Layout of the design system's own pages (index + one page per element). Apps never load this file. */
+.doc { max-width: 1040px; margin-inline: auto; padding: var(--sp-11) clamp(16px, 4vw, 48px) 80px; font-family: var(--font-ui); }
+.doc header { display: flex; flex-direction: column; gap: var(--sp-4); margin-bottom: var(--sp-11); }
+.doc header a { font-size: var(--fs-meta); color: var(--ink-3); text-decoration: none; }
+.doc header a:hover { color: var(--ink); }
+.doc h1 { margin: 0; font: var(--fw-strong) var(--fs-2xl)/1.1 var(--font-brand); letter-spacing: -.02em; color: var(--ink); }
+.doc header p { margin: 0; max-width: 70ch; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.55; }
+.doc h2 { margin: var(--sp-11) 0 var(--sp-6); font-size: var(--fs-badge); font-weight: var(--fw-medium); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+.doc code { font: var(--fs-code)/1.4 var(--font-mono); color: var(--ink-2); }
+
+/* a live example on a panel */
+.specimen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-7); padding: var(--sp-9); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--panel); }
+.specimen .note { color: var(--ink-3); font-size: var(--fs-meta); }
+
+/* component examples: the showcase's own sections (components.page.dc.html), one panel each */
+.examples { display: flex; flex-direction: column; gap: var(--sp-7); }
+.examples > .sx-sec { padding: var(--sp-9); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--bg); }
+.sx-sec { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+.sx-cap { font-size: var(--fs-badge); color: var(--ink-4); font-family: var(--font-mono); }
+
+/* token and API tables */
+.tokens { width: 100%; border-collapse: collapse; font-size: var(--fs-body); table-layout: fixed; }
+.tokens th, .tokens td { padding: var(--sp-4) var(--sp-6); border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; color: var(--ink); }
+.tokens th { font-weight: var(--fw-medium); color: var(--ink-3); font-size: var(--fs-badge); }
+.api th:first-child { width: 22%; }
+.api td code { display: inline-block; margin: 0 var(--sp-2) var(--sp-1) 0; }
+
+/* the index: one card per element page */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-7); }
+.card { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-7); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--panel); color: var(--ink); text-decoration: none; transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.card:hover { border-color: var(--ink-4); transform: translateY(-2px); }
+.card b { font-size: var(--fs-sm); font-weight: var(--fw-strong); }
+.card span { font-size: var(--fs-meta); color: var(--ink-3); overflow-wrap: anywhere; }

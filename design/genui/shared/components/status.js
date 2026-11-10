@@ -5,7 +5,7 @@
   const RUN = { run: ['o-badge--live', '● running'], fail: ['o-badge--del', '✗ failed'], pass: ['o-badge--add', '✓ passed'] };
 
   class Status extends ds.Base {
-    static styles = [ds.css('../system/components.css'), ds.css('shared/components/genui.css')];
+    static styles = [ds.css('../design-system/components.css'), ds.css('shared/components/genui.css')];
     static attributes = ['session', 'focus', 'open'];
 
     constructor() {
