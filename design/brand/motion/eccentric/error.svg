@@ -1,16 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · error"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-shake {
-0%, 34%, 100% { transform: translateX(0) }
-4% { transform: translateX(-7px) }
-10% { transform: translateX(6px) }
-16% { transform: translateX(-5px) }
-22% { transform: translateX(3px) }
-28% { transform: translateX(-1px) }
-}
-.o .o-mark { animation: o-shake 2.4s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#eb9fa9"/><stop offset=".5" stop-color="#e06c7a"/><stop offset="1" stop-color="#af545f"/></linearGradient><mask id="om" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="o-orb o-rot"><g class="o-cn"><circle class="o-ct o-self" cx="112" cy="88" r="42" fill="#000"/></g></g></mask></defs><g class="o-mark"><circle class="o-disc o-self" cx="100" cy="100" r="72" fill="url(#os)" opacity="1" mask="url(#om)"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-error" role="img" aria-label="Orrery · error"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+.mk-error:not(.mk-rest) .mk-orb{transform:rotate(0deg)}
+.mk-error:not(.mk-rest) .mk-un{transform:rotate(0deg)}
+.mk-error:not(.mk-rest) .mk-cn{transform:translate(0px,0px)}
+@keyframes mk-error-hs{0%{transform:scale(1);opacity:1}36.538%{transform:scale(1);opacity:1}37.5%{transform:scale(0.971);opacity:1}39.423%{transform:scale(0.829);opacity:1}40.385%{transform:scale(0.8);opacity:1}41.346%{transform:scale(0.829);opacity:1}43.269%{transform:scale(0.971);opacity:1}44.231%{transform:scale(1);opacity:1}48.077%{transform:scale(1);opacity:1}49.038%{transform:scale(0.971);opacity:1}50.962%{transform:scale(0.829);opacity:1}51.923%{transform:scale(0.8);opacity:1}52.885%{transform:scale(0.829);opacity:1}54.808%{transform:scale(0.971);opacity:1}55.769%{transform:scale(1);opacity:1}100%{transform:scale(1);opacity:1}}
+.mk-error:not(.mk-rest) .mk-hs{animation:mk-error-hs 2.6s linear infinite}
+.mk-error:not(.mk-rest) .mk-ds{transform:scale(1);opacity:1}
+.mk-error:not(.mk-rest) .mk-r0{transform:scale(1);opacity:0}
+.mk-error:not(.mk-rest) .mk-r1{transform:scale(1);opacity:0}
+@keyframes mk-error-c0{0%{opacity:1}33.654%{opacity:0.989}35.577%{opacity:0.914}40.385%{opacity:0.642}42.308%{opacity:0.6}63.462%{opacity:0.611}68.269%{opacity:0.713}76.923%{opacity:0.958}80.769%{opacity:1}100%{opacity:1}}
+.mk-error:not(.mk-rest) .mk-c0{animation:mk-error-c0 2.6s linear infinite}
+@keyframes mk-error-mark{0%{transform:translateX(0px);opacity:1}0.962%{transform:translateX(-1.09px);opacity:1}2.885%{transform:translateX(-5.91px);opacity:1}3.846%{transform:translateX(-7px);opacity:1}4.808%{transform:translateX(-6.15px);opacity:1}5.769%{transform:translateX(-3.98px);opacity:1}7.692%{transform:translateX(1.89px);opacity:1}8.654%{transform:translateX(4.41px);opacity:1}9.615%{transform:translateX(5.85px);opacity:1}10.577%{transform:translateX(5.73px);opacity:1}11.538%{transform:translateX(4.28px);opacity:1}14.423%{transform:translateX(-2.88px);opacity:1}15.385%{transform:translateX(-4.53px);opacity:1}16.346%{transform:translateX(-4.97px);opacity:1}17.308%{transform:translateX(-4.17px);opacity:1}19.231%{transform:translateX(-0.6px);opacity:1}20.192%{transform:translateX(1.27px);opacity:1}21.154%{transform:translateX(2.61px);opacity:1}22.115%{transform:translateX(2.99px);opacity:1}24.038%{transform:translateX(1.91px);opacity:1}26.923%{transform:translateX(-0.63px);opacity:1}28.846%{transform:translateX(-0.95px);opacity:1}33.654%{transform:translateX(0px);opacity:1}100%{transform:translateX(0px);opacity:1}}
+.mk-error:not(.mk-rest) .mk-mark{animation:mk-error-mark 2.6s linear infinite}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="ke50g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#eb9fa9"/><stop offset=".5" stop-color="#e06c7a"/><stop offset="1" stop-color="#af545f"/></linearGradient><mask id="ke50m" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="mk-cn"><circle class="mk-hs mk-self" cx="112" cy="88" r="42" fill="#000"/></g></mask></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><circle class="mk-r0 mk-self" cx="100" cy="100" r="72" fill="none" stroke="url(#ke50g0)" stroke-width="3" opacity="0"/><circle class="mk-r1 mk-self" cx="100" cy="100" r="72" fill="none" stroke="url(#ke50g0)" stroke-width="3" opacity="0"/><g class="mk-ds mk-rot"><g class="mk-orb mk-rot"><g mask="url(#ke50m)"><circle class="mk-un mk-rot" cx="100" cy="100" r="72" fill="url(#ke50g0)"/></g></g></g></g></g></svg>

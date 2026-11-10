@@ -1,17 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · running"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-spin {
-from { transform: rotate(0deg) }
-to { transform: rotate(360deg) }
-}
-@keyframes o-spinr {
-from { transform: rotate(0deg) }
-to { transform: rotate(-360deg) }
-}
-.o .o-go { animation: o-spin 5s linear infinite }
-.o .o-gm { animation: o-spinr 2.6s linear infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#82d0d9"/><stop offset=".5" stop-color="#3fb6c4"/><stop offset="1" stop-color="#318e99"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-go o-rot"><path class="o-ao" d="M163.90 76.74 A68 68 0 1 1 123.26 36.10" stroke="url(#os)" stroke-width="18" stroke-linecap="round" style="--len:367.9px" stroke-dasharray="367.9 999"/><circle class="o-pd o-self" cx="148.08" cy="51.92" r="9" fill="url(#os)"/></g><g class="o-gm o-rot"><path class="o-am" d="M62.41 113.68 A40 40 0 1 1 93.05 139.39" stroke="url(#os)" stroke-width="16" stroke-linecap="round" style="--len:209.4px" stroke-dasharray="209.4 999"/></g></g><g class="o-mark"><circle class="o-sun o-self" cx="100" cy="100" r="12" fill="#ffffff"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-running" role="img" aria-label="Orrery · running"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-running-go{0%{transform:rotate(0deg)}10.417%{transform:rotate(48.46deg)}17.188%{transform:rotate(77.75deg)}23.438%{transform:rotate(102.29deg)}29.687%{transform:rotate(124.1deg)}35.938%{transform:rotate(143.29deg)}43.75%{transform:rotate(164.39deg)}59.896%{transform:rotate(205.14deg)}66.667%{transform:rotate(224.41deg)}72.917%{transform:rotate(244.65deg)}79.167%{transform:rotate(267.61deg)}85.417%{transform:rotate(293.22deg)}93.229%{transform:rotate(328.2deg)}100%{transform:rotate(360deg)}}
+.mk-running:not(.mk-rest) .mk-go{animation:mk-running-go 4.8s linear infinite}
+@keyframes mk-running-gm{0%{transform:rotate(0deg)}4.687%{transform:rotate(-45.75deg)}7.812%{transform:rotate(-74.21deg)}10.417%{transform:rotate(-95.86deg)}13.021%{transform:rotate(-115.3deg)}15.625%{transform:rotate(-132.46deg)}18.75%{transform:rotate(-150.27deg)}22.396%{transform:rotate(-168.19deg)}29.167%{transform:rotate(-199.2deg)}32.292%{transform:rotate(-215.36deg)}34.896%{transform:rotate(-230.8deg)}37.5%{transform:rotate(-248.4deg)}40.104%{transform:rotate(-268.3deg)}42.708%{transform:rotate(-290.36deg)}45.833%{transform:rotate(-319.2deg)}54.688%{transform:rotate(-405.75deg)}57.812%{transform:rotate(-434.21deg)}60.417%{transform:rotate(-455.86deg)}63.021%{transform:rotate(-475.3deg)}65.625%{transform:rotate(-492.46deg)}68.75%{transform:rotate(-510.27deg)}72.396%{transform:rotate(-528.19deg)}79.167%{transform:rotate(-559.2deg)}82.292%{transform:rotate(-575.36deg)}84.896%{transform:rotate(-590.8deg)}87.5%{transform:rotate(-608.4deg)}90.104%{transform:rotate(-628.3deg)}92.708%{transform:rotate(-650.36deg)}95.833%{transform:rotate(-679.2deg)}100%{transform:rotate(-720deg)}}
+.mk-running:not(.mk-rest) .mk-gm{animation:mk-running-gm 4.8s linear infinite}
+.mk-running:not(.mk-rest) .mk-ao{stroke-dasharray:367.9 59.4}
+.mk-running:not(.mk-rest) .mk-am{stroke-dasharray:209.4 41.9}
+.mk-running:not(.mk-rest) .mk-oo{opacity:1}
+.mk-running:not(.mk-rest) .mk-om{opacity:1}
+.mk-running:not(.mk-rest) .mk-pd{transform:scale(1);opacity:1}
+@keyframes mk-running-sun{0%{transform:scale(1);opacity:1}5.729%{transform:scale(1.026);opacity:1}11.979%{transform:scale(1.06);opacity:1}17.188%{transform:scale(1.041);opacity:1}23.958%{transform:scale(1.001);opacity:1}29.167%{transform:scale(1.015);opacity:1}36.458%{transform:scale(1.059);opacity:1}41.667%{transform:scale(1.045);opacity:1}48.958%{transform:scale(1.001);opacity:1}54.167%{transform:scale(1.015);opacity:1}61.458%{transform:scale(1.059);opacity:1}66.667%{transform:scale(1.045);opacity:1}73.958%{transform:scale(1.001);opacity:1}79.167%{transform:scale(1.015);opacity:1}86.458%{transform:scale(1.059);opacity:1}91.667%{transform:scale(1.045);opacity:1}98.958%{transform:scale(1.001);opacity:1}100%{transform:scale(1);opacity:1}}
+.mk-running:not(.mk-rest) .mk-sun{animation:mk-running-sun 4.8s linear infinite}
+.mk-running:not(.mk-rest) .mk-r0{transform:scale(1);opacity:0}
+.mk-running:not(.mk-rest) .mk-r1{transform:scale(1);opacity:0}
+.mk-running:not(.mk-rest) .mk-c0{opacity:1}
+.mk-running:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kr99g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#82d0d9"/><stop offset=".5" stop-color="#3fb6c4"/><stop offset="1" stop-color="#318e99"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-go mk-rot"><g class="mk-oo"><circle class="mk-ao" cx="100" cy="100" r="68" stroke="url(#kr99g0)" stroke-width="18" stroke-linecap="round" transform="rotate(-20 100 100)" stroke-dasharray="367.9 59.37"/></g><circle class="mk-pd mk-self" cx="148.08" cy="51.92" r="9" fill="url(#kr99g0)"/></g><g class="mk-gm mk-rot"><g class="mk-om"><circle class="mk-am" cx="100" cy="100" r="40" stroke="url(#kr99g0)" stroke-width="16" stroke-linecap="round" transform="rotate(160 100 100)" stroke-dasharray="209.4 41.94"/></g></g><circle class="mk-r0 mk-self" cx="100" cy="100" r="12" fill="none" stroke="url(#kr99g0)" stroke-width="3" opacity="0"/><circle class="mk-r1 mk-self" cx="100" cy="100" r="12" fill="none" stroke="url(#kr99g0)" stroke-width="3" opacity="0"/></g><circle class="mk-sun mk-self" cx="100" cy="100" r="12" fill="#ffffff"/></g></svg>

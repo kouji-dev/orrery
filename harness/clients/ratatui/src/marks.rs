@@ -853,14 +853,14 @@ mod tests {
     fn the_banners_picture_ticks_at_the_pixel_frames_fps() {
         let _t = lock_tests();
         configure(caps(Some(Protocol::Kitty)), true, false);
-        let mark = AnimRef::orrery("thinking"); // pixel frames: 8 over 1.4 s
+        let mark = AnimRef::orrery("thinking"); // pixel frames: 28 over 5.6 s
         begin_frame();
         draw(
             &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
             &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
         );
         assert!(!due(90), "the vector would have moved on at 83 ms");
-        assert!(due(180), "pixel frame 1 at 175 ms");
+        assert!(due(210), "pixel frame 1 at 200 ms");
     }
 
     #[test]

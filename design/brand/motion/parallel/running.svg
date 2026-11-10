@@ -1,19 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · running"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-pt {
-0%, 100% { transform: translate(9px,-3px) }
-50% { transform: translate(-9px,-3px) }
-}
-@keyframes o-pb {
-0%, 100% { transform: translate(-9px,3px) }
-50% { transform: translate(9px,3px) }
-}
-.o .o-t { transform: translate(9px,-3px) }
-.o .o-b { transform: translate(-9px,3px) }
-.o .o-t { animation: o-pt 1.4s ease-in-out infinite }
-.o .o-b { animation: o-pb 1.4s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#82d0d9"/><stop offset=".5" stop-color="#3fb6c4"/><stop offset="1" stop-color="#318e99"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-t"><path d="M44.00 100.00 A56 56 0 0 1 156.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g><g class="o-b"><path d="M156.00 100.00 A56 56 0 0 1 44.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-running" role="img" aria-label="Orrery · running"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-running-t{0%{transform:translate(9px,-3px);opacity:1}6.25%{transform:translate(8.31px,-3.44px);opacity:1}12.5%{transform:translate(6.36px,-4.5px);opacity:1}21.875%{transform:translate(1.76px,-5.89px);opacity:1}29.688%{transform:translate(-2.61px,-5.75px);opacity:1}37.5%{transform:translate(-6.36px,-4.5px);opacity:1}43.75%{transform:translate(-8.31px,-3.44px);opacity:1}50%{transform:translate(-9px,-3px);opacity:1}56.25%{transform:translate(-8.31px,-3.44px);opacity:1}62.5%{transform:translate(-6.36px,-4.5px);opacity:1}71.875%{transform:translate(-1.76px,-5.89px);opacity:1}79.688%{transform:translate(2.61px,-5.75px);opacity:1}87.5%{transform:translate(6.36px,-4.5px);opacity:1}93.75%{transform:translate(8.31px,-3.44px);opacity:1}100%{transform:translate(9px,-3px);opacity:1}}
+.mk-running:not(.mk-rest) .mk-t{animation:mk-running-t 1.6s linear infinite}
+@keyframes mk-running-b{0%{transform:translate(-9px,3px);opacity:1}6.25%{transform:translate(-8.31px,3.44px);opacity:1}12.5%{transform:translate(-6.36px,4.5px);opacity:1}21.875%{transform:translate(-1.76px,5.89px);opacity:1}29.688%{transform:translate(2.61px,5.75px);opacity:1}37.5%{transform:translate(6.36px,4.5px);opacity:1}43.75%{transform:translate(8.31px,3.44px);opacity:1}50%{transform:translate(9px,3px);opacity:1}56.25%{transform:translate(8.31px,3.44px);opacity:1}62.5%{transform:translate(6.36px,4.5px);opacity:1}71.875%{transform:translate(1.76px,5.89px);opacity:1}79.688%{transform:translate(-2.61px,5.75px);opacity:1}87.5%{transform:translate(-6.36px,4.5px);opacity:1}93.75%{transform:translate(-8.31px,3.44px);opacity:1}100%{transform:translate(-9px,3px);opacity:1}}
+.mk-running:not(.mk-rest) .mk-b{animation:mk-running-b 1.6s linear infinite}
+.mk-running:not(.mk-rest) .mk-ms{transform:scale(1);opacity:1}
+.mk-running:not(.mk-rest) .mk-c0{opacity:1}
+.mk-running:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kp152g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#82d0d9"/><stop offset=".5" stop-color="#3fb6c4"/><stop offset="1" stop-color="#318e99"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-ms mk-rot"><g class="mk-t" transform="translate(9 -3)"><path d="M44 100 A56 56 0 0 1 156 100" stroke="url(#kp152g0)" stroke-width="30"/></g><g class="mk-b" transform="translate(-9 3)"><path d="M156 100 A56 56 0 0 1 44 100" stroke="url(#kp152g0)" stroke-width="30"/></g></g></g></g></svg>

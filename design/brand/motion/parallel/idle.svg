@@ -1,14 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · idle"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-breathe {
-0%, 100% { opacity: .45 }
-50% { opacity: 1 }
-}
-.o .o-t { transform: translate(9px,-3px) }
-.o .o-b { transform: translate(-9px,3px) }
-.o .o-mark { animation: o-breathe 3.2s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#b3b4b4"/><stop offset=".5" stop-color="#8a8b8c"/><stop offset="1" stop-color="#6c6c6d"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-t"><path d="M44.00 100.00 A56 56 0 0 1 156.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g><g class="o-b"><path d="M156.00 100.00 A56 56 0 0 1 44.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-idle" role="img" aria-label="Orrery · idle"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-idle-t{0%{transform:translate(9px,-3px);opacity:1}20.312%{transform:translate(10.53px,-3px);opacity:1}36.458%{transform:translate(10.2px,-3px);opacity:1}68.75%{transform:translate(7.52px,-3px);opacity:1}84.375%{transform:translate(7.67px,-3px);opacity:1}100%{transform:translate(9px,-3px);opacity:1}}
+.mk-idle:not(.mk-rest) .mk-t{animation:mk-idle-t 4.8s linear infinite}
+@keyframes mk-idle-b{0%{transform:translate(-9px,3px);opacity:1}20.312%{transform:translate(-10.53px,3px);opacity:1}36.458%{transform:translate(-10.2px,3px);opacity:1}68.75%{transform:translate(-7.52px,3px);opacity:1}84.375%{transform:translate(-7.67px,3px);opacity:1}100%{transform:translate(-9px,3px);opacity:1}}
+.mk-idle:not(.mk-rest) .mk-b{animation:mk-idle-b 4.8s linear infinite}
+.mk-idle:not(.mk-rest) .mk-ms{transform:scale(1);opacity:1}
+.mk-idle:not(.mk-rest) .mk-c0{opacity:1}
+@keyframes mk-idle-mark{0%{transform:translateX(0px);opacity:1}9.896%{transform:translateX(0px);opacity:0.953}23.958%{transform:translateX(0px);opacity:0.766}39.062%{transform:translateX(0px);opacity:0.557}48.958%{transform:translateX(0px);opacity:0.501}58.854%{transform:translateX(0px);opacity:0.538}71.875%{transform:translateX(0px);opacity:0.701}88.542%{transform:translateX(0px);opacity:0.938}98.437%{transform:translateX(0px);opacity:0.999}100%{transform:translateX(0px);opacity:1}}
+.mk-idle:not(.mk-rest) .mk-mark{animation:mk-idle-mark 4.8s linear infinite}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kp150g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#b3b4b4"/><stop offset=".5" stop-color="#8a8b8c"/><stop offset="1" stop-color="#6c6c6d"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-ms mk-rot"><g class="mk-t" transform="translate(9 -3)"><path d="M44 100 A56 56 0 0 1 156 100" stroke="url(#kp150g0)" stroke-width="30"/></g><g class="mk-b" transform="translate(-9 3)"><path d="M156 100 A56 56 0 0 1 44 100" stroke="url(#kp150g0)" stroke-width="30"/></g></g></g></g></svg>

@@ -1,12 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · loader"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-spin {
-from { transform: rotate(0deg) }
-to { transform: rotate(360deg) }
-}
-.o .o-orb { animation: o-spin 1s linear infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><mask id="om" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="o-orb o-rot"><circle cx="139.60" cy="60.40" r="26" fill="#000"/></g></mask></defs><g class="o-mark"><g mask="url(#om)"><circle cx="100" cy="100" r="56" stroke="url(#og)" stroke-width="32" opacity=".22"/><g class="o-orb o-rot"><path d="M49.25 76.33 A56 56 0 0 1 139.60 60.40" stroke="url(#og)" stroke-width="32"/></g></g><g class="o-orb o-rot"><circle class="o-pl o-self" cx="139.60" cy="60.40" r="16" fill="#ffffff"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="m2 m2-loader" role="img" aria-label="Orrery · loader"><style>
+.m2 .m2-rot{transform-box:view-box;transform-origin:100px 100px}
+.m2 .m2-self{transform-box:fill-box;transform-origin:center}
+@keyframes m2-loader-orb{0%{transform:rotate(0deg)}100%{transform:rotate(720deg)}}
+.m2-loader:not(.m2-rest) .m2-orb{animation:m2-loader-orb 2.8s linear infinite}
+@keyframes m2-loader-un{0%{transform:rotate(0deg)}100%{transform:rotate(-720deg)}}
+.m2-loader:not(.m2-rest) .m2-un{animation:m2-loader-un 2.8s linear infinite}
+@keyframes m2-loader-arc{0%{stroke-dasharray:77.41px 351.86px}4.464%{stroke-dasharray:80.02px 351.86px}8.929%{stroke-dasharray:87.66px 351.86px}13.393%{stroke-dasharray:99.72px 351.86px}19.643%{stroke-dasharray:122.18px 351.86px}33.036%{stroke-dasharray:176.6px 351.86px}38.393%{stroke-dasharray:194.11px 351.86px}42.857%{stroke-dasharray:204.5px 351.86px}47.321%{stroke-dasharray:210.17px 351.86px}51.786%{stroke-dasharray:210.7px 351.86px}56.25%{stroke-dasharray:206.03px 351.86px}60.714%{stroke-dasharray:196.53px 351.86px}66.071%{stroke-dasharray:179.83px 351.86px}74.107%{stroke-dasharray:148.01px 351.86px}83.036%{stroke-dasharray:111.92px 351.86px}88.393%{stroke-dasharray:94.41px 351.86px}92.857%{stroke-dasharray:84.03px 351.86px}97.321%{stroke-dasharray:78.35px 351.86px}100%{stroke-dasharray:77.41px 351.86px}}
+.m2-loader:not(.m2-rest) .m2-arc{animation:m2-loader-arc 2.8s linear infinite}
+@media (prefers-reduced-motion:reduce){.m2 *{animation:none!important}}
+</style><defs><linearGradient id="m2u63g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset=".55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><mask id="m2u63m" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><circle cx="139.60" cy="60.40" r="26" fill="#000"/></mask></defs><g class="m2-mark"><g class="m2-orb m2-rot"><g mask="url(#m2u63m)"><g class="m2-un m2-rot"><circle class="m2-b0" cx="100" cy="100" r="56" stroke="url(#m2u63g0)" stroke-width="32" transform="rotate(-45 100 100)" stroke-dasharray="351.86" opacity="0.2"/></g><circle class="m2-arc" cx="100" cy="100" r="56" stroke="url(#m2u63g0)" stroke-width="32" transform="rotate(-45 100 100) translate(0 200) scale(1 -1)" stroke-dasharray="105.56 351.86"/></g><g class="m2-bob"><circle class="m2-pl m2-self" cx="139.60" cy="60.40" r="16" fill="#ffffff"/></g></g></g></svg>

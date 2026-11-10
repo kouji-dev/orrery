@@ -1,23 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · error"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-jit_t {
-0%, 40%, 100% { transform: translate(9px,-3px) }
-8% { transform: translate(15px,-8px) }
-16% { transform: translate(5px,-1px) }
-24% { transform: translate(12px,-6px) }
-}
-@keyframes o-jit_b {
-0%, 40%, 100% { transform: translate(-9px,3px) }
-8% { transform: translate(-15px,8px) }
-16% { transform: translate(-5px,1px) }
-24% { transform: translate(-12px,6px) }
-}
-.o .o-t { transform: translate(9px,-3px) }
-.o .o-b { transform: translate(-9px,3px) }
-.o .o-t { animation: o-jit_t 2.4s ease-in-out infinite }
-.o .o-b { animation: o-jit_b 2.4s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#eb9fa9"/><stop offset=".5" stop-color="#e06c7a"/><stop offset="1" stop-color="#af545f"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-t"><path d="M44.00 100.00 A56 56 0 0 1 156.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g><g class="o-b"><path d="M156.00 100.00 A56 56 0 0 1 44.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-error" role="img" aria-label="Orrery · error"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-error-t{0%{transform:translate(9px,-3px);opacity:1}0.962%{transform:translate(14.11px,-6.65px);opacity:1}1.923%{transform:translate(14.63px,-7.02px);opacity:1}2.885%{transform:translate(10.93px,-4.38px);opacity:1}3.846%{transform:translate(6.42px,-1.16px);opacity:1}4.808%{transform:translate(4.54px,0.19px);opacity:1}5.769%{transform:translate(6.24px,-1.03px);opacity:1}6.731%{transform:translate(9.69px,-3.49px);opacity:1}7.692%{transform:translate(12.07px,-5.19px);opacity:1}8.654%{transform:translate(11.81px,-5px);opacity:1}10.577%{transform:translate(7.23px,-1.74px);opacity:1}11.538%{transform:translate(6.61px,-1.29px);opacity:1}12.5%{transform:translate(7.85px,-2.18px);opacity:1}13.462%{transform:translate(9.72px,-3.52px);opacity:1}14.423%{transform:translate(10.76px,-4.26px);opacity:1}15.385%{transform:translate(10.34px,-3.96px);opacity:1}17.308%{transform:translate(7.88px,-2.2px);opacity:1}18.269%{transform:translate(7.77px,-2.12px);opacity:1}20.192%{transform:translate(9.57px,-3.4px);opacity:1}21.154%{transform:translate(9.98px,-3.7px);opacity:1}24.038%{transform:translate(8.33px,-2.52px);opacity:1}25%{transform:translate(8.39px,-2.56px);opacity:1}26.923%{transform:translate(9.39px,-3.28px);opacity:1}27.885%{transform:translate(9.52px,-3.37px);opacity:1}30.769%{transform:translate(8.61px,-2.72px);opacity:1}34.615%{transform:translate(9.27px,-3.19px);opacity:1}38.462%{transform:translate(8.87px,-2.91px);opacity:1}41.346%{transform:translate(9.13px,-3.1px);opacity:1}46.154%{transform:translate(9.03px,-3.02px);opacity:1}100%{transform:translate(9px,-3px);opacity:1}}
+.mk-error:not(.mk-rest) .mk-t{animation:mk-error-t 2.6s linear infinite}
+@keyframes mk-error-b{0%{transform:translate(-9px,3px);opacity:1}0.962%{transform:translate(-14.11px,6.65px);opacity:1}1.923%{transform:translate(-14.63px,7.02px);opacity:1}2.885%{transform:translate(-10.93px,4.38px);opacity:1}3.846%{transform:translate(-6.42px,1.16px);opacity:1}4.808%{transform:translate(-4.54px,-0.19px);opacity:1}5.769%{transform:translate(-6.24px,1.03px);opacity:1}6.731%{transform:translate(-9.69px,3.49px);opacity:1}7.692%{transform:translate(-12.07px,5.19px);opacity:1}8.654%{transform:translate(-11.81px,5px);opacity:1}10.577%{transform:translate(-7.23px,1.74px);opacity:1}11.538%{transform:translate(-6.61px,1.29px);opacity:1}12.5%{transform:translate(-7.85px,2.18px);opacity:1}13.462%{transform:translate(-9.72px,3.52px);opacity:1}14.423%{transform:translate(-10.76px,4.26px);opacity:1}15.385%{transform:translate(-10.34px,3.96px);opacity:1}17.308%{transform:translate(-7.88px,2.2px);opacity:1}18.269%{transform:translate(-7.77px,2.12px);opacity:1}20.192%{transform:translate(-9.57px,3.4px);opacity:1}21.154%{transform:translate(-9.98px,3.7px);opacity:1}24.038%{transform:translate(-8.33px,2.52px);opacity:1}25%{transform:translate(-8.39px,2.56px);opacity:1}26.923%{transform:translate(-9.39px,3.28px);opacity:1}27.885%{transform:translate(-9.52px,3.37px);opacity:1}30.769%{transform:translate(-8.61px,2.72px);opacity:1}34.615%{transform:translate(-9.27px,3.19px);opacity:1}38.462%{transform:translate(-8.87px,2.91px);opacity:1}41.346%{transform:translate(-9.13px,3.1px);opacity:1}46.154%{transform:translate(-9.03px,3.02px);opacity:1}100%{transform:translate(-9px,3px);opacity:1}}
+.mk-error:not(.mk-rest) .mk-b{animation:mk-error-b 2.6s linear infinite}
+.mk-error:not(.mk-rest) .mk-ms{transform:scale(1);opacity:1}
+@keyframes mk-error-c0{0%{opacity:1}33.654%{opacity:0.989}35.577%{opacity:0.914}40.385%{opacity:0.642}42.308%{opacity:0.6}63.462%{opacity:0.611}68.269%{opacity:0.713}76.923%{opacity:0.958}80.769%{opacity:1}100%{opacity:1}}
+.mk-error:not(.mk-rest) .mk-c0{animation:mk-error-c0 2.6s linear infinite}
+.mk-error:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kp156g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#eb9fa9"/><stop offset=".5" stop-color="#e06c7a"/><stop offset="1" stop-color="#af545f"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-ms mk-rot"><g class="mk-t" transform="translate(9 -3)"><path d="M44 100 A56 56 0 0 1 156 100" stroke="url(#kp156g0)" stroke-width="30"/></g><g class="mk-b" transform="translate(-9 3)"><path d="M156 100 A56 56 0 0 1 44 100" stroke="url(#kp156g0)" stroke-width="30"/></g></g></g></g></svg>

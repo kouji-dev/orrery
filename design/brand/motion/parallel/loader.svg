@@ -1,19 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · loader"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-pt {
-0%, 100% { transform: translate(9px,-3px) }
-50% { transform: translate(-9px,-3px) }
-}
-@keyframes o-pb {
-0%, 100% { transform: translate(-9px,3px) }
-50% { transform: translate(9px,3px) }
-}
-.o .o-t { transform: translate(9px,-3px) }
-.o .o-b { transform: translate(-9px,3px) }
-.o .o-t { animation: o-pt .9s ease-in-out infinite }
-.o .o-b { animation: o-pb .9s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-t"><path d="M44.00 100.00 A56 56 0 0 1 156.00 100.00" stroke="url(#og)" stroke-width="30" stroke-linecap="butt"/></g><g class="o-b"><path d="M156.00 100.00 A56 56 0 0 1 44.00 100.00" stroke="url(#og)" stroke-width="30" stroke-linecap="butt"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-loader" role="img" aria-label="Orrery · loader"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-loader-t{0%{transform:translate(9px,-3px);opacity:1}6.25%{transform:translate(8.31px,-3.59px);opacity:1}12.5%{transform:translate(6.36px,-5px);opacity:1}20.833%{transform:translate(2.33px,-6.73px);opacity:1}27.083%{transform:translate(-1.17px,-6.93px);opacity:1}35.417%{transform:translate(-5.48px,-5.52px);opacity:1}41.667%{transform:translate(-7.79px,-4px);opacity:1}47.917%{transform:translate(-8.92px,-3.07px);opacity:1}54.167%{transform:translate(-8.69px,-3.27px);opacity:1}60.417%{transform:translate(-7.14px,-4.48px);opacity:1}68.75%{transform:translate(-3.44px,-6.41px);opacity:1}75%{transform:translate(0px,-7px);opacity:1}81.25%{transform:translate(3.44px,-6.41px);opacity:1}89.583%{transform:translate(7.14px,-4.48px);opacity:1}95.833%{transform:translate(8.69px,-3.27px);opacity:1}100%{transform:translate(9px,-3px);opacity:1}}
+.mk-loader:not(.mk-rest) .mk-t{animation:mk-loader-t 1.2s linear infinite}
+@keyframes mk-loader-b{0%{transform:translate(-9px,3px);opacity:1}6.25%{transform:translate(-8.31px,3.59px);opacity:1}12.5%{transform:translate(-6.36px,5px);opacity:1}20.833%{transform:translate(-2.33px,6.73px);opacity:1}27.083%{transform:translate(1.17px,6.93px);opacity:1}35.417%{transform:translate(5.48px,5.52px);opacity:1}41.667%{transform:translate(7.79px,4px);opacity:1}47.917%{transform:translate(8.92px,3.07px);opacity:1}54.167%{transform:translate(8.69px,3.27px);opacity:1}60.417%{transform:translate(7.14px,4.48px);opacity:1}68.75%{transform:translate(3.44px,6.41px);opacity:1}75%{transform:translate(0px,7px);opacity:1}81.25%{transform:translate(-3.44px,6.41px);opacity:1}89.583%{transform:translate(-7.14px,4.48px);opacity:1}95.833%{transform:translate(-8.69px,3.27px);opacity:1}100%{transform:translate(-9px,3px);opacity:1}}
+.mk-loader:not(.mk-rest) .mk-b{animation:mk-loader-b 1.2s linear infinite}
+.mk-loader:not(.mk-rest) .mk-ms{transform:scale(1);opacity:1}
+.mk-loader:not(.mk-rest) .mk-c0{opacity:1}
+.mk-loader:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kp159g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset=".55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-ms mk-rot"><g class="mk-t" transform="translate(9 -3)"><path d="M44 100 A56 56 0 0 1 156 100" stroke="url(#kp159g0)" stroke-width="30"/></g><g class="mk-b" transform="translate(-9 3)"><path d="M156 100 A56 56 0 0 1 44 100" stroke="url(#kp159g0)" stroke-width="30"/></g></g></g></g></svg>

@@ -1,19 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · done"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-merge_t {
-0%, 15% { transform: translate(9px,-3px) }
-50%, 100% { transform: translate(0,0) }
-}
-@keyframes o-merge_b {
-0%, 15% { transform: translate(-9px,3px) }
-50%, 100% { transform: translate(0,0) }
-}
-.o .o-t { transform: translate(9px,-3px) }
-.o .o-b { transform: translate(-9px,3px) }
-.o .o-t { animation: o-merge_t 3s cubic-bezier(.2,.7,.2,1) infinite }
-.o .o-b { animation: o-merge_b 3s cubic-bezier(.2,.7,.2,1) infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#92dcb3"/><stop offset=".5" stop-color="#57c98a"/><stop offset="1" stop-color="#449d6c"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-t"><path d="M44.00 100.00 A56 56 0 0 1 156.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g><g class="o-b"><path d="M156.00 100.00 A56 56 0 0 1 44.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-done" role="img" aria-label="Orrery · done"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-done-t{0%{transform:translate(9px,-3px);opacity:1}15.625%{transform:translate(9px,-3px);opacity:1}17.969%{transform:translate(5.38px,-1.79px);opacity:1}21.094%{transform:translate(2.01px,-0.67px);opacity:1}24.219%{transform:translate(0.01px,0px);opacity:1}28.125%{transform:translate(-1.01px,0.34px);opacity:1}34.375%{transform:translate(-0.66px,0.22px);opacity:1}41.406%{transform:translate(0px,0px);opacity:1}100%{transform:translate(0px,0px);opacity:1}}
+.mk-done:not(.mk-rest) .mk-t{animation:mk-done-t 3.2s linear infinite}
+@keyframes mk-done-b{0%{transform:translate(-9px,3px);opacity:1}15.625%{transform:translate(-9px,3px);opacity:1}17.969%{transform:translate(-5.38px,1.79px);opacity:1}21.094%{transform:translate(-2.01px,0.67px);opacity:1}24.219%{transform:translate(-0.01px,0px);opacity:1}28.125%{transform:translate(1.01px,-0.34px);opacity:1}34.375%{transform:translate(0.66px,-0.22px);opacity:1}41.406%{transform:translate(0px,0px);opacity:1}100%{transform:translate(0px,0px);opacity:1}}
+.mk-done:not(.mk-rest) .mk-b{animation:mk-done-b 3.2s linear infinite}
+@keyframes mk-done-ms{0%{transform:scale(1);opacity:1}36.719%{transform:scale(1.002);opacity:1}42.969%{transform:scale(1.068);opacity:1}45.313%{transform:scale(1.063);opacity:1}50.781%{transform:scale(1.002);opacity:1}100%{transform:scale(1);opacity:1}}
+.mk-done:not(.mk-rest) .mk-ms{animation:mk-done-ms 3.2s linear infinite}
+.mk-done:not(.mk-rest) .mk-c0{opacity:1}
+.mk-done:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kp155g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#92dcb3"/><stop offset=".5" stop-color="#57c98a"/><stop offset="1" stop-color="#449d6c"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-ms mk-rot"><g class="mk-t" transform="translate(9 -3)"><path d="M44 100 A56 56 0 0 1 156 100" stroke="url(#kp155g0)" stroke-width="30"/></g><g class="mk-b" transform="translate(-9 3)"><path d="M156 100 A56 56 0 0 1 44 100" stroke="url(#kp155g0)" stroke-width="30"/></g></g></g></g></svg>

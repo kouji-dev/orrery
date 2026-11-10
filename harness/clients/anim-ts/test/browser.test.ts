@@ -93,11 +93,12 @@ describe("frame timing", () => {
   });
 
   it("loops, loops back to loopFrom, and holds a one-shot's last frame", () => {
-    // idle: 8 fps, 26 frames, loops → 3.25 s per loop.
-    expect(frameAt(mark, "idle", 3250)).toBe(0);
-    expect(frameAt(mark, "idle", 3375)).toBe(1);
-    // done: 12 fps, 36 frames, once.
-    expect(frameAt(mark, "done", 60_000)).toBe(35);
+    // idle loops: one loop is its frames at its fps.
+    const loop = (mark.states.idle!.frames / mark.states.idle!.fps) * 1000;
+    expect(frameAt(mark, "idle", loop)).toBe(0);
+    expect(frameAt(mark, "idle", loop + 1000 / mark.states.idle!.fps)).toBe(1);
+    // done plays once and holds its last frame.
+    expect(frameAt(mark, "done", 60_000)).toBe(mark.states.done!.frames - 1);
     // static: one still frame.
     expect(frameAt(mark, "static", 60_000)).toBe(0);
     // An unknown state plays idle.

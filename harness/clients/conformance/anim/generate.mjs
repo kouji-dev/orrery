@@ -46,11 +46,11 @@ function loadLogo() {
   if (!src.includes(tail)) throw new Error(`${LOGO}: no "${tail}" to hook; update loadLogo in generate.mjs`);
   const box = { console };
   vm.createContext(box);
-  vm.runInContext(src.replace(/^export const OrrLogo/m, 'const OrrLogo').replace(tail, `api.S = S; api.TIMING = TIMING; ${tail}\nglobalThis.OrrLogo = OrrLogo;`), box, { filename: LOGO });
+  vm.runInContext(src.replace(/^export const OrrLogo/m, 'const OrrLogo').replace(tail, `api.S = S; api.TIMING = TIMING; api.TIMING_O = TIMING_O; api.M2 = M2; api.M2_TRAIL = M2_TRAIL; api.m2at = m2at; ${tail}\nglobalThis.OrrLogo = OrrLogo;`), box, { filename: LOGO });
   return box.OrrLogo;
 }
 const logo = loadLogo();
-const { S: shapes, TIMING } = logo;
+const { S: shapes, TIMING, TIMING_O, M2, M2_TRAIL, m2at } = logo;
 
 // ---- colours -----------------------------------------------------------------
 
@@ -135,65 +135,22 @@ const THEMES = { graphite: false, paper: true }; // theme: is it light?
 const VIEW = [0, 0, 200, 200];
 const num = (v) => String(+v.toFixed(3));
 
-const curve = (p, a, b) => 3 * (1 - p) * (1 - p) * p * a + 3 * (1 - p) * p * p * b + p * p * p;
-const NAMED_EASE = { 'ease-in-out': [0.42, 0, 0.58, 1], 'ease-out': [0, 0, 0.58, 1] };
-function easing(name) {
-  if (name === 'linear') return (p) => p;
-  const bez = /^cubic-bezier\((.+)\)$/.exec(name)?.[1].split(',').map(Number) ?? NAMED_EASE[name];
-  if (!bez) throw new Error(`${LOGO}: unknown easing ${name}`);
-  return (p) => {
-    let [lo, hi] = [0, 1];
-    for (let i = 0; i < 30; i++) {
-      const mid = (lo + hi) / 2;
-      if (curve(mid, bez[0], bez[2]) < p) lo = mid;
-      else hi = mid;
-    }
-    return curve((lo + hi) / 2, bez[1], bez[3]);
-  };
-}
-
-// What the CSS of one state animates: element class, property, keyframes.
-function animations(css, len) {
-  const kf = {};
-  for (const [, name, body] of css.matchAll(/@keyframes (\w+)\{((?:[^{}]*\{[^{}]*\})*)\}/g)) {
-    const props = {};
-    for (const [, at, decls] of body.matchAll(/([\w%.,\s]+)\{([^{}]*)\}/g)) {
-      for (const decl of decls.split(';')) {
-        const [prop, raw] = decl.split(':');
-        const value = raw.startsWith('var(--len)') ? len : Number(/-?\d*\.?\d+/.exec(raw.replace(/^[A-Za-z]+\(/, ''))[0]);
-        for (const pos of at.split(',')) (props[prop] ??= []).push([{ from: 0, to: 1 }[pos.trim()] ?? parseFloat(pos) / 100, value]);
-      }
-    }
-    for (const stops of Object.values(props)) stops.sort((a, b) => a[0] - b[0]);
-    kf[name] = props;
-  }
-  const out = {};
-  for (const [, el, name, , ease] of css.matchAll(/\.(\w+)\{animation:(\w+) ([\d.]+)s (.+?) infinite\}/g)) {
-    out[el] = { props: kf[name], ease: easing(ease) };
-  }
-  return (el, prop, t, rest) => {
-    const stops = out[el]?.props[prop];
-    if (!stops) return rest;
-    const i = stops.findLastIndex(([at]) => at <= t);
-    const [at0, v0] = stops[i];
-    const [at1, v1] = stops[i + 1] ?? stops[i];
-    return at1 === at0 ? v0 : v0 + (v1 - v0) * out[el].ease((t - at0) / (at1 - at0));
-  };
-}
-
-// The template: `waiting` has every layer (ring, ripple, planet).
-const full = logo.draw('monogram', 'waiting', 'vector', false);
-const LEN = Number(/--len:([\d.]+)px/.exec(full.body)?.[1]);
+// The template: `done` has every layer the harness's states use (trail, glint, ring, planet).
+const full = logo.draw('monogram', 'done', 'vector', false);
 const [, CX, CY] = /class="pl self" cx="([\d.]+)" cy="([\d.]+)"/.exec(full.body) ?? [];
-if (!LEN || !CX) throw new Error(`${LOGO}: the Monogram's band or planet moved; update generate.mjs`);
+if (!CX) throw new Error(`${LOGO}: the Monogram's planet moved; update generate.mjs`);
 let stopAt = 0;
 const slotted = `<defs>${full.defs}</defs>${full.body}`
   .replace(/style="stop-color:[^"]*"/g, () => `stop-color="{{stop${++stopAt}}}"`)
-  .replace(/<g class="orb rot">/g, '<g transform="{{orb.transform}}">')
+  .replace('<g class="tr" opacity="0">', '<g opacity="{{tr.opacity}}">')
   .replace('<g class="mark">', '<g transform="{{mark.transform}}" opacity="{{mark.opacity}}">')
-  .replace(/<circle class="band"([^>]*?) style="[^"]*"([^>]*)\/>/, '<circle$1$2 stroke-dashoffset="{{band.offset}}"/>')
-  .replace(/<circle class="rip self"([^>]*?) stroke="[^"]*"([^>]*?) opacity="0"\/>/, '<circle$1 stroke="{{rip.stroke}}"$2 opacity="{{rip.opacity}}" transform="{{rip.transform}}"/>')
-  .replace(/<circle class="pl self"([^>]*?) fill="[^"]*"\/>/, '<circle$1 fill="{{pl.fill}}" transform="{{pl.transform}}"/>');
+  .replace('<g class="orb rot">', '<g transform="{{orb.transform}}">')
+  .replace('<g class="un rot">', '<g transform="{{un.transform}}">')
+  .replace(/<circle class="b0"([^>]*?) opacity="[^"]*"\/>/, '<circle$1 stroke-dashoffset="{{b0.offset}}" opacity="{{b0.opacity}}"/>')
+  .replace('<g class="hl rot" opacity="0">', '<g transform="{{hl.transform}}" opacity="{{hl.opacity}}">')
+  .replace(/<circle class="r0 self"([^>]*?) stroke="[^"]*"([^>]*?) opacity="0"\/>/, '<circle$1 stroke="{{rip.stroke}}"$2 opacity="{{rip.opacity}}" transform="{{rip.transform}}"/>')
+  .replace('<g class="bob">', '<g transform="{{bob.transform}}">')
+  .replace(/<circle class="pl self"([^>]*?) fill="[^"]*"\/>/, '<circle$1 fill="{{pl.fill}}" opacity="{{pl.opacity}}" transform="{{pl.transform}}"/>');
 if (/class=|style=|var\(/.test(slotted)) throw new Error(`${LOGO}: the Monogram's markup moved: ${slotted}`);
 const template = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}" fill="none">${slotted}</svg>`;
 const slots = [...new Set([...template.matchAll(/\{\{([^}]+)\}\}/g)].map((m) => m[1]))];
@@ -201,27 +158,35 @@ const slots = [...new Set([...template.matchAll(/\{\{([^}]+)\}\}/g)].map((m) => 
 // About the planet's own centre, as the CSS's transform-box: fill-box.
 const self = (s) => `translate(${CX} ${CY}) scale(${num(s)}) translate(-${CX} -${CY})`;
 
+// The design's motion is the generator's own table (M2): each part sampled where the CSS would be.
 function vectorFrames(state, theme) {
   const { design, fps } = STATES[state];
   const v = logo.draw('monogram', design, 'vector', THEMES[theme]);
   const paint = (c) => (c === undefined ? 'none' : c.startsWith('url(') ? c : colour(c, theme));
   const stops = [...v.defs.matchAll(/stop-color:([^"]+)"/g)].map((m) => paint(m[1]));
-  const ripStroke = paint(/class="rip self"[^>]*? stroke="([^"]+)"/.exec(v.body)?.[1]);
+  const ripStroke = paint(/class="r0 self"[^>]*? stroke="([^"]+)"/.exec(v.body)?.[1]);
   const plFill = paint(/class="pl self"[^>]*? fill="([^"]+)"/.exec(v.body)?.[1]);
-  const at = animations(v.css, LEN);
-  const n = Math.max(1, Math.round(TIMING[design][1] * fps));
-  return Array.from({ length: design === 'static' ? 1 : n }, (_, i) => {
+  const at = (part, k, t, d) => m2at(design, part, k, t, d);
+  const n = design === 'static' ? 1 : Math.max(1, Math.round(M2[design][0] * fps));
+  return Array.from({ length: n }, (_, i) => {
     const t = i / n;
     const value = {
-      'orb.transform': `rotate(${num(at('orb', 'transform', t, 0))} 100 100)`,
-      'mark.transform': `translate(${num(at('mark', 'transform', t, 0))} 0)`,
-      'mark.opacity': num(at('mark', 'opacity', t, 1)),
-      'band.offset': num(at('band', 'stroke-dashoffset', t, 0)),
+      'tr.opacity': num(M2_TRAIL.includes(design) ? at('tr', 'o', t, 0) : 0),
+      'mark.transform': `translate(${num(at('mark', 'tx', t, 0))} 0)`,
+      'mark.opacity': num(at('mark', 'o', t, 1)),
+      'orb.transform': `rotate(${num(at('orb', 'rot', t, 0))} 100 100)`,
+      'un.transform': `rotate(${num(at('un', 'rot', t, 0))} 100 100)`,
+      'b0.offset': num(at('b0', 'off', t, 0)),
+      'b0.opacity': num(at('b0', 'o', t, 1)),
+      'hl.transform': `rotate(${num(at('hl', 'rot', t, 0))} 100 100)`,
+      'hl.opacity': num(at('hl', 'o', t, 0)),
       'rip.stroke': ripStroke,
-      'rip.opacity': num(at('rip', 'opacity', t, 0)),
-      'rip.transform': self(at('rip', 'transform', t, 1)),
+      'rip.opacity': num(at('r0', 'o', t, 0)),
+      'rip.transform': self(at('r0', 'sc', t, 1)),
+      'bob.transform': `translate(${num(at('bob', 'tx', t, 0))} ${num(at('bob', 'ty', t, 0))})`,
       'pl.fill': plFill,
-      'pl.transform': self(at('pl', 'transform', t, 1)),
+      'pl.opacity': num(at('pl', 'o', t, 1)),
+      'pl.transform': self(at('pl', 'sc', t, 1)),
     };
     return slots.map((s) => (s.startsWith('stop') ? stops[+s.slice(4) - 1] : value[s]));
   });
@@ -276,11 +241,11 @@ const pixelSet = (stateNames, grid, crop) => {
     set.themes[theme] = {};
     for (const state of stateNames) {
       const { design } = STATES[state];
-      const [N, D] = TIMING[design];
+      const [N, D] = TIMING_O[`monogram/${design}`] ?? TIMING[design];
       const palette = [];
       const frames = [];
       for (let i = 0; i < N; i++) {
-        const [layers, dx] = design === 'static' ? shapes.monogram('thinking', 0.5, light) : shapes.monogram(design, i / N, light);
+        const [layers, dx] = shapes.monogram(design, i / N, light);
         frames.push(
           raster(layers.filter(Boolean), dx, theme, grid, crop).map((row) =>
             row

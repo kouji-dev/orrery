@@ -1,18 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · blocked"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-ripple {
-0% { transform: scale(1); opacity: .75 }
-100% { transform: scale(2.6); opacity: 0 }
-}
-@keyframes o-beat {
-0%, 100% { transform: scale(1) }
-15% { transform: scale(1.14) }
-30% { transform: scale(1) }
-}
-.o .o-rip { animation: o-ripple 1.4s ease-out infinite }
-.o .o-pl { animation: o-beat 1.4s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#eb9fa9"/><stop offset=".5" stop-color="#e06c7a"/><stop offset="1" stop-color="#af545f"/></linearGradient><mask id="om" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="o-orb o-rot"><circle cx="139.60" cy="60.40" r="26" fill="#000"/></g></mask></defs><g class="o-mark"><g mask="url(#om)"><circle class="o-band" cx="100" cy="100" r="56" stroke="url(#os)" stroke-width="32" transform="rotate(-45 100 100)" style="--len:351.86px" stroke-dasharray="351.86"/></g><g class="o-orb o-rot"><circle class="o-rip o-self" cx="139.60" cy="60.40" r="16" fill="none" stroke="#e06c7a" stroke-width="3" opacity="0"/><circle class="o-pl o-self" cx="139.60" cy="60.40" r="16" fill="#ffffff"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="m2 m2-blocked" role="img" aria-label="Orrery · blocked"><style>
+.m2 .m2-rot{transform-box:view-box;transform-origin:100px 100px}
+.m2 .m2-self{transform-box:fill-box;transform-origin:center}
+@keyframes m2-blocked-pl{0%{transform:scale(1);opacity:1}1.667%{transform:scale(1.021);opacity:1}3.333%{transform:scale(1.077);opacity:1}6.667%{transform:scale(1.21);opacity:1}8.333%{transform:scale(1.239);opacity:1}10%{transform:scale(1.226);opacity:1}11.667%{transform:scale(1.176);opacity:1}15%{transform:scale(1.04);opacity:1}16.667%{transform:scale(1.003);opacity:1}18.333%{transform:scale(1.001);opacity:1}20%{transform:scale(1.019);opacity:1}25%{transform:scale(1.137);opacity:1}26.667%{transform:scale(1.15);opacity:1}28.333%{transform:scale(1.137);opacity:1}33.333%{transform:scale(1.019);opacity:1}35%{transform:scale(1.001);opacity:1}100%{transform:scale(1);opacity:1}}
+.m2-blocked:not(.m2-rest) .m2-pl{animation:m2-blocked-pl 1.5s linear infinite}
+.m2-blocked:not(.m2-rest) .m2-arc{stroke-dasharray:0px 351.86px}
+@keyframes m2-blocked-b0{0%{opacity:1;stroke-dashoffset:0px}16.667%{opacity:0.856;stroke-dashoffset:0px}41.667%{opacity:0.752;stroke-dashoffset:0px}88.333%{opacity:0.694;stroke-dashoffset:0px}100%{opacity:0.689;stroke-dashoffset:0px}}
+.m2-blocked:not(.m2-rest) .m2-b0{animation:m2-blocked-b0 1.5s linear infinite}
+@keyframes m2-blocked-r0{0%{transform:scale(1);opacity:0}1.667%{transform:scale(1);opacity:0}3.333%{transform:scale(1.05);opacity:0.033}5%{transform:scale(1.172);opacity:0.313}6.667%{transform:scale(1.288);opacity:0.646}8.333%{transform:scale(1.398);opacity:0.778}13.333%{transform:scale(1.692);opacity:0.714}18.333%{transform:scale(1.939);opacity:0.65}23.333%{transform:scale(2.142);opacity:0.586}28.333%{transform:scale(2.305);opacity:0.523}35%{transform:scale(2.468);opacity:0.438}41.667%{transform:scale(2.578);opacity:0.353}50%{transform:scale(2.659);opacity:0.247}61.667%{transform:scale(2.697);opacity:0.098}68.333%{transform:scale(2.7);opacity:0.013}70%{transform:scale(1);opacity:0}100%{transform:scale(1);opacity:0}}
+.m2-blocked:not(.m2-rest) .m2-r0{animation:m2-blocked-r0 1.5s linear infinite}
+@keyframes m2-blocked-r1{0%{transform:scale(1);opacity:0}20%{transform:scale(1);opacity:0}21.667%{transform:scale(1.055);opacity:0.046}25%{transform:scale(1.228);opacity:0.451}26.667%{transform:scale(1.308);opacity:0.5}31.667%{transform:scale(1.522);opacity:0.459}38.333%{transform:scale(1.754);opacity:0.404}45%{transform:scale(1.93);opacity:0.349}51.667%{transform:scale(2.059);opacity:0.294}60%{transform:scale(2.164);opacity:0.225}70%{transform:scale(2.228);opacity:0.143}85%{transform:scale(2.25);opacity:0.019}86.667%{transform:scale(2.25);opacity:0.006}88.333%{transform:scale(1);opacity:0}100%{transform:scale(1);opacity:0}}
+.m2-blocked:not(.m2-rest) .m2-r1{animation:m2-blocked-r1 1.5s linear infinite}
+@media (prefers-reduced-motion:reduce){.m2 *{animation:none!important}}
+</style><defs><linearGradient id="m2u57g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#eb9fa9"/><stop offset=".5" stop-color="#e06c7a"/><stop offset="1" stop-color="#af545f"/></linearGradient><mask id="m2u57m" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><circle cx="139.60" cy="60.40" r="26" fill="#000"/></mask></defs><g class="m2-mark"><g class="m2-orb m2-rot"><g mask="url(#m2u57m)"><g class="m2-un m2-rot"><circle class="m2-b0" cx="100" cy="100" r="56" stroke="url(#m2u57g0)" stroke-width="32" transform="rotate(-45 100 100)" stroke-dasharray="351.86" opacity="1"/></g></g><circle class="m2-r0 m2-self" cx="139.60" cy="60.40" r="16" fill="none" stroke="#e06c7a" stroke-width="3" opacity="0"/><circle class="m2-r1 m2-self" cx="139.60" cy="60.40" r="16" fill="none" stroke="#e06c7a" stroke-width="3" opacity="0"/><g class="m2-bob"><circle class="m2-pl m2-self" cx="139.60" cy="60.40" r="16" fill="#ffffff"/></g></g></g></svg>

@@ -1,14 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · waiting"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-breathe {
-0%, 100% { opacity: .45 }
-50% { opacity: 1 }
-}
-.o .o-t { transform: translate(9px,-3px) }
-.o .o-b { transform: translate(-9px,3px) }
-.o .o-mark { animation: o-breathe 2.6s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#e6c484"/><stop offset=".5" stop-color="#d9a441"/><stop offset="1" stop-color="#a98033"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-t"><path d="M44.00 100.00 A56 56 0 0 1 156.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g><g class="o-b"><path d="M156.00 100.00 A56 56 0 0 1 44.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-waiting" role="img" aria-label="Orrery · waiting"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-waiting-t{0%{transform:translate(9px,-3px);opacity:1}14.062%{transform:translate(9px,-3.82px);opacity:1}41.406%{transform:translate(9px,-7.18px);opacity:1}54.688%{transform:translate(9px,-7.4px);opacity:1}70.312%{transform:translate(9px,-5.9px);opacity:1}91.406%{transform:translate(9px,-3.32px);opacity:1}100%{transform:translate(9px,-3px);opacity:1}}
+.mk-waiting:not(.mk-rest) .mk-t{animation:mk-waiting-t 3.2s linear infinite}
+@keyframes mk-waiting-b{0%{transform:translate(-9px,3px);opacity:1}32.031%{transform:translate(-9px,4.07px);opacity:1}56.25%{transform:translate(-9px,4.44px);opacity:1}100%{transform:translate(-9px,3px);opacity:1}}
+.mk-waiting:not(.mk-rest) .mk-b{animation:mk-waiting-b 3.2s linear infinite}
+.mk-waiting:not(.mk-rest) .mk-ms{transform:scale(1);opacity:1}
+.mk-waiting:not(.mk-rest) .mk-c0{opacity:1}
+@keyframes mk-waiting-mark{0%{transform:translateX(0px);opacity:1}13.281%{transform:translateX(0px);opacity:0.951}40.625%{transform:translateX(0px);opacity:0.725}53.125%{transform:translateX(0px);opacity:0.703}67.188%{transform:translateX(0px);opacity:0.779}90.625%{transform:translateX(0px);opacity:0.975}100%{transform:translateX(0px);opacity:1}}
+.mk-waiting:not(.mk-rest) .mk-mark{animation:mk-waiting-mark 3.2s linear infinite}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kp154g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#e6c484"/><stop offset=".5" stop-color="#d9a441"/><stop offset="1" stop-color="#a98033"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-ms mk-rot"><g class="mk-t" transform="translate(9 -3)"><path d="M44 100 A56 56 0 0 1 156 100" stroke="url(#kp154g0)" stroke-width="30"/></g><g class="mk-b" transform="translate(-9 3)"><path d="M156 100 A56 56 0 0 1 44 100" stroke="url(#kp154g0)" stroke-width="30"/></g></g></g></g></svg>

@@ -1,12 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · loader"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-spin {
-from { transform: rotate(0deg) }
-to { transform: rotate(360deg) }
-}
-.o .o-orb { animation: o-spin 1.1s linear infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><mask id="om" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="o-orb o-rot"><g class="o-cn"><circle class="o-ct o-self" cx="112" cy="88" r="42" fill="#000"/></g></g></mask></defs><g class="o-mark"><circle class="o-disc o-self" cx="100" cy="100" r="72" fill="url(#og)" opacity="1" mask="url(#om)"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-loader" role="img" aria-label="Orrery · loader"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-loader-orb{0%{transform:rotate(0deg)}100%{transform:rotate(720deg)}}
+.mk-loader:not(.mk-rest) .mk-orb{animation:mk-loader-orb 2.4s linear infinite}
+@keyframes mk-loader-un{0%{transform:rotate(0deg)}100%{transform:rotate(-720deg)}}
+.mk-loader:not(.mk-rest) .mk-un{animation:mk-loader-un 2.4s linear infinite}
+.mk-loader:not(.mk-rest) .mk-cn{transform:translate(0px,0px)}
+@keyframes mk-loader-hs{0%{transform:scale(1);opacity:1}13.542%{transform:scale(0.978);opacity:1}41.667%{transform:scale(0.879);opacity:1}55.208%{transform:scale(0.873);opacity:1}71.875%{transform:scale(0.922);opacity:1}91.667%{transform:scale(0.991);opacity:1}100%{transform:scale(1);opacity:1}}
+.mk-loader:not(.mk-rest) .mk-hs{animation:mk-loader-hs 2.4s linear infinite}
+.mk-loader:not(.mk-rest) .mk-ds{transform:scale(1);opacity:1}
+.mk-loader:not(.mk-rest) .mk-r0{transform:scale(1);opacity:0}
+.mk-loader:not(.mk-rest) .mk-r1{transform:scale(1);opacity:0}
+.mk-loader:not(.mk-rest) .mk-c0{opacity:1}
+.mk-loader:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="ke53g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset=".55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><mask id="ke53m" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="mk-cn"><circle class="mk-hs mk-self" cx="112" cy="88" r="42" fill="#000"/></g></mask></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><circle class="mk-r0 mk-self" cx="100" cy="100" r="72" fill="none" stroke="url(#ke53g0)" stroke-width="3" opacity="0"/><circle class="mk-r1 mk-self" cx="100" cy="100" r="72" fill="none" stroke="url(#ke53g0)" stroke-width="3" opacity="0"/><g class="mk-ds mk-rot"><g class="mk-orb mk-rot"><g mask="url(#ke53m)"><circle class="mk-un mk-rot" cx="100" cy="100" r="72" fill="url(#ke53g0)"/></g></g></g></g></g></svg>

@@ -1,12 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · waiting"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-ripsm {
-0% { transform: scale(1); opacity: .7 }
-100% { transform: scale(1.35); opacity: 0 }
-}
-.o .o-rip { animation: o-ripsm 2.6s ease-out infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#e6c484"/><stop offset=".5" stop-color="#d9a441"/><stop offset="1" stop-color="#a98033"/></linearGradient><mask id="om" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="o-orb o-rot"><g class="o-cn"><circle class="o-ct o-self" cx="112" cy="88" r="42" fill="#000"/></g></g></mask></defs><g class="o-mark"><circle class="o-rip o-self" cx="100" cy="100" r="72" fill="none" stroke="#d9a441" stroke-width="3"/><circle class="o-disc o-self" cx="100" cy="100" r="72" fill="url(#os)" opacity="1" mask="url(#om)"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-waiting" role="img" aria-label="Orrery · waiting"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+.mk-waiting:not(.mk-rest) .mk-orb{transform:rotate(0deg)}
+.mk-waiting:not(.mk-rest) .mk-un{transform:rotate(0deg)}
+@keyframes mk-waiting-cn{0%{transform:translate(0px,0px)}17.969%{transform:translate(0.86px,-0.86px)}43.75%{transform:translate(2.89px,-2.89px)}60.156%{transform:translate(2.7px,-2.7px)}94.531%{transform:translate(0.09px,-0.09px)}100%{transform:translate(0px,0px)}}
+.mk-waiting:not(.mk-rest) .mk-cn{animation:mk-waiting-cn 3.2s linear infinite}
+.mk-waiting:not(.mk-rest) .mk-hs{transform:scale(1);opacity:1}
+.mk-waiting:not(.mk-rest) .mk-ds{transform:scale(1);opacity:1}
+@keyframes mk-waiting-r0{0%{transform:scale(1);opacity:0}14.062%{transform:scale(1);opacity:0}14.844%{transform:scale(1.012);opacity:0.028}15.625%{transform:scale(1.023);opacity:0.099}18.75%{transform:scale(1.067);opacity:0.514}19.531%{transform:scale(1.077);opacity:0.577}20.312%{transform:scale(1.087);opacity:0.596}32.031%{transform:scale(1.213);opacity:0.494}45.313%{transform:scale(1.305);opacity:0.379}60.938%{transform:scale(1.36);opacity:0.244}83.594%{transform:scale(1.38);opacity:0.047}89.062%{transform:scale(1.38);opacity:0}89.844%{transform:scale(1);opacity:0}100%{transform:scale(1);opacity:0}}
+.mk-waiting:not(.mk-rest) .mk-r0{animation:mk-waiting-r0 3.2s linear infinite}
+.mk-waiting:not(.mk-rest) .mk-r1{transform:scale(1);opacity:0}
+.mk-waiting:not(.mk-rest) .mk-c0{opacity:1}
+.mk-waiting:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="ke48g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#e6c484"/><stop offset=".5" stop-color="#d9a441"/><stop offset="1" stop-color="#a98033"/></linearGradient><mask id="ke48m" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="mk-cn"><circle class="mk-hs mk-self" cx="112" cy="88" r="42" fill="#000"/></g></mask></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><circle class="mk-r0 mk-self" cx="100" cy="100" r="72" fill="none" stroke="url(#ke48g0)" stroke-width="3" opacity="0"/><circle class="mk-r1 mk-self" cx="100" cy="100" r="72" fill="none" stroke="url(#ke48g0)" stroke-width="3" opacity="0"/><g class="mk-ds mk-rot"><g class="mk-orb mk-rot"><g mask="url(#ke48m)"><circle class="mk-un mk-rot" cx="100" cy="100" r="72" fill="url(#ke48g0)"/></g></g></g></g></g></svg>

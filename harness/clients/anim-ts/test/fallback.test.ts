@@ -58,7 +58,7 @@ describe("the pixel path, from the definition", () => {
   });
 
   it("holds the last frame of a state that does not loop, and wraps the others", () => {
-    expect(pixelFrame(mark, "graphite", "done", 60_000)).toBe(19);
+    expect(pixelFrame(mark, "graphite", "done", 60_000)).toBe(mark.pixel!.themes.graphite!.done!.frames.length - 1);
     expect(pixelFrame(mark, "graphite", "static", 60_000)).toBe(0);
     const executing = pixelFrame(mark, "graphite", "executing", 60_000)!;
     expect(executing).toBeLessThan(16);

@@ -1,17 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · loader"><style>
-.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
-.o .o-self{transform-box:fill-box;transform-origin:center}
-@keyframes o-spin {
-from { transform: rotate(0deg) }
-to { transform: rotate(360deg) }
-}
-@keyframes o-spinr {
-from { transform: rotate(0deg) }
-to { transform: rotate(-360deg) }
-}
-.o .o-go { animation: o-spin 1.6s linear infinite }
-.o .o-gm { animation: o-spinr 1s linear infinite }
-@media (prefers-reduced-motion: reduce) {
-.o * { animation: none !important }
-}
-</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-go o-rot"><path class="o-ao" d="M163.90 76.74 A68 68 0 1 1 123.26 36.10" stroke="url(#og)" stroke-width="18" stroke-linecap="round" style="--len:367.9px" stroke-dasharray="367.9 999"/><circle class="o-pd o-self" cx="148.08" cy="51.92" r="9" fill="url(#og)"/></g><g class="o-gm o-rot"><path class="o-am" d="M62.41 113.68 A40 40 0 1 1 93.05 139.39" stroke="url(#og)" stroke-width="16" stroke-linecap="round" style="--len:209.4px" stroke-dasharray="209.4 999"/></g></g><g class="o-mark"><circle class="o-sun o-self" cx="100" cy="100" r="12" fill="#ffffff"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="mk mk-loader" role="img" aria-label="Orrery · loader"><style>
+.mk .mk-rot{transform-box:view-box;transform-origin:100px 100px}
+.mk .mk-self{transform-box:fill-box;transform-origin:center}
+@keyframes mk-loader-go{0%{transform:rotate(0deg)}100%{transform:rotate(1080deg)}}
+.mk-loader:not(.mk-rest) .mk-go{animation:mk-loader-go 4.8s linear infinite}
+@keyframes mk-loader-gm{0%{transform:rotate(0deg)}100%{transform:rotate(-1440deg)}}
+.mk-loader:not(.mk-rest) .mk-gm{animation:mk-loader-gm 4.8s linear infinite}
+@keyframes mk-loader-ao{0%{stroke-dasharray:367.9 59.4}2.083%{stroke-dasharray:366 61.2}4.167%{stroke-dasharray:360.5 66.8}6.25%{stroke-dasharray:351.7 75.5}8.854%{stroke-dasharray:337.1 90.1}16.146%{stroke-dasharray:288.3 139}18.75%{stroke-dasharray:273.7 153.6}20.833%{stroke-dasharray:264.9 162.3}22.917%{stroke-dasharray:259.4 167.8}25%{stroke-dasharray:257.5 169.7}27.083%{stroke-dasharray:259.4 167.8}29.167%{stroke-dasharray:264.9 162.3}31.25%{stroke-dasharray:273.7 153.6}33.854%{stroke-dasharray:288.3 139}41.146%{stroke-dasharray:337.1 90.1}43.75%{stroke-dasharray:351.7 75.5}45.833%{stroke-dasharray:360.5 66.8}47.917%{stroke-dasharray:366 61.2}50%{stroke-dasharray:367.9 59.4}52.083%{stroke-dasharray:366 61.2}54.167%{stroke-dasharray:360.5 66.8}56.25%{stroke-dasharray:351.7 75.5}58.854%{stroke-dasharray:337.1 90.1}66.146%{stroke-dasharray:288.3 139}68.75%{stroke-dasharray:273.7 153.6}70.833%{stroke-dasharray:264.9 162.3}72.917%{stroke-dasharray:259.4 167.8}75%{stroke-dasharray:257.5 169.7}77.083%{stroke-dasharray:259.4 167.8}79.167%{stroke-dasharray:264.9 162.3}81.25%{stroke-dasharray:273.7 153.6}83.854%{stroke-dasharray:288.3 139}91.146%{stroke-dasharray:337.1 90.1}93.75%{stroke-dasharray:351.7 75.5}95.833%{stroke-dasharray:360.5 66.8}97.917%{stroke-dasharray:366 61.2}100%{stroke-dasharray:367.9 59.4}}
+.mk-loader:not(.mk-rest) .mk-ao{animation:mk-loader-ao 4.8s linear infinite}
+@keyframes mk-loader-am{0%{stroke-dasharray:209.4 41.9}4.687%{stroke-dasharray:191.9 59.4}7.812%{stroke-dasharray:183.3 68}10.417%{stroke-dasharray:179.1 72.3}13.021%{stroke-dasharray:178.1 73.3}15.625%{stroke-dasharray:180.4 70.9}18.229%{stroke-dasharray:185.8 65.5}21.875%{stroke-dasharray:197.4 54}29.167%{stroke-dasharray:225.1 26.2}32.292%{stroke-dasharray:234.3 17}34.896%{stroke-dasharray:239.1 12.2}37.5%{stroke-dasharray:240.8 10.5}40.104%{stroke-dasharray:239.1 12.2}42.708%{stroke-dasharray:234.3 17}45.833%{stroke-dasharray:225.1 26.2}54.688%{stroke-dasharray:191.9 59.4}57.812%{stroke-dasharray:183.3 68}60.417%{stroke-dasharray:179.1 72.3}63.021%{stroke-dasharray:178.1 73.3}65.625%{stroke-dasharray:180.4 70.9}68.229%{stroke-dasharray:185.8 65.5}71.875%{stroke-dasharray:197.4 54}79.167%{stroke-dasharray:225.1 26.2}82.292%{stroke-dasharray:234.3 17}84.896%{stroke-dasharray:239.1 12.2}87.5%{stroke-dasharray:240.8 10.5}90.104%{stroke-dasharray:239.1 12.2}92.708%{stroke-dasharray:234.3 17}95.833%{stroke-dasharray:225.1 26.2}100%{stroke-dasharray:209.4 41.9}}
+.mk-loader:not(.mk-rest) .mk-am{animation:mk-loader-am 4.8s linear infinite}
+.mk-loader:not(.mk-rest) .mk-oo{opacity:1}
+.mk-loader:not(.mk-rest) .mk-om{opacity:1}
+.mk-loader:not(.mk-rest) .mk-pd{transform:scale(1);opacity:1}
+.mk-loader:not(.mk-rest) .mk-sun{transform:scale(1);opacity:1}
+.mk-loader:not(.mk-rest) .mk-r0{transform:scale(1);opacity:0}
+.mk-loader:not(.mk-rest) .mk-r1{transform:scale(1);opacity:0}
+.mk-loader:not(.mk-rest) .mk-c0{opacity:1}
+.mk-loader:not(.mk-rest) .mk-mark{transform:translateX(0px);opacity:1}
+@media (prefers-reduced-motion:reduce){.mk *{animation:none!important}}
+</style><defs><linearGradient id="kr106g0" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset=".55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient></defs><g class="mk-mark"><g class="mk-c0" opacity="1"><g class="mk-go mk-rot"><g class="mk-oo"><circle class="mk-ao" cx="100" cy="100" r="68" stroke="url(#kr106g0)" stroke-width="18" stroke-linecap="round" transform="rotate(-20 100 100)" stroke-dasharray="367.9 59.37"/></g><circle class="mk-pd mk-self" cx="148.08" cy="51.92" r="9" fill="url(#kr106g0)"/></g><g class="mk-gm mk-rot"><g class="mk-om"><circle class="mk-am" cx="100" cy="100" r="40" stroke="url(#kr106g0)" stroke-width="16" stroke-linecap="round" transform="rotate(160 100 100)" stroke-dasharray="209.4 41.94"/></g></g><circle class="mk-r0 mk-self" cx="100" cy="100" r="12" fill="none" stroke="url(#kr106g0)" stroke-width="3" opacity="0"/><circle class="mk-r1 mk-self" cx="100" cy="100" r="12" fill="none" stroke="url(#kr106g0)" stroke-width="3" opacity="0"/></g><circle class="mk-sun mk-self" cx="100" cy="100" r="12" fill="#ffffff"/></g></svg>

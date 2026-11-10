@@ -1,10 +1,11 @@
 ---
 source: harness/clients/ratatui/tests/marks.rs
+assertion_line: 82
 expression: text(&buf)
 ---
      ▄▄▄▄▄
-  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
- ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+  ▄▀▀▀▀▀▀▀ ▄▄    orrery  orrery
+ ▄▀▀▀▀     ▀▀    harness v0.1.0 · ratatui
  ▀▀▀        ▄▀▀
  ▀▀▀        ▀▀▀  ~/w
  ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
