@@ -68,6 +68,8 @@ unpinned = "refuse"     # refuse | warn | allow
 
 Make and sign the index with `orrery registry init`, `add`, `sign` and `verify`; all of them work offline. The signing key is a file and a secret.
 
+![Make and sign an index for your organisation](../media/registry-sign.mp4)
+
 ## Report a problem
 
 Open an issue on [`kouji-dev/orrery-releases`](https://github.com/kouji-dev/orrery-releases/issues). A listed extension that should not be is removed from `extensions.json` by a pull request; a bare name then no longer resolves to it. In your organisation's signed index, a revoked version goes in its `revoked` list, and clients refuse to load it after their next index fetch.

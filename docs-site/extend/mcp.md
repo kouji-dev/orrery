@@ -21,6 +21,8 @@ Each server is an extension with the id `mcp.<name>`, and its tools are `mcp.<na
 - `command` starts a local server over stdio, in the workspace root, with the profile's `env` (see [Profiles](../use/profiles.md)).
 - A server sets `command` or `url`, never both. One with neither, or both, is reported and skipped, and the message names both keys.
 
+![Declare an MCP server and check it](../media/mcp-server.mp4)
+
 ## Reach a remote server
 
 ```toml

@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: RUN_STARTED / RUN_FINISHED core/crates/orrery-agui/src/event.rs:68 (serde rename).
+kind: demo
+title: Stream every event as JSON lines
+docs: automate/run.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - terminal:
+      - run: orrery --json run -p "hello"
+        until: RUN_FINISHED
+        caption: "--json prints each event as one JSON line"
+        say: "Json prints every event as one line of JSON."
+      - pause: 4s
+        caption: "Each run opens with RUN_STARTED and ends with RUN_FINISHED"
+        say: "Each run opens with a started event, and ends with a finished one."
+      - pause: 6s

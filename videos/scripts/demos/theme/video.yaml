@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Pick a theme with a live preview
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - terminal:
+      - run: orrery
+      - type: /theme
+        caption: /theme opens the theme picker
+        say: Slash theme opens the theme picker.
+      - key: Enter
+      - wait: esc restore                                # the picker's hint
+      - pause: 1.5s
+      - key: Down
+        caption: Each row previews the theme as you move
+        say: Each row previews the theme as you move.
+      - pause: 2.5s
+      - key: Enter
+        caption: Enter keeps it; Esc puts the old one back
+        say: Enter keeps it. Escape puts the old one back.
+      - pause: 2.5s

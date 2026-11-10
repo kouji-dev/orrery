@@ -15,6 +15,8 @@ Run the tests with `pnpm test`. Never edit generated files in `dist/`.
 
 ## Which files
 
+![Make the model follow AGENTS.md](../media/instructions.mp4)
+
 | Order | Where | Needs trust |
 |---|---|---|
 | 1 | `~/.orrery/AGENTS.md` | No |
@@ -61,6 +63,8 @@ orrery --system-prompt "..." --append-system-prompt "..." run -p "..."   # for o
 ```
 
 A profile may set them too. An extension can answer the whole of it: [Context, compaction and memory](../extend/context-and-memory.md#replace-the-top).
+
+![Add to the system prompt for one run](../media/append-system-prompt.mp4)
 
 ## When it changes
 

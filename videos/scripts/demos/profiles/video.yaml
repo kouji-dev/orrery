@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Make a profile and use it
+docs: use/profiles.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - setup:                         # a profile named review, written as a person would: config set
+      - run: 'orrery config set profile.review.model claude-haiku-5-5'
+      - run: 'orrery config set profile.review.extensions ''["git"]'''
+    terminal:
+      - run: orrery profile list
+        until: (in use)              # source: harness/core/crates/orrery-cli/src/cmd/profile.rs:30
+        caption: A profile is a named bundle of settings
+        say: A profile is a named bundle of settings. The one in use is marked.
+      - pause: 3s
+      - run: orrery profile show review
+        until: extensions            # source: harness/core/crates/orrery-cli/src/cmd/profile.rs:46
+        caption: profile show lists its model, extensions and skills
+        say: Profile show lists its model, its extensions and its skills.
+      - pause: 3s
+      - run: orrery
+      - type: /profile use
+        caption: /profile use picks the profile new sessions run
+        say: Slash profile use picks the profile that new sessions run.
+      - key: Enter
+      - wait: Which profile?         # source: harness/core/crates/orrery-cli/src/flows/manage.rs:562
+        caption: Pick review from the list
+        say: Pick review from the list.
+      - key: Down
+      - key: Enter
+      - wait: New sessions run       # source: harness/core/crates/orrery-cli/src/flows/manage.rs:583
+        caption: New sessions run review; this session keeps its own
+        say: New sessions run review. This session keeps the profile it started with.
+      - pause: 2s

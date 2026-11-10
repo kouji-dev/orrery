@@ -11,11 +11,20 @@
     "orrery:dev": "node scripts/dev/orrery-dev.mjs run",
     "orrery:dev:release": "node scripts/dev/orrery-dev.mjs run:release",
     "orrery:where": "node scripts/dev/orrery-dev.mjs where",
-    "orrery:reset": "node scripts/dev/orrery-dev.mjs reset"
+    "orrery:reset": "node scripts/dev/orrery-dev.mjs reset",
+    "videos:check": "node videos/pipeline/cli.mjs check",
+    "videos:render": "node videos/pipeline/cli.mjs render",
+    "videos:preview": "node videos/pipeline/cli.mjs preview",
+    "videos:stale": "node videos/pipeline/cli.mjs stale",
+    "videos:doctor": "node videos/pipeline/cli.mjs doctor"
   },
   "devDependencies": {
+    "@playwright/test": "1.61.0",
+    "ajv": "^8.20.0",
     "esbuild": "^0.25.12",
     "marked": "18.0.12",
-    "ng-packagr": "^22.2.4"
+    "ng-packagr": "^22.2.4",
+    "playwright-recast": "0.23.0",
+    "yaml": "^2.9.1"
   }
 }

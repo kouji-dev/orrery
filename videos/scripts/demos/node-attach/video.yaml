@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "node up · pid" core/crates/orrery-cli/src/cmd/node.rs:1738; "startup" cmd/node.rs:2132;
+# "node down (was pid" cmd/node.rs:1994.
+kind: demo
+title: Start the node, check it, then stop it
+docs: automate/serve-attach.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - terminal:
+      - run: orrery node up
+        until: "node up · pid"
+      - pause: 3s
+        caption: "One node per machine runs in the background"
+        say: "One node per machine runs in the background, and holds the sessions."
+      - run: orrery node status
+        until: startup
+      - pause: 3s
+        caption: "node status shows its process, endpoints and sessions"
+        say: "Node status shows its process, its endpoints and its sessions."
+      - run: orrery node down
+        until: "node down (was pid"
+        caption: "node down stops it; sessions wait for the next start"
+        say: "Node down stops it. Its sessions wait for the next start."
+      - pause: 3s

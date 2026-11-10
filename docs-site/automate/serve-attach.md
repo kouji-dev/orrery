@@ -23,7 +23,11 @@ http://127.0.0.1:53124
 
 stdout is only the endpoints, most local first. `--listen pipe:<name>` or `--listen <host:port>` picks one transport.
 
+![Start a run over HTTP with curl](../media/serve-run.mp4)
+
 ## `orrery node`: one per machine
+
+![Start the node, check it, then stop it](../media/node-attach.mp4)
 
 The node is the long-running form: one kernel per machine, holding many sessions. Any terminal on the same machine reaches it without a token.
 

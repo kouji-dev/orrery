@@ -79,6 +79,8 @@ Three things to notice:
 
 ## 3. Test it
 
+![Test and install your first extension](../media/first-extension.mp4)
+
 ```bash
 orrery ext test ./hello
 ```

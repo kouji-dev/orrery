@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Answer a consent prompt
+docs: use/permissions.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+  # A tool rule: `write(./**)` would also put every extension's own write grant to the question at load, and with
+  # nobody to answer then, builtin's write tool would start disabled. An ask that names a tool replaces the floor's
+  # tool(*), so the other tools are allowed again by name.
+  config: |
+    [permissions]
+    allow = ["tool(*)"]
+    ask = ["tool(builtin.write)"]
+scenes:
+  - terminal:
+      - run: orrery
+      - type: Add a test for greeting in tests/greeting.rs. Do not run it.
+        caption: A call that matches an ask rule waits for you
+        say: A call that matches an ask rule waits for you.
+      - key: Enter
+      - wait: { for: allow once, show: 3s, timeout: 120s }   # the bar's choices: its title can name another running tool (plan 20)
+        caption: The consent bar says what it wants to do
+        say: The consent bar says what it wants to do.
+        zoom: rows 19-25 cols 1-82
+      - pause: 2.5s
+      - key: y
+        caption: y allows it once; a, n, d and e are the other answers
+        say: Press Y to allow it once. The other keys always allow, or deny.
+        zoom: off
+      - reply: 3s
+      - pause: 2.5s

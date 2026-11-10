@@ -27,16 +27,20 @@ A session already open in another live `orrery` is refused, naming that process.
 
 ## List and inspect
 
+![List sessions and inspect one](../media/session-inspect.mp4)
+
 ```bash
 orrery session list              # id, turns, profile, workspace
 orrery session show <id>         # one session's thread, and each top it was sent
 orrery session show <id> --agent dir-finder-1   # a sub-agent's own thread
 orrery session compact <id> --keep 2 --prompt "keep the retry"   # summarise it now
 orrery context <id>              # what fills its window
-orrery session rm <id> --yes     # delete one; --yes is required without a terminal
+orrery session rm <id> --yes     # delete one; --yes is always required
 ```
 
-Deleting cannot be undone, so `session rm` asks first at a terminal. It takes the tool output kept with the session too. Sessions live in the [project root](instructions.md#the-project-root)'s `.orrery`, wherever you start from.
+Deleting cannot be undone, so `session rm` refuses without `--yes`, even at a terminal, and prints the command to confirm it. It takes the tool output kept with the session too. Sessions live in the [project root](instructions.md#the-project-root)'s `.orrery`, wherever you start from.
+
+![Delete a session you no longer need](../media/session-rm.mp4)
 
 A compaction replaces the history in what the model is sent, not in the store. `session show` starts from the summary, and the original turns stay in the session.
 
@@ -53,6 +57,8 @@ orrery replay <id> --json
 Each provider declares what its models cost. The footer, each turn's last line, `/cost` in the TUI, `orrery telemetry` and `--json`'s `RUN_FINISHED.result.micro_usd` all show it. A model nothing prices shows `$ —`, never a guess. See [`[prices]`](../reference/config-keys.md#prices) to set a price yourself.
 
 ## Budgets
+
+![Stop a run at its turn budget](../media/budget-stop.mp4)
 
 The main agent has no limit unless you set one. Stop it with Esc, or set a budget per run:
 

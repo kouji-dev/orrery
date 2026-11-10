@@ -36,6 +36,8 @@ const TTY_ENV: &[&str] = &[
     "FORCE_COLOR",
     "COLUMNS",
     "LINES",
+    // The person's override of the terminal's graphics probe (docs-site/use/tui.md); read by the client.
+    "ORRERY_GRAPHICS",
 ];
 
 /// Give a guest process an environment of its own: nothing is inherited from
@@ -126,6 +128,12 @@ mod guest_env_tests {
             "PATH was not passed:
 {seen}"
         );
+    }
+
+    /// The documented `ORRERY_GRAPHICS` override reaches a tty client, which draws the mark.
+    #[test]
+    fn graphics_override_reaches_a_tty_client() {
+        assert!(TTY_ENV.contains(&"ORRERY_GRAPHICS"));
     }
 
     /// `tty` adds each terminal variable the host has, and only then.

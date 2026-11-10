@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "Do you trust the files in this folder?" clients/cells/src/el/sessions.rs:725 (the trust element).
+# The plain fallback asks "Do you trust this workspace?" (core/crates/orrery-cli/src/ask.rs:864).
+# "no longer trusted" core/crates/orrery-cli/src/cmd/trust.rs:73.
+kind: demo
+title: Trust a workspace before its files load
+docs: start/first-session.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - setup:
+      - run: "Set-Content AGENTS.md -Value '# Greet people by name.'"
+      - run: orrery trust revoke .
+        until: no longer trusted
+    terminal:
+      - run: orrery
+        until: "Do you trust the files in this folder?"
+      - pause: 3s
+        caption: "The folder has files that would load, so Orrery asks"
+        say: "This folder has files that would load. So Oruh-ree asks first."
+      - key: Up
+      - pause: 2s
+        caption: "Yes, load its configuration is the first choice"
+        say: "Pick the first choice: yes, load its configuration."
+      - key: Enter
+      - wait: enter send
+        caption: "Trusted: its configuration and instructions load now"
+        say: "Once trusted, its configuration and instructions load."
+      - pause: 2.5s

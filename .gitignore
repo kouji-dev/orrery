@@ -117,3 +117,6 @@ landing/docs/*
 
 # Dev ADE: isolated harness home
 .dev/
+
+# Videos pipeline (plan 20): takes, audio, caches and renders
+videos/out/

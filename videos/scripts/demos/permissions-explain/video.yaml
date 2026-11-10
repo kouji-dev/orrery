@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Ask why a call is allowed or asked
+docs: use/permissions.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+  config: |
+    [permissions]
+    ask = ["write(./**)"]
+scenes:
+  - terminal:
+      - run: orrery permissions explain "write(./src/main.rs)"
+        until: in the ask list
+        caption: orrery permissions explain names the rule that decides
+        say: Permissions explain names the rule that decides a call.
+      - pause: 3s
+      - run: orrery permissions explain "read(./src/main.rs)"
+        until: Allow
+        caption: The layer, the file and the line it comes from
+        say: And the layer, the file and the line it comes from.
+      - pause: 3.5s

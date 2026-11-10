@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: /ui table headers and "goes to" harness/core/crates/orrery-cli/src/flows/placements.rs:82,133.
+kind: demo
+title: Move a surface with slash ui
+docs: extend/placements.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - setup:                         # the same ci-watch extension, so a surface is placed
+      - run: |-
+          $d = Join-Path $env:TEMP 'cw'; New-Item -ItemType Directory -Force $d, .ci | Out-Null; Set-Content "$d/orrery.toml" -Value @('[extension]','api     = "orrery-ext/1"','name    = "ci-watch-declared"','version = "0.1.0"','runtime = "none"','','[requires]','read = ["$WORKSPACE/.ci/**"]','"run.send" = true','','[[provides.components]]','name    = "ci"','summary = "The last CI run: its status, what failed, and buttons to explain or rerun it"','file    = "ci.json"','schema  = { type = "object", properties = { workflow = { type = "string", default = "CI" }, status = { type = "string", default = "unknown" }, failed = { type = "integer", default = 0 }, total = { type = "integer", default = 0 } } }','','[[provides.placements]]','id        = "ci"','placement = "pane.right"','title     = "CI"','component = "ci"','data      = { file = ".ci/status.json" }','','[provides.actions.explain]','send = "Explain why CI failed, from .ci/status.json"','','[provides.actions.rerun]','command = "/ci rerun"'); Set-Content "$d/ci.json" -Value '{"type":"column","children":[{"type":"text","value":"${/workflow} \u00b7 ${/status}"},{"type":"text","value":"${/failed} failed of ${/total}"},{"type":"row","children":[{"type":"button","label":"Explain","action":"explain"},{"type":"button","label":"Rerun","action":"rerun"}]}]}'; Set-Content .ci/status.json -Value '{"workflow":"build","status":"failed","failed":1,"total":12}'; Set-Content .ci/next.json -Value '{"workflow":"build","status":"passed","failed":0,"total":12}'; orrery install $d --yes | Out-Null; Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery
+      - type: /ui
+        caption: /ui lists what is placed, with its owner and state
+        say: Slash ui lists what is placed, with its owner and its state.
+      - key: Enter
+      - wait: live                 # state word, placements.rs:134
+      - pause: 3s
+      - type: /ui move ci pane.left
+        caption: /ui move puts a surface somewhere else
+        say: Slash ui move puts a surface somewhere else.
+      - key: Enter
+      - wait: goes to              # placements.rs:83
+        caption: The pane moves now, and the choice is saved as config
+        say: The pane moves now, and the choice is saved as config.
+      - pause: 4s

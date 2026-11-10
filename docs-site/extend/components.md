@@ -94,6 +94,8 @@ command = "/ci rerun"
 
 Start `orrery`. The pane shows `build · failed`, `1 failed of 12` and the two buttons. Rewrite the file and the pane follows within about a second. F6 moves focus to the pane, Tab between the buttons, Enter presses one.
 
+![Show a file in a pane, and watch it update](../media/declared-pane.mp4)
+
 The same folder is the test fixture `harness/extensions/fixtures/ci-watch-declared`. Every manifest key is in the [Manifest reference](manifest.md#declared-extensions-runtime-none).
 
 The worked examples draw one panel both ways: the workflow, `N failed of M`, the jobs as a list (choose one to rerun it, its name sent through `${value}`) and an `Explain` button.
@@ -263,6 +265,8 @@ The fixtures `harness/clients/conformance/binding/` are rebuilt with both builde
 - Mixing nodes and bindings in one Rust array needs `.into()` on each (`[Value::from(false), all([data("/z")]).into()]`).
 
 ## Preview a component
+
+![Preview a component without a session](../media/ui-preview.mp4)
 
 `orrery ui preview` draws a component without a session, as the TUI draws it, and prints it. It runs the host's checks in the host's order: the structure against the catalog, the schema's `default`s, the schema, the binding, and the actions against `[provides.actions]`.
 

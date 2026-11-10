@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "stopped by the turns limit" core/crates/orrery-cli/src/cmd/run.rs (BudgetExhausted, Turns);
+# exit 3 core/crates/orrery-cli/src/exit.rs:56.
+kind: demo
+title: Stop a run at its turn budget
+docs: use/sessions.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - terminal:
+      - run: orrery --max-turns 1 run -p "Read src/lib.rs and src/main.rs, then say what each does."
+        until: stopped by the turns limit
+        caption: "--max-turns 1 allows one model pass, then the run stops"
+        say: "Max turns one allows one pass with the model. Then the run stops."
+      - pause: 4s
+        caption: "The stop names the limit and the flag that raises it"
+        say: "The stop names the limit, and the flag that raises it."
+      - run: '"exit $LASTEXITCODE"'
+        until: exit 3
+        caption: "The exit code is 3: a budget was exceeded"
+        say: "The exit code is three. A budget was exceeded."
+      - pause: 3s

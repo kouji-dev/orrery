@@ -23,9 +23,13 @@ openai-compat  openai-compat  none needed                  Any OpenAI-compatible
 
 ## Set one up
 
+![List the providers and their keys](../media/providers-cli.mp4)
+
 Three routes, one result. Whichever you take, what is saved is keys in `~/.orrery/config.toml`.
 
 **In the TUI:** type `/providers`, pick one, answer its steps.
+
+![Set up a provider in the TUI](../media/providers-tui.mp4)
 
 **From a script:**
 
@@ -84,6 +88,8 @@ orrery providers remove groq     # the table, and any stored sign-in
 ```
 
 ## Pick a model
+
+![Pick a model in the TUI](../media/model-switch.mp4)
 
 ```bash
 orrery models                            # every model across your setups, in one list

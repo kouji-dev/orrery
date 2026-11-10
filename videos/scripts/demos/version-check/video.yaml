@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Check the installed version
+docs: start/install.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - terminal:
+      - run: orrery --version
+        until: what it can reach       # source: harness/core/crates/orrery-cli/src/style.rs:197
+        caption: orrery --version prints the version and where to look
+        say: The version flag prints the version, and where to look for providers.
+      - pause: 5s
+        caption: Each row names the next command to run
+        say: Each row names the next command to run.
+      - pause: 1s
+      - run: orrery providers
+        until: WHAT IT IS              # source: harness/core/crates/orrery-cli/src/cmd/providers.rs:474
+        caption: orrery providers lists the providers installed
+        say: Oruh-ree providers lists the providers installed.
+      - pause: 5s

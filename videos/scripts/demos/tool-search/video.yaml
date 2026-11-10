@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: [extensions.<id>] deferred harness/core/crates/orrery-harness/src/config.rs:245 (searchable group);
+# the "Search" label of a tools.search call harness/clients/cells/src/from.rs:160.
+kind: demo
+title: Find a tool by searching for it
+docs: extend/tool-offer.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+  config: |
+    [extensions.git]
+    deferred = true
+scenes:
+  - terminal:
+      - run: orrery
+      - type: Which files changed in this repo? Use the git status tool, not bash. Do not read any file.
+        caption: The git group is deferred, so the model must look for it
+        say: The git group is deferred, so the model has to look for its tools.
+      - key: Enter
+      - reply: 8s                  # the Search row, then the found tool's own call
+        caption: It calls Search, then the tool it found
+        say: It calls search, and then the tool it found.
+      - pause: 3s
+        caption: A found tool stays callable until the next compaction
+        say: A found tool stays callable until the next compaction.
+      - pause: 1.5s

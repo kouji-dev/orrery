@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Compact the history, keeping what you name
+docs: extend/context-and-memory.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - setup:                         # two real turns first, so there is history to compact
+      - run: orrery
+      - type: What does this project do? Answer in one sentence. Do not run any tool.
+      - key: Enter
+      - reply: 0s
+      - type: Which folders are in this project? Answer in one sentence. Do not run any tool.
+      - key: Enter
+      - reply: 0s
+    terminal:
+      - type: /compact keep the file list
+        caption: /compact summarizes the history now
+        say: Slash compact summarizes the history now, and keeps what you name.
+      - key: Enter
+      - wait: { for: history summarized, timeout: 120s }   # source: harness/clients/cells/src/el/context.rs:597
+        caption: The marker says the history was summarized, by you
+        say: The marker says the history was summarized, by you.
+      - pause: 2.5s
+        caption: The next answer starts from the summary
+        say: The next answer starts from the summary.

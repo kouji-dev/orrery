@@ -191,6 +191,8 @@ The agent's `ui.show` takes the same three forms as an extension's: a `surface`,
 
 ## Config and `/ui`
 
+![Move a surface with slash ui](../media/ui-placements.mp4)
+
 A placement can be written in config, so it is there from the next session on:
 
 ```toml

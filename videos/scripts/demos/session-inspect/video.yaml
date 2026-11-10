@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "WORKSPACE" core/crates/orrery-cli/src/cmd/session.rs:129; "Context" core/crates/orrery-cli/src/cmd/context.rs:196.
+kind: demo
+title: List sessions and inspect one
+docs: use/sessions.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - setup:                         # one real turn, then quit, so a session exists
+      - run: orrery run -p "What does this project do? One sentence. Do not read files."; Write-Output ('run' + ' done')
+        until: run done            # the script's own print: the world's bare orrery keeps its state elsewhere
+    terminal:
+      - run: orrery session list
+        until: WORKSPACE
+        caption: "session list shows each session in this folder"
+        say: "Session list shows each session in this folder, with its turns."
+      - pause: 3s
+      - run: orrery context
+        until: Context
+        caption: "context shows what fills the session's window"
+        say: "Context shows what fills the window, part by part."
+      - pause: 4s

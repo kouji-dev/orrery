@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Pick a model in the TUI
+docs: use/providers.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - terminal:
+      - run: orrery
+      - type: /model
+        caption: /model lists the models across your setups
+        say: Slash model lists the models across your setups.
+      - key: Enter
+      - wait: add a model           # the picker's last row (the TUI's Models panel)
+        caption: The model in use is marked
+        say: The model in use is marked.
+      - pause: 3.5s
+      - key: Down
+        caption: Pick one, and the same conversation carries on
+        say: Pick one, and the same conversation carries on with it.
+      - key: Enter
+      - wait: from the next message   # source: harness/clients/ratatui/src/widgets/banner.rs:124
+        caption: The next message goes to the model you picked
+        say: The next message goes to the model you picked.
+      - pause: 2s

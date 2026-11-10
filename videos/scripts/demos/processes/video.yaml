@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: See the processes your extensions run
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - terminal:
+      - run: orrery
+      - type: /ps
+        caption: /ps lists the extensions' processes, live
+        say: Slash P S lists the processes of your extensions, live.
+      - key: Enter
+      - wait: RUNTIME                                    # harness/clients/cells/src/el/extensions.rs:280
+        caption: PID, runtime, memory, CPU and uptime, per process
+        say: For each process, its id, how long it has run, and its memory.
+      - pause: 3s
+      - key: Escape
+        caption: Esc closes the list
+        say: Escape closes the list.
+      - pause: 1s

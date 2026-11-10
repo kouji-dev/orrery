@@ -1,0 +1,1174 @@
+<!doctype html>
+<!--
+  The Product Hunt launch as motion design: a HyperFrames composition, 1920x1080, three acts.
+  The harness: the agent is someone else's sealed box (their model, their rules, a hidden context; or start from
+  scratch). It opens into the levels you shape, and each answer mirrors a problem: consent, tokens, any model, swap.
+  The ADE: five agents in five terminals land on its rail, each on its branch; its Needs you menu flags the waiting ones.
+  Orrery Cloud (coming soon): that session waits while you are away; the phone answers it, and every screen sees it.
+  The ADE, Cloud web and the phone are never drawn here: they are shots of their design/ boards (stills: in the
+  script), and only parts of a shot move (a rail row, the Needs you menu, the phone's push and question sheet).
+  render.mjs fills it in (fillMotion): window.BEATS (each beat's start, length and spoken words, in seconds),
+  window.MARKS (the live take's marked steps), window.STILLS (each shot's board size and the boxes it asked for, in
+  board pixels), the voice clips at <!-voices->, and the footage on data-take videos.
+  Everything moves on one paused GSAP timeline: no CSS animation, no callbacks, so any frame can be seeked to.
+  The box is real CSS 3D: opacity, filter or a fade on a 3D container (.p3) flattens it, so only face layers fade.
+  60 fps for smooth motion: HyperFrames' motion blur is off in a render split across workers, as the pipeline renders.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>Orrery, the agent you build</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<script src="orr-logo.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #07080d; }
+  #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; color: #f2f2f5; font-family: var(--font-ui); }
+  .stage { position: absolute; inset: 0; visibility: hidden; opacity: 0; }
+  .hid { visibility: hidden; opacity: 0; }
+  .abs { position: absolute; }
+  .h { font-family: var(--font-brand); font-weight: 600; letter-spacing: -.035em; line-height: 1.06; white-space: nowrap; text-shadow: 0 6px 34px rgba(7,8,13,.85); }
+  .m { display: inline-block; overflow: hidden; vertical-align: top; padding: .03em .06em .18em; margin: -.03em -.06em -.18em; }
+  /* hidden by opacity too, not visibility alone: a worker that seeks back restores the opacity from before a word's
+     entrance, and autoAlpha makes any opacity above 0 visible again */
+  .w { display: inline-block; visibility: hidden; opacity: 0; }
+  /* the accent gradient, 2.2 words wide: at rest the word shows its left part (pink to cyan); a white glint sits past
+     it, and crosses the word when the timeline slides the gradient in from the right as the word is said */
+  .grad { background: linear-gradient(90deg, #ff5d9e, #a855f7 25%, #22d3ee 45.45%, #fff 49%, #fff 51%, #ff5d9e 54.55%, #a855f7 80%, #22d3ee) 0% 0% / 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+  .warm { background: linear-gradient(90deg, #ff8a5c, #e06c7a); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+  .mono { font-family: var(--font-mono); }
+  /* the wordmark as the site sets it (landing .brand); inline-block so it can move */
+  .brand { display: inline-block; font-family: var(--font-brand); font-weight: var(--fw-strong); letter-spacing: -.01em; }
+  .center { left: 0; right: 0; text-align: center; }
+  .eyebrow { font-family: var(--font-mono); font-size: 22px; letter-spacing: .24em; text-transform: uppercase; color: #a78bfa; }
+  .pill { display: inline-flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; border-radius: 28px; font-size: 24px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: rgba(87,201,138,.14); color: #7ee0a8; border: 1px solid rgba(87,201,138,.4); }
+  .pill.vi { background: rgba(168,85,247,.14); color: #c39afc; border: 1px solid rgba(168,85,247,.45); }
+  .pill.cy { background: rgba(34,211,238,.12); color: #7fe6f5; border: 1px solid rgba(34,211,238,.45); }
+  .pill.soon { height: 44px; padding: 0 18px; font-size: 17px; font-family: var(--font-mono); font-weight: 500; letter-spacing: .14em; text-transform: uppercase; background: rgba(217,164,65,.12); color: #e8c071; border: 1px solid rgba(217,164,65,.45); }
+
+  /* ambient */
+  #bg { position: absolute; inset: 0; }
+  .grid { position: absolute; inset: -160px; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px); background-size: 80px 80px; -webkit-mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, #000 20%, transparent 80%); mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, #000 20%, transparent 80%); }
+  .orb { position: absolute; border-radius: 50%; filter: blur(110px); }
+  #night { position: absolute; inset: 0; background: #030306; opacity: 0; }
+  #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(0,0,0,.6)); }
+  #flash { position: absolute; inset: 0; background: radial-gradient(circle at 50% 42%, rgba(255,255,255,.95), rgba(168,85,247,.4) 28%, transparent 62%); opacity: 0; }
+  #fade { position: absolute; inset: 0; background: #07080d; opacity: 0; }
+  /* the look: the camera's frame, dust in the light, a streak of light on a reveal, sparks, film grain */
+  #cam { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  #dust i { position: absolute; border-radius: 50%; box-shadow: 0 0 8px 1px rgba(255,255,255,.3); }
+  #sweep { position: absolute; left: -1700px; top: -200px; width: 1300px; height: 1480px; opacity: 0; mix-blend-mode: screen; background: linear-gradient(90deg, transparent, rgba(255,255,255,.1) 40%, rgba(200,170,255,.24) 50%, rgba(255,255,255,.1) 60%, transparent); }
+  .spark { position: absolute; left: 0; top: 0; border-radius: 50%; visibility: hidden; opacity: 0; }
+  #grain { position: absolute; inset: 0; opacity: .05; mix-blend-mode: screen; background-position: 0px 0px; }
+
+  /* act 0: an agent's work, flying at the camera */
+  #stream { position: absolute; inset: 0; perspective: 900px; perspective-origin: 50% 50%; }
+  .wc { position: absolute; left: 960px; top: 540px; visibility: hidden; opacity: 0; white-space: nowrap; font-family: var(--font-mono); font-size: 27px; padding: 16px 24px; border-radius: 16px; background: rgba(24,25,34,.97); border: 1px solid rgba(255,255,255,.16); color: #eceef0; box-shadow: 0 20px 50px rgba(0,0,0,.45), 0 0 30px rgba(168,85,247,.12); }
+  .wc b { font-weight: 500; color: #57c98a; } .wc i { font-style: normal; color: #e06c7a; } .wc u { text-decoration: none; color: #a78bfa; }
+  #open-back { position: absolute; left: 260px; top: 330px; width: 1400px; height: 460px; border-radius: 50%; background: radial-gradient(closest-side, rgba(7,8,13,.92), rgba(7,8,13,.6) 60%, transparent); }
+
+  /* the box: real CSS 3D; #tilt and #spin are the camera, a slab is a level */
+  #world { position: absolute; left: 960px; top: 560px; width: 0; height: 0; perspective: 2400px; visibility: hidden; opacity: 0; }
+  #glow { position: absolute; left: -560px; top: -420px; width: 1120px; height: 840px; border-radius: 50%; background: radial-gradient(closest-side, rgba(168,85,247,.5), rgba(255,93,158,.14) 55%, transparent); opacity: 0; }
+  .p3 { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+  .f { position: absolute; }
+  .f > div { position: absolute; inset: 0; }
+  .top { left: -200px; top: -200px; width: 400px; height: 400px; transform: translateZ(46px); }
+  .fr { left: -200px; top: 154px; width: 400px; height: 46px; transform-origin: 50% 100%; transform: rotateX(-90deg); }
+  .bk { left: -200px; top: -200px; width: 400px; height: 46px; transform-origin: 50% 0; transform: rotateX(90deg); }
+  .rt { left: 154px; top: -200px; width: 46px; height: 400px; transform-origin: 100% 50%; transform: rotateY(90deg); }
+  .lf { left: -200px; top: -200px; width: 46px; height: 400px; transform-origin: 0 50%; transform: rotateY(-90deg); }
+  .s { background: #0d0e13; box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+  /* sealed: still a black box, but lit from above so its edges read against the dark */
+  .top > .s { background: linear-gradient(135deg, #383a4c, #111218 70%); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.32); }
+  .fr > .s { background: linear-gradient(180deg, #252733, #0d0e13); box-shadow: inset 0 1.5px 0 rgba(255,255,255,.32); }
+  .rt > .s { background: linear-gradient(180deg, #16171f, #08090c); box-shadow: inset 0 1.5px 0 rgba(255,255,255,.17); }
+  #glow2 { position: absolute; left: -560px; top: -380px; width: 1120px; height: 840px; border-radius: 50%; background: radial-gradient(closest-side, rgba(224,60,80,.5), rgba(224,60,80,.12) 55%, transparent); opacity: 0; }
+  .l { opacity: 0; }
+  .top > .l { background: linear-gradient(135deg, color-mix(in srgb, var(--c) 62%, #0b0b10), color-mix(in srgb, var(--c) 22%, #0b0b10)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 85%, #fff), inset 0 0 50px color-mix(in srgb, var(--c) 45%, transparent); }
+  .top > .l::after { content: ''; position: absolute; inset: 26px; border-radius: 6px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.09) 0 1px, transparent 1px 34px), repeating-linear-gradient(0deg, rgba(255,255,255,.09) 0 1px, transparent 1px 34px); }
+  .fr > .l { background: color-mix(in srgb, var(--c) 78%, #0b0b10); box-shadow: inset 0 2px 0 rgba(255,255,255,.45); }
+  .rt > .l { background: color-mix(in srgb, var(--c) 48%, #0b0b10); box-shadow: inset 0 2px 0 rgba(255,255,255,.3); }
+  .bk > .l, .lf > .l { background: color-mix(in srgb, var(--c) 35%, #0b0b10); }
+  .ml { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 21px; letter-spacing: .26em; text-transform: uppercase; color: rgba(255,255,255,.95); white-space: nowrap; }
+  .x { opacity: 0; border: 2px dashed rgba(255,255,255,.42); }
+  .hi { opacity: 0; background: rgba(255,255,255,.6); }
+  #shadow { position: absolute; left: -340px; top: -340px; width: 680px; height: 680px; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.6), transparent); transform: translateZ(-2px); }
+  #loop svg { position: absolute; left: -380px; top: -380px; width: 760px; height: 760px; overflow: visible; }
+  #ring { fill: none; stroke: #ff8a5c; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 2074; stroke-dashoffset: 2074; }
+  .comet { position: absolute; left: 320px; top: -10px; width: 20px; height: 20px; border-radius: 50%; background: #ffe2d6; box-shadow: 0 0 22px 8px #ff8a5c; opacity: 0; }
+
+  /* act 1 overlays around the box */
+  .ov { position: absolute; left: 0; top: 0; visibility: hidden; opacity: 0; }
+  #stamp { padding: 12px 24px; border: 5px solid #e06c7a; border-radius: 12px; color: #ff8f9b; font-family: var(--font-mono); font-weight: 500; font-size: 30px; letter-spacing: .14em; background: rgba(7,8,13,.82); white-space: nowrap; box-shadow: 0 0 40px rgba(224,108,122,.35); }
+  #lock { width: 130px; height: 156px; }
+  .tk { position: absolute; left: 0; top: 0; visibility: hidden; opacity: 0; font-family: var(--font-mono); font-size: 21px; padding: 8px 14px; border-radius: 10px; background: rgba(139,108,248,.18); border: 1px solid rgba(139,108,248,.55); color: #d4c8ff; white-space: nowrap; }
+  #bill { width: 480px; }
+  .brow { display: flex; align-items: center; justify-content: space-between; height: 84px; }
+  .blbl { font-family: var(--font-mono); font-size: 21px; letter-spacing: .2em; text-transform: uppercase; color: #8a8b8c; }
+  .odo { display: inline-flex; align-items: flex-start; font-family: var(--font-brand); font-weight: 600; font-size: 72px; line-height: 84px; height: 84px; color: #ff8a5c; }
+  .digit { height: 84px; overflow: hidden; }
+  .strip { display: flex; flex-direction: column; }
+  #shown { font-family: var(--font-brand); font-weight: 600; font-size: 52px; color: #e06c7a; visibility: hidden; opacity: 0; }
+  #hand { width: 64px; height: 64px; }
+  #caret { width: 14px; height: 96px; border-radius: 3px; background: #f2f2f5; box-shadow: 0 0 30px rgba(255,255,255,.6); }
+
+  /* levels, models, swap */
+  .lbl { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 18px; font-family: var(--font-brand); font-weight: 600; font-size: 46px; letter-spacing: -.02em; white-space: nowrap; visibility: hidden; opacity: 0; }
+  .lbl i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 18px var(--c); }
+  #leaders { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: visible; }
+  #leaders line { stroke-width: 2.5; stroke-linecap: round; }
+  .mchip { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 18px; height: 108px; padding: 0 40px 0 30px; border-radius: 54px; font-family: var(--font-brand); font-weight: 600; font-size: 46px; background: rgba(22,23,31,.96); border: 2px solid rgba(255,255,255,.24); box-shadow: 0 24px 60px rgba(0,0,0,.5), 0 0 50px rgba(255,93,158,.2); visibility: hidden; opacity: 0; white-space: nowrap; }
+  .mchip img { width: 52px; height: 52px; }
+  .mchip small { font-family: var(--font-mono); font-size: 20px; font-weight: 400; color: #8a8b8c; }
+
+  /* the live session window */
+  #term { position: absolute; left: 320px; top: 196px; width: 1280px; height: 840px; perspective: 2200px; visibility: hidden; opacity: 0; }
+  #win { position: absolute; inset: 0; border-radius: 22px; overflow: hidden; background: #0d0d11; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 50px 120px rgba(0,0,0,.6), 0 0 120px rgba(168,85,247,.18); transform-origin: 50% 60%; }
+  #win-glow { position: absolute; inset: 0; border-radius: 22px; box-shadow: inset 0 0 0 4px #d9a441, inset 0 0 120px rgba(217,164,65,.45); opacity: 0; z-index: 3; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 18px; background: #15151b; border-bottom: 1px solid rgba(255,255,255,.07); font-family: var(--font-mono); font-size: 16px; color: #8a8b8c; z-index: 2; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #2c2d33; }
+  .bar span { margin-left: 16px; }
+  #screen { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; overflow: hidden; }
+  #zoom { position: absolute; inset: 0; }
+  #zoom video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #key { position: absolute; left: 1660px; top: 760px; width: 150px; height: 150px; border-radius: 30px; background: linear-gradient(180deg, #f6f6f8, #cfcfd6); box-shadow: 0 14px 0 #8e8e99, 0 30px 60px rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; font-family: var(--font-brand); font-weight: 700; font-size: 80px; color: #16161b; visibility: hidden; opacity: 0; }
+  #ripple { position: absolute; left: 1735px; top: 835px; width: 10px; height: 10px; margin: -5px; border-radius: 50%; border: 4px solid #57c98a; opacity: 0; }
+  #allow { position: absolute; left: 1600px; top: 650px; width: 270px; text-align: center; visibility: hidden; opacity: 0; }
+  #hidden0 { position: absolute; left: 1360px; top: 970px; visibility: hidden; opacity: 0; }
+
+  /* act 2: five terminals, then the ADE */
+  .cw { position: absolute; width: 560px; height: 330px; border-radius: 16px; overflow: hidden; background: #14151c; border: 1.5px solid rgba(255,255,255,.26); box-shadow: 0 40px 90px rgba(0,0,0,.7), 0 0 60px rgba(255,72,72,.12); visibility: hidden; opacity: 0; transform-origin: 0 0; }
+  .cb { height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 14px; background: #20212b; border-bottom: 1px solid rgba(255,255,255,.1); font-family: var(--font-mono); font-size: 17px; color: #c4c5ca; }
+  .cb i { width: 11px; height: 11px; border-radius: 50%; background: #2c2d33; }
+  .cb span { margin-left: 10px; }
+  .cw pre { padding: 14px 18px; font-family: var(--font-mono); font-size: 18px; line-height: 30px; color: #d2d3d8; white-space: pre; clip-path: inset(0 0 100% 0); }
+  .cw pre b { color: #57c98a; font-weight: 400; } .cw pre em { font-style: normal; color: #ff8f9b; } .cw pre u { text-decoration: none; color: #a78bfa; }
+  #many-band { position: absolute; left: 0; right: 0; bottom: 0; height: 380px; background: linear-gradient(transparent, rgba(7,8,13,.94) 50%); }
+
+  /* the ADE is its design/ board (stills ade, ade-rail, ade-after, ade-needs): parts of the shot move, nothing is redrawn */
+  #ade { position: absolute; border-radius: 14px; overflow: hidden; background: #0c0c0f; border: 1px solid rgba(255,255,255,.14); box-shadow: 0 60px 140px rgba(0,0,0,.65), 0 0 120px rgba(139,92,246,.16); visibility: hidden; opacity: 0; }
+  .full { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .crop { position: absolute; background-repeat: no-repeat; }
+  .shot { visibility: hidden; opacity: 0; }
+  #ade-branch { position: absolute; border-radius: 8px; box-shadow: 0 0 0 2.5px #22d3ee, 0 0 26px rgba(34,211,238,.55); visibility: hidden; opacity: 0; }
+  #ade-dim { position: absolute; inset: 0; background: #05060a; opacity: 0; }
+  #ade-pop { border-radius: 10px; box-shadow: 0 30px 70px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.08); }
+  #wait { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 16px; height: 76px; padding: 0 30px; border-radius: 38px; background: rgba(40,14,20,.92); border: 1px solid rgba(224,108,122,.55); font-family: var(--font-mono); font-size: 26px; color: #ff9aa5; visibility: hidden; opacity: 0; white-space: nowrap; }
+  #wait i { width: 14px; height: 14px; border-radius: 50%; background: #e06c7a; box-shadow: 0 0 16px #e06c7a; }
+  .clock { display: inline-flex; height: 36px; line-height: 36px; font-weight: 500; color: #ffd0d6; }
+  .clock .digit { height: 36px; }
+
+  /* act 3: every screen. A device box is its screen; Cloud web and the phone are their boards too (stills web*, phone*) */
+  .dev { position: absolute; visibility: hidden; opacity: 0; }
+  .bezel { position: absolute; inset: -10px; border-radius: 16px; background: #17181e; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 40px 90px rgba(0,0,0,.55); }
+  .scrn { position: absolute; inset: 0; overflow: hidden; background: #0c0c10; }
+  .monitor .stand { position: absolute; left: 50%; width: 150px; margin-left: -75px; top: calc(100% + 10px); height: 74px; background: linear-gradient(#24252c, #131418); clip-path: polygon(32% 0, 68% 0, 86% 100%, 14% 100%); }
+  .laptop .base { position: absolute; left: -54px; right: -54px; top: calc(100% + 10px); height: 26px; border-radius: 0 0 18px 18px; background: linear-gradient(#2b2c34, #16171c); }
+  .bar2 { position: absolute; left: 0; right: 0; top: 0; height: 30px; background: #16161c; border-bottom: 1px solid rgba(255,255,255,.07); display: flex; align-items: center; gap: 7px; padding: 0 12px; font-size: 13px; color: #9a9ba0; }
+  .bar2 i { width: 8px; height: 8px; border-radius: 50%; background: #2c2d33; }
+  .bar2 span { margin-left: 8px; padding: 3px 12px; border-radius: 6px; background: rgba(255,255,255,.06); }
+  .view { position: absolute; left: 0; right: 0; top: 30px; bottom: 0; }
+  .phone .bezel { inset: -8px; border-radius: 34px; }
+  .phone .scrn { border-radius: 26px; }
+  .dlabel { position: absolute; left: -60px; right: -60px; text-align: center; font-family: var(--font-mono); font-size: 18px; letter-spacing: .22em; text-transform: uppercase; color: #8a8b8c; }
+  .okb { position: absolute; left: 0; top: 0; width: 50px; height: 50px; border-radius: 50%; background: #57c98a; color: #07080d; font-size: 30px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 30px rgba(87,201,138,.6); visibility: hidden; opacity: 0; }
+  #relay { position: absolute; width: 0; height: 0; visibility: hidden; opacity: 0; }
+  #relay .node { position: absolute; left: -56px; top: -56px; width: 112px; height: 112px; border-radius: 50%; background: radial-gradient(circle, #1d1534, #0d0d14); border: 2px solid rgba(168,85,247,.65); box-shadow: 0 0 60px rgba(168,85,247,.45); display: flex; align-items: center; justify-content: center; }
+  #relay .cap { position: absolute; left: -400px; width: 800px; top: 66px; text-align: center; font-family: var(--font-mono); font-size: 18px; letter-spacing: .08em; color: #8a8b8c; white-space: nowrap; }
+  #links { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: visible; }
+  #links line { stroke: rgba(168,85,247,.6); stroke-width: 2.5; stroke-dasharray: 8 10; opacity: 0; }
+  .pulse { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; border-radius: 50%; background: #d7c2ff; box-shadow: 0 0 18px 7px rgba(168,85,247,.75); visibility: hidden; opacity: 0; }
+  .pulse.g { background: #c9f7dc; box-shadow: 0 0 18px 7px rgba(87,201,138,.8); }
+  .tap { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 12px rgba(255,255,255,.6); opacity: 0; }
+  #ph-banner { border-radius: 10px; box-shadow: 0 10px 26px rgba(0,0,0,.5); }
+  #ph-sheet { border-radius: 10px 10px 0 0; }
+
+  /* install + end */
+  #shell { position: absolute; left: 260px; top: 470px; width: 1400px; height: 130px; border-radius: 30px; background: rgba(13,13,17,.92); border: 1px solid rgba(255,255,255,.14); box-shadow: 0 40px 100px rgba(0,0,0,.5), 0 0 90px rgba(168,85,247,.2); display: flex; align-items: center; padding: 0 48px; gap: 26px; font-family: var(--font-mono); font-size: 40px; visibility: hidden; opacity: 0; }
+  #shell .p { color: #a855f7; }
+  #typed { overflow: hidden; white-space: nowrap; width: 0; }
+  #ok { width: 64px; height: 64px; border-radius: 50%; background: #57c98a; display: flex; align-items: center; justify-content: center; color: #07080d; font-size: 40px; font-weight: 700; margin-left: auto; visibility: hidden; opacity: 0; }
+  #chips { position: absolute; left: 0; right: 0; top: 330px; display: flex; justify-content: center; gap: 22px; }
+  .chip { display: inline-flex; align-items: center; gap: 12px; height: 58px; padding: 0 24px; border-radius: 29px; font-size: 25px; font-weight: 500; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); white-space: nowrap; visibility: hidden; opacity: 0; }
+  #alt { position: absolute; left: 0; right: 0; top: 650px; text-align: center; font-family: var(--font-mono); font-size: 26px; color: #68696b; visibility: hidden; opacity: 0; }
+  #url { display: inline-flex; height: 70px; padding: 0 34px; align-items: center; border-radius: 35px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.05); font-family: var(--font-mono); font-size: 34px; color: #dee0e2; }
+  .trio { font-family: var(--font-mono); font-size: 22px; letter-spacing: .24em; text-transform: uppercase; color: #8a8b8c; }
+  .trio b { color: #c9cacd; font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="{{total}}" data-width="1920" data-height="1080" data-fps="60">
+
+  <div id="bg">
+    <div class="grid" id="grid"></div>
+    <div class="orb" id="orb1" style="left:-200px;top:-260px;width:900px;height:900px;background:rgba(255,93,158,.2)"></div>
+    <div class="orb" id="orb2" style="left:1180px;top:420px;width:1000px;height:1000px;background:rgba(168,85,247,.22)"></div>
+    <div class="orb" id="orb3" style="left:620px;top:-420px;width:800px;height:800px;background:rgba(34,211,238,.13)"></div>
+    <div id="dust"></div>
+  </div>
+  <div id="night"></div>
+
+  <!-- everything the camera frames: #cam takes the hits (a shake, a punch in, a blur on a fast cut) -->
+  <div id="cam">
+  <!-- act 0 -->
+  <div id="stream"></div>
+  <div id="s-open" class="stage">
+    <div id="open-back"></div>
+    <div class="h k abs center" id="open1" style="top:380px;font-size:124px">Coding agents got <span class="grad">good.</span></div>
+    <div class="h k abs center" id="open2" style="top:540px;font-size:156px">Really <span class="grad">good.</span></div>
+  </div>
+
+  <!-- act 1: the box, the levels -->
+  <div id="world">
+    <div id="glow"></div>
+    <div id="glow2"></div>
+    <div class="p3" id="tilt"><div class="p3" id="spin">
+      <div id="shadow"></div>
+      <div class="p3" id="swing">
+        <div class="p3" id="loopz"><div class="p3" id="loop">
+          <svg viewBox="-380 -380 760 760"><circle id="ring" r="330" cx="0" cy="0" transform="rotate(-90)"/></svg>
+          <div class="abs" id="arm"><div class="comet" id="comet"></div></div>
+        </div></div>
+      </div>
+    </div></div>
+  </div>
+  <div id="s-catch" class="stage">
+    <div class="h k abs" id="catch1" style="left:140px;top:350px;font-size:112px">But whose agent</div>
+    <div class="h k abs" id="catch2" style="left:140px;top:490px;font-size:150px"><span class="warm">is it?</span></div>
+  </div>
+  <div id="s-theirs" class="stage">
+    <div class="h k abs" style="left:140px;top:250px;font-size:112px">Their <span class="warm">model.</span></div>
+    <div class="h k abs" style="left:140px;top:390px;font-size:112px">Their <span class="warm">rules.</span></div>
+    <div class="h k abs" style="left:140px;top:572px;font-size:62px;color:#c9cacd">A context you pay for,</div>
+    <div class="h k abs" style="left:140px;top:648px;font-size:62px;color:#c9cacd">but <span class="warm">never see.</span></div>
+  </div>
+  <div id="s-scratch" class="stage">
+    <div class="h k abs" style="left:140px;top:330px;font-size:96px">Want it your way?</div>
+    <div class="h k abs" style="left:140px;top:466px;font-size:96px">Start from <span class="warm">scratch.</span></div>
+  </div>
+  <div id="ovs">
+    <div class="ov" id="stamp">MODEL: FIXED</div>
+    <svg class="ov" id="lock" viewBox="0 0 150 180"><g id="shackle"><path d="M40 82 V52 a35 35 0 0 1 70 0 V82" fill="none" stroke="#e06c7a" stroke-width="14" stroke-linecap="round"/></g><rect x="20" y="80" width="110" height="90" rx="18" fill="#e06c7a"/><circle cx="75" cy="118" r="11" fill="#07080d"/><rect x="70" y="122" width="10" height="24" rx="5" fill="#07080d"/></svg>
+    <div id="tokens"></div>
+    <div class="ov" id="bill">
+      <div class="brow"><span class="blbl">billed</span><span class="odo">$<span class="digit"><span class="strip" id="d1"></span></span>.<span class="digit"><span class="strip" id="d2"></span></span><span class="digit"><span class="strip" id="d3"></span></span></span></div>
+      <div class="brow"><span class="blbl">shown</span><span id="shown">0 tokens</span></div>
+    </div>
+    <svg class="ov" id="hand" viewBox="0 0 24 24"><path d="M5 2 L5 19 L9.5 15 L12.5 22 L15.5 20.6 L12.6 13.8 L18.5 13.8 Z" fill="#f2f2f5" stroke="#07080d" stroke-width="1.2" stroke-linejoin="round"/></svg>
+    <div class="ov" id="caret"></div>
+  </div>
+  <div id="s-meet" class="stage">
+    <!-- the name is the site's wordmark: its O is the orbit -->
+    <div class="h abs center" id="meet" style="top:790px;font-size:140px"><span class="k" id="meet-w">Meet</span> <orr-logo id="meet-name" class="brand" state="static" wordmark></orr-logo></div>
+  </div>
+  <div id="s-levels" class="stage">
+    <div class="h k abs" style="left:1060px;top:70px;font-size:64px">The harness you shape</div>
+    <div class="h k abs" style="left:1060px;top:142px;font-size:64px">at <span class="grad">every level.</span></div>
+  </div>
+  <svg id="leaders"></svg>
+  <div id="labels"></div>
+  <div id="s-models" class="stage">
+    <div class="h k abs" style="left:1060px;top:90px;font-size:96px">Any <span class="grad">model.</span></div>
+    <div class="h k abs" style="left:1060px;top:196px;font-size:64px;color:#c9cacd">Cloud or local.</div>
+    <div class="mchip" id="mc0"><img src="ai-claude.svg" alt="">Claude</div>
+    <div class="mchip" id="mc1"><img src="ai-openai.svg" alt="">GPT</div>
+    <div class="mchip" id="mc2"><img src="ai-gemini.svg" alt="">Gemini</div>
+    <div class="mchip" id="mc3">Ollama <small>on your machine</small></div>
+  </div>
+  <div id="s-swap" class="stage">
+    <div class="h k abs" style="left:1060px;top:90px;font-size:96px">Swap any part.</div>
+    <div class="h k abs" style="left:1060px;top:206px;font-size:96px">Or <span class="grad">write your own.</span></div>
+    <div class="ov pill cy" id="yours-tag">your extension</div>
+  </div>
+
+  <!-- the live session, on the real model -->
+  <div id="s-term" class="stage">
+    <div class="h k abs center" id="hl1" style="top:70px;font-size:58px">Nothing touches your code until you say <span class="grad">yes.</span></div>
+    <div class="h k abs center" id="hl2" style="top:62px;font-size:76px">Every token, in <span class="grad">plain sight.</span></div>
+  </div>
+  <div id="term">
+    <div id="win">
+      <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span>orrery · ~/sample-rust · live on claude-haiku-5-5</span></div>
+      <div id="screen"><div id="zoom">
+        <video id="take1" class="clip" data-beat="consent" data-take="session" data-from="consent" data-track-index="3"></video>
+        <video id="take2" class="clip" data-beat="tokens" data-take="session" data-from="context" data-track-index="3"></video>
+      </div></div>
+      <div id="win-glow"></div>
+    </div>
+  </div>
+  <div id="allow"><span class="pill ok">✓ allow once</span></div>
+  <div id="key">Y</div>
+  <div id="ripple"></div>
+  <div id="hidden0" class="pill vi">hidden tokens: 0</div>
+
+  <!-- acts 2 and 3: the screens under the ADE, the five terminals over it. The apps are shots of their boards. -->
+  <div id="cloud">
+    <svg id="links"></svg>
+    <div class="dev monitor" id="dev-ade"><div class="bezel"></div><div class="stand"></div><div class="dlabel" style="top:calc(100% + 100px)">ADE</div></div>
+    <div class="dev laptop" id="dev-web"><div class="bezel"></div>
+      <div class="scrn"><div class="bar2"><i></i><i></i><i></i><span>Orrery Cloud</span></div><div class="view"><img class="full" src="web.png" alt=""><img class="full shot" id="web-after" src="web-after.png" alt=""></div></div>
+      <div class="base"></div><div class="dlabel" style="top:calc(100% + 50px)">web</div>
+    </div>
+    <div class="dev phone" id="dev-phone"><div class="bezel"></div>
+      <div class="scrn" id="ph-scr"><img class="full" src="phone.png" alt=""><img class="full shot" id="ph-chat" src="phone-chat.png" alt=""><img class="full shot" id="ph-after" src="phone-after.png" alt=""></div>
+      <div class="dlabel" style="top:calc(100% + 22px)">phone</div>
+    </div>
+    <div id="relay"><div class="node"><orr-logo state="static" size="58"></orr-logo></div><div class="cap">relay · machines dial out, no open port</div></div>
+    <div id="pulses"></div>
+  </div>
+  <div id="ade">
+    <img class="full" src="ade-rail.png" alt="">
+    <div id="ade-rows"></div>
+    <img class="full shot" id="ade-after" src="ade-after.png" alt="">
+    <div id="ade-branch"></div>
+    <div id="ade-dim"></div>
+  </div>
+  <div id="oks"><div class="okb" id="ok-ade">✓</div><div class="okb" id="ok-web">✓</div></div>
+  <div id="wait"><i></i>stripe-retry needs you · <span class="clock"><span class="digit"><span class="strip" id="c1"></span></span><span class="digit"><span class="strip" id="c2"></span></span>:<span class="digit"><span class="strip" id="c3"></span></span><span class="digit"><span class="strip" id="c4"></span></span></span></div>
+  <div id="chaos"></div>
+  <div id="s-many" class="stage">
+    <div id="many-band"></div>
+    <div class="h k abs" style="left:140px;top:790px;font-size:76px">One agent is never enough.</div>
+    <div class="h k abs" style="left:140px;top:890px;font-size:76px">But five terminals <span class="warm">at once?</span></div>
+  </div>
+  <div id="s-ade" class="stage">
+    <div class="eyebrow abs center k" style="top:42px">The Orrery ADE</div>
+    <div class="h k abs center" style="top:78px;font-size:62px">Every agent, on <span class="grad">one screen.</span></div>
+  </div>
+  <div id="s-away" class="stage">
+    <div class="h k abs center" style="top:56px;font-size:92px">And when you <span class="warm">step away?</span></div>
+  </div>
+  <div id="s-cloud" class="stage">
+    <div class="abs center" id="cloud-eye" style="top:40px;display:flex;justify-content:center;align-items:center;gap:18px"><span class="eyebrow k">Orrery Cloud</span><span class="pill soon hid" id="soon">coming soon</span></div>
+    <div class="h k abs center" id="cl1" style="top:92px;font-size:72px">Every session, on <span class="grad">every screen.</span></div>
+    <div class="h k abs center" id="cl2" style="top:92px;font-size:72px">Answer from <span class="grad">your phone.</span></div>
+  </div>
+
+  <!-- the close -->
+  <div id="s-install" class="stage">
+    <div class="h k abs center" style="top:150px;font-size:92px">One line <span class="grad">to install.</span></div>
+    <div id="chips"><span class="chip" id="ch1">Free</span><span class="chip" id="ch2">Open source</span><span class="chip" id="ch3">macOS · Linux · Windows</span></div>
+    <div id="shell"><span class="p">›</span><span id="typed">curl -fsSL https://getorrery.dev/install.sh | sh</span><span id="ok">✓</span></div>
+    <div id="alt">Windows: irm https://getorrery.dev/install.ps1 | iex</div>
+  </div>
+  <div id="s-end" class="stage">
+    <div class="abs center hid" style="top:300px" id="end-logo"><orr-logo class="brand" state="static" wordmark size="150"></orr-logo></div>
+    <div class="h k abs center" style="top:560px;font-size:76px">Build the agent you want.</div>
+    <div class="h k abs center" style="top:652px;font-size:76px"><span class="grad">Run it anywhere.</span></div>
+    <div class="abs center hid" style="top:800px" id="end-url"><span id="url">getorrery.dev</span></div>
+    <div class="abs center trio hid" style="top:915px" id="trio"><b>Harness</b> · <b>ADE</b> · <b>Cloud</b> soon</div>
+  </div>
+
+  <div id="sparks"></div>
+  </div>
+  <div id="sweep"></div>
+  <div id="flash"></div>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+  <div id="fade"></div>
+<!--voices-->
+</div>
+<script>
+  const B = window.BEATS;
+  const M = window.MARKS.session;
+  const TOTAL = Math.max(...Object.values(B).map((b) => b.start + b.duration));
+  const T = (id, o = 0) => B[id].start + o;
+  const END = (id, o = 0) => B[id].start + B[id].duration + o;
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  // Elements from selectors and elements mixed, for one tween over several things.
+  const E = (...sels) => sels.flat().flatMap((s) => (typeof s === 'string' ? $$(s) : [s]));
+  // When `word` is first spoken in beat `id`; `fb` seconds into the beat when the transcript does not have it.
+  const W = (id, word, fb) => { const hit = (B[id].words || []).find(([w]) => norm(w) === norm(word)); return hit ? hit[1] : T(id, fb); };
+  // When each of `list` is spoken in beat `id`, matched in order; a word the transcript lacks comes 0.25 s after the last.
+  const times = (id, list) => {
+    const tr = B[id].words || [];
+    let j = 0, last = T(id, 0.2);
+    return list.map((word) => {
+      for (let k = j; k < tr.length; k++) if (norm(tr[k][0]) === norm(word)) { j = k + 1; last = tr[k][1]; return last; }
+      last += 0.25;
+      return last;
+    });
+  };
+
+  // Every .k line becomes masked words (.m > .w), so each word can rise into place on its own.
+  const split = (root) => {
+    const walk = (node, cls) => [...node.childNodes].flatMap((n) => {
+      if (n.nodeType === 1) return walk(n, n.className);
+      if (n.nodeType !== 3) return [];
+      return n.textContent.split(/(\s+)/).filter(Boolean).map((part) => {
+        if (/^\s+$/.test(part)) return document.createTextNode(' ');
+        const m = document.createElement('span');
+        const w = document.createElement('span');
+        m.className = 'm';
+        w.className = cls ? `w ${cls}` : 'w';
+        w.textContent = part;
+        m.appendChild(w);
+        return m;
+      });
+    });
+    root.replaceChildren(...walk(root, ''));
+  };
+  $$('.k').forEach(split);
+
+  // A seeded random, so every render (and every render worker) draws the same frame.
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // A second one for the look (dust, grain, sparks, shakes): the first keeps drawing the same choreography.
+  let seed2 = 7;
+  const rnd2 = () => (seed2 = (seed2 * 48271) % 2147483647) / 2147483647;
+
+  // The camera on the box: where #world sits, and how a point of the box lands on screen.
+  const L = { box: { x: 430, y: 40, scale: 0.92 }, meet: { x: 0, y: -60, scale: 0.9 }, side: { x: -330, y: 160, scale: 0.78 } };
+  const SPIN = 45, TILT = 58, P = 2400, rad = Math.PI / 180;
+  const proj = (px, py, pz, cam) => {
+    const x1 = px * Math.cos(SPIN * rad) - py * Math.sin(SPIN * rad);
+    const y1 = px * Math.sin(SPIN * rad) + py * Math.cos(SPIN * rad);
+    const y2 = y1 * Math.cos(TILT * rad) - pz * Math.sin(TILT * rad);
+    const z2 = y1 * Math.sin(TILT * rad) + pz * Math.cos(TILT * rad);
+    const f = P / (P - z2);
+    return { X: 960 + cam.x + cam.scale * x1 * f, Y: 560 + cam.y + cam.scale * y2 * f };
+  };
+  // The camera that keeps screen point S still while it scales from cam to k: for a zoom through a slab.
+  const through = (S, cam, k) => ({ x: S.X - 960 - (k / cam.scale) * (S.X - 960 - cam.x), y: S.Y - 560 - (k / cam.scale) * (S.Y - 560 - cam.y), scale: k });
+  const place = (sel, pt, dx = 0, dy = 0) => { const el = $(sel); el.style.left = `${pt.X + dx}px`; el.style.top = `${pt.Y + dy}px`; gsap.set(el, { xPercent: -50, yPercent: -50 }); };
+
+  // The levels, bottom up, in the spectrum's order; heights while sealed, opened and spread out.
+  const LV = [['model', '#ff5d9e'], ['tools', '#c26cf5'], ['context', '#8b6cf8'], ['memory', '#6d6af8'], ['permissions', '#d9a441'], ['interface', '#3fb6c4']];
+  const Z0 = 46, Z1 = 62, Z2 = 118;
+  const face = (cls, inner = '') => `<div class="f ${cls}"><div class="s"></div><div class="l">${inner}</div><div class="x"></div><div class="hi"></div></div>`;
+  const slab = (id, c, label) => {
+    const el = document.createElement('div');
+    el.className = 'p3 slab';
+    el.id = id;
+    el.style.setProperty('--c', c);
+    el.innerHTML = `<div class="p3 pop">${face('bk')}${face('lf')}${face('top')}${face('fr', label)}${face('rt')}</div>`;
+    $('#swing').insertBefore(el, $('#loopz'));
+    return el;
+  };
+  const MODELS = ['model', 'claude', 'gpt', 'gemini', 'ollama'];
+  const slabs = LV.map(([key, c]) => slab(`sl-${key}`, c, key === 'model'
+    ? MODELS.map((m, i) => `<span class="ml${i ? ' hid' : ''}" id="ml-${m}">${m}</span>`).join('')
+    : `<span class="ml">${key}</span>`));
+  const yours = slab('sl-yours', '#22d3ee', '<span class="ml">your memory</span>');
+  const F = (el, layer) => el.querySelectorAll(`.${layer}`);
+  const all = (layer) => slabs.flatMap((s) => [...F(s, layer)]);
+
+  // Act 0: what an agent gets done, flying at the camera.
+  const WORK = ['<b>✓</b> 48 tests passed', 'edit src/auth.rs <b>+42</b> <i>−7</i>', '<b>✓</b> PR #128 merged', 'read Cargo.toml', '<b>✓</b> build in 2.1 s',
+    'write tests/api.rs <b>+86</b>', 'refactor · 14 files', 'grep "TODO" · 9 hits', '<b>✓</b> lint clean', 'fix null check <b>+3</b> <i>−1</i>', 'bash cargo test',
+    '<b>✓</b> docs updated', 'migrate db <b>+118</b>', '<u>●</u> thinking…', '<b>✓</b> deploy preview', 'edit ui/app.tsx <b>+27</b> <i>−12</i>', '<b>✓</b> 12 files reviewed',
+    'read README.md', '<b>✓</b> types check', 'write CHANGELOG.md <b>+9</b>', '<u>●</u> planning 4 steps', '<b>✓</b> bug fixed', '<b>✓</b> 0 warnings',
+    'edit api/routes.rs <b>+64</b> <i>−20</i>', '<b>✓</b> e2e green', 'grep fn main · 3 hits', '<b>✓</b> commit a3f91c2', '<u>●</u> reading 8 files', 'write tests/e2e.spec.ts <b>+140</b>'];
+  const cards = WORK.map((html) => {
+    const c = document.createElement('div');
+    c.className = 'wc';
+    c.innerHTML = html;
+    $('#stream').appendChild(c);
+    return c;
+  });
+  // The real apps: shots of their design/ boards (stills: in the script), with each board's size and the boxes asked for.
+  const S = window.STILLS;
+  // A part of a shot: box [x, y, w, h] of still `id` (board pixels), drawn at k page pixels a board pixel, in place.
+  const crop = (id, [x, y, w, h], k, elId = '') => {
+    const el = document.createElement('div');
+    el.className = 'crop shot';
+    if (elId) el.id = elId;
+    Object.assign(el.style, { left: `${x * k}px`, top: `${y * k}px`, width: `${w * k}px`, height: `${h * k}px`, backgroundImage: `url(${id}.png)`,
+      backgroundSize: `${S[id].w * k}px ${S[id].h * k}px`, backgroundPosition: `${-x * k}px ${-y * k}px` });
+    return el;
+  };
+
+  // Act 2: five agents in five terminals; each lands on its row of the ADE's rail. The rows are the board's own.
+  const AGENTS = [
+    { row: 0, title: 'claude — jwt-refresh', at: [150, 120, -4], lines: ['<u>●</u> Read src/auth/jwt.ts', '  └ 182 lines', '<u>●</u> Update src/auth/refresh.ts', '  └ <b>+256</b> <em>−75</em>', '<u>●</u> Thinking…'] },
+    { row: 4, title: 'codex — reconcile-refactor', at: [1130, 92, 3], lines: ['› exec pnpm test reconcile', '  ✓ 31 passed', '› apply_patch reconcile.ts', '  <b>+257</b> <em>−80</em>', '› thinking…'] },
+    { row: 1, title: 'gemini — node22', at: [640, 300, -2], lines: ['✦ ReadFile .nvmrc', '✦ WriteFile package.json', '  <b>+29</b> <em>−29</em>', '✦ Shell pnpm install', '  ✓ done'] },
+    { row: 3, title: 'claude — stripe-retry', at: [1190, 430, 4], lines: ['<u>●</u> Update src/webhooks/retry.ts', '  └ <b>+88</b>', '<u>●</u> Bash pnpm add p-retry@5', '<em>Do you want to proceed?</em>', '<em>❯ 1. Yes   2. No</em>'] },
+    { row: 5, title: 'cursor — idempotency-keys', at: [760, 470, -3], lines: ['→ Reading middleware/idempotency.ts', '→ Editing src/keys.ts', '  <b>+64</b> <em>−12</em>', '→ Running tests…'] },
+  ];
+  AGENTS.forEach((a, i) => {
+    const w = document.createElement('div');
+    w.className = 'cw';
+    w.id = `cw${i}`;
+    w.style.left = `${a.at[0]}px`;
+    w.style.top = `${a.at[1]}px`;
+    w.innerHTML = `<div class="cb"><i></i><i></i><i></i><span>${a.title}</span></div><pre>${a.lines.join('\n')}</pre>`;
+    $('#chaos').appendChild(w);
+  });
+  // The ADE window: its board at ADE_K page pixels a board pixel, under the title. Its rail starts empty (ade-rail);
+  // each row and project heading is a crop of the full shot, shown as its agent arrives.
+  const ADE_K = 0.93;
+  const ADE = { w: S.ade.w * ADE_K, h: S.ade.h * ADE_K };
+  Object.assign(ADE, { x: (1920 - ADE.w) / 2, y: 186 });
+  Object.assign($('#ade').style, { left: `${ADE.x}px`, top: `${ADE.y}px`, width: `${ADE.w}px`, height: `${ADE.h}px` });
+  const rowBox = S.ade.find.rows;
+  const rowEls = rowBox.map((b) => $('#ade-rows').appendChild(crop('ade', b, ADE_K)));
+  const grpEls = S.ade.find.groups.map((b) => $('#ade-rows').appendChild(crop('ade', b, ADE_K)));
+  const [bx, by, bw, bh] = S.ade.find.branch[0]; // the session bar's branch
+  Object.assign($('#ade-branch').style, { left: `${bx * ADE_K - 9}px`, top: `${by * ADE_K - 6}px`, width: `${bw * ADE_K + 18}px`, height: `${bh * ADE_K + 12}px` });
+  $('#ade').appendChild(crop('ade-needs', S['ade-needs'].find.menu[0], ADE_K, 'ade-pop'));
+  // Odometers: 0-9 three times over, so a digit spins past before it lands.
+  for (const id of ['d1', 'd2', 'd3', 'c1', 'c2', 'c3', 'c4']) $('#' + id).innerHTML = Array.from({ length: 30 }, (_, i) => `<span>${i % 10}</span>`).join('');
+
+  // Where the overlays sit on the sealed box, and the labels beside the spread stack.
+  const boxTop = proj(0, 0, 6 * Z0, L.box);
+  const boxMid = proj(0, 0, 3 * Z0, L.box);
+  place('#stamp', proj(0, 200, 150, L.box), -20, 0);
+  place('#lock', proj(200, 200, 120, L.box), 0, 40);
+  place('#bill', proj(200, 200, 0, L.box), 0, 120);
+  place('#caret', boxMid);
+  gsap.set('#hand', { x: 1760, y: 1000 });
+  const sideAt = (i, extra = 23) => proj(200, -200, i * Z2 + extra, L.side);
+  LV.forEach(([key, c], i) => {
+    const p = sideAt(i);
+    const lb = document.createElement('div');
+    lb.className = 'lbl';
+    lb.id = `lb-${key}`;
+    lb.style.setProperty('--c', c);
+    lb.style.left = '1080px';
+    lb.style.top = `${p.Y - 32}px`;
+    lb.innerHTML = `<i></i>${key === 'interface' ? 'The interface' : 'The ' + key}`;
+    $('#labels').appendChild(lb);
+    $('#leaders').insertAdjacentHTML('beforeend', `<line id="ld-${key}" x1="${p.X + 14}" y1="${p.Y}" x2="1062" y2="${p.Y}" stroke="${c}" stroke-dasharray="400" stroke-dashoffset="400"/>`);
+  });
+  const loopLbl = document.createElement('div');
+  loopLbl.className = 'lbl';
+  loopLbl.id = 'lb-loop';
+  loopLbl.style.setProperty('--c', '#ff8a5c');
+  loopLbl.style.left = '1080px';
+  loopLbl.style.top = `${sideAt(0).Y - 32 + 104}px`;
+  loopLbl.innerHTML = '<i></i>Down to the loop';
+  $('#labels').appendChild(loopLbl);
+  place('#yours-tag', proj(200, -200, 3 * Z2 + 23, L.side), 120, 0);
+  // The chips sit in two rows, then each plugs into the model level.
+  [[1060, 330], [1420, 330], [1060, 466], [1420, 466]].forEach(([x, y], i) => { $(`#mc${i}`).style.left = `${x}px`; $(`#mc${i}`).style.top = `${y}px`; });
+  // The tokens a context is made of, on their way into the box.
+  const TOKENS = ['system prompt', 'tool schemas', 'AGENTS.md', 'history', 'file reads', 'skills', 'memory', 'tool results', 'reminders'];
+  const toks = TOKENS.map((t) => { const el = document.createElement('div'); el.className = 'tk'; el.textContent = t; $('#tokens').appendChild(el); return el; });
+
+  // Act 3: three screens (a device box is its screen); the ADE window itself lands in the monitor. Each screen's link
+  // runs from under its label to the relay.
+  const SCR = { ade: { x: 120, y: 300, w: 640 }, web: { x: 840, y: 318, w: 560 }, phone: { x: 1534, y: 290, w: 214 } };
+  SCR.ade.h = (SCR.ade.w * S.ade.h) / S.ade.w;
+  SCR.web.h = 30 + (SCR.web.w * S.web.h) / S.web.w;
+  SCR.phone.h = (SCR.phone.w * S.phone.h) / S.phone.w;
+  for (const [k, r] of Object.entries(SCR)) Object.assign($(`#dev-${k}`).style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+  const IN_MONITOR = { x: SCR.ade.x + SCR.ade.w / 2 - (ADE.x + ADE.w / 2), y: SCR.ade.y + SCR.ade.h / 2 - (ADE.y + ADE.h / 2), scale: SCR.ade.w / ADE.w };
+  const RELAY = { X: 960, Y: 950 };
+  Object.assign($('#relay').style, { left: `${RELAY.X}px`, top: `${RELAY.Y}px` });
+  const ANCHOR = {
+    ade: { X: SCR.ade.x + SCR.ade.w / 2, Y: SCR.ade.y + SCR.ade.h + 136 },
+    web: { X: SCR.web.x + SCR.web.w / 2, Y: SCR.web.y + SCR.web.h + 86 },
+    phone: { X: SCR.phone.x + SCR.phone.w / 2, Y: SCR.phone.y + SCR.phone.h + 58 },
+  };
+  // The phone: its push and its question are crops that move over the home and the chat; the taps land on them.
+  const KP = SCR.phone.w / S.phone.w;
+  const banner = S['phone-push'].find.banner[0];
+  const allow = S['phone-sheet'].find.allow[0];
+  const sheetH = S['phone-sheet'].find.sheet[0][3] * KP;
+  $('#ph-scr').append(crop('phone-push', banner, KP, 'ph-banner'), crop('phone-sheet', S['phone-sheet'].find.sheet[0], KP, 'ph-sheet'));
+  const tapAt = ([x, y, w, h]) => `left:${(x + w / 2) * KP}px;top:${(y + h / 2) * KP}px`;
+  $('#ph-scr').insertAdjacentHTML('beforeend', `<i class="tap" id="tap1" style="${tapAt(banner)}"></i><i class="tap" id="tap2" style="${tapAt(allow)}"></i>`);
+  place('#ok-ade', { X: SCR.ade.x + SCR.ade.w - 4, Y: SCR.ade.y + 4 });
+  place('#ok-web', { X: SCR.web.x + SCR.web.w - 4, Y: SCR.web.y + 4 });
+  for (const [k, a] of Object.entries(ANCHOR)) {
+    $('#links').insertAdjacentHTML('beforeend', `<line id="ln-${k}" x1="${a.X}" y1="${a.Y}" x2="${RELAY.X}" y2="${RELAY.Y}"/>`);
+    $('#pulses').insertAdjacentHTML('beforeend', `<div class="pulse" id="pv-${k}"></div><div class="pulse g" id="pg-${k}"></div>`);
+  }
+
+  // The starting pose of everything the timeline moves.
+  gsap.set('#tilt', { rotationX: TILT });
+  gsap.set('#spin', { rotation: 30 });
+  gsap.set('#world', { x: L.box.x, y: L.box.y, scale: L.box.scale });
+  slabs.forEach((s, i) => gsap.set(s, { z: i * Z0 + 560 }));
+  gsap.set(yours, { z: 3 * Z2, x: 1400, visibility: 'hidden' });
+  gsap.set('#loopz', { z: (5 * Z2 + 46) / 2 });
+
+  const tl = gsap.timeline({ paused: true });
+  const ws = (sel) => $$(`${sel} .w`);
+  const rise = (els, at, o = {}) => tl.fromTo(els, { yPercent: 120, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.8, ease: 'expo.out', stagger: 0.06, immediateRender: false, ...o }, at);
+  const sink = (els, at, o = {}) => tl.to(els, { yPercent: -120, autoAlpha: 0, duration: 0.45, ease: 'power3.in', stagger: 0.02, ...o }, at);
+  // Each word of `sel` rises as the voice says it.
+  // ...and a glint crosses an accent word as it lands.
+  const spoken = (id, sel, lead = 0.08) => {
+    const el = ws(sel);
+    times(id, el.map((w) => w.textContent)).forEach((t, i) => {
+      rise(el[i], t - lead, { stagger: 0 });
+      if (el[i].classList.contains('grad')) tl.fromTo(el[i], { backgroundPosition: '100% 0%' }, { backgroundPosition: '0% 0%', duration: 1.3, ease: 'power2.out', immediateRender: false }, t - lead + 0.1);
+    });
+    return el;
+  };
+  const IN = (sel, at, from = {}, to = {}) => tl.fromTo(sel, { autoAlpha: 0, ...from }, { autoAlpha: 1, duration: 0.6, ease: 'expo.out', immediateRender: false, ...to }, at);
+  const OUT = (sel, at, to = {}) => tl.to(sel, { autoAlpha: 0, duration: 0.4, ease: 'power2.in', ...to }, at);
+  const stage = (sel, a, b) => { tl.set(sel, { autoAlpha: 1 }, a); tl.set(sel, { autoAlpha: 0 }, b); };
+  const cam = (to, at, d = 1.1, ease = 'power3.inOut') => tl.to('#world', { ...to, duration: d, ease }, at);
+  const flashFace = (els, at, peak = 0.55) => tl.fromTo(els, { opacity: 0 }, { opacity: peak, duration: 0.14, ease: 'power2.out', yoyo: true, repeat: 1, immediateRender: false }, at);
+
+  // ── the look ─────────────────────────────────────────────────────────────────────────────────────
+  // The camera takes a hit: a few fast, fading offsets, then back to rest. Keep two shakes apart in time.
+  const shake = (at, amp = 10, n = 7, step = 0.045) => {
+    for (let k = 0; k < n; k++) { const f = 1 - k / n; tl.to('#cam', { x: (rnd2() * 2 - 1) * amp * f, y: (rnd2() * 2 - 1) * amp * f, duration: step, ease: 'sine.inOut' }, at + k * step); }
+    tl.to('#cam', { x: 0, y: 0, duration: step * 2, ease: 'sine.out' }, at + n * step);
+  };
+  // ...or jumps in on an impact and settles back.
+  const punch = (at, k = 1.035, d = 0.7) => tl.fromTo('#cam', { scale: k }, { scale: 1, duration: d, ease: 'expo.out', immediateRender: false }, at);
+  // A fast cut blurs for a few frames, as a fast move does on film; the filter comes off after, so text stays crisp.
+  const whip = (at, px = 9) => {
+    tl.fromTo('#cam', { filter: 'blur(0px)' }, { filter: `blur(${px}px)`, duration: 0.16, ease: 'power2.in', immediateRender: false }, at - 0.16);
+    tl.to('#cam', { filter: 'blur(0px)', duration: 0.42, ease: 'power2.out' }, at);
+    tl.set('#cam', { filter: 'none' }, at + 0.43);
+  };
+  // A streak of light crosses the frame on a reveal.
+  gsap.set('#sweep', { skewX: -18 });
+  const sweep = (at, d = 0.9, peak = 1) => {
+    tl.fromTo('#sweep', { x: 0 }, { x: 4000, duration: d, ease: 'power1.inOut', immediateRender: false }, at);
+    tl.fromTo('#sweep', { opacity: 0 }, { opacity: peak, duration: d / 2, ease: 'sine.inOut', yoyo: true, repeat: 1, immediateRender: false }, at);
+  };
+  // Sparks in the levels' colours burst from a point and fall a little.
+  const sparks = (pt, at, n = 30, reach = 520) => {
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement('i');
+      const c = LV[i % LV.length][1], a = rnd2() * Math.PI * 2, r = reach * (0.35 + rnd2() * 0.65), size = 7 + rnd2() * 11, d = 1.1 + rnd2() * 0.8;
+      s.className = 'spark';
+      Object.assign(s.style, { width: `${size}px`, height: `${size}px`, margin: `${-size / 2}px`, background: c, boxShadow: `0 0 ${size * 1.6}px ${c}` });
+      $('#sparks').appendChild(s);
+      // full size for the flight; it shrinks only as it fades
+      tl.fromTo(s, { x: pt.X, y: pt.Y, scale: 1, autoAlpha: 1 }, { x: pt.X + Math.cos(a) * r, y: pt.Y + Math.sin(a) * r * 0.8 + 60, autoAlpha: 1, duration: d, ease: 'expo.out', immediateRender: false }, at);
+      tl.to(s, { autoAlpha: 0, scale: 0.3, duration: 0.5, ease: 'power1.in' }, at + d - 0.5);
+    }
+  };
+  // The light's colour by act: the three orbs behind everything.
+  const GRADE = {
+    dark: ['rgba(224,60,80,.2)', 'rgba(96,48,150,.14)', 'rgba(40,70,110,.07)'],
+    bloom: ['rgba(255,93,158,.34)', 'rgba(168,85,247,.38)', 'rgba(34,211,238,.26)'],
+    harness: ['rgba(255,93,158,.2)', 'rgba(139,108,248,.3)', 'rgba(34,211,238,.2)'],
+    alarm: ['rgba(255,72,72,.26)', 'rgba(190,50,110,.18)', 'rgba(110,50,160,.1)'],
+    calm: ['rgba(120,96,250,.26)', 'rgba(168,85,247,.3)', 'rgba(34,211,238,.18)'],
+    night: ['rgba(40,60,160,.16)', 'rgba(30,44,120,.16)', 'rgba(20,30,90,.1)'],
+    cloud: ['rgba(168,85,247,.28)', 'rgba(34,211,238,.24)', 'rgba(255,93,158,.16)'],
+  };
+  const grade = (name, at, d = 1.2) => GRADE[name].forEach((c, i) => tl.to(`#orb${i + 1}`, { backgroundColor: c, duration: d, ease: 'sine.inOut' }, at));
+  // Dust drifts up through the light for the whole film, the near motes faster.
+  for (let i = 0; i < 54; i++) {
+    const d = document.createElement('i');
+    const size = 2 + rnd2() * 4, depth = 0.3 + rnd2() * 0.7;
+    Object.assign(d.style, { left: `${rnd2() * 1920}px`, top: `${100 + rnd2() * 1080}px`, width: `${size}px`, height: `${size}px`, opacity: (0.1 + depth * 0.28).toFixed(2), background: ['#fff', '#c39afc', '#7fe6f5', '#ff9ac0'][i % 4] });
+    $('#dust').appendChild(d);
+    tl.to(d, { x: (rnd2() * 2 - 1) * 240 * depth, y: -(140 + rnd2() * 420) * depth, duration: TOTAL, ease: 'none' }, 0);
+  }
+  // Grain: one seeded tile of noise, moved a prime step 30 times a second so no two frames match.
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 256;
+  const tctx = tile.getContext('2d'), px = tctx.createImageData(256, 256);
+  for (let i = 0; i < px.data.length; i += 4) { px.data[i] = px.data[i + 1] = px.data[i + 2] = Math.floor(rnd2() * 256); px.data[i + 3] = 255; }
+  tctx.putImageData(px, 0, 0);
+  $('#grain').style.backgroundImage = `url(${tile.toDataURL()})`;
+  const grains = Math.round(TOTAL * 30);
+  tl.to('#grain', { backgroundPosition: `${-97 * grains}px ${-61 * grains}px`, duration: TOTAL, ease: `steps(${grains})` }, 0);
+
+  // ambient: the light drifts the whole time
+  tl.to('#orb1', { x: 380, y: 220, duration: TOTAL, ease: 'sine.inOut' }, 0);
+  tl.to('#orb2', { x: -460, y: -260, duration: TOTAL, ease: 'sine.inOut' }, 0);
+  tl.to('#orb3', { x: 300, y: 360, duration: TOTAL, ease: 'sine.inOut' }, 0);
+  tl.to('#grid', { x: -80, y: -40, duration: TOTAL, ease: 'none' }, 0);
+
+  // ── 1 open: an agent's finished work streams at the camera, faster and faster ─────────────────
+  tl.fromTo('#fade', { opacity: 1 }, { opacity: 0, duration: 0.5, ease: 'power2.out' }, 0);
+  stage('#s-open', 0, T('catch', 0.7));
+  cards.forEach((c) => {
+    let x = (rnd() * 2 - 1) * 860;
+    let y = (rnd() * 2 - 1) * 440;
+    if (Math.abs(y) < 210 && Math.abs(x) < 760) y = (y < 0 ? -1 : 1) * (210 + rnd() * 230);
+    const z0 = -2300 + rnd() * 1500;
+    gsap.set(c, { xPercent: -50, yPercent: -50, x, y, z: z0 });
+    tl.fromTo(c, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5, ease: 'power1.out', immediateRender: false }, rnd() * 0.9);
+    tl.fromTo(c, { z: z0 }, { z: Math.min(z0 + 2600, 480), duration: T('catch'), ease: 'power2.in', immediateRender: false }, 0);
+  });
+  tl.fromTo('#open-back', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8 }, 0);
+  spoken('open', '#open1');
+  const really = W('open', 'really', 1.9);
+  tl.to('#open1', { y: -86, scale: 0.8, autoAlpha: 0.38, duration: 0.7, ease: 'expo.out' }, really - 0.12);
+  spoken('open', '#open2', 0.1);
+  tl.fromTo('#open2', { scale: 1.14 }, { scale: 1, duration: 1, ease: 'expo.out', immediateRender: false }, really - 0.1);
+  // ...and all of it pours into one sealed box
+  const into = { x: (boxMid.X - 960) / (900 / 1250), y: (boxMid.Y - 540) / (900 / 1250) };
+  tl.to(cards, { x: into.x, y: into.y, z: -350, scale: 0.12, autoAlpha: 0, duration: 0.7, ease: 'power3.in', stagger: { each: 0.012, from: 'edges' } }, T('catch', -0.15));
+  tl.to(E('#open1', '#open2'), { x: 280, scale: 0.25, autoAlpha: 0, duration: 0.55, ease: 'power3.in' }, T('catch', -0.1));
+  tl.to('#open-back', { autoAlpha: 0, duration: 0.4 }, T('catch'));
+
+  // ── 2 catch: the box assembles, level on level, sealed ─────────────────────────────────────────
+  tl.set('#world', { autoAlpha: 1 }, T('catch', 0.1));
+  tl.to('#glow', { opacity: 0.4, duration: 1.2 }, T('catch', 0.3));
+  slabs.forEach((s, i) => tl.to(s, { z: i * Z0, duration: 0.55, ease: 'power4.out' }, T('catch', 0.12 + i * 0.07)));
+  // the box settles its turn before the problems land on it (the overlays are 2D and do not turn with it)
+  tl.to('#spin', { rotation: SPIN, duration: B.catch.duration + 0.5, ease: 'power2.out' }, T('catch'));
+  stage('#s-catch', T('catch'), T('theirs', 0.6));
+  spoken('catch', '#catch1');
+  spoken('catch', '#catch2');
+  tl.fromTo('#catch2', { scale: 1.12 }, { scale: 1, duration: 0.9, ease: 'expo.out', immediateRender: false, transformOrigin: '0% 60%' }, W('catch', 'is', 0.9) - 0.1);
+  sink(ws('#s-catch'), T('theirs', -0.1));
+
+  // ── 3 theirs: their model (a stamp), their rules (a lock), a context you pay for but never see ─
+  stage('#s-theirs', T('theirs'), T('scratch', 0.6));
+  const th = spoken('theirs', '#s-theirs');
+  const [tModel, tRules, tContext, tNever] = times('theirs', ['model', 'rules', 'context', 'never']);
+  tl.fromTo('#stamp', { autoAlpha: 0, scale: 2.4, rotation: -16 }, { autoAlpha: 1, scale: 1, rotation: -9, duration: 0.32, ease: 'power4.in', immediateRender: false }, tModel - 0.05);
+  tl.fromTo('#swing', { rotation: 0 }, { rotation: 1.6, duration: 0.05, yoyo: true, repeat: 3, ease: 'sine.inOut', immediateRender: false }, tModel + 0.27);
+  tl.fromTo('#lock', { autoAlpha: 0, y: -170 }, { autoAlpha: 1, y: 0, duration: 0.42, ease: 'power4.in', immediateRender: false }, tRules - 0.12);
+  tl.fromTo('#shackle', { y: -26 }, { y: 0, duration: 0.16, ease: 'back.in(3)', immediateRender: false }, tRules + 0.36);
+  tl.fromTo('#lock', { scale: 1 }, { scale: 1.1, duration: 0.09, yoyo: true, repeat: 1, ease: 'power2.out', immediateRender: false }, tRules + 0.5);
+  tl.fromTo('#swing', { rotation: 0 }, { rotation: -1.4, duration: 0.05, yoyo: true, repeat: 3, ease: 'sine.inOut', immediateRender: false }, tRules + 0.3);
+  // the context: what it is made of flows in from the words, and vanishes inside
+  toks.forEach((el, i) => {
+    const at = tContext - 0.1 + i * 0.2;
+    const sx = 560 + rnd() * 520, sy = 600 + rnd() * 160;
+    tl.fromTo(el, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.18, immediateRender: false }, at);
+    tl.fromTo(el, { x: sx, y: sy, scale: 1, xPercent: -50, yPercent: -50 }, { x: boxTop.X, y: boxTop.Y, scale: 0.3, duration: 0.95, ease: 'power2.in', immediateRender: false }, at);
+    tl.to(el, { autoAlpha: 0, duration: 0.12 }, at + 0.83);
+  });
+  IN('#bill', tContext + 0.2, { y: 30 }, { y: 0 });
+  [4, 2, 7].forEach((d, i) => tl.fromTo(`#d${i + 1}`, { y: 0 }, { y: -(20 + d) * 84, duration: 1.8 + i * 0.3, ease: 'power3.out', immediateRender: false }, tContext + 0.3));
+  IN('#shown', tNever - 0.05, { scale: 1.6 }, { scale: 1, duration: 0.4, ease: 'back.out(2.2)' });
+  sink(th, T('scratch', -0.1));
+
+  // ── 4 scratch: you try to open it, it will not; so it is empty, and a cursor blinks ─────────────
+  stage('#s-scratch', T('scratch'), T('meet', 0.5));
+  const sc = spoken('scratch', '#s-scratch');
+  const tStart = W('scratch', 'start', 1.3);
+  tl.fromTo('#hand', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, immediateRender: false }, T('scratch', 0.1));
+  tl.to('#hand', { x: boxTop.X - 6, y: boxTop.Y - 4, duration: 0.6, ease: 'power3.out' }, T('scratch', 0.1));
+  tl.to('#hand', { scale: 0.85, duration: 0.1 }, T('scratch', 0.72));
+  tl.to('#hand', { y: boxTop.Y - 40, duration: 0.22, ease: 'power2.out' }, T('scratch', 0.82));
+  const lid = slabs[5].querySelector('.pop');
+  tl.to(lid, { z: 22, duration: 0.22, ease: 'power2.out' }, T('scratch', 0.82));
+  tl.to(lid, { z: 0, duration: 0.5, ease: 'elastic.out(1, 0.35)' }, T('scratch', 1.06));
+  tl.to('#hand', { y: boxTop.Y - 4, scale: 1, duration: 0.3, ease: 'power3.out' }, T('scratch', 1.06));
+  tl.fromTo('#lock', { rotation: 0 }, { rotation: 9, duration: 0.06, yoyo: true, repeat: 5, ease: 'sine.inOut', immediateRender: false, transformOrigin: '50% 0%' }, T('scratch', 1.0));
+  tl.to('#hand', { x: 1840, y: 1060, autoAlpha: 0, duration: 0.5, ease: 'power3.in' }, tStart - 0.35);
+  // start from scratch: the lock, the stamp and the bill fall away, the box empties to a wireframe
+  tl.to('#stamp', { y: 260, rotation: -40, autoAlpha: 0, duration: 0.6, ease: 'power3.in' }, tStart - 0.1);
+  tl.to('#lock', { y: 300, rotation: 30, autoAlpha: 0, duration: 0.6, ease: 'power3.in' }, tStart - 0.05);
+  tl.to('#bill', { y: 80, autoAlpha: 0, duration: 0.45, ease: 'power3.in' }, tStart);
+  tl.to(all('s').reverse(), { opacity: 0, duration: 0.25, stagger: 0.012, ease: 'power2.in' }, tStart + 0.1);
+  tl.to(all('x').reverse(), { opacity: 1, duration: 0.25, stagger: 0.012, ease: 'power2.out' }, tStart + 0.1);
+  tl.fromTo('#caret', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.05, immediateRender: false }, tStart + 0.5);
+  tl.to('#caret', { opacity: 0, duration: 0.36, ease: 'steps(1)', yoyo: true, repeat: 4 }, tStart + 0.75);
+  sink(sc, T('meet', -0.12));
+
+  // ── 5 meet: the wireframe fills with light, level by level, and the box turns once ───────────────
+  tl.set('#caret', { autoAlpha: 0 }, T('meet'));
+  tl.fromTo('#flash', { opacity: 0 }, { opacity: 0.85, duration: 0.1, ease: 'power2.out', immediateRender: false }, T('meet'));
+  tl.to('#flash', { opacity: 0, duration: 0.9, ease: 'power2.out' }, T('meet', 0.1));
+  slabs.forEach((s, i) => {
+    tl.to(F(s, 'x'), { opacity: 0, duration: 0.3 }, T('meet', 0.05 + i * 0.08));
+    tl.to(F(s, 'l'), { opacity: 1, duration: 0.4, ease: 'power2.out' }, T('meet', 0.05 + i * 0.08));
+    tl.to(s, { z: i * Z1, duration: 1.1, ease: 'expo.out' }, T('meet', 0.05 + i * 0.08));
+  });
+  tl.to('#glow', { opacity: 1, duration: 1 }, T('meet'));
+  tl.to('#spin', { rotation: SPIN + 360, duration: 2.5, ease: 'power2.inOut' }, T('meet'));
+  cam(L.meet, T('meet', -0.15), 1.3);
+  stage('#s-meet', T('meet'), T('levels', 0.6));
+  // "Meet", then the name: as it is said, the wordmark's orbit spins in as its O and the rest of the name unrolls
+  // from it (both live in <orr-logo>'s open shadow root). By position: the transcript spells neither word as written.
+  const [w0, w1] = B.meet.words;
+  rise(ws('#meet-w'), (w0 ? w0[1] : T('meet', 0.4)) - 0.08, { stagger: 0 });
+  const wm = $('#meet-name').shadowRoot;
+  const orbit = wm.querySelector('.m');
+  const rest = wm.querySelector('[aria-hidden]');
+  gsap.set(orbit, { autoAlpha: 0 });
+  gsap.set(rest, { display: 'inline-block', clipPath: 'inset(-25% 100% -25% 0%)' });
+  const orr = w1 ? w1[1] : T('meet', 0.95);
+  tl.fromTo(orbit, { autoAlpha: 0, scale: 0.3, rotation: -160 }, { autoAlpha: 1, scale: 1, rotation: 0, duration: 0.9, ease: 'back.out(1.6)', immediateRender: false }, orr - 0.35);
+  tl.fromTo(rest, { clipPath: 'inset(-25% 100% -25% 0%)' }, { clipPath: 'inset(-25% -5% -25% 0%)', duration: 0.6, ease: 'power3.out', immediateRender: false }, orr + 0.1);
+  sink(E(ws('#meet'), '#meet-name'), T('levels', -0.1));
+
+  // ── 6 levels: the stack spreads out; each level lights as it is named; the loop runs through all ─
+  cam(L.side, T('levels', -0.05), 1.2);
+  slabs.forEach((s, i) => tl.to(s, { z: i * Z2, duration: 1.2, ease: 'expo.inOut' }, T('levels', 0.05)));
+  stage('#s-levels', T('levels'), T('consent', 0.4));
+  const lvh = spoken('levels', '#s-levels');
+  LV.forEach(([key], i) => {
+    const at = W('levels', key, 2.6 + i * 0.6) - 0.12;
+    tl.fromTo(`#ld-${key}`, { strokeDashoffset: 400 }, { strokeDashoffset: 0, duration: 0.45, ease: 'power2.out', immediateRender: false }, at);
+    IN(`#lb-${key}`, at + 0.05, { x: 50 }, { x: 0 });
+    flashFace([...F(slabs[i], 'hi')], at);
+    tl.fromTo(slabs[i].querySelector('.pop'), { z: 0 }, { z: 26, duration: 0.18, yoyo: true, repeat: 1, ease: 'power2.out', immediateRender: false }, at);
+  });
+  const tLoop = W('levels', 'loop', 7.4);
+  tl.fromTo('#ring', { strokeDashoffset: 2074 }, { strokeDashoffset: 0, duration: 1, ease: 'power2.inOut', immediateRender: false }, tLoop - 0.55);
+  tl.fromTo('#comet', { opacity: 0 }, { opacity: 1, duration: 0.3, immediateRender: false }, tLoop - 0.1);
+  tl.fromTo('#arm', { rotation: 0 }, { rotation: 360 * 4, duration: END('swap') - tLoop, ease: 'none', immediateRender: false }, tLoop - 0.1);
+  IN('#lb-loop', tLoop - 0.05, { x: 50 }, { x: 0 });
+  slabs.forEach((s, i) => flashFace([...F(s, 'hi')], tLoop + 0.1 + i * 0.07, 0.45));
+  sink(lvh, T('consent', -0.25));
+  tl.to('.lbl', { autoAlpha: 0, x: 40, duration: 0.3, stagger: 0.02 }, T('consent', -0.35));
+  tl.to('#leaders line', { strokeDashoffset: 400, duration: 0.3 }, T('consent', -0.35));
+
+  // ── 7 consent: the camera flies into the permissions level, and it is the live session ──────────
+  const perm = proj(0, 0, 4 * Z2 + Z0, L.side);
+  cam(through(perm, L.side, 3.4), T('consent', -0.3), 0.75, 'power3.in');
+  tl.to('#world', { autoAlpha: 0, duration: 0.25 }, T('consent', 0.2));
+  tl.set('#term', { autoAlpha: 1 }, T('consent'));
+  tl.fromTo('#win', { x: perm.X - 960, y: perm.Y - 616, scale: 0.06, rotationX: 0, autoAlpha: 0 }, { x: 0, y: 0, scale: 1, autoAlpha: 1, duration: 1.05, ease: 'expo.out', immediateRender: false }, T('consent', 0.02));
+  tl.fromTo('#win-glow', { opacity: 1 }, { opacity: 0, duration: 1.2, ease: 'power2.out', immediateRender: false }, T('consent', 0.3));
+  stage('#s-term', T('consent'), END('tokens'));
+  spoken('consent', '#hl1');
+  const asked = T('consent', 1.3);
+  const yes = T('consent', M.allowed - M.consent);
+  tl.to('#zoom', { scale: 1.5, duration: 0.9, ease: 'power3.inOut', transformOrigin: '0% 100%' }, asked);
+  IN('#allow', yes - 1.4, { y: 20 }, { y: 0, duration: 0.4 });
+  OUT('#allow', yes + 1.3);
+  tl.fromTo('#key', { autoAlpha: 0, y: 40, scale: 0.8 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.45, ease: 'back.out(2)', immediateRender: false }, yes - 1.1);
+  tl.to('#key', { y: 12, boxShadow: '0 2px 0 #8e8e99, 0 10px 30px rgba(0,0,0,.6)', duration: 0.08, ease: 'power2.in' }, yes - 0.08);
+  tl.to('#key', { y: 0, boxShadow: '0 14px 0 #8e8e99, 0 30px 60px rgba(0,0,0,.6)', duration: 0.2, ease: 'power2.out' }, yes + 0.05);
+  tl.fromTo('#ripple', { width: 10, height: 10, margin: -5, opacity: 1 }, { width: 340, height: 340, margin: -170, opacity: 0, duration: 0.8, ease: 'power2.out', immediateRender: false }, yes);
+  tl.to('#key', { autoAlpha: 0, y: 30, duration: 0.3 }, yes + 1.2);
+  tl.to('#zoom', { scale: 1, duration: 0.8, ease: 'power3.inOut' }, yes + 0.6);
+  sink(ws('#hl1'), T('tokens', -0.15));
+
+  // ── 8 tokens: the same window, /context: every part of the window, in tokens ────────────────────
+  spoken('tokens', '#hl2');
+  tl.to('#win', { rotationY: 7, rotationX: 3, duration: B.tokens.duration - 0.45, ease: 'sine.inOut' }, T('tokens'));
+  tl.to('#zoom', { scale: 1.35, duration: 1.1, ease: 'power3.inOut', transformOrigin: '0% 50%' }, T('tokens', 0.9));
+  IN('#hidden0', T('tokens', 1.6), { scale: 0.6 }, { scale: 1, duration: 0.5, ease: 'back.out(2.5)' });
+  OUT('#hidden0', END('tokens', -0.3));
+  // ...and the window falls back into the model level
+  const model = proj(0, 0, Z0, L.side);
+  tl.to('#win', { x: model.X - 960, y: model.Y - 616, scale: 0.05, rotationY: 0, rotationX: 0, autoAlpha: 0, duration: 0.6, ease: 'power3.in' }, END('tokens', -0.45));
+  sink(ws('#hl2'), END('tokens', -0.4));
+
+  // ── 9 models: any model plugs into the model level ──────────────────────────────────────────────
+  tl.set('#term', { autoAlpha: 0 }, END('tokens'));
+  tl.fromTo('#world', { ...through(model, L.side, 2.6), autoAlpha: 0 }, { ...L.side, autoAlpha: 1, duration: 1, ease: 'expo.out', immediateRender: false }, T('models', -0.12));
+  stage('#s-models', T('models'), T('swap', 0.5));
+  const mh = spoken('models', '#s-models');
+  const mFace = slabs[0].querySelector('.top');
+  ['claude', 'gpt', 'gemini', 'ollama'].forEach((m, i) => {
+    const at = T('models', 0.45 + i * 0.6);
+    const chip = `#mc${i}`;
+    const el = $(chip);
+    IN(chip, at, { scale: 0.7, y: 20 }, { scale: 1, y: 0, duration: 0.4, ease: 'back.out(2)' });
+    tl.to(chip, { x: model.X - parseFloat(el.style.left) - 120, y: model.Y - parseFloat(el.style.top) - 40, scale: 0.25, autoAlpha: 0, duration: 0.42, ease: 'power3.in' }, at + 0.42);
+    tl.to(`#ml-${MODELS[i]}`, { autoAlpha: 0, duration: 0.1 }, at + 0.8);
+    tl.to(`#ml-${m}`, { autoAlpha: 1, duration: 0.1 }, at + 0.8);
+    flashFace([...F(slabs[0], 'hi')], at + 0.8, 0.6);
+    tl.fromTo(slabs[0].querySelector('.pop'), { z: 0 }, { z: -14, duration: 0.1, yoyo: true, repeat: 1, ease: 'power2.out', immediateRender: false }, at + 0.8);
+  });
+  sink(mh, T('swap', -0.1));
+
+  // ── 10 swap: the memory level slides out; yours slides in ────────────────────────────────────────
+  stage('#s-swap', T('swap'), T('many', 0.4));
+  const sw = spoken('swap', '#s-swap');
+  const tSwap = W('swap', 'swap', 0.4), tWrite = W('swap', 'write', 1.3);
+  tl.to('#sl-memory', { x: -1500, duration: 0.8, ease: 'power3.in' }, tSwap + 0.1);
+  tl.set(yours, { visibility: 'visible' }, tWrite - 0.6);
+  tl.set(F(yours, 's'), { opacity: 0 }, tWrite - 0.6);
+  tl.set(F(yours, 'x'), { opacity: 1 }, tWrite - 0.6);
+  tl.to(yours, { x: 0, duration: 0.9, ease: 'expo.out' }, tWrite - 0.6);
+  tl.to(F(yours, 'x'), { opacity: 0, duration: 0.3 }, tWrite + 0.25);
+  tl.to(F(yours, 'l'), { opacity: 1, duration: 0.35 }, tWrite + 0.25);
+  flashFace([...F(yours, 'hi')], tWrite + 0.3, 0.7);
+  IN('#yours-tag', tWrite + 0.35, { x: -30 }, { x: 0 });
+  sink(sw, T('many', -0.15));
+  OUT('#yours-tag', T('many', -0.2));
+
+  // ── 11 many: five agents in five terminals; the one that is waiting is buried ────────────────────
+  cam({ y: L.side.y - 760, scale: 0.42 }, T('many', -0.25), 0.75, 'power3.in');
+  tl.to('#world', { autoAlpha: 0, duration: 0.3 }, T('many', 0.2));
+  const wins = $$('.cw');
+  wins.forEach((w, i) => {
+    const at = T('many', 0.15 + i * 0.5);
+    const r = AGENTS[i].at[2];
+    tl.fromTo(w, { autoAlpha: 0, scale: 0.72, y: 50, rotation: r * 2.2 }, { autoAlpha: 1, scale: 1, y: 0, rotation: r, duration: 0.6, ease: 'back.out(1.5)', immediateRender: false }, at);
+    tl.fromTo(w.querySelector('pre'), { clipPath: 'inset(0% 0% 100% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.6, ease: 'steps(6)', immediateRender: false }, at + 0.25);
+  });
+  const ems = $$('#cw3 pre em');
+  tl.to(ems, { opacity: 0.15, duration: 0.3, ease: 'steps(1)', yoyo: true, repeat: 7 }, T('many', 2.2));
+  stage('#s-many', T('many'), T('ade', 0.5));
+  const mn = spoken('many', '#s-many');
+  const tOnce = W('many', 'once', 2.9);
+  wins.forEach((w, i) => tl.to(w, { x: (rnd() * 2 - 1) * 16, rotation: AGENTS[i].at[2] + (rnd() * 2 - 1) * 2.5, duration: 0.06, yoyo: true, repeat: 5, ease: 'sine.inOut' }, tOnce - 0.1 + i * 0.02));
+  sink(mn, T('ade', -0.1));
+
+  // ── 12 ade: each terminal lands on its row of the real ADE; each on its branch; the ones that need you, flagged ─
+  stage('#s-ade', T('ade'), T('away', 0.4));
+  IN('#ade', T('ade', 0.05), { scale: 0.94, y: 40 }, { scale: 1, y: 0, duration: 0.8, ease: 'expo.out' });
+  wins.forEach((w, i) => {
+    const at = T('ade', 0.15 + i * 0.08);
+    const [rx, ry, rw, rh] = rowBox[AGENTS[i].row];
+    const s = (rw * ADE_K) / 560;
+    tl.to(w, { x: ADE.x + rx * ADE_K - AGENTS[i].at[0], y: ADE.y + (ry + rh / 2) * ADE_K - (330 * s) / 2 - AGENTS[i].at[1], rotation: 0, scale: s, duration: 0.7, ease: 'power3.inOut' }, at);
+    tl.to(w, { autoAlpha: 0, duration: 0.2 }, at + 0.55);
+    IN(rowEls[AGENTS[i].row], at + 0.55, { x: -16 }, { x: 0, duration: 0.45 });
+  });
+  // ...then the projects, and the agents that had no terminal on screen
+  IN(grpEls, T('ade', 0.6), {}, { duration: 0.4, stagger: 0.08 });
+  IN(rowEls.filter((_, r) => !AGENTS.some((a) => a.row === r)), T('ade', 1.0), { x: -16 }, { x: 0, duration: 0.45, stagger: 0.07 });
+  spoken('ade', '#s-ade');
+  const tBranch = W('ade', 'branch', 4.3);
+  tl.fromTo('#ade-branch', { autoAlpha: 0, scale: 1.25 }, { autoAlpha: 1, scale: 1, duration: 0.45, ease: 'back.out(2)', immediateRender: false }, tBranch - 0.3);
+  tl.to('#ade-branch', { autoAlpha: 0, duration: 0.4 }, tBranch + 1.1);
+  // the ones that need you: the ADE's own Needs you menu (a crop of its board) opens over the dimmed window
+  const tFlags = W('ade', 'flags', 5.1);
+  tl.to('#ade-dim', { opacity: 0.45, duration: 0.4 }, tFlags - 0.1);
+  IN('#ade-pop', tFlags, { y: -14, scale: 0.97 }, { y: 0, scale: 1, duration: 0.5 });
+  tl.to('#ade', { scale: 1.03, duration: 1.8, ease: 'power2.out' }, tFlags);
+  sink(ws('#s-ade'), T('away', -0.1));
+
+  // ── 13 away: you step away; the question waits, and the clock runs ───────────────────────────────
+  stage('#s-away', T('away'), T('cloud', 0.4));
+  const aw = spoken('away', '#s-away');
+  tl.to('#ade-pop', { autoAlpha: 0, y: -10, duration: 0.3, ease: 'power2.in' }, T('away', -0.25));
+  tl.to('#ade', { scale: 0.68, y: 26, duration: 1.2, ease: 'power3.inOut' }, T('away', -0.1));
+  tl.to('#ade-dim', { opacity: 0.5, duration: 0.8 }, T('away', 0.1));
+  tl.to('#night', { opacity: 0.55, duration: 0.9 }, T('away'));
+  gsap.set('#wait', { left: 960, top: 984, xPercent: -50, yPercent: -50 });
+  IN('#wait', T('away', 0.4), { y: 30 }, { y: 0 });
+  [2, 3, 4, 1].forEach((d, i) => tl.fromTo(`#c${i + 1}`, { y: 0 }, { y: -(20 + d) * 36, duration: 1.7 + i * 0.25, ease: 'power2.out', immediateRender: false }, T('away', 0.5)));
+  sink(aw, T('cloud', -0.1));
+
+  // ── 14 cloud: the ADE is one screen of three; the phone answers, and every screen sees it ────────
+  stage('#s-cloud', T('cloud'), T('install', 0.3));
+  tl.to('#night', { opacity: 0, duration: 0.8 }, T('cloud'));
+  tl.to('#ade-dim', { opacity: 0, duration: 0.6 }, T('cloud', 0.2));
+  tl.to('#ade', { ...IN_MONITOR, duration: 1, ease: 'power3.inOut' }, T('cloud', -0.1));
+  tl.to('#wait', { y: -40, autoAlpha: 0, duration: 0.4 }, T('cloud'));
+  IN('#dev-ade', T('cloud', 0.5), {}, { duration: 0.6 });
+  ['#dev-web', '#dev-phone'].forEach((d, i) => IN(d, T('cloud', 0.62 + i * 0.12), { y: 40 }, { y: 0, duration: 0.8 }));
+  IN('#relay', T('cloud', 1.1), { scale: 0.5 }, { scale: 1, duration: 0.7, ease: 'back.out(1.8)' });
+  tl.fromTo('#links line', { opacity: 0 }, { opacity: 1, duration: 0.5, stagger: 0.08, immediateRender: false }, T('cloud', 1.2));
+  tl.fromTo('#links line', { strokeDashoffset: 0 }, { strokeDashoffset: -180, duration: B.cloud.duration, ease: 'none', immediateRender: false }, T('cloud', 1.2));
+  const cl = spoken('cloud', '#cloud-eye');
+  IN('#soon', W('cloud', 'coming', 0.9) - 0.1, { scale: 0.6 }, { scale: 1, duration: 0.45, ease: 'back.out(2.2)' });
+  const c1 = spoken('cloud', '#cl1');
+  const tScreen = times('cloud', ['every', 'session', 'on', 'every', 'screen'])[4];
+  Object.entries(ANCHOR).forEach(([k, a], i) => {
+    const at = tScreen - 0.3 + i * 0.06;
+    tl.fromTo(`#pv-${k}`, { autoAlpha: 0, x: RELAY.X, y: RELAY.Y }, { autoAlpha: 1, duration: 0.1, immediateRender: false }, at);
+    tl.to(`#pv-${k}`, { x: a.X, y: a.Y, duration: 0.55, ease: 'power2.inOut' }, at);
+    tl.to(`#pv-${k}`, { autoAlpha: 0, duration: 0.15 }, at + 0.5);
+  });
+  // answer from your phone: the push, the question, Allow once (the phone board's own states)
+  const tAnswer = W('cloud', 'answer', 3.9);
+  sink(c1, tAnswer - 0.25);
+  const c2 = spoken('cloud', '#cl2');
+  const others = E('#dev-ade', '#dev-web', '#ade', '#links');
+  const ZOOM = 1.75;
+  tl.to(others, { opacity: 0.4, duration: 0.5 }, tAnswer - 0.1);
+  tl.to('#dev-phone', { scale: ZOOM, x: 10, duration: 0.8, ease: 'power3.inOut' }, tAnswer - 0.15);
+  tl.fromTo('#ph-banner', { autoAlpha: 0, y: -60 }, { autoAlpha: 1, y: 0, duration: 0.55, ease: 'expo.out', immediateRender: false }, tAnswer + 0.45);
+  const tapRing = (sel, at) => tl.fromTo(sel, { width: 10, height: 10, margin: -5, opacity: 1 }, { width: 64, height: 64, margin: -32, opacity: 0, duration: 0.5, ease: 'power2.out', immediateRender: false }, at);
+  const tap1 = tAnswer + 1.15;
+  tapRing('#tap1', tap1);
+  tl.fromTo('#ph-banner', { scale: 1 }, { scale: 0.96, duration: 0.08, yoyo: true, repeat: 1, immediateRender: false }, tap1 - 0.04);
+  tl.to('#ph-banner', { y: -50, autoAlpha: 0, duration: 0.3, ease: 'power2.in' }, tap1 + 0.2);
+  IN('#ph-chat', tap1 + 0.2, {}, { duration: 0.3, ease: 'power1.out' });
+  // autoAlpha on both ends: a worker that seeks back and forth does not replay the from-values, only the tween
+  tl.fromTo('#ph-sheet', { autoAlpha: 1, y: sheetH }, { autoAlpha: 1, y: 0, duration: 0.55, ease: 'expo.out', immediateRender: false }, tap1 + 0.25);
+  const tap2 = tap1 + 1.05;
+  tapRing('#tap2', tap2);
+  tl.to('#ph-sheet', { y: sheetH, duration: 0.35, ease: 'power3.in' }, tap2 + 0.2);
+  IN('#ph-after', tap2 + 0.35, {}, { duration: 0.3, ease: 'power1.out' });
+  // the answer travels: phone → relay → the ADE and the web, which close their own question
+  const ph = { X: ANCHOR.phone.X + 10, Y: SCR.phone.y + SCR.phone.h / 2 + (SCR.phone.h / 2 + 8) * ZOOM };
+  tl.fromTo('#pg-phone', { autoAlpha: 0, x: ph.X, y: ph.Y }, { autoAlpha: 1, duration: 0.08, immediateRender: false }, tap2 + 0.4);
+  tl.to('#pg-phone', { x: RELAY.X, y: RELAY.Y, duration: 0.45, ease: 'power2.in' }, tap2 + 0.4);
+  tl.to('#pg-phone', { autoAlpha: 0, duration: 0.1 }, tap2 + 0.83);
+  tl.to(others, { opacity: 1, duration: 0.4 }, tap2 + 0.6);
+  [['ade', '#ade-after', '#ok-ade'], ['web', '#web-after', '#ok-web']].forEach(([k, after, ok], i) => {
+    const at = tap2 + 0.85 + i * 0.08;
+    tl.fromTo(`#pg-${k}`, { autoAlpha: 0, x: RELAY.X, y: RELAY.Y }, { autoAlpha: 1, duration: 0.08, immediateRender: false }, at);
+    tl.to(`#pg-${k}`, { x: ANCHOR[k].X, y: ANCHOR[k].Y, duration: 0.45, ease: 'power2.out' }, at);
+    tl.to(`#pg-${k}`, { autoAlpha: 0, duration: 0.12 }, at + 0.42);
+    IN(after, at + 0.42, {}, { duration: 0.35, ease: 'power1.out' });
+    IN(ok, at + 0.45, { scale: 0.4 }, { scale: 1, duration: 0.45, ease: 'back.out(2.4)' });
+  });
+  // the phone steps back: three screens, one answer
+  tl.to('#dev-phone', { scale: 1, x: 0, duration: 0.8, ease: 'power3.inOut' }, tap2 + 1.1);
+  // the close: the screens lift away
+  tl.to(E('#dev-ade', '#dev-web', '#dev-phone', '#ade', '#relay', '#links', '#oks .okb'), { y: '-=90', autoAlpha: 0, duration: 0.5, ease: 'power3.in', stagger: 0.04 }, T('install', -0.45));
+  sink(E(cl, c2, '#soon'), T('install', -0.4));
+
+  // ── 15 install ───────────────────────────────────────────────────────────────────────────────────
+  stage('#s-install', T('install'), T('end', 0.3));
+  spoken('install', '#s-install');
+  [['#ch1', 'free', 0.4], ['#ch2', 'open', 0.9], ['#ch3', 'install', 1.8]].forEach(([c, w, f]) => IN(c, W('install', w, f) - 0.1, { y: 30, scale: 0.8 }, { y: 0, scale: 1, duration: 0.45, ease: 'back.out(2)' }));
+  IN('#shell', T('install', 0.25), { y: 60 }, { y: 0, duration: 0.7 });
+  tl.to('#typed', { width: 'auto', duration: 1.5, ease: 'steps(48)' }, T('install', 0.7));
+  IN('#ok', T('install', 2.3), { scale: 0 }, { scale: 1, duration: 0.4, ease: 'back.out(3)' });
+  IN('#alt', T('install', 2.5), { y: 16 }, { y: 0 });
+  sink(ws('#s-install'), T('end', -0.2));
+  tl.to(E('#chips', '#shell', '#alt'), { y: -60, autoAlpha: 0, duration: 0.4, ease: 'power3.in', stagger: 0.05 }, T('end', -0.3));
+
+  // ── 16 end ───────────────────────────────────────────────────────────────────────────────────────
+  tl.set('#s-end', { autoAlpha: 1 }, T('end'));
+  IN('#end-logo', T('end', 0.05), { scale: 0.8, y: 20 }, { scale: 1, y: 0, duration: 1 });
+  spoken('end', '#s-end');
+  IN('#end-url', W('end', 'run', 2) + 0.5, { y: 20 }, { y: 0 });
+  IN('#trio', W('end', 'run', 2) + 0.8, { y: 16 }, { y: 0 });
+  tl.to('#fade', { opacity: 1, duration: 0.6, ease: 'power2.in' }, TOTAL - 0.6);
+
+  // ── the direction: the light by act, the camera's hits and the fast cuts, at the motion's own times ────────────────
+  // the problem: the light goes cold and red under the box; the stamp and the lock land with weight
+  grade('dark', T('catch'), 1.4);
+  tl.to('#glow2', { opacity: 0.85, duration: 1.2 }, T('catch', 0.4));
+  tl.to('#glow2', { opacity: 0, duration: 0.4 }, T('meet', -0.15));
+  shake(tModel + 0.27, 13);
+  punch(tModel + 0.27, 1.02, 0.5);
+  shake(tRules + 0.5, 8);
+  // the reveal: the light blooms, the camera jumps in, a streak crosses, sparks fly from the box
+  grade('bloom', T('meet'), 0.5);
+  punch(T('meet'), 1.06, 1.2);
+  shake(T('meet', 0.02), 12, 8);
+  sweep(T('meet', 0.05));
+  sparks({ X: (boxMid.X + 960 + L.meet.x) / 2, Y: (boxMid.Y + 500 + L.meet.y) / 2 }, T('meet', 0.03), 34);
+  grade('harness', T('levels', 0.6), 2);
+  punch(tLoop - 0.1, 1.025, 0.8); // the beat comes in with the loop
+  whip(T('consent', 0.02), 10); // through the permissions level
+  punch(yes, 1.015, 0.5); // the key
+  whip(END('tokens', -0.05), 8); // back into the model level
+  // five terminals: alarm light, and the frame shakes with them; then the ADE: calm, a streak of light on the reveal
+  grade('alarm', T('many'), 0.7);
+  whip(T('many', 0.02), 8);
+  shake(tOnce - 0.1, 9, 8);
+  grade('calm', T('ade'), 0.8);
+  whip(T('ade', 0.1), 8);
+  sweep(T('ade', 0.3), 1, 0.8);
+  grade('night', T('away'), 1);
+  grade('cloud', T('cloud'), 1);
+  sweep(T('cloud', 0.6), 1.1, 0.7);
+  punch(tap2 + 0.35, 1.02, 0.6); // allowed, from the phone
+  grade('harness', T('install'), 0.8);
+  whip(T('install', -0.1), 8);
+  // the close: the bloom again, and the wordmark lands as the reveal did
+  grade('bloom', T('end'), 0.8);
+  whip(T('end', -0.05), 8);
+  punch(T('end', 0.05), 1.05, 1.2);
+  sweep(T('end', 0.1));
+  sparks({ X: 960, Y: 380 }, T('end', 0.1), 30, 620);
+
+  // ── the soundtrack's cue sheet: render.mjs reads it and synthesizes the track (stages/sound.mjs) ──────────────────
+  // SCORE: the music's mood from a time on. SFX: an effect at the time of the motion it belongs to (the same times the
+  // timeline uses), with a gain (1 peaks at -10 dBFS), a pan (-1 left … 1 right), a pitch in semitones, a seed.
+  window.SCORE = [];
+  window.SFX = [];
+  const mood = (at, name) => window.SCORE.push({ at: Math.max(0, +at.toFixed(3)), mood: name });
+  const sfx = (name, at, gain = 1, o = {}) => window.SFX.push({ name, at: Math.max(0, +at.toFixed(3)), gain, ...o });
+  const panX = (x) => Math.max(-0.8, Math.min(0.8, x / 960 - 1));
+  // 1 open: the work streams past, left and right, then pours into the box
+  mood(0, 'open');
+  [0.3, 0.9, 1.5, 2.15, 2.75].forEach((t, i) => sfx('whoosh', t, 0.3, { pan: i % 2 ? 0.6 : -0.6, seed: 200 + i }));
+  sfx('hit-soft', really - 0.05, 0.3);
+  sfx('suck', T('catch', -0.35), 0.5);
+  // 2 catch: dark; the levels land one on another
+  mood(T('catch'), 'dark');
+  slabs.forEach((_, i) => sfx('thud', T('catch', 0.24 + i * 0.07), 0.2, { pitch: i * 2, seed: 210 + i }));
+  // 3 theirs: the stamp, the lock and its shackle, the tokens vanishing, the bill running up, "0 tokens"
+  sfx('stamp', tModel + 0.25, 0.75);
+  sfx('thud', tRules + 0.3, 0.3, { pitch: 5, seed: 218 });
+  sfx('lock', tRules + 0.5, 0.6, { seed: 219 });
+  toks.forEach((_, i) => sfx('tick', tContext + 0.75 + i * 0.2, 0.14, { pitch: i, seed: 220 + i }));
+  sfx('roll', tContext + 0.3, 0.4, { seed: 230 });
+  sfx('pop', tNever - 0.05, 0.3, { pitch: -5 });
+  // 4 scratch: the lid will not open; everything falls away and the box empties to a wireframe; a cursor
+  sfx('rattle', T('scratch', 0.82), 0.45, { seed: 232 });
+  sfx('thud', T('scratch', 1.08), 0.25, { pitch: 3, seed: 233 });
+  sfx('whoosh-down', tStart - 0.1, 0.45, { seed: 234 });
+  sfx('dissolve', tStart + 0.1, 0.45, { seed: 235 });
+  sfx('tick', tStart + 0.5, 0.15, { pitch: 12, seed: 236 });
+  // 5 meet: a swell into the flash; each level lights a note; the turn; the name
+  sfx('swell', T('meet') - 1.1, 0.5, { seed: 238 });
+  sfx('hit', T('meet'), 0.85, { seed: 239 });
+  mood(T('meet'), 'lift');
+  slabs.forEach((_, i) => sfx('chime', T('meet', 0.05 + i * 0.08), 0.18, { pitch: [-9, -5, -2, 3, 7, 10][i], pan: -0.3 + i * 0.12 }));
+  sfx('whoosh-long', T('meet', 0.25), 0.3, { seed: 240 });
+  sfx('chime', orr + 0.4, 0.3, { pitch: 3 });
+  // 6 levels: the stack spreads; each level lights as it is named; the loop draws round and the beat comes in
+  sfx('whoosh', T('levels', -0.05), 0.35, { pan: 0.3, seed: 241 });
+  LV.forEach(([key], i) => sfx('pluck', W('levels', key, 2.6 + i * 0.6) - 0.12, 0.4, { pitch: [3, 7, 10, 15, 19, 22][i], pan: -0.25 + i * 0.1, seed: 250 + i }));
+  sfx('swirl', tLoop - 0.55, 0.45, { seed: 256 });
+  mood(tLoop - 0.1, 'drive');
+  // 7 consent: through the permissions level into the session; the Y key; allowed
+  sfx('whoosh-long', T('consent', -0.4), 0.5, { seed: 257 });
+  mood(T('consent', 0.3), 'focus');
+  sfx('pop', yes - 1.1, 0.22, { pitch: 5, pan: 0.6 });
+  sfx('key', yes - 0.06, 0.6, { pan: 0.6, seed: 258 });
+  sfx('success', yes + 0.05, 0.32, { pan: 0.4 });
+  // 8 tokens: in on /context; "hidden tokens: 0"; the window falls back into the model level
+  sfx('whoosh', T('tokens', 0.9), 0.22, { seed: 259 });
+  sfx('pop', T('tokens', 1.6), 0.3, { pitch: 7, pan: 0.4 });
+  sfx('suck', END('tokens', -0.5), 0.35, { seed: 260 });
+  sfx('thud', END('tokens', 0.1), 0.2, { pitch: 2, seed: 261 });
+  // 9 models: each chip appears, then plugs into the model level
+  mood(T('models'), 'drive');
+  [0, 1, 2, 3].forEach((i) => { const at = T('models', 0.45 + i * 0.6); sfx('pop', at, 0.25, { pitch: i * 2, pan: 0.3 }); sfx('tick', at + 0.8, 0.3, { pitch: -3 + i, seed: 262 + i }); });
+  // 10 swap: memory slides out left, yours slides in and locks
+  sfx('whoosh', tSwap + 0.1, 0.4, { pan: -0.7, seed: 266 });
+  sfx('whoosh-up', tWrite - 0.6, 0.35, { pan: 0.6, seed: 267 });
+  sfx('lock', tWrite + 0.25, 0.45, { seed: 268 });
+  sfx('chime', tWrite + 0.3, 0.28, { pitch: 10 });
+  // 11 many: tense; five terminals pop up and type over each other; the buried question blinks; it all shakes
+  mood(T('many'), 'tense');
+  sfx('whoosh-down', T('many', -0.25), 0.35, { seed: 269 });
+  wins.forEach((_, i) => {
+    const at = T('many', 0.15 + i * 0.5), pan = panX(AGENTS[i].at[0] + 280);
+    sfx('pop', at, 0.28, { pitch: -4 + i, pan });
+    for (let k = 0; k < 6; k++) sfx('key', at + 0.25 + k * 0.27, 0.1, { pan, seed: 270 + i * 6 + k });
+  });
+  [0, 0.6, 1.2, 1.8].forEach((d) => sfx('alert', T('many', 2.2) + d, 0.18, { pan: panX(AGENTS[3].at[0] + 280) }));
+  sfx('glitch', tOnce - 0.1, 0.4, { seed: 300 });
+  // 12 ade: order; each terminal lands on its row; the branch; the Needs you menu
+  mood(T('ade'), 'drive');
+  sfx('whoosh-up', T('ade'), 0.35, { seed: 301 });
+  wins.forEach((_, i) => sfx('tick', T('ade', 0.75 + i * 0.08), 0.28, { pitch: i * 2, pan: -0.5, seed: 302 + i }));
+  [0, 1, 2, 3].forEach((k) => sfx('tick', T('ade', 1.05 + k * 0.07), 0.12, { pitch: 10 + k, pan: -0.5, seed: 308 + k }));
+  sfx('chime', tBranch - 0.25, 0.22, { pitch: 14, pan: -0.2 });
+  sfx('notify', tFlags, 0.42);
+  // 13 away: night; the window steps back; the clock runs
+  mood(T('away'), 'night');
+  sfx('whoosh-down', T('away', -0.1), 0.3, { seed: 312 });
+  sfx('roll', T('away', 0.5), 0.28, { seed: 313 });
+  // 14 cloud: the screens; the relay; a pulse to every screen; the phone: the push, two taps, the sheet, allowed;
+  // the answer reaches the ADE and the web
+  mood(T('cloud'), 'build');
+  sfx('whoosh-long', T('cloud', -0.15), 0.4, { seed: 314 });
+  sfx('pop', T('cloud', 0.62), 0.2, { pitch: 3, pan: 0.15 });
+  sfx('pop', T('cloud', 0.74), 0.2, { pitch: 7, pan: 0.7 });
+  sfx('hit-soft', T('cloud', 1.1), 0.35, { seed: 315 });
+  sfx('pop', W('cloud', 'coming', 0.9) - 0.1, 0.22, { pitch: 10 });
+  Object.values(ANCHOR).forEach((a, i) => sfx('data', tScreen - 0.3 + i * 0.06 + 0.5, 0.2, { pan: panX(a.X) }));
+  sfx('whoosh', tAnswer - 0.15, 0.25, { pan: 0.6, seed: 316 });
+  sfx('notify', tAnswer + 0.45, 0.45, { pan: 0.6 });
+  sfx('tap', tap1, 0.45, { pan: 0.6, seed: 317 });
+  sfx('slide', tap1 + 0.25, 0.3, { pan: 0.6, seed: 318 });
+  sfx('tap', tap2, 0.45, { pan: 0.6, seed: 319 });
+  sfx('slide-down', tap2 + 0.2, 0.25, { pan: 0.6, seed: 320 });
+  sfx('success', tap2 + 0.35, 0.35, { pan: 0.5 });
+  sfx('whoosh', tap2 + 0.4, 0.2, { seed: 321 });
+  [['ade', -0.5], ['web', 0.2]].forEach(([, pan], i) => sfx('chime', tap2 + 1.32 + i * 0.08, 0.26, { pitch: 7 + i * 5, pan }));
+  sfx('whoosh-up', T('install', -0.45), 0.35, { seed: 322 });
+  // 15 install: the chips; the shell; the typing; done
+  mood(T('install'), 'drive');
+  [['free', 0.4], ['open', 0.9], ['install', 1.8]].forEach(([w, f], i) => sfx('pop', W('install', w, f) - 0.1, 0.22, { pitch: 5 + i * 2 }));
+  sfx('whoosh-up', T('install', 0.25), 0.22, { seed: 323 });
+  for (let k = 0; k < 24; k++) sfx('key', T('install', 0.72) + k * 0.0625 + (k % 3) * 0.008, 0.16, { seed: 330 + k });
+  sfx('success', T('install', 2.3), 0.38);
+  // 16 end: resolve; the wordmark lands; the address
+  mood(T('end'), 'resolve');
+  sfx('hit', T('end', 0.05), 0.55, { seed: 360 });
+  sfx('chime', T('end', 0.1), 0.25, { pitch: 3 });
+  sfx('pop', W('end', 'run', 2) + 0.5, 0.18, { pitch: 10 });
+
+  window.__timelines = window.__timelines || {};
+  window.__timelines["main"] = tl;
+  tl.seek(0);
+</script>
+</body>
+</html>

@@ -35,7 +35,7 @@ A rule names an aspect and a scope:
 
 **Placements.** A `ui(...)` rule decides where an agent or an extension may put a surface. With no rule, a placement is allowed. An unknown placement name fails at start and lists the valid ones. An `ask` rule on a placement is refused when the call is made, because a placement cannot wait for an answer: use `allow` or `deny`. See [Show things: placements](../extend/placements.md).
 
-**The floor.** With no rules at all, the agent may read, write and spawn inside the workspace and call every registered tool: `tool(*)`, `read(./**)`, `write(./**)`, `spawn(*)`. A path outside the workspace root does not match `./**`, so it is refused.
+**The floor.** With no rules at all, the agent may read, write and spawn inside the workspace and call every registered tool: `tool(*)`, `read(./**)`, `write(./**)`, `spawn(*)`. A path outside the workspace root does not match `./**`, so it is refused. The floor is kept per aspect: an `allow` or `ask` that names an aspect replaces that aspect's floor, so `ask = ["tool(builtin.write)"]` alone offers the agent that one tool and no other. Add `allow = ["tool(*)"]` to keep the rest. A `deny` only narrows the floor.
 
 ### Per-action keys
 
@@ -64,11 +64,15 @@ read(./notes.txt) for agent: Allow — `read(./**)` in the allow list
   by allow `read(./**)` [Project] <built-in default>:2
 ```
 
+![Ask why a call is allowed or asked](../media/permissions-explain.mp4)
+
 It names the rule, the layer, the file and the line. The argument is one call, not a pattern. `--subject` is `agent` (the default), `agent:<name>` for a sub-agent, or `ext:<id>` for an extension.
 
 ## Consent
 
 When a call matches an `ask` rule, the run waits and a consent bar appears above the input:
+
+![Answer a consent prompt](../media/consent-a-write.mp4)
 
 | Key | Answer |
 |---|---|
@@ -95,6 +99,8 @@ Set it per run with `--consent <once|always|never>`, or in a file as `consent = 
 If no attached client can answer, the call is denied at once, and the message says why.
 
 ## The record
+
+![Read the ledger of decisions](../media/ledger.mp4)
 
 Every decision is audited, allowed or denied:
 

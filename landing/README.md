@@ -43,6 +43,21 @@ sidebar does not hold: a folder that is not one of the sections in `SECTIONS`, o
 missing or names another section. Link between pages with relative `.md` paths
 (`../use/providers.md#pick-a-model`); the script turns them into `/docs/...` URLs.
 
+**Clips** (platform decisions 0035 and 0037). A line holding only `![Install an extension](../media/<id>.mp4)`
+becomes a looping `<video>` with its poster (`<id>.jpg`) and the alt text as its caption; `docs/docs.js` plays it muted
+while it is on screen, and under reduced motion leaves it paused with controls. Every clip has a voice: `docs.js` adds
+a **Sound** button beside the caption (`.clip-sound`, an outline `o-btn` with `aria-pressed`), which unmutes the clip, starts
+it over and mutes any other clip on the page. The clips live in `docs-site/media/`, made by
+`pnpm videos:render <id>` from `videos/scripts/demos/<id>/video.yaml` ([`videos/README.md`](../videos/README.md)).
+
+- A missing clip fails the build, with the command that makes it.
+- A clip whose script changed since it was rendered (its `<id>.json` holds the script's hash) is a warning, not a
+  failure: `pnpm videos:stale` re-renders those.
+- Clips are copied to `docs/media/` on every build; `landing/docs/` stays git-ignored.
+- On a phone the clip scales with the column: a 100-column terminal is small there.
+- The Sound button needs JavaScript and `IntersectionObserver`; without them the clip has the browser's controls.
+- Sound is off again after a page change: the choice is not remembered.
+
 Layout and skin live in `docs/docs.css`; colours, type and components come from `css/*.css`.
 The page follows `Landing-02-Docs` and `02b-Docs-phone` (one template, breakpoint 860 px).
 

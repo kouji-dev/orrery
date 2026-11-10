@@ -54,6 +54,8 @@ indexShare = 0.01   # the index's part of the window; past it, descriptions go f
 
 ## Check them
 
+![Check the skills the model can load](../media/skills.mp4)
+
 ```bash
 orrery skills list                    # every skill found, and what its scripts may do
 orrery skills list --agent reviewer   # only those this agent may load

@@ -43,6 +43,8 @@ The top of the prompt holds one line for each searchable group, so the model kno
 
 The core tool `tools.search { query, limit? }` answers each match's name, description and input schema, 5 by default and 20 at most. It matches words in the name, the description and the argument names, and only within what this agent may see.
 
+![Find a tool by searching for it](../media/tool-search.mp4)
+
 A found tool is callable from the model's next step until the next compaction. After one, the tools used since the last stay declared, and the rest need a new search.
 
 ## Hide and show

@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Check what a turn cost, then start a new conversation
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 100x28
+scenes:
+  - setup:                         # a real turn first, so there is a cost to show
+      - run: orrery
+      - type: What does this project do?
+      - key: Enter
+      - reply: 0s
+    terminal:
+      - type: /cost
+        caption: /cost shows tokens and cost, turn by turn
+        say: Slash cost shows the tokens and the cost, turn by turn.
+      - key: Enter
+      - wait: per model                                  # harness/clients/cells/src/el/context.rs:329
+      - pause: 2.5s
+      - key: Escape
+        caption: Esc closes it
+        say: Escape closes it.
+      - type: /new
+        caption: /new starts a fresh conversation, with no history
+        say: Slash new starts a fresh conversation, with no history.
+      - key: Enter
+      - wait: New conversation                           # harness/core/crates/orrery-cli/src/flows/manage.rs:68
+      - pause: 2s
