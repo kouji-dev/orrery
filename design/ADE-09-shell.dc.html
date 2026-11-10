@@ -103,7 +103,7 @@ body{margin:0}
 <section data-testid="tray-menu" style="padding-top: 58px">
 <div style="font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase; color: var(--ink-3)">09 · Tray</div>
 <h2 style="margin: 9px 0 0; font-size: 28px; font-weight: 600; letter-spacing: -0.56px">Tray menu</h2>
-<div class="tr-note"><span class="tr-tag">built on Windows · Linux and macOS not built</span><span>The window is hidden and agents are working. Answers two things: does anything need me, and how do I get back to it. Linux and macOS still have only Show and Quit. ADE decisions 0004 to 0006, plan in its docs/plans/tray-menu.md.</span></div>
+<div class="tr-note"><span class="tr-tag">built on Windows and macOS · Linux not built</span><span>The window is hidden and agents are working. Answers two things: does anything need me, and how do I get back to it. Linux still has only Show and Quit. macOS is built and not yet run on a Mac. ADE decisions 0004 to 0006, plan in its docs/plans/tray-menu.md.</span></div>
 
 <div class="tr-sec">Clicking the Orrery icon</div>
 <p class="tr-sub">Left or right click opens the same menu (right click only on Linux). What needs you comes first, then what runs, then the actions. Esc or a click outside closes it.</p>
@@ -313,7 +313,7 @@ body{margin:0}
 <table class="tr-table tr-table--wide" data-testid="tray-platforms">
   <tr><th>Platform</th><th>What opens</th><th>Animation</th><th>What it needs</th></tr>
   <tr><td>Windows</td><td>Small Angular window</td><td>Ours</td><td>A transparent, frameless, always-on-top window placed from the icon's position, with no taskbar entry. Hides when it loses focus.</td></tr>
-  <tr><td>macOS</td><td>Small Angular window</td><td>Ours</td><td>The same window, plus Tauri's <code>macos-private-api</code> for transparency, which rules out the Mac App Store. Not yet tried on a Mac.</td></tr>
+  <tr><td>macOS</td><td>Small Angular window</td><td>Ours</td><td>The same window, plus Tauri's <code>macos-private-api</code> for transparency, which rules out the Mac App Store. Built; not yet run on a Mac.</td></tr>
   <tr><td>Linux</td><td>Native menu, right click only</td><td>The desktop's</td><td>Nothing extra. Tauri gets no tray click and no icon position, so a window can't be opened or placed from the icon.</td></tr>
 </table>
 <div class="tr-cols" style="margin-top:20px">

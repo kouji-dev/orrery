@@ -23,6 +23,18 @@ You do not need the Orrery harness to use IDE mode.
 - The editor opens any file in the worktree.
 - A changed file shows its diff against the index, the same as its `+`/`-` counts. The **Diff** tab folds unchanged lines; the **File** tab shows the whole file with the changes coloured.
 - The Git panel lists the worktree's changes and updates as the agent writes, without flicker.
+- In the files tree, a folder holding a changed file, at any depth, takes the change's colour, so you can follow the path down from the root. Folders whose changes differ take the modified colour. A folder is never struck through, even when all it lost was a deleted file. This works on a session's worktree and on a repository's main checkout.
+- Right-click a changed file: **Open Diff** does what a click does; **Open File** opens the file itself in its own editor tab. A deleted file has no file left to open.
+- Folders you fold in the changes list stay folded when you switch tabs and come back. A folder that no longer holds a change is forgotten.
+
+## Status bar
+
+- **Tweaks** sets the theme, layout and motion (also the **Tweaks** command).
+- **Dev** opens the dev console.
+
+## The tray
+
+Hide the window to the tray and agents keep running. On Windows and macOS, clicking the tray icon opens a menu: what needs you, the agents with a run button each, New agent, New repository, Mute and Update Orrery. Linux has Show and Quit.
 
 ## Language servers and grammars
 
@@ -57,5 +69,12 @@ With a session selected in Agent mode, switching to IDE mode opens that session'
 | `Ctrl+Shift+K` | Push. |
 | `Ctrl+Shift+N` | Spawn an agent. |
 | `Ctrl+,` | Settings. |
+| `Ctrl+F` | Find in the editor, diff or terminal that has focus, and only there. |
 
 Inside a focused terminal, plain `Ctrl` chords go to the program running there; `Ctrl+Shift` chords still reach the app. Settings → Keymap lists every binding and lets you rebind them.
+
+## Limits
+
+- A repository's main checkout is watched for changes once its files tree is first shown, then until the ADE closes: one more file watcher per repository you open that way.
+- The macOS tray menu needs a private macOS API for its transparent window, so the ADE cannot ship in the Mac App Store. It is not yet tested over a full-screen app.
+- `Ctrl+F` with focus on nothing that searches (the sidebar, a button) does nothing: the webview's own find bar is turned off.
