@@ -1,3 +1,0 @@
-/* <ds-choices> host and parts; the o-* classes come from components.css. */
-:host{display:block}
-:host([inline]){display:inline-block}

@@ -7,7 +7,7 @@ checked against:
 - `design/cloud/index` (desktop), mounted as CloudApp-01…15;
 - `design/phone/index`, mounted as PhoneApp-01…15;
 - the Cloud-01…03 and Phone-01 specs;
-- the generator that drew them: `design/tools/cloud/cloud-page.mjs` (retired 2026-11-10; the prototype is now `ds-cloud-prototype` in `design/design-system/components/`),
+- the generator that drew them: `design/tools/cloud/cloud-page.mjs` (retired 2026-11-10; the prototype is now `ds-cloud-prototype` in `design/design-system/components/bundle.js`),
   `phone-page.mjs`, `cloud-logic.js` and `phone-logic.js`, with `lib.mjs`
   for the palette.
 

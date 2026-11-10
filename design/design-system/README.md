@@ -1,48 +1,61 @@
-# Orrery design system (v1, 2026-10-13)
+# Orrery design system
 
-Shared by every artboard on this canvas. Values come from the ADE (`ade/src/styles.css`) plus Cloud's
-additions (`cloud/web/src/tokens.css`, `styles.css`). Nothing here is invented per artboard: no artboard
-defines a token or redraws a component that exists here.
+One set of tokens and `ds-` elements for the ADE, Cloud, the phone and the site. Define no token and redraw no component that exists here.
 
-## Linking
+## Using it
 
-Every page sits one level under `design/`. Right after the `support.js` line:
+Every page sits one level under `design/` and loads the installed copy, right after the `support.js` line:
 
 ```html
 <script src="./support.js"></script>
-<link rel="stylesheet" href="../design-system/tokens.css">
-<link rel="stylesheet" href="../design-system/base.css">
-<link rel="stylesheet" href="../design-system/layout.css">
-<link rel="stylesheet" href="../design-system/components.css">
-<link rel="stylesheet" href="../base.css">
-<script src="../base.js"></script>
-<script src="../design-system/components.js"></script>
-<!-- only where used: --> <script src="../design-system/sessions.js"></script> <script src="../design-system/site-nav.js"></script>
+<link rel="stylesheet" href="../ds/orrery/tokens.css">
+<link rel="stylesheet" href="../ds/orrery/components/bundle.css">
+<script src="../ds/orrery/components/bundle.js"></script>
 ```
 
-Fonts (the only network allowed) go in the artboard's `<helmet>`:
+- Put page code after those lines (`shared/store.js`, `shared/data.js`, …).
+- Use an element as a tag (`<ds-button>`), or on a canvas page as `<x-import component-from-global-scope="Orrery.Button" variant="outline">`; the global is the namespace `Orrery` plus the PascalCase name.
+- Put fonts (the only network allowed) in the artboard's `<helmet>`:
 
 ```html
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
 ```
 
-**Files.** `components.js` only loads (`ds.load`, the kit in `../base.js`): `element.js` (the shared base and
-helpers, `ds.use('ds-kit')`), `syntax.js` (`window.OrrSyntax`), `logo-art.js` (`window.OrrLogo`) and one
-`components/<name>.js` + `<name>.css` per element. `sessions.js` holds the session store and loads
-`components/session.js`; `site-nav.js` loads `components/site-nav.js`.
-
-**Shadow-DOM styling.** Every `ds-` shadow root adopts `components.css` (the `o-*` classes), `element.css` (the
-reset) and its own `components/<name>.css`, each fetched once with `ds.css`. An element's first render waits until
-those sheets have arrived, so it never measures itself unstyled. `components.css` is the package's
-(`ui/styles`, mirrored by `node ui/styles/scripts/sync-design.mjs`); edit it there.
+- Each card in `components/<Name>/` (README and preview) documents one element.
 
 **Limits.**
-- Elements are defined after their scripts are fetched, not while the page parses: page code that reads a
-  shadow root right after load must wait for it (`customElements.whenDefined`).
-- `window.OrrSyntax` and `window.OrrLogo` arrive the same way; `window.OrrSessions` is still there at once.
-- The elements run on `Element` (element.js), `ds.Base` with the contract they were written for: imperative
-  `render()`, `static focus` (delegatesFocus), `static watchChildren`, `attrChanged()`. They do not use
-  `ds.Base`'s signal rendering.
+- Elements are defined while the head parses, before the body: an element must not rely on its children being there when it first connects (watch them, as `static watchChildren` does).
+- `window.OrrSyntax`, `window.OrrLogo` and `window.OrrSessions` are there at once, on every page.
+- Every element is defined on every page (about 1.7 MB of script), even where the page uses none of it.
+- Shadow roots adopt the shared `o-*` sheet, the reset and the element's own sheet, so an element never measures itself unstyled. Tokens reach inside; page CSS does not.
+- The elements render imperatively (`render()`, `static focus`, `static watchChildren`, `attrChanged()`), not from signals.
+
+## Visual foundations
+
+**Colour.**
+- Paint only with tokens; never write a raw colour.
+- Use `--accent` as the only decorative hue: focus, selection and the primary fill (`--ui-fill` with text `--ui-on-fill`). Accent text and links are `--ui-ink` / `--ui-link`.
+- Use `--ink` for primary text, `--ink-2` secondary, `--ink-3` labels and meta; `--ink-4` only for non-text and disabled; `--on-solid` on a solid fill.
+- Use `--sem-add`, `--sem-del`, `--sem-attn`, `--sem-change`, `--sem-live` (and their `-fill` / `-line`) for meaning: added or success, removed or error, needs attention, changed, live.
+- Use `--st-*` for agent and machine state; `--syn-*` for syntax; `--brand-*` only in the mark and boot.
+
+**Typography.**
+- `--font-ui` for interface text, `--font-mono` for code, paths, keys and meta, `--font-brand` for the wordmark and big headings, `--font-disp` for display (the interface family).
+- Size with the roles first: `--fs-body` running text, `--fs-label` field labels, `--fs-meta` meta lines, `--fs-badge` badges and eyebrows, `--fs-micro` micro caps; then the scale (`--fs-4xs` … `--fs-display`, `--fs-code`).
+- Weights: `--fw-normal` text, `--fw-medium` labels and buttons, `--fw-strong` titles.
+
+**Spacing.**
+- Space with `--sp-1..11` only: `--sp-2` icon to text, `--sp-3` inside a control, `--sp-4` between controls, `--sp-6` card padding, `--sp-7` between groups, `--sp-8` section padding, `--sp-11` page blocks.
+- Size controls and rows with `--ctl-h-sm`, `--ctl-h`, `--ctl-h-lg`, `--row-h`, `--tree-row-h`, `--topbar-h`, `--statusbar-h`, and `--tap` for phone targets.
+- Both scales follow `--density`.
+
+**Radii.**
+- `--r-sm` small controls, chips, keys; `--r-md` buttons, inputs, menus; `--r-lg` cards, panels; `--r-xl` dialogs, sheets; `--r-pill` pills, switches, dots.
+
+**Motion.**
+- `--dur-fast` hover and press; `--dur` state change; `--dur-enter` toast, sheet and dialog rise; `--dur-slow` progress and reveal; `--dur-pulse` the running dot.
+- Ease with `--ease` (default), `--ease-out` (entrances), `--ease-in-out` (moves between two states).
+- Start entrances from rest and let them take their time. `data-motion="off"` and reduced motion stop animation; no decorative loops in the app.
 
 ## Themes, density, motion
 
@@ -87,12 +100,12 @@ those sheets have arrived, so it never measures itself unstyled. `components.css
 | Z | `--z-base --z-sticky --z-dropdown --z-sheet --z-dialog --z-palette --z-toast --z-tooltip` |
 | Shadow | `--shadow --shadow-knob --scrim` |
 
-## base.css
+## Base styles
 
 Reset, body type (Inter 14 on `--bg`), headings, links (`--ui-link`), focus ring (`--ui-ring`), scrollbars,
 selection, `code`, `kbd`, `pre`. Utilities: `.mono .tnum .trunc .sr-only .muted .faint .ink .ink2 .accent .ok .err .attn .live .eyebrow .meta .grow .push`.
 
-## layout.css
+## Layout classes
 
 | Class | Use |
 |---|---|
@@ -107,9 +120,9 @@ selection, `code`, `kbd`, `pre`. Utilities: `.mono .tnum .trunc .sr-only .muted 
 | `.o-sheet-host` | positioning context so `.o-scrim` / `.o-sheet` stay inside a frame |
 | `.o-page-head` (`--rule`) with `__eyebrow`, `__row`, `__title` (`--sm`, `--display`), `__sub`, `__meta`, `__actions` | page / artboard header: eyebrow, title, subtitle, meta row, actions |
 
-## Rules of thumb (feedback round 2026-10-13)
+## Component rules
 
-- **Buttons** use the old ADE type and look (ADE-08 + `ade/src/styles.css` kj-button variants): Inter 14 (sm 12, lg 16),
+- **Buttons**: Inter 14 (sm 12, lg 16),
   line-height and letter-spacing normal, weight 400; primary 600. Type is `!important` so a snapshot artboard's inline
   browser font never wins. Primary = `--ui-fill` / `--ui-on-fill`, hover brightness 1.06, press 0.96. Outline = transparent,
   `--hair`, `--ink-2`, hover `--hair-2`. Ghost = transparent, `--ink-2`, hover `--panel-3` + `--ink`. Destructive = red ink on
@@ -137,7 +150,7 @@ selection, `code`, `kbd`, `pre`. Utilities: `.mono .tnum .trunc .sr-only .muted 
 
 ## Components
 
-Each exists as a class (static markup the editor can edit) and as an element (`components.js`, shadow DOM +
+Each exists as a class (static markup the editor can edit) and as an element (`components/bundle.js`, shadow DOM +
 slots: React-owned children are never touched). Attributes are strings; booleans present/absent. Events are
 `CustomEvent`s that bubble and cross the shadow boundary: `ds-change` (`detail.value`), `ds-close`,
 `ds-select` (`detail.value` / `detail.path`).
@@ -146,12 +159,9 @@ States in CSS: `:hover`, `:focus-visible`, `:active`, `:disabled` / `[aria-disab
 `[aria-busy=true]`, error `[aria-invalid=true]`, selection `[aria-selected=true]` / `[aria-checked=true]` / `[aria-pressed=true]`.
 
 
-Showcase: `components.page.dc.html` (every component, every state, Graphite and Paper). One page per element and per
-token family, listed in `index.dc.html`.
-
 ### Rules for artboards
 - An overlay (`ds-dialog`, `ds-sheet`, `ds-cmd-palette`) inside a `.o-sheet-host` box, or with `inline`, stays inside that box; otherwise it covers the viewport.
-- JSON attributes (`ds-filetree files`, `ds-diff lines`): on a canvas board, a `{{hole}}` bound to a `JSON.stringify`'d string from `renderVals()`; on the design system's own static pages, the JSON written into the attribute with `&quot;`.
+- JSON attributes (`ds-filetree files`, `ds-diff lines`): on a canvas board, a `{{hole}}` bound to a `JSON.stringify`'d string from `renderVals()`; in a card preview, the JSON written into the attribute with `&quot;`.
 - The canvas runtime cannot listen to `ds-*` events (React maps no custom events). Every element works on its own: it toggles its own `open`, `checked`, `value`, `selected` and `decided`.
 - Group selection (tabs, seg, tabbar, palette) is derived from the group's `value`, never written onto the children: the runtime drops light-DOM attributes it did not set.
 - Keys are handled inside each component only. No artboard adds a global keydown listener.
@@ -200,8 +210,8 @@ token family, listed in `index.dc.html`.
 | `ds-message` | `.o-msg .o-msg--{user,agent,tool,system}` with `__head __author __time __body` | `kind`, `author`, `time` | default | none | `<ds-message kind="agent" author="planner" time="10:42">…</ds-message>` |
 | `ds-tool-call` | `.o-tool[data-state=running/ok/error][data-open]` with `__head __state __name __arg __chev __body __row` | `name`, `state`, `arg`, `time`, `open`; `compact` = the 19px borderless one-line row (`.o-tool--row`: dot, name, mono arg, `meta`, chevron) with `meta` (e.g. "1.2k tok · 48 lines") | default (output) | `ds-change {value: open}`; the head toggles it | `<ds-tool-call name="Bash" state="running" arg="pnpm test"></ds-tool-call>` |
 | `ds-consent` | `.o-consent` with `__head __age __cmd __rule __actions` | `command`, `rule`, `age`, `heading`, `tool`, `decided` (once/always/deny) | default (extra detail) | `ds-select {value: once/always/deny}` (cancelable, then sets `decided`); y / a / n, Esc denies | `<ds-consent command="pnpm install" rule="Bash(pnpm install:*)" age="12s"></ds-consent>` |
-| (class form only) | `.o-band` with `__row __owner __body __age`: rows above the composer, one per mod, stacked in install order (decisions 0087, 0124) | none | none | none | `<div class="o-band"><div class="o-band__row"><span class="o-band__owner o-badge o-badge--accent">Release watch</span><span class="o-band__body">linux 62%</span><span class="o-band__age">4 s ago</span></div></div>` |
-| (class form only) | `.o-attached`: a mod's line under a host part, after an `.o-tool` head or inside an `.o-msg`; the part above is never replaced (decision 0124 §3) | none | none | none | `<div class="o-attached"><span class="o-badge o-badge--accent">Exit code</span>exit 0 · 2.1 s</div>` |
+| (class form only) | `.o-band` with `__row __owner __body __age`: rows above the composer, one per mod, stacked in install order | none | none | none | `<div class="o-band"><div class="o-band__row"><span class="o-band__owner o-badge o-badge--accent">Release watch</span><span class="o-band__body">linux 62%</span><span class="o-band__age">4 s ago</span></div></div>` |
+| (class form only) | `.o-attached`: a mod's line under a host part, after an `.o-tool` head or inside an `.o-msg`; the part above is never replaced | none | none | none | `<div class="o-attached"><span class="o-badge o-badge--accent">Exit code</span>exit 0 · 2.1 s</div>` |
 | `ds-statusbar` | `.o-status` with `__item __spacer` | none | default (left), `right` | none | `<ds-statusbar><span class="o-status__item">main</span><span slot="right">LF</span></ds-statusbar>` |
 | (class only) | `.o-table` (`--flush`, `--zebra`, `--hover`), cells `.o-table__key`, `__num`, `__muted` | spec and data tables: fs-meta, header ink-3 over `--hair-2`, rows ruled `--hair` | none | none | `<table class="o-table"><tr><th>Prop</th><th>Type</th></tr><tr><td class="o-table__key">size</td><td>sm / md / lg</td></tr></table>` |
 | `ds-tabbar` / `ds-tabbar-item` | `.o-tabbar > .o-tabbar__item[aria-selected]` with `__ico __label __badge` | bar: `value`, `label` (default Sections); item: `value`, `icon`, `selected`, `badge`, `disabled` | item: default (label) | bar with `value`: `ds-change {value}` on click; without `value` each item's own `selected` rules (drive it from a hole; onClick works). ← → | `<ds-tabbar value="sessions"><ds-tabbar-item value="sessions" icon="message">Sessions</ds-tabbar-item></ds-tabbar>` |
@@ -209,10 +219,6 @@ token family, listed in `index.dc.html`.
 | (class only) | `.o-popover` with `__head __title __meta __body __row __foot` | floating panel on `--elev`, r 12, `--hair-2` | none | none | status-bar popovers (Language servers) |
 | (class only) | `.o-search-trigger` + `.o-kbd--md` (14px keys; `ds-kbd size="md"`) | 26px top-bar trigger: icon + shortcut | none | none | `<button class="o-search-trigger"><ds-icon name="search" size="sm"></ds-icon><ds-kbd size="md">Ctrl K</ds-kbd></button>` |
 | `ds-cmd-palette` / `ds-cmd-item` | `.o-scrim--palette > .o-palette` with `__input __list __item[data-active] __group __label __sub __empty __foot` | palette: `open`, `placeholder`, `inline`; item: `icon`, `group`, `sub`, `shortcut`, `value` | items | `ds-select {value}`, `ds-close`; typing filters, ↑ ↓ Enter Esc | `<ds-cmd-palette open><ds-cmd-item group="Git" icon="arrow-up">Push</ds-cmd-item></ds-cmd-palette>` |
-
-Additions beyond the v1 contract: `ds-button-group`, button variants `caption` / `caption-close` (window caption, 36×43), `ds-tool-call compact`, icons `monitor` `repo`, `ds-tabbar`, `ds-tabbar-item`, `ds-filetree mode`, `ds-menu-item`, `ds-menu-sep`, `ds-menu-label`, `ds-tab`, `ds-seg-opt`, `ds-choices` / `ds-choice`,
-`ds-cmd-item`; `kind` on `ds-message`; `ds-submit` / `ds-stop` on `ds-composer`; `.o-btn--danger`
-(solid); `.o-page-head`, `.o-table`; button typography = old ADE (Inter 14, line-height and letter-spacing normal, weight 400, primary 600); tokens `--term-*`, `--change-*` / `--live-*` fill and line, `--dur-*`, `--ease*`, `--z-*`, `--st-online` / `--st-offline`, `--phone-w`.
 
 Icon names: check x plus minus chevron-{down,up,left,right} search terminal shield git-branch git-commit
 git-pull-request file folder folder-open play pause square stop bell settings layers columns message send copy
@@ -226,8 +232,8 @@ key help home paperclip at zap puzzle history panel-left panel-right grip monito
 One element draws the Orrery mark everywhere — in every agent state, as vector or pixel art.
 
 - **Which mark** is not an attribute of the element: it is the nearest ancestor's `data-logo`
-  (`monogram` · `eccentric` · `rings` · `parallel` · `stencil`). `logo-art.js` puts
-  `data-logo` on `<html>` from `OrrLogo.fallback`, so changing that one line (or the attribute)
+  (`monogram` · `eccentric` · `rings` · `parallel` · `stencil`). `<html>` carries
+  `data-logo` set from `OrrLogo.fallback`, so changing that one value (or the attribute)
   switches every board; any section can override it with its own `data-logo`. `OrrLogo.use('rings')`
   does the same at runtime, and every live logo redraws.
 - **State** is the element's `state`: colour is the state token (`--st-running`, `--st-blocked`,

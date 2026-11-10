@@ -1,0 +1,41 @@
+<!-- @dsCard group="Code" height=534 -->
+<div class="stack" style="padding: 16px;">
+<div class="eyebrow">Diff · ds-diff unified (n / p jumps change)</div>
+<div class="o-card" style="max-height: 360px">
+<ds-diff>
+<pre>--- a/src/auth/redirect.ts
++++ b/src/auth/redirect.ts
+@@ -12,9 +12,11 @@ export function redirectAfterLogin(req: Request) {
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }
+
+ export function safePath(p: string) {
+   return p.replace(/\/{2,}/g, "/");
+ }</pre>
+</ds-diff>
+</div>
+
+
+<div class="eyebrow">Diff · ds-diff mode="split"</div>
+<div class="o-card" style="max-height: 300px">
+<ds-diff mode="split">
+<pre>+++ b/src/auth/redirect.ts
+@@ -12,6 +12,8 @@
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }</pre>
+</ds-diff>
+</div>
+</div>
+<script></script>

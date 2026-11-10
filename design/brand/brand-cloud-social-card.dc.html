@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery — social card</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../ds/orrery/tokens.css">
+<link rel="stylesheet" href="../ds/orrery/components/bundle.css">
+<script src="../ds/orrery/components/bundle.js"></script>
+</head>
+<body>
+<x-dc><helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#07080d}
+.og{position:relative;width:1200px;height:630px;overflow:hidden;box-sizing:border-box;padding:64px 72px;color:#e8ebf2;font-family:var(--font-ui);
+  background:radial-gradient(46% 70% at 18% -10%,rgba(168,85,247,.28),transparent 66%),radial-gradient(34% 54% at 84% 52%,rgba(34,211,238,.12),transparent 70%),radial-gradient(24% 34% at 96% 0%,rgba(255,93,158,.1),transparent 70%),linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(180deg,#11131d,#07080d);
+  background-size:auto,auto,auto,38px 38px,38px 38px,auto}
+.og-brand{display:flex;align-items:center;gap:12px;font-family:var(--font-brand);font-weight:600;font-size:26px;letter-spacing:-.01em}
+.og-brand span{color:#a855f7}
+.og h1{margin:46px 0 0;font-family:var(--font-brand);font-weight:600;font-size:84px;line-height:.98;letter-spacing:-.045em}
+.og h1 em{font-style:normal;background:linear-gradient(100deg,#ff5d9e,#a855f7,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+.og p{margin:26px 0 0;max-width:600px;font-size:23px;line-height:1.45;color:#aab2c5}
+.og-foot{position:absolute;left:72px;right:72px;bottom:52px;display:flex;align-items:center;gap:14px;font-family:var(--font-mono);font-size:17px;color:#8a93a8}
+.og-foot b{font-weight:500;color:#e8ebf2}
+.og-foot i{font-style:normal;padding:4px 12px;border-radius:999px;font-size:14px;color:#0d0d0f;background:#a855f7;font-weight:600;letter-spacing:.08em}
+.og-art{position:absolute;right:40px;top:90px;width:440px;height:440px}
+</style>
+</helmet><div class="og">
+  <div class="og-brand"><ds-logo wordmark=""></ds-logo></div>
+  <h1>One harness<br>Every machine<br>Always in <em>orbit</em></h1>
+  <p>Run your AI coding agents on any machine. Answer them from any screen.</p>
+  <ds-logo class="og-art" size="fill"></ds-logo>
+  <div class="og-foot"><i>NEW</i><b>Orrery 0.1</b><span>·</span><span>getorrery.dev</span><span style="margin-left: auto">Linux · Windows · macOS early access</span></div
+></div
+></x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":630}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

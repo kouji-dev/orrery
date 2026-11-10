@@ -10,12 +10,12 @@ Groups per screen: **(a)** solved by moving to `@getorrery/styles` / `@getorrery
 
 | Alias | Path |
 |---|---|
-| T00 | `design/ade/index.dc.html` (Agent + IDE mode, playable) |
-| T01 / T02 | `design/ade/01-agent-mode.page.dc.html` / `App-02-IDE-mode.dc.html` |
+| T00 | `design/ade/ade.dc.html#app` (Agent + IDE mode, playable) |
+| T01 / T02 | `design/ade/ade.dc.html#app` / `App-02-IDE-mode.dc.html` |
 | T03 … T10 | `design/ade/03-search-everywhere.page`, `-04-Needs-you`, `-05-Extensions`, `-06-Settings`, `-08-Dev-console`, `-09-Feedback`, `-10-Light-theme` (`.dc.html`) |
-| C00 / P00 | `design/cloud/index.dc.html` / `PhoneApp-00-Prototype.dc.html` |
-| L01 | `design/landing/index.dc.html` |
-| SYS | `design/design-system/` (`tokens.css`, `components.css`, `layout.css`, `README.md`) |
+| C00 / P00 | `design/cloud/cloud.dc.html#app` / `PhoneApp-00-Prototype.dc.html` |
+| L01 | `design/landing/landing.dc.html#home` |
+| SYS | `design/design-system/` (`tokens.css`, `README.md`; `components.css` and `layout.css` are now parts of `components/bundle.css`) |
 | `ade/` | `ade/src/app/` |
 | `cw/` | `cloud/web/src/app/` |
 | `chat/` | `harness/clients/chat-angular/src/lib/` (`@getorrery/chat`, drawn in both apps) |

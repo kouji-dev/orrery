@@ -12,7 +12,7 @@ chat, in every client, under Orrery's consent.
 `ui.show`. Part A does not need it.
 **Mockups.** To draw in step 0: another agent's session (its label and mark, its tool rows, "not reported" cost),
 its permission prompt and its sign-in state. Each says "not built · plan 51".
-Drawn so far on `design/genui/index.dc.html`: Claude Code and Pi sessions with their permission prompts in the ADE,
+Drawn so far on `design/harness/harness-components.dc.html#mods`: Claude Code and Pi sessions with their permission prompts in the ADE,
 the TUI and the phone, New session's Agent step, and Orrery inside an editor, each beside the ACP messages it sends.
 The sign-in state is still to draw.
 **Evidence.** Gathered 2026-11-07, in the session rather than the repo: Zed's client (`crates/agent_servers`,

@@ -1,4 +1,0 @@
-/* <ds-message> host and parts; the o-* classes come from components.css. */
-:host{display:flex;flex-direction:column;min-width:0}
-:host([kind="user"]){align-items:flex-end}
-:host([kind="system"]){align-items:center}

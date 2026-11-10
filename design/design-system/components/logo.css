@@ -1,9 +1,0 @@
-/* <ds-logo> host and parts; the o-* classes come from components.css. */
-:host{display:inline-flex;align-items:center;vertical-align:middle;line-height:1}
-:host([wordmark]){display:inline;vertical-align:baseline;line-height:inherit}
-.m{display:inline-block;flex:none;position:relative}
-.m svg{display:block;width:100%;height:100%;overflow:visible}
-.plate{border-radius:22%;background:var(--brand-plate,#090a0f);display:inline-flex;align-items:center;justify-content:center}
-.w{display:inline;white-space:nowrap;font:inherit}
-.w .m{display:inline-block;width:.6em;height:.6em;vertical-align:-.035em;margin:0 .035em 0 .03em}
-.pw{display:inline-block;vertical-align:-.16em;color:currentColor}

@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 // Bake the open-UI boards (plans 41 and 42: designed, not built; plan 42 built kinds, drawn as orrery-cells draws them) from the design's TUI sheet.
 //
-//   node design/tools/harness/bake.mjs [File …]     (no argument: every board below)
+//   node design/tools/harness/bake.mjs [--check] [File …]     (no argument: every board below)
 //
 // Loads design/harness/shared/tui-sheet.js and tui-sheet-next.js in a vm, as the conformance
 // generator does, renders every state with the sheet's own renderer (TUI.html) and writes the
-// board's static page in the house layout: page head, state badges, node card, one section
-// per state (80 cols in colour; the default also at 40 cols in colour and in mono). Screen
-// boards are 1472 wide. No dependencies. A board id maps to its page: H1-Chrome-31-pane ->
-// design/harness-list-1/chrome-31-pane.page.dc.html, H2-* -> harness-list-2/, HS-Screen-* ->
-// design/harness/screen-*.page.dc.html. Pages are static (kouji-design rules): no newline-only
-// text between tags, since without the canvas runtime it would draw as a space.
+// board in the house layout: page head, state badges, node card, one block per state (80 cols in
+// colour; the default also at 40 cols in colour and in mono). Screen boards are 1472 wide. No
+// dependencies. Each board is one `<div data-theme="graphite" style="width: …">` inside a section
+// of a condensed page: H1-* and H2-* in design/harness/harness-components.dc.html, HS-Screen-* in
+// design/harness/harness.dc.html, in the section named by SECTION below. The bake replaces that
+// board's div in place (found by its eyebrow, "List 1 · 31 · …", or as the section's only board)
+// and adds any braille dot rule the page's helmet lacks; the rest of the page is left alone.
+// --check writes nothing and exits 1 when a board on a page differs from what the sheet draws.
+// Pages are static (kouji-design rules): no newline-only text between tags, since without the
+// canvas runtime it would draw as a space.
 //
-// h is the board's height in px, measured from the baked page (playwright screenshot
-// --full-page with h = 0). Re-measure after changing a def: it sizes the canvas frame.
+// h is the board's min-height in px, measured from the baked board (its height in a screenshot
+// with h = 0). Re-measure after changing a def.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -206,48 +210,50 @@ const CSS = `.t{box-shadow:color-mix(in oklch,var(--ink),transparent 90%) 1px 0 
 .t.m .cur,.t.m .sel{background-color:var(--ink-4)!important}
 @keyframes blink{50%{opacity:.25}}`;
 
-function page(title, w, h, body) {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>${esc(title)}</title>
-<script src="./support.js"></script>
-<link rel="stylesheet" href="../design-system/tokens.css">
-<link rel="stylesheet" href="../design-system/base.css">
-<link rel="stylesheet" href="../design-system/layout.css">
-<link rel="stylesheet" href="../design-system/components.css">
-<link rel="stylesheet" href="../base.css">
-<script src="../base.js"></script>
-<script src="../design-system/components.js"></script>
-</head>
-<body>
-<x-dc>
-<helmet>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
-<style>
-body{margin:0}
-a{color:var(--ui-link)}a:hover{color:var(--ink)}
-${CSS}
-${dotCss()}
-</style>
-</helmet>
-<div data-theme="graphite" style="width: ${w}px; min-height: ${h}px; box-sizing: border-box; padding: 40px 0 40px; padding-left: 32px; padding-right: 32px; background-color: var(--bg); background-image: linear-gradient(var(--bg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px); background-size: 34px 34px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased">
-<div style="box-sizing: border-box; padding: 4px 4px 64px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: normal; letter-spacing: normal">${body.replace(/>\n+</g, '><')}</div></div>
-</x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":${w},"height":${h}}}'>
-class Component extends DCLogic {
-renderVals() {
-return {};
-}
-}
-</script>
-</body>
-</html>
-`;
+// the section of the condensed page each board lives in (H1/H2 on the components page, HS on the app page)
+const SECTION = {
+  'H1-Chrome-31-pane': 'chrome-placements', 'H1-Chrome-32-band': 'chrome-placements', 'H1-Chrome-56-band-panels': 'chrome-placements',
+  'H1-Content-34-divider': 'content-text', 'H1-Content-40-heading': 'content-text', 'H1-Content-41-text-spans': 'content-text', 'H1-Content-42-badge': 'content-text',
+  'H1-Content-43-callout': 'content-text', 'H1-Content-44-kv': 'content-text', 'H1-Content-45-link': 'content-text', 'H1-Content-46-code': 'content-text',
+  'H1-Content-28-chart': 'content-data', 'H1-Content-47-table': 'content-data', 'H1-Content-48-tree': 'content-data', 'H1-Content-50-stat': 'content-data', 'H1-Content-51-files': 'content-data',
+  'H1-Content-49-stream': 'content-progress', 'H1-Content-54-task-pipeline': 'content-progress',
+  'H1-Content-24-button': 'content-forms', 'H1-Content-25-command': 'content-forms', 'H1-Content-52-form': 'content-forms', 'H1-Content-53-textarea': 'content-forms',
+  'H1-Content-22-stack': 'content-layout', 'H1-Content-23-list': 'content-layout', 'H1-Content-26-collapsible': 'content-layout', 'H1-Content-33-box': 'content-layout', 'H1-Content-35-tabs': 'content-layout',
+  'H1-Content-29-raster': 'content-media', 'H1-Content-30-image': 'content-media',
+  'H1-Content-36-ci-watch': 'content-custom', 'H1-Content-55-own-client': 'content-custom',
+  'H2-Feedback-37-placements': 'feedback-states', 'H2-Feedback-38-ext-updates': 'feedback-states', 'H2-Feedback-39-states': 'feedback-states',
+  'H2-Input-38-keys': 'input-keys', 'H2-Sessions-41-required-roles': 'extensions', 'H2-Sessions-40-extensions-manage': 'extensions-manage',
+  'HS-Screen-panes': 'panes', 'HS-Screen-panes-narrow': 'panes-narrow',
+};
+const OPEN = '<div data-theme="graphite" style="width: ';
+const board = (w, h, body) =>
+  `${OPEN}${w}px; min-height: ${h}px; box-sizing: border-box; padding: 40px 0 40px; padding-left: 32px; padding-right: 32px; background-color: var(--bg); background-image: linear-gradient(var(--bg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px); background-size: 34px 34px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased">` +
+  `<div style="box-sizing: border-box; padding: 4px 4px 64px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: normal; letter-spacing: normal">${body.replace(/>\n+</g, '><')}</div></div>`;
+
+// [start, end) of the board's div in the page: the div that opens at `start`, closed by its own </div>
+function slot(html, file, sec, eyebrow) {
+  const a = html.indexOf(`<section id="${sec}"`);
+  if (a < 0) throw new Error(`${file}: no section #${sec} on the page`);
+  const n = html.indexOf('<section id="', a + 1), b = n < 0 ? html.indexOf('</ds-screens>', a) : n;
+  let start;
+  if (eyebrow) {
+    const e = html.indexOf(eyebrow, a);
+    if (e < 0 || e > b) throw new Error(`${file}: "${eyebrow}" not found in #${sec}`);
+    start = html.lastIndexOf(OPEN, e);
+  } else {
+    start = html.indexOf(OPEN, a);
+    if (html.indexOf(OPEN, start + 1) < b && html.indexOf(OPEN, start + 1) > 0) throw new Error(`${file}: #${sec} holds more than one board`);
+  }
+  if (start < a) throw new Error(`${file}: no board div in #${sec}`);
+  const re = /<div\b|<\/div>/g; re.lastIndex = start; let depth = 0, m;
+  while ((m = re.exec(html))) { depth += m[0] === '</div>' ? -1 : 1; if (!depth) return [start, re.lastIndex]; }
+  throw new Error(`${file}: unclosed board div in #${sec}`);
 }
 
-const only = process.argv.slice(2);
+const args = process.argv.slice(2), check = args.includes('--check');
+const only = args.filter((a) => a !== '--check');
+const pages = new Map(); // page file -> its html, written once at the end
+const changed = [];
 for (const [file, id, h, mark] of BOARDS) {
   MARK = mark || P41;
   if (only.length && !only.includes(file)) continue;
@@ -255,12 +261,22 @@ for (const [file, id, h, mark] of BOARDS) {
   const sc = (T.NEXT_SCREENS || []).find((s) => s[0] === id);
   const d = sc ? null : T.get(id);
   if (!sc && !d) throw new Error(`${file}: no def or screen "${id}" in the sheet`);
-  const body = sc ? screenBoard(sc) : elementBoard(d); // first: it collects the braille patterns page() writes
-  const doc = sc
-    ? page(`Orrery harness — ${sc[1]} · ${sc[2]}`, 1472, h, body)
-    : page(`Orrery harness — ${d.list}.${d.no} ${d.name}`, 1228, h, body);
-  const out = path.join(design, file.replace(/^H1-/, 'harness-list-1/').replace(/^H2-/, 'harness-list-2/').replace(/^HS-/, 'harness/').toLowerCase() + '.page.dc.html');
-  const crlf = fs.existsSync(out) && fs.readFileSync(out, 'utf8').includes('\r\n'); // keep the file's line endings
-  fs.writeFileSync(out, crlf ? doc.replace(/\r?\n/g, '\r\n') : doc);
-  console.log(`${path.relative(design, out)}  ${sc ? 1472 : 1228}×${h}  ${(doc.length / 1024).toFixed(0)} KB`);
+  const body = sc ? screenBoard(sc) : elementBoard(d); // first: it collects the braille patterns the page must style
+  const div = board(sc ? 1472 : 1228, h, body);
+  const out = path.join(design, 'harness', sc ? 'harness.dc.html' : 'harness-components.dc.html');
+  let html = pages.get(out) ?? fs.readFileSync(out, 'utf8');
+  const [s, e] = slot(html, file, SECTION[file], d && `List ${d.list} · ${d.no} · ${esc(d.grp)}</div>`);
+  const before = html;
+  if (html.slice(s, e) !== div) html = html.slice(0, s) + div + html.slice(e);
+  const missing = dotCss().split('\n').filter((r) => r && !html.includes(r));
+  if (missing.length) { const at = html.indexOf('</style>', html.indexOf('<helmet>')); html = html.slice(0, at) + missing.join('\n') + '\n' + html.slice(at); }
+  if (html !== before) changed.push(file);
+  pages.set(out, html);
+  console.log(`${path.relative(design, out)}#${SECTION[file]}  ${file}  ${html === before ? 'unchanged' : check ? 'DIFFERS' : 'baked'}`);
 }
+if (check) {
+  console.log(changed.length ? `${changed.length} board(s) differ from the sheet` : 'every board matches the sheet');
+  process.exit(changed.length ? 1 : 0);
+}
+// a board is one line, so the page keeps its own line endings; a page nothing changed on is not rewritten
+for (const [out, html] of pages) if (html !== fs.readFileSync(out, 'utf8')) fs.writeFileSync(out, html);

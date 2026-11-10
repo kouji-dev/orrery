@@ -117,3 +117,6 @@ landing/docs/*
 
 # Dev ADE: isolated harness home
 .dev/
+
+# kouji-design: which canvas and Design System artifact design/ syncs with (local only)
+design/.canvas.json

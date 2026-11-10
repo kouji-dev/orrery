@@ -23,7 +23,7 @@ async function index() {
   const names = Object.fromEntries((canvas.pages ?? []).map((p) => [p.id, p.name]));
   const byPage = {};
   for (const [file, b] of Object.entries(canvas.boards)) (byPage[b.page ?? ''] ??= []).push([file, b.title ?? file]);
-  // An app's boards live in its folder (genui/index.dc.html): match canvas.json's keys, which use forward slashes.
+  // An app's boards live in its folder (ade/ade.dc.html): match canvas.json's keys, which use forward slashes.
   const files = new Set((await readdir(ROOT, { recursive: true })).filter((f) => f.endsWith('.dc.html')).map((f) => f.split(sep).join('/')));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const sections = Object.entries(byPage).map(([page, boards]) =>

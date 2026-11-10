@@ -1,5 +1,0 @@
-/* <ds-tooltip> host and parts; the o-* classes come from components.css. */
-:host{display:inline-flex;position:relative;vertical-align:middle}
-.o-tip{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
-.o-tip[data-p="top"]{bottom:calc(100% + 6px)}
-.o-tip[data-p="bottom"]{top:calc(100% + 6px)}

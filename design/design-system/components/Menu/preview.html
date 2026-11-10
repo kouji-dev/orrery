@@ -1,0 +1,20 @@
+<!-- @dsCard group="Overlays" height=258 -->
+<div class="stack" style="padding: 16px;">
+<div class="eyebrow">Menu · ds-menu (icon then text)</div>
+<div class="row" style="align-items: flex-start; gap: 24px">
+<ds-menu label="Agent">
+<ds-menu-label>Agent</ds-menu-label>
+<ds-menu-item icon="edit" shortcut="F2">Rename</ds-menu-item>
+<ds-menu-item icon="copy" shortcut="Ctrl C">Copy session id</ds-menu-item>
+<ds-menu-item icon="external">Open in phone</ds-menu-item>
+<ds-menu-item icon="pause" disabled="">Pause</ds-menu-item>
+<ds-menu-sep></ds-menu-sep>
+<ds-menu-item icon="trash" danger="">Remove agent</ds-menu-item>
+</ds-menu>
+<div style="display: flex; flex-direction: column; gap: 18px; padding-top: 28px">
+<ds-tooltip text="Spawn a new agent (Ctrl N)" open=""><ds-button variant="outline" size="sm" icon="plus">New agent</ds-button></ds-tooltip>
+<span class="meta">ds-tooltip open</span>
+</div>
+</div>
+</div>
+<script></script>

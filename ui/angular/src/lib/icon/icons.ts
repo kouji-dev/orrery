@@ -1,4 +1,4 @@
-// Generated from design/design-system/components.js (the canonical set) plus the ADE's and Cloud's extra
+// Generated from design/design-system/components/bundle.js (its element.js part: the canonical set) plus the ADE's and Cloud's extra
 // glyphs (Lucide, 24-unit grid, stroke drawn by the icon component). Edit the design set first.
 
 /** Every glyph: the inner markup of a 24×24 stroked SVG. */

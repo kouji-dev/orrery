@@ -1,6 +1,6 @@
 /**
  * `orrery-chat`: a whole session, drawn the way the design draws it
- * (`design/cloud/index.dc.html`, the session view; the phone
+ * (`design/cloud/cloud.dc.html#app`, the session view; the phone
  * prototype at 390 px). The same component in the ADE and in the web app
  * (platform decision 0002): it attaches a [`ChatConnection`] — a live
  * `AguiSession` over any transport, or a fixture — and draws every Tier 1

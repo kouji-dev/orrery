@@ -1,23 +1,27 @@
-// Copies the Orrery logo out of the design system (design/design-system/logo-art.js, the generator, and
-// components/logo.js + logo.css, the element; synced from the Design canvas) into the apps, so they draw exactly
-// what the mockups draw:
+// Copies the Orrery logo out of the design system's bundle (design/design-system/components/bundle.js: its parts
+// design-system/logo-art.js, the generator, and design-system/components/logo.js, the element with its CSS inlined;
+// synced from the Design canvas) into the apps, so they draw exactly what the mockups draw:
 //   ui/angular/src/lib/logo/logo-art.ts  the generator, for <orr-logo> in @getorrery/ui
 //   landing/orr-logo.js                  the generator + the canvas's own <orr-logo> element
 // Rerun after the canvas changes the logo: node scripts/design/sync-logo.mjs
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { part, unescapeCss } from "./bundle-source.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => readFileSync(join(root, "design/design-system", f), "utf8").replace(/\r\n/g, "\n").split("\n");
+const read = (f) => part(root, "bundle.js", "design-system/" + f).split("\n");
 const art = read("logo-art.js");
 const el = read("components/logo.js");
-const css = read("components/logo.css").filter((l) => l && !l.startsWith("/*"));
+// logo.css sits inlined in logo.js, as the ds.css`…` of its static styles
+const inlined = /ds\.css`([\s\S]*?)`\]/.exec(el.join("\n"));
+if (!inlined) throw new Error("sync-logo: no ds.css`…` in design-system/components/logo.js");
+const css = unescapeCss(inlined[1]).split("\n").filter((l) => l && !l.startsWith("/*"));
 
 /** The lines from the first one matching `from` to the first later one matching `to`, inclusive. */
 export function slice(lines, from, to) {
   const a = lines.findIndex((l) => from.test(l));
-  if (a < 0) throw new Error(`sync-logo: ${from} not found in design/design-system`);
+  if (a < 0) throw new Error(`sync-logo: ${from} not found in design/design-system/components/bundle.js`);
   const b = lines.findIndex((l, i) => i > a && to.test(l));
   if (b < 0) throw new Error(`sync-logo: ${to} not found after ${from}`);
   return lines.slice(a, b + 1).join("\n");
@@ -38,7 +42,7 @@ const body = slice(el, /^ {4}const logoLive = new Set\(\);/, /^ {4}\} catch \(e\
   .split("\n").map((l) => l.replace(/^ {2}/, "")).join("\n")
   .replace("ds.define('ds-logo', class extends Element {", "def('ds-logo', class extends OrrElement {")
   .replace(/^ {4}static attributes = /m, "    static attrs = ")
-  .replace(/^ {4}static styles = .*$/m, () => staticCss);
+  .replace(/^ {4}static styles = [\s\S]*?`\];$/m, () => staticCss);
 // the design system names the element <ds-logo>; the apps and the site keep <orr-logo>
 const element = asApps(slice(art, /^ {2}window\.OrrLogo = OrrLogo;/, /^ {2}try \{ if \(!document/) + "\n\n" + body + "\n\n" +
   "  /* ═══ ds-mark ═══ kept so older markup keeps working; it is <ds-logo> with the static state. Prefer <ds-logo>. */\n" +

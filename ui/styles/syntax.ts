@@ -1,6 +1,6 @@
 /**
  * OrrSyntax, framework-free: the design system's tiny highlighter for js/ts, rust, json, toml, css and md.
- * A port of `OrrSyntax` in design/design-system/components.js; keep the two in step.
+ * A port of `OrrSyntax` in design/design-system/components/bundle.js (its syntax.js part); keep the two in step.
  *
  * Token kinds are `kw str num com fn type punc`, coloured by `--syn-*` (tokens.css) or the `.tk-*` classes
  * (components.css). `tokenize` returns plain data (never HTML), so a template can render it safely;

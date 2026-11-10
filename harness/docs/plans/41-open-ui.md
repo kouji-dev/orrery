@@ -92,7 +92,7 @@ Designed 2026-10-31 and not built yet. Each board says so; built means its board
 - [ ] **W0.3 Design follow-ups** — the older `H1`/`H2`/`HS` boards still type box glyphs, which
   the web JetBrains Mono lacks, so their borders misalign: re-bake them with
   `design/tools/harness/bake.mjs`. Chart colours become shared tokens (today the palette lives in
-  `Cloud-04` and `Phone-02` only). `<orr-session>` (`design/design-system/sessions.js`) gets a slot for
+  `Cloud-04` and `Phone-02` only). `<orr-session>` (`design/design-system/components/bundle.js`, its `sessions.js` part) gets a slot for
   a custom thread item; `App-00` re-inserts its chart card after each repaint until then.
 
 ### Wave 1 · Contracts

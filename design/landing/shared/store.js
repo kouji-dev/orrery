@@ -40,9 +40,18 @@
     });
   };
 
-  // A page link drawn by a part follows the variant it sits in: on a phone page (phone="" on the part) it opens the phone page.
-  const PHONE = { 'index.dc.html': '01b-home-phone.page.dc.html', '02-docs.page.dc.html': '02b-docs-phone.page.dc.html', '03-extensions.page.dc.html': '03b-extensions-phone.page.dc.html', '04-extension.page.dc.html': '04b-extension-phone.page.dc.html', '07-compare.page.dc.html': '07b-compare-phone.page.dc.html', '08-ade.page.dc.html': '08b-ade-phone.page.dc.html' };
-  const link = (href, phone) => { if (!phone) return href; const i = href.indexOf('#'), f = i < 0 ? href : href.slice(0, i); return (PHONE[f] || f) + (i < 0 ? '' : href.slice(i)); };
+  // The site's pages are sections of landing.dc.html. A part names a page by its old file; the link opens that page's
+  // section, and on a phone section (phone="" on the part) the phone section where one exists (home, docs; the other
+  // pages are fluid). An anchor (index.dc.html#install) opens the element itself, inside its section (ds-screens);
+  // the phone sections' ids end in -p.
+  const SECTION = { 'index.dc.html': 'home', '02-docs.page.dc.html': 'docs', '03-extensions.page.dc.html': 'extensions', '04-extension.page.dc.html': 'extension', '05-changelog.page.dc.html': 'changelog', '06-404.page.dc.html': 'not-found', '07-compare.page.dc.html': 'compare', '08-ade.page.dc.html': 'ade' };
+  const PHONE = { home: 'home-phone', docs: 'docs-phone' };
+  const link = (href, phone) => {
+    const i = href.indexOf('#'), f = i < 0 ? href : href.slice(0, i), s = SECTION[f];
+    if (!s) return href;
+    const ph = phone && PHONE[s];
+    return i < 0 ? '#' + (ph || s) : href.slice(i) + (ph ? '-p' : '');
+  };
 
   const copy = (text) => { try { navigator.clipboard && navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { /* no clipboard */ } };
 

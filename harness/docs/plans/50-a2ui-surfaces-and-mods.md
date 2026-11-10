@@ -10,7 +10,7 @@ it, the TUI first. `orrery/1` goes.
 **Replaces.** The format half of [plan 42](42-components-and-the-catalog.md). Its drawing code stays.
 **Mockups.** To draw in step 0: a pane holding several mods as tabs, `after.tool`, `after.message`, a stacked band with labels, the standalone inputs
 (`TextField`, `CheckBox`, `ChoicePicker`) and the reach card of a declared mod. Each says "not built · plan 50".
-Drawn so far on one page, `design/genui/index.dc.html`: every mod running in the ADE, the TUI (120, 80 and 40 columns)
+Drawn so far on one page, `design/harness/harness-components.dc.html#mods`: every mod running in the ADE, the TUI (120, 80 and 40 columns)
 and the phone, each beside its file and the A2UI messages it sends, from the design system's classes plus two it gained
 for this (`.o-band`, `.o-attached`), and "Installing a mod" (the reach card in the install's question, TUI and
 ADE). The standalone inputs are still to draw.
@@ -81,7 +81,7 @@ the clients and the mods. Each step ends with its specs passing and its docs wri
       another source is refused unless `--force`, then loads as a third party's; an update of ours keeps the old
       answers), #2 (command rules match the line
       `bash` runs, chained lines included).
-- [x] Mockups, TUI first, on `design/genui/index.dc.html`: `after.tool`, `after.message`, a stacked band with labels,
+- [x] Mockups, TUI first, on `design/harness/harness-components.dc.html#mods`: `after.tool`, `after.message`, a stacked band with labels,
       the standalone inputs (the TUI frame is ratatui's snapshot) and the reach card in "Installing a mod". The fields
       of `/site` are settled in `extend/mods.md`.
 

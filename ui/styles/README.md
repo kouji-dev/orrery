@@ -39,6 +39,6 @@ import { tokenize, highlight, lang } from '@getorrery/styles/syntax';
 - **Apps define no tokens and override no `kj-*` selector.** A missing token or look is added here (or upstream in
   kouji-ui, after asking); the app keeps only its page layout.
 - **Never rename an `.o-*` class**: `@getorrery/ui` and the canvas build against them.
-- `design/design-system/{tokens,base,layout,components}.css` mirror this package. Edit here, then `pnpm -C ui/styles sync-design`.
+- The design system mirrors this package: `design/design-system/tokens.css` (+ `tokens.json` made from it), and the base, layout and components parts of `design/design-system/components/bundle.css` and `bundle.js`. Edit here, then `pnpm -C ui/styles sync-design`.
 - After editing `tokens.css`: `pnpm -C ui/styles gen`. `pnpm -C ui/styles check` fails when `tokens.ts` / `tokens.json`
   or the canvas mirror are stale.

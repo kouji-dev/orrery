@@ -31,7 +31,9 @@ services:
         - landing/**
         - ui/styles/**
         - scripts/landing-styles.mjs
-        - design/design-system/site-*.css
+        - scripts/design/bundle-source.mjs
+        - design/landing/shared/site-motion.css
+        - design/design-system/components/bundle.css
         - docs-site/**
         - scripts/site/**
       ignoredPaths:

@@ -1,6 +1,6 @@
 /**
  * The transcript, as data: what the store holds, turned into the items the
- * design draws (`design/cloud/index.dc.html`, the session view):
+ * design draws (`design/cloud/cloud.dc.html#app`, the session view):
  * `user`, `asst`, `reason`, `tools`, `edits`, `event`, `consent`, `working`,
  * plus `surface` for every other core surface and `node` for what the host put
  * in the thread itself.

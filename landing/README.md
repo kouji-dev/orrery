@@ -55,7 +55,7 @@ Never edit them by hand. Pages define no tokens and
 no buttons/chips/cards of their own, only page layout; use the `.o-*` classes.
 
 ```bash
-node scripts/landing-styles.mjs           # write landing/css from ui/styles + design/design-system/site-{nav,motion}.css (--check is a no-op)
+node scripts/landing-styles.mjs           # write landing/css from ui/styles + site-nav.css (a part of design/design-system/components/bundle.css) + design/design-system/site-motion.css (--check is a no-op)
 ```
 
 Brand: Space Grotesk + JetBrains Mono, on the app's own purple `#a855f7` /

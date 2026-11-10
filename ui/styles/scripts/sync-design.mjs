@@ -1,35 +1,51 @@
 #!/usr/bin/env node
-// Mirrors the package CSS into the design canvas (decision 0010 §5: design/design-system is the canvas copy of
-// @getorrery/styles). Copies tokens/base/layout/components.css to design/design-system/ with the design's tag
-// prefix (`orr-` here, `ds-` there: kouji-design names design-system elements `ds-…`). The design system's
-// shadow roots fetch components.css themselves (ds.css in design/design-system/element.js), so nothing is embedded.
+// Mirrors the package CSS into the design system (decision 0010 §5: design/design-system is the canvas copy of
+// @getorrery/styles), with the design's tag prefix (`orr-` here, `ds-` there: kouji-design names design-system
+// elements `ds-…`):
+//   tokens.css                          → design/design-system/tokens.css, then tokens.json from it
+//   base.css, layout.css, components.css → their parts of design/design-system/components/bundle.css (page CSS)
+//   layout.css, components.css          → their shared sheets in components/bundle.js (ORR_LAYOUT_CSS,
+//                                          ORR_COMPONENTS_CSS: the shadow roots adopt them)
 //   node scripts/sync-design.mjs           copy
 //   node scripts/sync-design.mjs --check   exit 1 when design/design-system differs from the package
+// After a copy, refresh the installed copy the pages load (design/ds/orrery/) with the kouji-design plugin's
+// ds-install.mjs: node <kouji-design>/scripts/ds-install.mjs design
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundlePath, escapeCss, replacePart } from '../../../scripts/design/bundle-source.mjs';
+import { tokensJson } from '../../../scripts/design/tokens-json.mjs';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
-const design = join(pkg, '..', '..', 'design', 'design-system');
+const repo = join(pkg, '..', '..');
+const design = join(repo, 'design', 'design-system');
 /** The package's CSS as the design system holds it: its element names carry the `ds-` prefix. */
-const asDesign = (s) => s.replace(/\borr-(?=[a-z])/g, 'ds-');
-const FILES = ['tokens.css', 'base.css', 'layout.css', 'components.css'];
 const norm = (s) => s.replace(/\r\n/g, '\n');
+const asDesign = (f) => norm(readFileSync(join(pkg, f), 'utf8')).replace(/\borr-(?=[a-z])/g, 'ds-');
+const read = (p) => { try { return norm(readFileSync(p, 'utf8')); } catch { return ''; } };
+
+const tokens = asDesign('tokens.css');
+const want = {
+  'tokens.css': tokens,
+  'tokens.json': JSON.stringify(tokensJson(tokens), null, 2) + '\n',
+  'components/bundle.css': ['base.css', 'layout.css', 'components.css']
+    .reduce((t, f) => replacePart(t, 'design-system/' + f, asDesign(f)), read(bundlePath(repo, 'bundle.css'))),
+  'components/bundle.js': [['layout.css', 'ORR_LAYOUT_CSS'], ['components.css', 'ORR_COMPONENTS_CSS']]
+    .reduce((t, [f, name]) => replacePart(t, 'design-system/' + f, `const ${name} = DS.css\`${escapeCss(asDesign(f))}\`;\n`), read(bundlePath(repo, 'bundle.js'))),
+};
 
 if (process.argv.includes('--check')) {
-  const differ = FILES.filter((f) => {
-    let mirror = '';
-    try { mirror = readFileSync(join(design, f), 'utf8'); } catch { /* missing = differs */ }
-    return norm(mirror) !== norm(asDesign(readFileSync(join(pkg, f), 'utf8')));
-  });
+  const differ = Object.keys(want).filter((f) => read(join(design, f)) !== want[f]);
   if (differ.length) {
     console.error(`design/design-system differs from @getorrery/styles in: ${differ.join(', ')}. Run: pnpm -C ui/styles sync-design`);
     process.exit(1);
   }
   console.log('design/design-system mirrors @getorrery/styles');
 } else {
-  for (const f of FILES) {
-    writeFileSync(join(design, f), asDesign(readFileSync(join(pkg, f), 'utf8')));
-    console.log('copied', relative(join(pkg, '..', '..'), join(design, f)).replaceAll('\\', '/'));
+  for (const [f, text] of Object.entries(want)) {
+    if (read(join(design, f)) === text) continue;
+    writeFileSync(join(design, f), text);
+    console.log('wrote design/design-system/' + f);
   }
+  console.log('then refresh design/ds/orrery: node <kouji-design plugin>/scripts/ds-install.mjs design');
 }

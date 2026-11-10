@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { part } from './design/bundle-source.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = ['tokens.css', 'base.css', 'components.css']; // layout.css is the app frame; the landing has its own
@@ -28,11 +29,13 @@ for (const f of FILES) {
   if (check) stale.push(`landing/css/${f}`);
   else { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(dest, body); console.log(`wrote landing/css/${f}`); }
 }
-// The site header and the scroll motion (design/design-system, linked by scripts/site/site-nav.mjs) live here too,
+// The site header and the scroll motion (design/design-system: site-nav.css is a part of components/bundle.css,
+// site-motion.css a file in design/landing/shared; linked by scripts/site/site-nav.mjs) live here too,
 // with the site's orr- element names (the design system's are ds-).
 for (const f of ['site-nav.css', 'site-motion.css']) {
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, f), fs.readFileSync(path.join(repo, 'design', 'design-system', f), 'utf8').replace(/\bds-(?=[a-z])/g, 'orr-'));
+  const css = f === 'site-nav.css' ? part(repo, 'bundle.css', 'design-system/site-nav.css') : fs.readFileSync(path.join(repo, 'design', 'landing', 'shared', f), 'utf8');
+  fs.writeFileSync(path.join(out, f), css.replace(/\bds-(?=[a-z])/g, 'orr-'));
 }
 if (check) {
   if (stale.length) { console.error(`stale: ${stale.join(', ')}\nrun: node scripts/landing-styles.mjs`); process.exit(1); }

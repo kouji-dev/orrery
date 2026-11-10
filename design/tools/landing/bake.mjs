@@ -1,7 +1,10 @@
 // Two jobs:
 //   node bake.mjs data <repoRoot>                 writes landing/home.data.js and landing/compare.data.js, the data the
-//                                                 live site draws, from the mockups' data (design/landing/shared/data.js)
-//   node bake.mjs <repoRoot> <outProjectDir>      renders the landing pages headlessly and bakes each into a .dc.html artboard
+//                                                 live site draws, from the mockups' data (design/landing/shared/data.js,
+//                                                 which the sections of design/landing/landing.dc.html draw)
+//   node bake.mjs <repoRoot> <outProjectDir>      renders the live pages headlessly into scratch .dc.html boards, to compare
+//                                                 with the sections #home, #home-phone, #changelog and #not-found of
+//                                                 design/landing/landing.dc.html. Never write them into design/.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';

@@ -26,7 +26,7 @@ beside `orrery.exe`.
   switches to processes, Enter shows one row's details (FROM, and the copy
   it shadows), Esc closes; 40 columns → ID STATE MEM only, a shadowed copy
   keeps its row; empty → names both folders and `orrery install <source>`.
-  Matches `design/harness-list-2/sessions-31-extensions.page.dc.html`.
+  Matches `design/harness/harness-components.dc.html#extensions`.
 - [ ] Call a builtin tool (e.g. ask the fixture to read a file) → in Task
   Manager an `orrery-ext-tools-builtin` process appears under `orrery`; it is
   gone after the idle timeout (parked) and starts again on the next call.

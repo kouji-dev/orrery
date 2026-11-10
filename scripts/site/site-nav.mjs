@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// The shared site header, <orr-site-nav> (design/design-system/site-nav.css + components/site-nav.js as <ds-site-nav>, the
+// The shared site header, <orr-site-nav> (<ds-site-nav> in the design system's bundle: its parts site-nav.css and components/site-nav.js, the
 // Landing-* boards): one markup for every landing page and the docs.
 //
 //   node scripts/site/site-nav.mjs   writes it into the landing pages, replacing
 //                                    their header and phone menu, links the scroll
-//                                    motion (design/design-system/site-motion.css; not the
+//                                    motion (design/landing/shared/site-motion.css; not the
 //                                    docs), and copies the css and js beside them.
 //
 // build-docs.mjs imports siteNav() for the docs pages.
@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { part } from '../design/bundle-source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LANDING = path.join(ROOT, 'landing');
@@ -83,7 +84,10 @@ export function withSiteNav(html, page) {
 
 if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('site-nav.mjs')) {
   // the design system names its elements ds-…; the site keeps orr-…
-  const copy = (from, to, shape = (s) => s) => fs.writeFileSync(to, shape(fs.readFileSync(path.join(ROOT, 'design/design-system', from), 'utf8')).replace(/\bds-(?=[a-z])/g, 'orr-'));
+  // site-nav.css and components/site-nav.js are parts of design/design-system/components/bundle.css and bundle.js
+  const source = (from) => (from === 'site-motion.css' ? fs.readFileSync(path.join(ROOT, 'design/landing/shared', from), 'utf8')
+    : part(ROOT, from.endsWith('.css') ? 'bundle.css' : 'bundle.js', 'design-system/' + from));
+  const copy = (from, to, shape = (s) => s) => fs.writeFileSync(to, shape(source(from)).replace(/\bds-(?=[a-z])/g, 'orr-'));
   copy('site-nav.css', path.join(LANDING, 'css/site-nav.css'));
   // the design system's element sits on its kit (ds.Base, the DS queue); the site gets it back as a self-contained script
   copy('components/site-nav.js', path.join(LANDING, 'site-nav.js'), (js) => js

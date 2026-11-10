@@ -2,7 +2,7 @@
 // Generate the `orrery` animation definition (decisions 0043, 0113) from the
 // design's Monogram, as the app's own logo draws it:
 //
-//   ui/angular/src/lib/logo/logo-art.ts   the generator (from design/design-system/components.js):
+//   ui/angular/src/lib/logo/logo-art.ts   the generator (from design/design-system/components/bundle.js):
 //                                         its vector markup and CSS keyframes, its pixel shapes
 //   ui/styles/tokens.css                  what its colour tokens are, per theme
 //
