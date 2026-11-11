@@ -298,6 +298,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         await run('cargo', ['test', '-p', 'orrery-proto']);
         await run('cargo', ['xtask', 'dev-extensions', '--shipped', '--no-install']);
         await run('cargo', ['xtask', 'dev-extensions', '--no-install', '--only', 'example-workspace-census,example-patch-review,example-release-train']);
+        // The scripted agent the CLI's acp tests install, beside the binary under test.
+        await run('cargo', ['build', '-p', 'orrery-ext-acp', '--example', 'fixture_agent']);
         // As on CI, the CLI's tests copy the examples with no node_modules in them; parity installs them below.
         const examples = join(WORKTREE, 'harness/extensions/examples');
         for (const d of readdirSync(examples)) rmSync(join(examples, d, 'node_modules'), { recursive: true, force: true });

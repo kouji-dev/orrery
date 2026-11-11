@@ -59,6 +59,8 @@ jobs:
       # folder beside `orrery`; stage it before the CLI tests run the binary.
       - run: cargo xtask dev-extensions --shipped --no-install
       - run: cargo xtask dev-extensions --no-install --only example-workspace-census,example-patch-review,example-release-train
+      # The scripted agent the CLI's acp tests install, beside the binary under test.
+      - run: cargo build -p orrery-ext-acp --example fixture_agent
       # One cargo run: one build of the test binaries, not six.
       - run: cargo test -p orrery-cli -p xtask -p orrery-agui -p orrery-transport -p orrery-client -p orrery-client-json
       - run: cargo xtask deps-check
