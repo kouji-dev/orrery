@@ -1,6 +1,6 @@
 [package]
 name = "orrery-oauth"
-version = "0.3.6"
+version = "0.4.0"
 description = "OAuth 2 authorization code with PKCE for Orrery provider extensions: loopback callback, pasted-URL fallback, token exchange and refresh."
 edition.workspace = true
 rust-version.workspace = true
