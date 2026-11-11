@@ -16,10 +16,11 @@ import { compose, composeShowcase, composeSegments, cardMs, beatMs, fillMotion, 
 import { readCues, soundtrack, demoSound, DOCS_MUSIC_DB } from './sound.mjs';
 import { HYPERFRAMES, speak, chunks, voiceOf, DOCS_VOICE } from './voice.mjs';
 import { resolveShowcase, makeRoom, launchParts } from './showcase.mjs';
+import { follow } from './follow.mjs';
 
 export { HYPERFRAMES };
-// Docs clips are delivered at 1280x800: half the bytes, still sharp in a 820 px column.
-export const DOCS_SIZE = { width: 1280, height: 800, crf: 30 };
+// Docs clips are delivered at 1280 wide: half the bytes, still sharp in an 820 px column.
+export const DOCS_SIZE = { width: 1280, height: 900, crf: 30 }; // the 16:10 take and its caption band (compose.mjs BAND)
 
 const probe = (file) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim()) * 1000;
 const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
@@ -41,7 +42,7 @@ export function manifest({ id, text, orrery, durationMs }) {
  * records several worlds); `lineMs(step)` is how long a step's line is spoken, for app scenes to wait on.
  */
 async function takes(dir, world, spec, scenes, log, { first = 0, lineMs = () => 0 } = {}) {
-  const cols = Number((spec?.terminal || '100x28').split('x')[0]);
+  const cols = Number((spec?.terminal || '80x24').split('x')[0]);
   const out = [];
   for (const [n, scene] of scenes.entries()) {
     const i = first + n;
@@ -63,7 +64,10 @@ async function takes(dir, world, spec, scenes, log, { first = 0, lineMs = () => 
     const real = probe(path.join(dir, clip));
     const scale = real / durationMs;
     log(`scene ${i + 1}: ${(real / 1000).toFixed(2)} s recorded (x${scale.toFixed(3)} of the plan)`);
-    out.push({ clip, durationMs: real, events, scale, cues: cues(events, durationMs, { scale, font: fontFor(cols), cols }) });
+    const c = cues(events, durationMs, { scale, font: fontFor(cols), cols });
+    // No zoom in the script: the camera follows the text (stages/follow.mjs).
+    if (!scene.terminal.some((st) => st.zoom)) c.zooms = follow(path.join(dir, clip), c.captions);
+    out.push({ clip, durationMs: real, events, scale, cues: c });
   }
   return out;
 }
@@ -118,7 +122,7 @@ async function renderDemo({ id: full, name, text, video }, { draft, log }) {
   const said = new Map();
   const say = (line) => { if (!said.has(line)) said.set(line, speak(line, voice)); return said.get(line); };
   const lineMs = (step) => say(step.say).durationMs;
-  const cols = Number((video.world?.terminal || '100x28').split('x')[0]);
+  const cols = Number((video.world?.terminal || '80x24').split('x')[0]);
   const roomy = video.scenes.map((s) => (s.terminal ? { ...s, terminal: makeRoom(s.terminal, lineMs, { output: 'x.mp4', ps1: 'x.ps1', cols, ready: video.world?.ready, setup: s.setup }) } : s));
   const world = worldFor(name, video.world, roomy, log);
   const scenes = await takes(dir, world, video.world, roomy, log, { lineMs });
@@ -166,7 +170,7 @@ async function renderShowcase({ name, video }, { draft, log }) {
   log(`voice: ${typeof video.voice === 'string' ? video.voice : video.voice.name}, Kokoro through hyperframes tts`);
   const said = new Map();
   const say = (line) => { if (!said.has(line)) said.set(line, speak(line, video.voice)); return said.get(line); };
-  const cols = Number((spec.terminal || '100x28').split('x')[0]);
+  const cols = Number((spec.terminal || '80x24').split('x')[0]);
   const lineMs = (step) => say(step.say).durationMs;
   const scenes = resolved.map((s) => (s.terminal ? { ...s, terminal: makeRoom(s.terminal, lineMs, { output: 'x.mp4', ps1: 'x.ps1', cols, ready: spec?.ready, setup: s.setup }) } : s));
   const hookV = video.hook.say ? say(video.hook.say) : null;
@@ -286,7 +290,7 @@ async function renderLaunch({ name, video }, { draft, log }) {
         : { kind: 'card', id: `card${k}`, title: p.text, sub: 'orrery', voice, durationMs: cardMs(v) });
       continue;
     }
-    const cols = Number((p.world?.terminal || '100x28').split('x')[0]);
+    const cols = Number((p.world?.terminal || '80x24').split('x')[0]);
     const scenes = p.scenes.map((s) => (s.terminal ? { ...s, terminal: makeRoom(s.terminal, lineMs, { output: 'x.mp4', ps1: 'x.ps1', cols, ready: p.world?.ready, setup: s.setup }) } : s));
     log(`part ${k + 1}:`);
     const world = worldFor(`${name}-${k + 1}`, p.world, scenes, log);

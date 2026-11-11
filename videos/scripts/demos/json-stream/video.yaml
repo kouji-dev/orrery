@@ -6,13 +6,13 @@ docs: automate/run.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - terminal:
       - run: orrery --json run -p "hello"
         until: RUN_FINISHED
         caption: "--json prints each event as one JSON line"
-        say: "Json prints every event as one line of JSON."
+        say: "With the json flag, every event prints as one line of JSON, ready for a script."
       - pause: 4s
         caption: "Each run opens with RUN_STARTED and ends with RUN_FINISHED"
         say: "Each run opens with a started event, and ends with a finished one."

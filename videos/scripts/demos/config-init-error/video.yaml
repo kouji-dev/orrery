@@ -5,7 +5,7 @@ docs: use/config.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # the workspace is trusted by the world, so its config loads
       - run: "mkdir .orrery | Out-Null; Set-Content .orrery/config.toml 'budget.toolTimeoutMS = 5000'"
@@ -13,11 +13,11 @@ scenes:
       - run: orrery
         until: expected one of         # source: harness/core/crates/orrery-config/src/validate.rs:219 (the message wraps at 100 columns: wait for its unbroken end)
         caption: A misspelt key in the workspace config stops Orrery
-        say: A misspelt key in the workspace config stops Oruh-ree when it loads.
+        say: "A misspelt key in the workspace config stops Oruh-ree when it loads, instead of being quietly ignored."
       - pause: 6s
         caption: The message names the key and the fields that exist
-        say: The message names the key, and the fields that exist.
+        say: "The message names the key, and the fields that do exist."
       - pause: 4s
         caption: "The fix: pick one of the names it lists"
-        say: The fix is to pick one of the names it lists.
+        say: "The fix is in the message: pick one of the names it lists."
       - pause: 2s

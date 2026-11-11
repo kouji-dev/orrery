@@ -47,13 +47,13 @@ node --test videos/pipeline/test/pipeline.test.mjs   # the pipeline's tests (not
 ```yaml
 # videos/scripts/demos/consent-a-write/video.yaml
 # yaml-language-server: $schema=../../../pipeline/schema.json
-kind: demo                       # a docs clip: voiced, loops, captions on screen, 16:10
+kind: demo                       # a docs clip: voiced, loops, captions in a band under the 16:10 take
 title: Answer a consent prompt
 docs: use/permissions.md         # the page that embeds it; check fails if it does not
 world:
   home: fresh                    # every shipped extension installed (without: [git] leaves some out)
   workspace: sample-rust         # the sample project, copied for each take
-  terminal: 100x28               # columns x rows
+  terminal: 80x24                # columns x rows (80 by default: the text reads at docs width)
   # model: anthropic:claude-haiku-5-5   the default: the take calls it for real
   config: |                      # optional TOML for the sandbox: rules, never a provider or a key
     [permissions]
@@ -64,15 +64,15 @@ scenes:
       - run: orrery              # waits, cut, until the session is built
       - type: Add a test for greeting in tests/greeting.rs. Do not run it.
         caption: A call that matches an ask rule waits for you
-        say: A call that matches an ask rule waits for you.
+        say: A call that matches an ask rule waits for you. Here, every write asks first.
       - key: Enter
       - wait: { for: allow once, show: 3s, timeout: 120s }
         caption: The consent bar says what it wants to do
-        say: The consent bar says what it wants to do.
-        zoom: rows 19-25 cols 1-82
-      - pause: 2.5s
+        say: The consent bar says what the agent wants to do, and which rule asked.
+      - pause: 6s                # the bar stays while its keys are named
+        caption: y allows once; a always, n denies, d always denies, e explains
+        say: Press Y to allow it once. A always allows, N denies, D always denies, and E explains why it asked.
       - key: y
-        zoom: off
       - reply: 3s                # 3 s of the live turn, then a cut to its end
       - pause: 2.5s
 ```
@@ -91,7 +91,12 @@ Then embed it in its page, on a line of its own: `![Answer a consent prompt](../
 
 On any step: `caption:` (on screen from that step until the next caption; `null` clears it), `say:` (the line spoken
 from that step: the take leaves room for it) and `zoom:` (`rows a-b [cols c-d]` eases in on that box, `off` eases
-out).
+out). A terminal scene with no `zoom:` follows the text: at each caption the camera frames what is on screen (a
+command and its output), up to 2×, and stays whole on a full-screen app such as the TUI (`stages/follow.mjs`).
+
+**Write the say line to add what the caption leaves out.** The caption says what is on screen (`/cost shows tokens and
+cost, turn by turn`); the voice says it in spoken words and adds why it matters (`…so the bill is never a surprise`).
+Speak a flag as words (`the json flag`, `with consent set to never`), never its bare name, which can read as the opposite.
 
 **A docs clip speaks** (decision 0037): every captioned step has its `say:` line, written to be spoken (`slash
 context`, `Oruh-ree` for the name), and `check` refuses a caption without one. The voice is the pipeline's docs voice
@@ -203,7 +208,7 @@ between renders: the spoken `beats:`, and the footage as `terminal:` scenes with
 kind: launch
 voice: { name: af_heart, speed: 0.95 }
 motion: motion.html
-world: { home: fresh, workspace: sample-rust, terminal: 100x28 }
+world: { home: fresh, workspace: sample-rust, terminal: 80x24 }
 scenes:
   - id: session                  # the page plays it with data-take="session"
     terminal:
@@ -272,10 +277,13 @@ sheet at the end of the script.
 
 `check` (schema + lint) → `world` (a sandbox, below) → the steps become a VHS tape with every step's start time known
 → VHS records the take → the recorded length calibrates the times → HyperFrames composes the take, the captions and
-the zoom → FFmpeg makes the 1280×800 clip and its poster → `docs-site/media/<id>.{mp4,jpg,json}`.
+the zoom, with the caption in a band under the take (never over a row of it) → FFmpeg makes the 1280×900 clip and its
+poster → `docs-site/media/<id>.{mp4,jpg,json}`.
 
 A world is built once per (preset, `without`, binary) under `videos/out/.cache/worlds/` and copied for each take to
-`C:\orrery-demo\<id>` (`ORRERY_VIDEOS_WORLDS` moves it). Its config gets the model (`[providers] default`,
+`C:\demo`, the take's HOME, so tool lines read `C:\demo\sample-rust\src\lib.rs` (`ORRERY_VIDEOS_WORLDS` moves it).
+Every take uses that one folder: a take empties it first, and only when the last take marked it (`.orrery-videos`);
+a folder of anyone else's is refused, never deleted. Its config gets the model (`[providers] default`,
 `[providers.<id>] model`) and a cap per run (`[budget] maxTurns = 20`, `maxUsd = 0.25`). The take's shell removes every
 `ORRERY_*` variable, `CARGO_TARGET_DIR` and every `*_API_KEY` but the model's own; it sets HOME to the sandbox (with
 `RUSTUP_HOME` and `CARGO_HOME` pinned first, so the agent can still run cargo), a `> ` prompt and no history
@@ -296,7 +304,7 @@ prediction, and turns a bare `orrery` into the copied binary. `ORRERY_GRAPHICS=n
   visible wait (`show: all`) is a guess; use `reply:` for a turn.
 - **Waits are cut.** Real loading time never shows, by design; `reply:` shows only the slice it names.
 - **A render cleans up after itself, only when it works.** The takes, tapes, recordings and the take's world
-  (`C:\orrery-demo\<id>`) are deleted; the cuts, `post.txt` and the composed projects (for `preview`) stay. A failed
+  (`C:\demo`) are deleted; the cuts, `post.txt` and the composed projects (for `preview`) stay. A failed
   render keeps everything, to see why: delete `videos/out/<id>` by hand after. A file still locked is kept and named. A
   new build drops the world templates of the old one (about 0.5 GB each); `videos/out/bin/` is never touched.
 - **A motion launch is 16:9 only**, and takes no `music:` track (`check` refuses it beside `motion:`): its music is
@@ -343,7 +351,13 @@ prediction, and turns a bare `orrery` into the copied binary. `ORRERY_GRAPHICS=n
 - **Esc is swallowed for a moment** right after answering an install question; `extensions-install` cuts 4 s before it.
 - **Heavy.** A render runs headless Chrome twice and FFmpeg: about 2 to 3 minutes a clip. One at a time, never beside
   cargo or Playwright. The first `orrery` start in a new world takes several seconds (cut by the wait).
-- **Paths.** The take shows `C:\orrery-demo\…`, never a home folder; the extension source in the sandbox config does
+- **One render at a time.** Every take runs in the same folder, `C:\demo`; two renders at once would empty each
+  other's. They are too heavy to run side by side anyway.
+- **The follow zoom reads pixels.** It frames everything that is not the background colour; a stray coloured cell (a
+  cursor left at the bottom) widens the box, and a full-screen app is never zoomed. Name a `zoom:` where it guesses wrong.
+- **80 columns by default** (`terminal: 80x24`): the text reads at docs width. A wider command output wraps; set
+  `terminal: 100x28` on a clip that needs the width.
+- **Paths.** The take shows `C:\demo\…`, never a home folder; the extension source in the sandbox config does
   name the build folder, so no clip should print that config.
 - **Size.** Clips are committed (`docs-site/media/`): keep them under about 1 MB (18 s ≈ 450 to 800 KB). They are
   committed only when re-rendered.

@@ -6,13 +6,13 @@ world:
   home: fresh
   without: [git]                   # git is not installed: this clip installs it
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - terminal:
       - run: orrery install git --yes
         until: "requests:"           # source: harness/core/crates/orrery-registry/src/diff.rs:215 (the title)
         caption: install shows what it asks for; --yes grants it
-        say: Install shows what the extension asks for. Yes grants it.
+        say: "Install shows what the extension asks for. The yes flag grants it."
       - wait: installed            # source: harness/core/crates/orrery-cli/src/cmd/install.rs:190
         caption: Then it is installed, and the install is recorded
         say: Then it is installed, and the install is recorded.

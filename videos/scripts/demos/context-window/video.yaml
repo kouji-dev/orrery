@@ -5,7 +5,7 @@ docs: extend/context-and-memory.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # a real turn first, so the window has something in it
       - run: orrery
@@ -15,17 +15,14 @@ scenes:
     terminal:
       - type: /context
         caption: /context shows what fills the window, by part
-        say: Slash context shows what fills the window, part by part.
+        say: "Slash context shows what fills the window, part by part. Nothing hidden."
       - key: Enter
       - wait: compaction
       - pause: 1s
       - pause: 3.5s
         caption: The prompt, the tools, results and messages, in tokens
-        say: The prompt, the tools, the results and the messages, in tokens.
-        zoom: rows 11-20 cols 1-64
+        say: "The prompt, the tools, the results and the messages, each in tokens."
       - pause: 3s
         caption: When it will compact, and who compacts
         say: And when it will compact, and who does it.
-        zoom: rows 21-24 cols 1-70
       - pause: 1.5s
-        zoom: off

@@ -6,6 +6,7 @@ Set Height 1200
 Set Padding 40
 Set Framerate 15
 Set TypingSpeed 45ms
+Set CursorBlink false
 Hide
 Type ". C:/world/world.ps1; cls"
 Enter

@@ -7,7 +7,7 @@ docs: extend/tool-offer.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
   config: |
     [extensions.git]
     deferred = true
@@ -16,7 +16,7 @@ scenes:
       - run: orrery
       - type: Which files changed in this repo? Use the git status tool, not bash. Do not read any file.
         caption: The git group is deferred, so the model must look for it
-        say: The git group is deferred, so the model has to look for its tools.
+        say: "The git group is deferred: its tools stay out of the prompt until the model looks for them. Fewer tokens."
       - key: Enter
       - reply: 8s                  # the Search row, then the found tool's own call
         caption: It calls Search, then the tool it found

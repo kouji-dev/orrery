@@ -7,7 +7,7 @@ docs: automate/run.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
   config: |
     [permissions]
     allow = ["tool(*)"]
@@ -20,8 +20,8 @@ scenes:
       - run: 'orrery --consent never run -p "Write tests/greeting.rs with one test for greet. Do not read any file first. Do not run anything."; "exit code $LASTEXITCODE"'
         until: exit code 4
         caption: "--consent never denies every ask: nobody is there to answer"
-        say: "Consent never denies an ask, because nobody is there to answer."
+        say: "Set consent to never, and every ask is denied, because nobody is there to answer."
       - pause: 3s
         caption: "The last call was denied, so the exit code is 4"
-        say: "The last call was denied, so the exit code is four. A pipeline can stop on it."
+        say: "The last call was denied, so it exits with code four. A pipeline can stop on it."
       - pause: 3s

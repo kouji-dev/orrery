@@ -8,7 +8,7 @@ docs: extend/mcp.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
   config: |
     [mcp_servers.notes]
     command = "node"
@@ -22,17 +22,17 @@ scenes:
       - run: orrery mcp list
         until: mcp.notes           # source: mcp.rs (the EXT column)
         caption: mcp list shows the declared server, and starts nothing
-        say: Mcp list shows the declared server. It starts nothing.
+        say: "M C P list shows the declared server, without starting it."
       - pause: 2s
       - run: orrery mcp tools notes
         until: mcp.notes.shout     # source: mcp.rs (each tool by the name a rule would use)
         caption: mcp tools connects, and names each tool as a rule would
-        say: Mcp tools connects to the server, and names each tool as a rule would.
+        say: "M C P tools connects, and names each tool the way a permission rule would."
       - pause: 2.5s
       - run: orrery
       - type: /mcp
         caption: In a session, slash mcp lists the servers it runs
-        say: In a session, slash mcp lists the servers it runs.
+        say: "In a session, slash M C P lists the servers it runs."
       - key: Enter
       - wait: 1 servers            # source: harness/clients/cells/src/el/sessions.rs (the view's count)
       - pause: 3s

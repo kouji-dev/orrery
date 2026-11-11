@@ -5,7 +5,7 @@ docs: extend/skills.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # a skill in the user layer, written hidden
       - run: |-

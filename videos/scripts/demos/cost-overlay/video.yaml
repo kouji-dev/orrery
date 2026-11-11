@@ -5,7 +5,7 @@ docs: use/tui.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # a real turn first, so there is a cost to show
       - run: orrery
@@ -15,7 +15,7 @@ scenes:
     terminal:
       - type: /cost
         caption: /cost shows tokens and cost, turn by turn
-        say: Slash cost shows the tokens and the cost, turn by turn.
+        say: "Slash cost shows the tokens and the cost of every turn, so the bill is never a surprise."
       - key: Enter
       - wait: per model                                  # harness/clients/cells/src/el/context.rs:329
       - pause: 2.5s
@@ -24,7 +24,7 @@ scenes:
         say: Escape closes it.
       - type: /new
         caption: /new starts a fresh conversation, with no history
-        say: Slash new starts a fresh conversation, with no history.
+        say: "Slash new starts a fresh conversation, with no history to pay for."
       - key: Enter
       - wait: New conversation                           # harness/core/crates/orrery-cli/src/flows/manage.rs:68
       - pause: 2s

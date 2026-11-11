@@ -288,7 +288,7 @@
 
   <!-- the live session, on the real model -->
   <div id="s-term" class="stage">
-    <div class="h k abs center" id="hl1" style="top:70px;font-size:58px">Nothing touches your code until you say <span class="grad">yes.</span></div>
+    <div class="h k abs center" id="hl1" style="top:70px;font-size:58px">You decide what needs your <span class="grad">yes.</span></div>
     <div class="h k abs center" id="hl2" style="top:62px;font-size:76px">Every token, in <span class="grad">plain sight.</span></div>
   </div>
   <div id="term">
@@ -352,7 +352,7 @@
   <!-- the close -->
   <div id="s-install" class="stage">
     <div class="h k abs center" style="top:150px;font-size:92px">One line <span class="grad">to install.</span></div>
-    <div id="chips"><span class="chip" id="ch1">Free</span><span class="chip" id="ch2">Open source</span><span class="chip" id="ch3">macOS · Linux · Windows</span></div>
+    <div id="chips"><span class="chip" id="ch1">Free</span><span class="chip" id="ch2">On your machine</span><span class="chip" id="ch3">macOS · Linux · Windows</span></div>
     <div id="shell"><span class="p">›</span><span id="typed">curl -fsSL https://getorrery.dev/install.sh | sh</span><span id="ok">✓</span></div>
     <div id="alt">Windows: irm https://getorrery.dev/install.ps1 | iex</div>
   </div>
@@ -999,7 +999,7 @@
   // ── 15 install ───────────────────────────────────────────────────────────────────────────────────
   stage('#s-install', T('install'), T('end', 0.3));
   spoken('install', '#s-install');
-  [['#ch1', 'free', 0.4], ['#ch2', 'open', 0.9], ['#ch3', 'install', 1.8]].forEach(([c, w, f]) => IN(c, W('install', w, f) - 0.1, { y: 30, scale: 0.8 }, { y: 0, scale: 1, duration: 0.45, ease: 'back.out(2)' }));
+  [['#ch1', 'free', 0.4], ['#ch2', 'machine', 0.9], ['#ch3', 'install', 1.8]].forEach(([c, w, f]) => IN(c, W('install', w, f) - 0.1, { y: 30, scale: 0.8 }, { y: 0, scale: 1, duration: 0.45, ease: 'back.out(2)' }));
   IN('#shell', T('install', 0.25), { y: 60 }, { y: 0, duration: 0.7 });
   tl.to('#typed', { width: 'auto', duration: 1.5, ease: 'steps(48)' }, T('install', 0.7));
   IN('#ok', T('install', 2.3), { scale: 0 }, { scale: 1, duration: 0.4, ease: 'back.out(3)' });
@@ -1156,7 +1156,7 @@
   sfx('whoosh-up', T('install', -0.45), 0.35, { seed: 322 });
   // 15 install: the chips; the shell; the typing; done
   mood(T('install'), 'drive');
-  [['free', 0.4], ['open', 0.9], ['install', 1.8]].forEach(([w, f], i) => sfx('pop', W('install', w, f) - 0.1, 0.22, { pitch: 5 + i * 2 }));
+  [['free', 0.4], ['machine', 0.9], ['install', 1.8]].forEach(([w, f], i) => sfx('pop', W('install', w, f) - 0.1, 0.22, { pitch: 5 + i * 2 }));
   sfx('whoosh-up', T('install', 0.25), 0.22, { seed: 323 });
   for (let k = 0; k < 24; k++) sfx('key', T('install', 0.72) + k * 0.0625 + (k % 3) * 0.008, 0.16, { seed: 330 + k });
   sfx('success', T('install', 2.3), 0.38);

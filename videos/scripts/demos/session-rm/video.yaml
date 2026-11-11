@@ -7,7 +7,7 @@ docs: use/sessions.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # one real turn, then its id kept in $id
       - run: 'orrery run -p "Say hello. Do not use any tool."'
@@ -23,7 +23,7 @@ scenes:
       - run: orrery session rm $id --yes
         until: deleted
         caption: session rm deletes it, and the tool output kept with it
-        say: Session rm deletes it, and the tool output kept with it. Yes is required.
+        say: "Session R M deletes it, and the tool output kept with it. It always asks for the yes flag."
       - pause: 2.5s
       - run: orrery session list
         until: no sessions recorded

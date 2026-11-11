@@ -5,13 +5,13 @@ docs: use/tui.md
 world:
   home: fresh
   workspace: sample-rust           # a git repo with one commit, so git status exits 0
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - terminal:
       - run: orrery
       - type: "!git status"
         caption: A bang runs a shell command in the workspace
-        say: Start with a bang, then the shell command.
+        say: "Start with a bang, then the shell command. No need to leave the session."
       - key: Enter
       - wait: exit 0                                     # harness/core/crates/orrery-cli/src/flows/manage.rs:720
         caption: Its output and exit code show in the thread

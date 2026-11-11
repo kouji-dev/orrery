@@ -7,7 +7,7 @@ docs: start/first-session.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:
       - run: orrery
@@ -17,12 +17,12 @@ scenes:
     terminal:
       - key: Ctrl+C
       - pause: 1.5s
-        caption: "The first ctrl+c arms the quit"
-        say: "Press Control C once. Orrery asks you to press it again."
+        caption: "The first Ctrl+C arms the quit"
+        say: "Press Control C once. Oruh-ree asks you to press it again, so a stray key never ends a session."
       - key: Ctrl+C
       - wait: "orrery --resume"
         caption: "The second one quits and prints the resume command"
-        say: "Press it again to quit. Orrery prints the command that resumes this session."
+        say: "Press it again to quit. Oruh-ree prints the command that resumes this session."
       - pause: 2s
       - run: orrery --continue
         until: enter send

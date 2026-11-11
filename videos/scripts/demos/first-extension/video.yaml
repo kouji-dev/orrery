@@ -5,7 +5,7 @@ docs: extend/first-extension.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # the page's hello extension, written hidden
       - run: |-
@@ -15,15 +15,15 @@ scenes:
       - run: orrery ext test ./hello
         until: recorded            # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:1215 (the last line of ext test)
         caption: ext test runs it against a mock broker, with no model
-        say: Ext test runs the extension against a mock broker, with no model and no network.
+        say: "Ext test runs your extension against a mock broker. No model, no network, no cost."
       - pause: 2s
       - run: orrery install ./hello --yes
         until: installed           # source: harness/core/crates/orrery-cli/src/cmd/install.rs:190 (--link needs symlink rights on Windows)
-        caption: install adds it; --yes grants what it asks for
-        say: Install adds it, and yes grants what it asks for.
+        caption: "orrery install adds it; --yes grants what it asks for"
+        say: "Install adds it, and the yes flag grants what it asks for."
       - pause: 2s
       - run: orrery ext show hello
         until: TOOLS               # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:606
         caption: ext show lists the tools it offers
-        say: Ext show lists the tools it offers.
+        say: "Ext show lists the tools it now offers the model."
       - pause: 2s

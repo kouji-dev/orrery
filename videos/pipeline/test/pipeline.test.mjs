@@ -10,8 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { lint, load } from '../stages/check.mjs';
-import { compile, zoomFor, zoomToBox, fontFor, TYPING_MS, TYPED_MS, BEAT_MS, MODE_KEY_MS, WAIT_SHOW_MS, AFTER_WAIT_MS, REPLY_TIMEOUT } from '../surfaces/terminal.mjs';
-import { compose, cues, composeShowcase, composeSegments, fillMotion, beatMs, ASPECTS } from '../stages/compose.mjs';
+import { FRAME, compile, zoomFor, zoomToBox, fontFor, TYPING_MS, TYPED_MS, BEAT_MS, MODE_KEY_MS, WAIT_SHOW_MS, AFTER_WAIT_MS, REPLY_TIMEOUT } from '../surfaces/terminal.mjs';
+import { compose, cues, composeShowcase, composeSegments, fillMotion, beatMs, ASPECTS, BAND } from '../stages/compose.mjs';
 import { resolveShowcase, makeRoom, launchParts } from '../stages/showcase.mjs';
 import { chunks, voiceOf } from '../stages/voice.mjs';
 import { repliesToStreams, streamMs } from '../stages/replies.mjs';
@@ -407,4 +407,41 @@ test('stale: a changed script or an older minor version makes a clip stale', () 
   assert.match(staleness('demos/a', { media, scripts, current: '0.4.0' }), /made by 0\.3\.6/);
   fs.writeFileSync(path.join(scripts, 'demos', 'a', 'video.yaml'), 'kind: demo\ntitle: x\n');
   assert.equal(staleness('demos/a', { media, scripts }), 'script changed');
+});
+
+test('follow: the camera frames the text on screen, and leaves a full-screen app whole', async () => {
+  const { contentBox, followZooms, SAMPLE } = await import('../stages/follow.mjs');
+  const { width, height } = SAMPLE;
+  const screen = (x0, y0, x1, y1) => {
+    const px = new Uint8Array(width * height).fill(20);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px[y * width + x] = 200;
+    return px;
+  };
+  assert.equal(contentBox(new Uint8Array(width * height).fill(20)), null);
+  const stray = screen(10, 10, 60, 30); stray[200 * width + 300] = 255; // one pixel does not stretch the box
+  assert.deepEqual(contentBox(stray), { x0: 10, y0: 10, x1: 60, y1: 30 });
+  const caps = [{ start: 0.5, duration: 2 }, { start: 2.5, duration: 2 }, { start: 4.5, duration: 2 }, { start: 6.5, duration: 2 }];
+  const z = followZooms(caps, [contentBox(screen(10, 10, 120, 40)), contentBox(screen(10, 10, 122, 41)), contentBox(screen(0, 0, 383, 239)), null]);
+  assert.equal(z.length, 2, JSON.stringify(z)); // the second box matches the first; the empty screen keeps the whole view
+  assert.ok(z[0].scale > 1.5 && z[0].at === 0.5, JSON.stringify(z[0]));
+  assert.deepEqual(z[1], { at: 4.5, scale: 1, x: 0, y: 0 });
+});
+
+test('world: a take clears only a folder a take made', async () => {
+  const { clearTakeDir, MARK } = await import('../stages/world.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'videos-take-'));
+  fs.writeFileSync(path.join(dir, 'mine.txt'), 'x');
+  assert.throws(() => clearTakeDir(dir), /did not make/);
+  assert.ok(fs.existsSync(path.join(dir, 'mine.txt')));
+  fs.writeFileSync(path.join(dir, MARK), 'a\n');
+  clearTakeDir(dir);
+  assert.ok(!fs.existsSync(dir));
+  clearTakeDir(dir); // a missing folder is fine
+});
+
+test('compose: a docs clip keeps its caption in a band under the take', () => {
+  const html = compose({ title: 'A', scenes: [{ clip: 'scene-1.mp4', durationMs: 2000, cues: { captions: [{ text: 'x', start: 0, duration: 1 }], zooms: [] } }] });
+  assert.match(html, new RegExp(`data-height="${FRAME.height + BAND}"`));
+  assert.match(html, /class="band"/);
+  assert.match(html, /<div id="w0" class="view clip"[^>]*><video id="s0"/);
 });

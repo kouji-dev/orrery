@@ -46,7 +46,7 @@ export const rowPx = (font) => font * 1.2;
  * screen); they take no time in the clip and have no captions.
  * @returns {{ tape: string, events: {at:number, step:object, index:number}[], durationMs: number }}
  */
-export function compile(steps, { output, ps1, cols = 100, ready = READY, setup = [] }) {
+export function compile(steps, { output, ps1, cols = 80, ready = READY, setup = [] }) {
   const font = fontFor(cols);
   const lines = [
     `Output ${vhsString(output.split(path.sep).join('/'))}`,
@@ -57,6 +57,7 @@ export function compile(steps, { output, ps1, cols = 100, ready = READY, setup =
     `Set Padding ${FRAME.padding}`,
     `Set Framerate ${FRAME.fps}`,
     `Set TypingSpeed ${TYPING_MS}ms`,
+    'Set CursorBlink false', // a blink would differ frame to frame
     'Hide',
     `Type ${vhsString(`. ${ps1.split(path.sep).join('/')}; cls`)}`,
     'Enter',
@@ -143,7 +144,7 @@ export function record(tapeFile, { env = process.env } = {}) {
  * The zoom for `rows a-b [cols c-d]` at that font: the scale and shift (frame pixels) that bring the box to the
  * middle of the frame, as large as fits (at most 2x), never past the frame's edges. Columns default to them all.
  */
-export function zoomFor(spec, font, cols = 100) {
+export function zoomFor(spec, font, cols = 80) {
   const m = /^rows (\d+)-(\d+)(?: cols (\d+)-(\d+))?$/.exec(spec);
   if (!m) return null;
   const [a, b] = [Number(m[1]), Number(m[2])].sort((x, y) => x - y);

@@ -7,7 +7,7 @@ docs: extend/components.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # the page's ci-watch extension, installed hidden, with a failing status and the next one
       - run: |-
@@ -16,7 +16,7 @@ scenes:
     terminal:
       - run: orrery
         caption: A declared extension shows .ci/status.json in the right pane
-        say: A declared extension shows a file from your workspace in the right pane.
+        say: "A declared extension shows a file from your workspace in the right pane. A few lines of manifest, no code."
       - pause: 2.5s
       - type: '!copy /Y .ci\next.json .ci\status.json'
         caption: Change the file from the input with a bang command
@@ -27,5 +27,5 @@ scenes:
         say: The pane follows within a second, with no reload.
       - pause: 2.5s
         caption: "The extension runs no code; the host reads the file"
-        say: The extension runs no code. The host reads the file.
+        say: "The extension runs no code. The host reads the file, so there is nothing to trust."
       - pause: 1.5s

@@ -6,7 +6,7 @@ world:
   home: fresh                      # every shipped extension installed...
   without: [git]                   # ...but git, which this clip installs
   workspace: sample-rust
-  terminal: 100x28                 # no replies: the default model, for real
+  terminal: 80x24                 # no replies: the default model, for real
 scenes:
   - setup:                         # a session with a real answer on screen: it scrolls the banner away
       - run: orrery
@@ -27,14 +27,12 @@ scenes:
       - key: i
       - wait: It asks for
         caption: It shows what it asks for before anything runs
-        say: It shows what it asks for, before anything runs.
-        zoom: rows 21-25 cols 1-80
+        say: "Before anything runs, it shows what the extension asks for. You decide."
       - pause: 1.8s
       - key: Enter
       - wait: 1 installed
         caption: Installed, not attached to this session yet
         say: It is installed, but not attached to this session yet.
-        zoom: off
       - pause: 1.2s
       - vhs: |                   # cut 4 s: right after the consent, Esc is swallowed for a moment (plan 20, phase 0)
           Hide
@@ -45,7 +43,7 @@ scenes:
       - key: Escape              # the list: close
       - type: /extensions reload
         caption: Reload attaches it to this session
-        say: Reload attaches it.
+        say: "Reload attaches it to this session."
       - key: Enter
       - wait: Attached
       - pause: 2.5s

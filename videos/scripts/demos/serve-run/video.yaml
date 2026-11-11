@@ -8,7 +8,7 @@ docs: automate/serve-attach.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # serve in the background; its session id goes into the request body
       - run: |-
@@ -26,5 +26,5 @@ scenes:
         say: The answer streams back as A G U I events.
       - pause: 3s
         caption: Any AG-UI client reads the same stream
-        say: Any A G U I client reads the same stream.
+        say: "Any client that speaks A G U I reads the same stream."
       - pause: 1s

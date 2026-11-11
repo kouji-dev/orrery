@@ -5,7 +5,7 @@ docs: extend/publish.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # the page's hello extension, written hidden
       - run: |-
@@ -15,11 +15,11 @@ scenes:
       - run: orrery ext pack ./hello --out dist
         until: packed              # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:1864
         caption: ext pack zips the folder into one release asset
-        say: Ext pack zips the folder into one release asset.
+        say: "Ext pack zips the folder into one release asset, ready to publish."
       - pause: 2s
       - run: ls dist
         caption: The zip is named by id, version and language
-        say: The zip is named by its id, its version and its language.
+        say: "The zip is named by its id, its version and its language, the way an install looks for it."
       - pause: 2.5s
         caption: Next, upload it with a SHA256SUMS file
         say: Next, upload it to a release, with a checksum file beside it.

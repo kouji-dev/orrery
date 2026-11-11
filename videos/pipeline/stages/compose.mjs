@@ -10,7 +10,7 @@ const sec = (ms) => Number((ms / 1000).toFixed(2));
  * Captions and zooms of one scene, in seconds from the scene's start, scaled by `scale` (the recorded length
  * over the computed one: the calibration).
  */
-export function cues(events, durationMs, { scale = 1, font, cols = 100 }) {
+export function cues(events, durationMs, { scale = 1, font, cols = 80 }) {
   const captions = [];
   const zooms = [];
   let open = null;
@@ -31,18 +31,22 @@ export function cues(events, durationMs, { scale = 1, font, cols = 100 }) {
   };
 }
 
+/** The band under a docs clip's terminal that holds its caption, so a caption never covers a row of the take. */
+export const BAND = 150;
+
 /** The composition for a demo: one or more scenes, back to back. `scenes`: [{ clip, durationMs, cues }]. */
 export function compose({ title, scenes }) {
-  const { width, height } = FRAME;
+  const { width } = FRAME;
+  const height = FRAME.height + BAND;
   let t = 0;
   const layers = [];
   const tweens = [];
   scenes.forEach((s, i) => {
     const d = sec(s.durationMs);
-    layers.push(`<video id="s${i}" class="take clip" src="${esc(s.clip)}" muted playsinline data-start="${t}" data-duration="${d}" data-track-index="0"></video>`);
+    layers.push(`<div id="w${i}" class="view clip" data-start="${t}" data-duration="${d}" data-track-index="0"><video id="s${i}" class="take clip" src="${esc(s.clip)}" muted playsinline data-start="${t}" data-duration="${d}" data-track-index="2"></video></div>`);
     s.cues.captions.forEach((c, j) => {
       layers.push(`<div id="c${i}_${j}" class="callout clip" data-start="${sec(t * 1000 + c.start * 1000)}" data-duration="${c.duration}" data-track-index="1">${esc(c.text)}</div>`);
-      tweens.push(`tl.from("#c${i}_${j}", { opacity: 0, y: 12, duration: 0.35, ease: "power2.out" }, ${sec(t * 1000 + c.start * 1000)});`);
+      tweens.push(`tl.from("#c${i}_${j}", { opacity: 0, x: -16, duration: 0.35, ease: "power2.out" }, ${sec(t * 1000 + c.start * 1000)});`);
     });
     s.cues.zooms.forEach((z) => {
       tweens.push(`tl.to("#s${i}", { scale: ${z.scale}, x: ${z.x}, y: ${z.y}, duration: 0.7, ease: "power2.inOut" }, ${sec(t * 1000 + z.at * 1000)});`);
@@ -62,16 +66,17 @@ export function compose({ title, scenes }) {
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: ${width}px; height: ${height}px; overflow: hidden; background: var(--well); }
   #root { position: relative; width: 100%; height: 100%; overflow: hidden; font-family: var(--font-ui); }
-  .take { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transform-origin: 50% 50%; }
-  .callout { position: absolute; left: 56px; bottom: 52px; display: inline-flex; align-items: center; gap: 18px;
-    padding: 18px 32px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--panel) 92%, transparent);
-    border: 2px solid var(--hair-2); color: var(--ink); font-size: 34px; font-weight: 500; letter-spacing: -.01em;
-    box-shadow: 0 2px 6px rgba(0,0,0,.35), 0 28px 56px -24px rgba(0,0,0,.8); }
-  .callout::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+  .view { position: absolute; left: 0; top: 0; width: ${width}px; height: ${FRAME.height}px; overflow: hidden; }
+  .take { display: block; width: 100%; height: 100%; transform-origin: 50% 50%; }
+  .band { position: absolute; left: 0; right: 0; bottom: 0; height: ${BAND}px; background: var(--panel); border-top: 2px solid var(--hair); }
+  .callout { position: absolute; left: 64px; right: 64px; bottom: 0; height: ${BAND}px; display: flex; align-items: center; gap: 22px;
+    color: var(--ink); font-size: 46px; font-weight: 500; letter-spacing: -.01em; white-space: nowrap; }
+  .callout::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
 </style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="${t}" data-width="${width}" data-height="${height}" data-fps="30">
+<div class="band"></div>
 ${layers.join('\n')}
 </div>
 <script>

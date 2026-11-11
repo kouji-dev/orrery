@@ -5,7 +5,7 @@ docs: use/permissions.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
   config: |
     [permissions]
     ask = ["write(./**)"]
@@ -14,7 +14,7 @@ scenes:
       - run: orrery permissions explain "write(./src/main.rs)"
         until: in the ask list
         caption: orrery permissions explain names the rule that decides
-        say: Permissions explain names the rule that decides a call.
+        say: "Permissions explain names the rule that decides a call, before the agent ever makes it."
       - pause: 3s
       - run: orrery permissions explain "read(./src/main.rs)"
         until: Allow

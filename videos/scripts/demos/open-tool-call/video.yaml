@@ -5,7 +5,7 @@ docs: use/tui.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - terminal:
       - run: orrery
@@ -19,5 +19,5 @@ scenes:
         say: Each tool call is one line, with its name and its file.
       - key: Ctrl+o
         caption: Ctrl O opens the last tool call
-        say: Control O opens the last tool call.
+        say: "Control O opens the last tool call, to see exactly what it returned."
       - pause: 3s

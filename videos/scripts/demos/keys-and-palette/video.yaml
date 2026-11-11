@@ -5,7 +5,7 @@ docs: use/tui.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - terminal:
       - run: orrery
@@ -20,8 +20,8 @@ scenes:
       - key: Escape
         caption: null
       - key: Ctrl+k
-        caption: Control K opens the palette, for commands and settings
-        say: Control K opens the palette, for commands and settings.
+        caption: "Ctrl+K opens the palette, for commands and settings"
+        say: "Control K opens the palette, for every command and setting."
       - wait: search commands, settings, sessions        # clients/cells/src/el/input.rs:268
       - type: theme
         caption: Type to search them

@@ -5,7 +5,7 @@ docs: extend/context-and-memory.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # two real turns first, so there is history to compact
       - run: orrery
@@ -17,12 +17,12 @@ scenes:
       - reply: 0s
     terminal:
       - type: /compact keep the file list
-        caption: /compact summarizes the history now
-        say: Slash compact summarizes the history now, and keeps what you name.
+        caption: "/compact summarises the history now"
+        say: "Slash compact summarises the history now, and keeps what you name, so a long session gets its room back."
       - key: Enter
       - wait: { for: history summarized, timeout: 120s }   # source: harness/clients/cells/src/el/context.rs:597
-        caption: The marker says the history was summarized, by you
-        say: The marker says the history was summarized, by you.
+        caption: "The marker says the history was summarised, by you"
+        say: "The marker says the history was summarised, and that you asked for it."
       - pause: 2.5s
         caption: The next answer starts from the summary
         say: The next answer starts from the summary.

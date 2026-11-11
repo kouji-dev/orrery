@@ -5,7 +5,7 @@ docs: use/tui.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # two real turns first, so there are two prompts to find
       - run: orrery
@@ -17,8 +17,8 @@ scenes:
       - reply: 0s
     terminal:
       - key: Ctrl+r
-        caption: Ctrl R searches what you sent before
-        say: Control R searches what you sent before.
+        caption: "Ctrl+R searches what you sent before"
+        say: "Control R searches everything you sent before."
       - wait: enter use                                  # clients/ratatui/src/app/screen.rs:822
       - pause: 1.2s
       - type: project
@@ -27,5 +27,5 @@ scenes:
       - pause: 1.5s
       - key: Enter
         caption: Enter puts it back in the input, to send again
-        say: Enter puts it back in the input, ready to send again.
+        say: "Enter puts it back in the input, to edit or send again."
       - pause: 2.5s

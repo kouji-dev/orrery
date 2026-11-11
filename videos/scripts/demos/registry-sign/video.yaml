@@ -8,7 +8,7 @@ docs: work-safely/supply-chain.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # a package in the mirror the installer fetches from, hidden
       - run: |-
@@ -18,7 +18,7 @@ scenes:
       - run: $pub = orrery registry init --index registry/index.toml
         until: distribute the public    # source: registry.rs:155 (stdout, the public key, goes into $pub)
         caption: init makes a signing key and an empty index
-        say: Init makes a signing key, and an empty index.
+        say: "Init makes a signing key, and an empty index for your organisation."
       - pause: 2.5s
       - run: clear
       - run: orrery registry add --index registry/index.toml --id buildgraph --version 1.2.0 --source crates-io:orrery-ext-buildgraph
@@ -30,7 +30,7 @@ scenes:
       - run: orrery registry sign --index registry/index.toml --key registry/signing-key.toml
         until: document itself       # source: registry.rs:269
         caption: sign signs every pin, then the index
-        say: Sign signs every pin, and then the index itself.
+        say: "Sign signs every pin, then the index itself, so nothing can be swapped on the way."
       - pause: 2s
       - run: orrery registry verify --index registry/index.toml --key $pub
         until: verified              # source: registry.rs:332

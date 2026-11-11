@@ -102,8 +102,8 @@ a{color:#c39afc}
 .prose .lede{font-size:17px;margin-top:18px;}
 /* Docs clip (decision 0035): a muted looping video; on a phone it scales with the column. */
 .docs-clip{margin:16px 0 0;}
-.docs-clip .frame{position:relative;aspect-ratio:16/10;border-radius:var(--r-md);overflow:hidden;background:var(--well);border:1px solid var(--hair-2);}
-.docs-clip .shot{display:block;width:100%;height:100%;}
+.docs-clip .frame{position:relative;aspect-ratio:64/45;border-radius:var(--r-md);overflow:hidden;background:var(--well);border:1px solid var(--hair-2);}
+.docs-clip .shot{display:block;width:100%;height:88.9%;}
 .docs-clip figcaption{margin-top:6px;font-size:12.5px;color:var(--ink-3);display:flex;align-items:center;justify-content:space-between;gap:10px;}
 /* the clip's voice (decision 0037): off until asked for; on, the button is pressed and shows the waves */
 .clip-sound{flex:none;}
@@ -113,8 +113,8 @@ a{color:#c39afc}
 .clip-term{box-sizing:border-box;padding:10px 12px;font-family:var(--font-mono);font-size:6.5px;line-height:1.55;color:var(--ink-3);white-space:pre;overflow:hidden;}
 .clip-term b{color:var(--ink);font-weight:600;}
 .clip-sel{background:rgba(var(--accent-rgb),.16);color:var(--ink);}
-.clip-callout{position:absolute;left:8px;bottom:8px;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--hair-2);color:var(--ink);font-size:11px;font-weight:500;}
-.clip-callout::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);}
+.clip-callout{position:absolute;left:0;right:0;bottom:0;height:11.1%;display:flex;align-items:center;gap:9px;padding:0 10px;background:var(--panel);border-top:1px solid var(--hair);color:var(--ink);font-size:11px;font-weight:500;}/* the caption band under the take (videos: compose.mjs BAND): a caption never covers a row */
+.clip-callout::before{content:"";flex:none;width:5px;height:5px;border-radius:50%;background:var(--accent);}
 .prose h2{font-family:var(--font-brand);font-weight:600;font-size:24px;letter-spacing:-.015em;margin:44px 0 12px;color:var(--ink);display:flex;align-items:baseline;gap:10px;}
 .prose h2 .n{font-family:var(--font-mono);font-size:13px;color:var(--ui-ink);font-weight:500;}
 .prose p{font-size:15px;line-height:1.7;color:var(--ink-2);margin-top:12px;}

@@ -9,7 +9,7 @@ docs: use/tui.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # the code-reviewer agent file, as a person would write it
       - run: |-
@@ -29,5 +29,5 @@ scenes:
       - key: Enter
       - wait: { for: "code-reviewer · done", show: 5s, timeout: 150s }
         caption: The run folds to one line when it is done
-        say: The run folds to one line when it is done.
+        say: "When it is done, the run folds to one line, so the thread stays short."
       - pause: 3s

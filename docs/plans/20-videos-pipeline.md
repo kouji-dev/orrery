@@ -100,7 +100,7 @@ clumsy for nested lists of steps, Markdown needs a parser of our own, and TypeSc
 
 ```yaml
 # videos/scripts/demos/extensions-install/video.yaml
-kind: demo                         # voiced (a say: under every caption), loops, captions on screen, 16:10
+kind: demo                         # voiced (a say: under every caption), loops, captions in a band under the 16:10 take
 title: Install an extension from the list
 docs: extend/install.md            # check fails if the page does not embed it
 world:
@@ -425,7 +425,7 @@ Measured on Windows 11 with VHS 0.12.1, ttyd 1.7.7, HyperFrames 0.9.20, kokoro-o
 | Privacy | `orrery permissions explain` prints the config file's absolute path; PowerShell predicts commands from the person's real history. | Worlds run under `C:\orrery-demo\<id>`; the take's shell turns prediction off and names a demo git identity. |
 | Fixture turns | One `--provider fixture:` file is one pass, the last repeating: a multi-turn file loops on its first turn. | One stream per reply, passed in order. |
 | HyperFrames | `init`, `render`, `tts` (Kokoro `af_heart`: 3.3 s of speech, 31 s with the first-run download) and `transcribe` all work. `transcribe` needs an engine: whisper.cpp is not bundled on Windows, but `hyperframes models install parakeet` (its own on-device model, 15 s) does it: 9 words with timings in 6 s, `[{ id, text, start, end }]`. | Demos are silent; phase 2 uses Parakeet. |
-| Size | An 18 s clip at 1280×800, CRF 30: about 700 KB; 10 to 14 s clips about 100 KB. | Committed under `docs-site/media/`. |
+| Size | An 18 s clip at 1280×900 (the take and its caption band), CRF 30: about 700 KB; 10 to 14 s clips about 300 KB. | Committed under `docs-site/media/`. |
 | Ready (2026-11-09) | `Ask anything` is the input's placeholder from the first frame, while extensions still start (`starting extensions… · messages wait`): a message typed then only queues, and a live turn shows nothing for seconds. The hint `enter send` appears once the session is built, and again after each turn. | A bare `orrery` waits for `enter send`; `reply:` waits for `Turn running`, then for `enter send`. |
 | Real model (2026-11-09) | Haiku 5.5 on `greet`: a question turn is 4 to 5 s, 6 tool calls, 18.6K tokens, 0.0007 USD; the consent turn 9 to 12 s, 3 calls, 0.0008 USD. On Windows the agent's `bash` runs `cmd` syntax (`dir /s /b`). | Showing 3 to 6 s of a turn covers its tool calls; the rest is cut. |
 | Floor per aspect (2026-11-09) | `ask = ["tool(builtin.write)"]` alone left the agent one tool: an `allow` or `ask` that names an aspect replaces that aspect's floor (`orrery-config` `merge.rs`). With the fixture it went unseen; the real model answered with 0 tools. | The clip adds `allow = ["tool(*)"]`; `use/permissions` now says the floor is per aspect. |
@@ -496,6 +496,12 @@ Measured on Windows 11 with VHS 0.12.1, ttyd 1.7.7, HyperFrames 0.9.20, kokoro-o
 - **Rendering is heavy:** one job at a time, never alongside cargo or Playwright. Whisper downloads a model on
   first use.
 - **Only docs clips are committed,** and only when they change; everything else stays in `videos/out/`.
+- **Every take runs in `C:\demo`** (short tool-line paths), so renders run one at a time; a take empties the folder
+  only when the last take marked it, and refuses a folder it did not make.
+- **The follow zoom guesses from pixels.** It frames the text of a command-line take and leaves a full-screen app
+  whole; a script names its own `zoom:` where the guess is wrong.
+- **Docs clips are 1280×900,** the 16:10 take and a caption band under it, so a caption never hides a row; the docs
+  frame (`aspect-ratio: 64/45`) and the docs mockups follow.
 - **Unverified before phase 0:** none of the tools has been run here, the labels in Example A come from the docs
   page rather than the running TUI, and the VHS `pwsh` shell on Windows is untested.
 

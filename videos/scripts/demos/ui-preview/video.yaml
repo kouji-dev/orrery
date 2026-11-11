@@ -5,7 +5,7 @@ docs: extend/components.md
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:
       - run: |-
@@ -15,11 +15,11 @@ scenes:
       - run: orrery ui preview ./ci.json --data status.json --width 40
         until: build · failed      # source: harness/extensions/fixtures/ci-watch-declared/ci.json (the template); orrery-cli/tests/components.rs:502
         caption: ui preview draws a component from its data, no session
-        say: Ui preview draws a component with its data, and no session.
+        say: "U I preview draws a component from its data. No session needed."
       - pause: 2.5s
       - key: Ctrl+L
       - run: orrery ui preview ./ci.json --data status.json --mono
         until: 1 failed of 12      # source: the same template, failed 1 and total 12 (status.json)
         caption: --mono draws it with no colour, each glyph with its word
-        say: Mono draws it with no colour, and each symbol with its word.
+        say: "With the mono flag, it draws with no colour, and each symbol gets its word."
       - pause: 2s

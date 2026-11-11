@@ -75,6 +75,10 @@ Rules that keep a take working:
   `fill:`, `scroll:`, `zoom: target`. It records headless in real time; the ADE is not recorded yet.
 - **Write `say:` lines to be spoken**: `slash context`, not `/context`. The captions show these words.
 - **Captions and say lines are short:** a caption under 70 characters; a say line one or two sentences.
+- **The caption says what, the voice adds why:** `/cost shows tokens and cost, turn by turn` on screen; `Slash cost
+  shows the tokens and the cost of every turn, so the bill is never a surprise.` spoken. Speak a flag as words (`the
+  json flag`, `with consent set to never`): a bare flag name can read as the opposite. Spell the name `Oruh-ree`.
+- **Key names:** `Ctrl+R`, `Esc`, `Enter` on screen; `Control R`, `Escape` in the voice.
 - **The world is a sandbox:** `world.config` sets rules (`[permissions]`), never a provider or a key. An `ask` that names
   a tool replaces the floor's `tool(*)`: add `allow = ["tool(*)"]` beside it.
 
@@ -94,7 +98,7 @@ Then look at the frames, not just the exit code:
 ffmpeg -v error -i videos/out/<id>/<file>.mp4 -vf "fps=1,scale=480:-1,tile=5x4" -frames:v 1 videos/out/<id>/sheet.png
 ```
 
-Check: nothing personal on screen (paths are `C:\orrery-demo\…`), the turn really ran (tool calls, a streamed answer),
+Check: nothing personal on screen (paths are `C:\demo\…`), the turn really ran (tool calls, a streamed answer),
 each caption sits on the moment it names, the zoom lands on the right rows, the text is readable at 9:16. A
 showcase's voice: `ffmpeg -i <file> -af silencedetect=noise=-35dB:d=0.35 -f null -` lists where speech is; it must
 match the `<audio>` clips in `videos/out/<id>/project-16x9/index.html` and never overlap.

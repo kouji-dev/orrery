@@ -7,18 +7,18 @@ docs: use/sessions.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - terminal:
       - run: orrery --max-turns 1 run -p "Read src/lib.rs and src/main.rs, then say what each does."
         until: stopped by the turns limit
         caption: "--max-turns 1 allows one model pass, then the run stops"
-        say: "Max turns one allows one pass with the model. Then the run stops."
+        say: "With max turns set to one, the model gets a single pass. Then the run stops, so a script can never run away."
       - pause: 4s
         caption: "The stop names the limit and the flag that raises it"
         say: "The stop names the limit, and the flag that raises it."
       - run: '"exit $LASTEXITCODE"'
         until: exit 3
-        caption: "The exit code is 3: a budget was exceeded"
-        say: "The exit code is three. A budget was exceeded."
+        caption: "Exit code 3: a budget was exceeded"
+        say: "It exits with code three, so a pipeline knows a budget ran out."
       - pause: 3s

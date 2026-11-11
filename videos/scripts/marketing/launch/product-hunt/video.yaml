@@ -10,12 +10,12 @@
 # The voice says the name (spelled Oruh-ree: Kokoro reads "Orrery" as "Ori"), except over the closing wordmark.
 kind: launch
 title: Orrery, the agent you build
-voice: { name: af_heart, speed: 0.95 }
+voice: { name: af_heart, speed: 1.0 }   # under a minute for Product Hunt
 motion: motion.html
 world:
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
   config: |
     [permissions]
     allow = ["tool(*)"]
@@ -42,7 +42,7 @@ scenes:
 beats:
   - id: open
     say: Coding agents got good. Really good.
-    min: 3.4s
+    min: 3s
   - id: catch
     say: But whose agent is it?
   - id: theirs
@@ -51,37 +51,37 @@ beats:
     say: Want it your way? Start from scratch.
   - id: meet
     say: Meet Oruh-ree.            # spelled for the voice: "Orrery" comes out as "Ori"
-    min: 3.2s
+    min: 2.8s
   - id: levels
-    say: The harness you shape at every level. The model, the tools, the context, the memory, the permissions, the interface. Down to the loop.
+    say: The harness you shape at every level. Model, tools, context, memory, permissions, interface. Down to the loop.
   - id: consent
-    say: It works in the open. Nothing touches your code until you say yes.
-    min: 7s
+    say: It works in the open. You decide what needs your yes.   # the floor writes without asking: the yes is a rule you set
+    min: 6.4s
   - id: tokens
     say: Every token, in plain sight.
-    min: 4.2s
+    min: 3.6s
   - id: models
     say: Any model. Cloud or local.
-    min: 3.6s
+    min: 3s
   - id: swap
     say: Swap any part, or write your own.
-    min: 3.2s
+    min: 2.8s
   - id: many
     say: One agent is never enough. But five terminals at once?
   - id: ade
-    say: The Oruh-ree ADE runs every agent on one screen, each on its own branch, and flags the ones that need you.
+    say: The Oruh-ree ADE puts every agent on one screen, each on its own branch, and flags the ones that need you.
   - id: away
     say: And when you step away?
-    min: 2.6s
+    min: 2.2s
   - id: cloud
     say: Oruh-ree Cloud, coming soon, puts every session on every screen. Answer from your phone.
-    min: 9.6s
+    min: 8.4s
   - id: install
-    say: Free. Open source. One line to install.
-    min: 4.2s
+    say: Free. On your machine. One line to install.   # not "open source": the source is not public yet
+    min: 3.8s
   - id: end
     say: Build the agent you want. Run it anywhere.   # the wordmark closes the film: the name is shown, not said
-    min: 4.8s
+    min: 4.4s
 # The real apps: shots of their boards. The names on them are the designer's machines; they are swapped for neutral
 # ones, and the phone's demo session (api-refactor) becomes the ADE's (stripe-retry), so one question crosses every screen.
 stills:
@@ -98,4 +98,4 @@ stills:
   - { id: phone-chat, board: PhoneApp-04-Consent, text: *phone, hide: [.o-sheet] }
   - { id: phone-sheet, board: PhoneApp-04-Consent, text: *phone, find: { sheet: .o-sheet, allow: '.o-sheet orr-button' } }
   - { id: phone-after, board: PhoneApp-04-Consent, click: Allow once, text: *phone }
-post: "Coding agents got good. But whose agent is it? Orrery is the harness you shape at every level, down to the loop. The ADE puts every agent on one screen; Orrery Cloud (soon) answers from your phone. Free and open source. getorrery.dev"
+post: "Coding agents got good. But whose agent is it? Orrery is the harness you shape at every level, down to the loop. The ADE puts every agent on one screen; Orrery Cloud (soon) answers from your phone. Free, on your machine. getorrery.dev"

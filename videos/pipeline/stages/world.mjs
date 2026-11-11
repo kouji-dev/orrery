@@ -1,16 +1,17 @@
 // world: the sandbox a take runs in (decisions 0035 §5 and 0036).
 //
-//   C:\orrery-demo\<video>\ (worldsDir: no one's name on screen)
+//   C:\demo\ (worldsDir: no one's name on screen, short so tool lines fit) is HOME and USERPROFILE for the take
+//     .orrery/              the preset's extensions installed from the build, minus `without`; the model in config
+//     <workspace>/          the sample project, its own git repo with a demo identity: C:\demo\sample-rust
 //     bin/orrery-demo.exe   a copy of the dev build (never the shared target's file: another worktree may relink it)
-//     home/                 HOME and USERPROFILE for the take; orrery's own home is home/.orrery
-//       .orrery/            the preset's extensions installed from the build, minus `without`; the model in config
-//       <workspace>/        the sample project, its own git repo with a demo identity
 //     state/                --state-dir
+//     .orrery-videos        the mark that lets the next take clear the folder
 //     reply-<n>.jsonl       authored replies, one per pass, replayed by the fixture provider (a world with replies:)
 //     world.ps1             dot-sourced, hidden, by the tape: neutral prompt, no API key but the model's own, and
 //                           `orrery` on the world's real model, or forced onto the fixture when it has replies
 //
 // A template is built once per (preset, without, binary) and copied for each take, so every take starts the same.
+// Every take runs in the same folder, so renders run one at a time (as they must: they are heavy).
 // Nothing here reads or writes the person's ~/.orrery.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -42,12 +43,22 @@ export function modelToml({ provider, model }) {
 }
 
 /**
- * Where takes run: a path with no one's name in it, because a command may print it on screen
+ * Where a take runs, and its HOME: a short path with no one's name in it, because tool lines and commands print it
  * (`orrery permissions explain` names the config file). ORRERY_VIDEOS_WORLDS overrides it.
  */
 export function worldsDir(env = process.env) {
   if (env.ORRERY_VIDEOS_WORLDS) return env.ORRERY_VIDEOS_WORLDS;
-  return process.platform === 'win32' ? path.win32.join(`${env.SystemDrive || 'C:'}\\`, 'orrery-demo') : path.join(os.tmpdir(), 'orrery-demo');
+  return process.platform === 'win32' ? path.win32.join(`${env.SystemDrive || 'C:'}\\`, 'demo') : path.join(os.tmpdir(), 'orrery-demo');
+}
+
+export const MARK = '.orrery-videos';
+
+/** Empty the take folder for a new take: only one a take made (it has MARK), so a person's own folder is never touched. */
+export function clearTakeDir(dir) {
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length && !fs.existsSync(path.join(dir, MARK))) {
+    throw new Error(`world: ${dir} holds files a take did not make; move them, or set ORRERY_VIDEOS_WORLDS to another folder`);
+  }
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 }
 
 /** The dev build's folder: CARGO_TARGET_DIR/debug, as scripts/dev/orrery-dev.mjs resolves it. */
@@ -74,7 +85,7 @@ export function sandboxEnv(home, base = process.env) {
  */
 export function worldPs1({ root, workspace, replies = 0, key = null }) {
   const q = (p) => `'${p.replace(/'/g, "''")}'`;
-  const home = path.join(root, 'home');
+  const home = root;
   const exe = path.join(root, 'bin', 'orrery-demo.exe');
   const fixture = Array.from({ length: replies }, (_, i) => ` --provider ${q(`fixture:${path.join(root, `reply-${i + 1}.jsonl`)}`)}`).join('');
   const keep = key ? ` -and $_.Name -ne '${key}'` : '';
@@ -192,14 +203,16 @@ export function makeWorld(name, world, { env = process.env, out = OUT } = {}) {
     fs.writeFileSync(path.join(template, 'ready'), JSON.stringify({ at: new Date().toISOString(), stamp }));
   }
 
-  const root = path.join(worldsDir(env), name);
-  fs.rmSync(root, { recursive: true, force: true });
-  copyDir(template, root);
+  const root = worldsDir(env);
+  clearTakeDir(root);
+  copyDir(path.join(template, 'home'), root);
+  copyDir(path.join(template, 'bin'), path.join(root, 'bin'));
+  fs.writeFileSync(path.join(root, MARK), `${name}\n`);
   // The copy points at the template's paths; the workspace trust and config name the home, so rewrite them.
-  for (const f of [path.join(root, 'home', '.orrery', 'config.toml'), path.join(root, 'home', '.orrery', 'trust.toml')]) {
-    if (fs.existsSync(f)) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(template).join(root));
+  for (const f of [path.join(root, '.orrery', 'config.toml'), path.join(root, '.orrery', 'trust.toml')]) {
+    if (fs.existsSync(f)) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(path.join(template, 'home')).join(root).split(template).join(root));
   }
-  const cfg = path.join(root, 'home', '.orrery', 'config.toml');
+  const cfg = path.join(root, '.orrery', 'config.toml');
   // The model goes in config, as a person sets it; its key stays a variable of the render's shell, never in a file.
   if (model) fs.appendFileSync(cfg, modelToml(model));
   if (world.config) {
@@ -210,5 +223,5 @@ export function makeWorld(name, world, { env = process.env, out = OUT } = {}) {
   const streams = model ? [] : repliesToStreams(world.replies);
   streams.forEach((s, i) => fs.writeFileSync(path.join(root, `reply-${i + 1}.jsonl`), s));
   fs.writeFileSync(path.join(root, 'world.ps1'), worldPs1({ root, workspace, replies: streams.length, key: model?.key }));
-  return { root, home: path.join(root, 'home'), workspace: path.join(root, 'home', workspace), ps1: path.join(root, 'world.ps1'), model };
+  return { root, home: root, workspace: path.join(root, workspace), ps1: path.join(root, 'world.ps1'), model };
 }

@@ -6,7 +6,7 @@ docs: use/sessions.md
 world:                             # the default model, for real
   home: fresh
   workspace: sample-rust
-  terminal: 100x28
+  terminal: 80x24
 scenes:
   - setup:                         # one real turn, then quit, so a session exists
       - run: orrery run -p "What does this project do? One sentence. Do not read files."; Write-Output ('run' + ' done')
