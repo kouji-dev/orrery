@@ -22,6 +22,8 @@ This wait is usually a fraction of a second. It is longer the first time after a
 
 Type `/` to list them. Tab completes.
 
+![Pick a command with slash, then ask for help](../media/slash-and-help.mp4)
+
 | Command | What it does |
 |---|---|
 | `/model [provider]` | Switch the model, across every provider you set up. The conversation carries on. |
@@ -43,11 +45,19 @@ Type `/` to list them. Tab completes.
 | `/help` | What you can type. |
 | `/quit` | Leave. |
 
+![Check what a turn cost, then start a new conversation](../media/cost-overlay.mp4)
+
 Extensions add their own. For example, the `agents` extension adds `/agents`, and the `theme` extension adds `/theme` and `/theme toggle`.
 
 Whatever a command asks, a list, a question or a form, is drawn in the **dock**, directly above the input, under a rule with its title. Esc cancels it; nothing is saved until its last step.
 
+![Run a shell command from the input](../media/shell-bang.mp4)
+
+![See the processes your extensions run](../media/processes.mp4)
+
 ## Keys
+
+![Show the keys, then search the palette](../media/keys-and-palette.mp4)
 
 | Key | Does |
 |---|---|
@@ -69,11 +79,17 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `ctrl+c` | Stop the run, clear the input or close what is open. Pressed again within two seconds: quit, whatever is going on (`press ctrl+c again to quit` shows in between). |
 | `ctrl+d` | Stop and quit. |
 
+![Search what you sent](../media/history-retry.mp4)
+
+![Write a message over two lines](../media/multiline-input.mp4)
+
 ## What you see while it works
 
 Under the newest line, the agent's state: `thinking · 3s`, `running  shell · 5s`, `needs approval`, `needs your answer`. Every tool call is one folded line with its state, name and main argument, for example `● bash git diff --stat`. Its output stays folded until you open it.
 
 Reasoning is streamed and folded by default.
+
+![Open a tool call to see what it returned](../media/open-tool-call.mp4)
 
 **Limits of the tool notes** (a load, a search, a cut, a clear):
 
@@ -114,6 +130,8 @@ move the cursor or redraw the permission prompt. Both terminal clients, ratatui 
 - The colours a command prints itself (its own escape codes) show as `�[31m` text, not as colour.
 
 ## Look
+
+![Pick a theme with a live preview](../media/theme.mp4)
 
 - `/theme` previews `graphite`, `paper`, `ansi-16` and `mono` when the theme extension is enabled.
 - `ORRERY_THEME=<name>` starts in a palette.

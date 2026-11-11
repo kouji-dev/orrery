@@ -28,6 +28,8 @@ Command-line flags sit on top of all of them for one run.
 
 ## Ask where a value came from
 
+![Ask where a config value came from](../media/config-explain-set.mp4)
+
 ```bash
 orrery config explain providers.ollama.model
 ```
@@ -58,6 +60,8 @@ orrery init
 writes a commented `.orrery/config.toml` into the workspace with a starter `[permissions]` table. An empty file is also a valid configuration.
 
 ## Mistakes fail loudly
+
+![Fail loudly on a misspelt config key](../media/config-init-error.mp4)
 
 A misspelt key or a value of the wrong type fails at load with its file, its line and the keys that exist there:
 

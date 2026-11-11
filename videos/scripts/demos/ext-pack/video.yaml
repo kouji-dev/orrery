@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Pack an extension into a release zip
+docs: extend/publish.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # the page's hello extension, written hidden
+      - run: |-
+          New-Item -ItemType Directory -Force hello | Out-Null; Set-Content hello/orrery.toml -Value @('[extension]', 'api     = "orrery-ext/1"', 'name    = "hello"', 'version = "0.1.0"', 'runtime = "node"', '', '[provides]', 'tools = ["greet", "count_files"]', '', '[requires]', 'read = ["$WORKSPACE/**"]'); Set-Content hello/index.mjs -Value @('import { defineExtension } from "@getorrery/ext";', 'export default defineExtension({', '  tools: {', '    greet: {', '      description: "Say hello to someone.",', '      input: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },', '      async run({ name }, ctx) { return ctx.ui.text("hello, " + name); },', '    },', '    count_files: {', '      description: "How many files are under a directory.",', '      input: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },', '      requires: ["read"],', '      async run({ path }, ctx) {', '        const listing = await ctx.fs.list(path, { recursive: true, limit: 1000 });', '        const files = listing.entries.filter((e) => !e.is_dir);', '        return ctx.ui.table({ columns: ["what", "count"], rows: [["files", files.length]] });', '      },', '    },', '  },', '});'); Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery ext pack ./hello --out dist
+        until: packed              # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:1864
+        caption: ext pack zips the folder into one release asset
+        say: "Ext pack zips the folder into one release asset, ready to publish."
+      - pause: 2s
+      - run: ls dist
+        caption: The zip is named by id, version and language
+        say: "The zip is named by its id, its version and its language, the way an install looks for it."
+      - pause: 2.5s
+        caption: Next, upload it with a SHA256SUMS file
+        say: Next, upload it to a release, with a checksum file beside it.

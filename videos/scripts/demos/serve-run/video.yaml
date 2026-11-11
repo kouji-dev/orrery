@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: serve --listen args.rs:257; POST /run orrery-transport/src/listener/http.rs:311 (threadId required, :206);
+# TEXT_MESSAGE_CONTENT { delta } orrery-agui/src/event.rs:126; serve prints `orrery: session <id>`.
+# The serve runs as a job of the take's shell, so it ends with the shell.
+kind: demo
+title: Start a run over HTTP with curl
+docs: automate/serve-attach.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # serve in the background; its session id goes into the request body
+      - run: |-
+          $r = Split-Path $env:HOME; $job = Start-Job -WorkingDirectory $PWD.Path -ArgumentList (Join-Path $r 'bin/orrery-demo.exe'), (Join-Path $r 'state') { param($e, $s) & $e --state-dir $s serve --listen 127.0.0.1:7461 }; $sid = $null; for ($i = 0; $i -lt 150 -and -not $sid; $i++) { Start-Sleep -Milliseconds 400; $o = Receive-Job $job -Keep 2>&1 | Out-String; if ($o -match 'session ([0-9a-f-]{36})') { $sid = $Matches[1] } }; Set-Content ask.json ('{"threadId":"' + $sid + '","messages":[{"id":"u1","role":"user","content":"What is 6 times 7? Answer with the number only."}]}'); Write-Output ('serve ' + 'ready')
+        until: serve ready         # the script's own print, not the product's
+    terminal:
+      - run: cat ask.json
+        caption: A run is one POST, with the session and a message
+        say: A run is one post, with the session and a message.
+      - pause: 2s
+      - run: |-
+          curl.exe -sN http://127.0.0.1:7461/run -H "content-type: application/json" -d "@ask.json" | sls '^data: .*TEXT_MESSAGE_CONTENT' | % { ($_.Line -replace '^data: ' | ConvertFrom-Json).delta } | Join-String
+        until: "42"
+        caption: The answer streams back as AG-UI events
+        say: The answer streams back as A G U I events.
+      - pause: 3s
+        caption: Any AG-UI client reads the same stream
+        say: "Any client that speaks A G U I reads the same stream."
+      - pause: 1s

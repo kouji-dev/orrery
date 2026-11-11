@@ -10,6 +10,8 @@ An extension never draws: it composes [catalog](catalog.md) components. When the
 
 ## Scaffold one
 
+![Scaffold your own client](../media/client-new.mp4)
+
 ```bash
 orrery client new --from ratatui acme-client
 cd acme-client

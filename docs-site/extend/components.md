@@ -103,6 +103,8 @@ its own event; the key reaches it in that action's `context`, and nowhere else:
   at load, and so is the agent's `ui.show` (its presses reach the model).
 - Keep what you receive in your credential store; never put it back in a surface's data.
 
+![Preview a surface without a session](../media/ui-preview.mp4)
+
 **Limits:** the key crosses the attach connection inside the press, as a typed message does, so it is as
 protected as that connection; a secret typed in one attached client is not
 in another; and the host's own setup flows still use their form (decision 0127's open question).

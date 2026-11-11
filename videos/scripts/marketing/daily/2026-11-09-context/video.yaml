@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../../../../pipeline/schema.json
+# From da7f6d41 (2026-11-06), feat(harness): the context the model is sent: /context and orrery context.
+kind: showcase
+title: See what your agent sends the model
+voice: af_heart
+uses: demos/context-window         # its world and steps; one say line per captioned beat
+hook:
+  text: What is your agent sending the model?
+  say: Ever wondered what your agent actually sends the model?
+say:
+  - In Orrery, type slash context.
+  - Every part of the window, in tokens. The prompt, the tools, the results, the messages.
+  - And when it will compact, and who does it.
+end:
+  text: getorrery.dev
+  say: Nothing hidden.        # the card shows the wordmark; the voice leaves the name out
+post: "New in Orrery: /context shows what fills your model's context window, part by part, in tokens, and when it will compact. Nothing hidden. getorrery.dev"

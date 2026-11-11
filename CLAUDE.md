@@ -104,6 +104,23 @@ it, and link to `docs-site/` rather than repeat it.
 - `node scripts/site/build-docs.mjs` after every edit: it fails on a broken link.
 - Say in the reply which docs pages, mockups and apps a change touched.
 
+## Every demoable feature has a clip
+
+Platform [decision 0038](docs/decisions/0038-docs-clips-speak-and-every-demoable-feature-has-one.md). The pipeline is
+`videos/` ([`videos/README.md`](videos/README.md), the `video-script` skill).
+
+- **Demoable:** anything a person sees or types on a surface the pipeline records: the terminal (`orrery`, its
+  commands, keys and screens) and the site. Not yet: the ADE, Cloud web, the phone.
+- **Built or changed → its clip in the same change:** the script in `videos/scripts/demos/<id>/video.yaml`, rendered,
+  and embedded in the page that explains it. A changed flow renders its clip again (`pnpm videos:stale`).
+- **Every clip speaks and sounds the same:** a `say:` line under every `caption:`. The voice, the bed and the effects
+  come from the pipeline, never from the script.
+- **The list is plan 20's Clip coverage** ([docs/plans/20-videos-pipeline.md](docs/plans/20-videos-pipeline.md)): a
+  new demoable topic gets its row there in the same change. A topic with no clip says why: not recordable yet, or
+  nothing to watch.
+- **Cannot render** (no VHS, no model key)? Write the script, mark the row `to render` and say so in the reply. Never
+  embed a clip that does not exist: the docs build fails on it.
+
 ## Extension names and descriptions
 
 What `extensions.json`, `/extensions`, `orrery ext browse`, the site and the ADE's Add-ons show

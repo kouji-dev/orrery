@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Ask where a config value came from
+docs: use/config.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery config explain providers.anthropic.model
+        until: in force                # source: harness/core/crates/orrery-config/src/explain.rs:124
+        caption: config explain says where a value came from
+        say: "Config explain says where a value came from: which file, which layer. No guessing."
+      - pause: 4s
+      - run: orrery config set budget.maxTurns 40
+        until: budget.maxTurns = 40    # source: harness/core/crates/orrery-cli/src/cmd/config.rs:94
+        caption: config set writes one key and keeps the rest of the file
+        say: "Config set writes one key, the same line you would write by hand, and leaves the rest of the file alone."
+      - pause: 3s
+      - run: orrery config unset budget.maxTurns
+        until: budget.maxTurns removed # source: harness/core/crates/orrery-cli/src/cmd/config.rs:100
+        caption: config unset takes the key away again
+        say: Config unset takes the key away again.
+      - pause: 2.5s

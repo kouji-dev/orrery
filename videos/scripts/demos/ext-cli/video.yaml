@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: List and inspect extensions
+docs: extend/install.md
+world:
+  home: fresh                      # every shipped extension installed
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery ext list
+        until: running             # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:977 (the footer)
+        caption: ext list shows every extension and where it comes from
+        say: "Oruh-ree ext list shows every extension, and where it came from."
+      - pause: 3s
+        caption: The footer counts them, and what is running
+        say: "The footer counts them, and what is running right now."
+      - run: orrery ext show git
+        until: TOOLS               # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:606 (the TOOLS section)
+        caption: ext show names an extension's tools and its state
+        say: Ext show names an extension's tools, and its state.
+      - pause: 2s

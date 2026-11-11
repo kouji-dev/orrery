@@ -8,6 +8,8 @@ order: 2
 
 ## Install
 
+![Install an extension, then remove it](../media/install-cli.mp4)
+
 ```bash
 orrery install <source>
 ```
@@ -120,6 +122,8 @@ When it is installed at both layers, `remove` asks which instead of guessing.
 
 ## Inspect
 
+![List and inspect extensions](../media/ext-cli.mp4)
+
 ```bash
 orrery ext list                  # every extension: where it comes from (FROM), its process, state and memory
 orrery ext browse                # every extension, installed or not: ● installed, ○ available, ↑ update
@@ -130,6 +134,8 @@ orrery ext test ./my-extension   # run its tests against the mock broker
 Extensions load from `~/.orrery/extensions` (`FROM` `user`) and the project's `.orrery/extensions` (`workspace`). Both are listed; for one id the workspace copy is used, and the user copy it hides is listed as `shadowed` right under it. `ext list` reads what each offers from the cache filled at install, so listing starts nothing; `ext test` actually starts one.
 
 ## In a session
+
+![Install an extension from the list](../media/extensions-install.mp4)
 
 `/extensions` opens one list of every extension, installed or not, the same rows `orrery ext browse` prints. A search box sits at the top, the filters **All · Installed · Updates** (with their counts) under it, then the rows. Each row is two lines:
 

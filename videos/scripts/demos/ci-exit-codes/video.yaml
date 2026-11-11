@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: exit 4 core/crates/orrery-cli/src/exit.rs:49 (last tool call denied, no fallback);
+# --consent never: core/crates/orrery-cli/src/args.rs (Consent::Never); RUN_FINISHED core/crates/orrery-agui/src/event.rs:68.
+kind: demo
+title: Exit with code 4 when a call is denied
+docs: automate/run.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+  config: |
+    [permissions]
+    allow = ["tool(*)"]
+    ask = ["tool(builtin.write)"]
+    deny = ["tool(builtin.bash)"]
+scenes:
+  - terminal:
+      # plain output, not --json: the event stream wraps into an unreadable wall at 100 columns; the exit code is
+      # printed by the same command line, so the take waits for the code itself
+      - run: 'orrery --consent never run -p "Write tests/greeting.rs with one test for greet. Do not read any file first. Do not run anything."; "exit code $LASTEXITCODE"'
+        until: exit code 4
+        caption: "--consent never denies every ask: nobody is there to answer"
+        say: "Set consent to never, and every ask is denied, because nobody is there to answer."
+      - pause: 3s
+        caption: "The last call was denied, so the exit code is 4"
+        say: "The last call was denied, so it exits with code four. A pipeline can stop on it."
+      - pause: 3s

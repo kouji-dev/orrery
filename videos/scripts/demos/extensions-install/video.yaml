@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo                         # voiced, loops, captions on screen, 16:10
+title: Install an extension from the list
+docs: extend/install.md            # check fails if the page does not embed the clip
+world:
+  home: fresh                      # every shipped extension installed...
+  without: [git]                   # ...but git, which this clip installs
+  workspace: sample-rust
+  terminal: 80x24                 # no replies: the default model, for real
+scenes:
+  - setup:                         # a session with a real answer on screen: it scrolls the banner away
+      - run: orrery
+      - type: What is in this workspace? Walk me through each file.
+      - key: Enter
+      - reply: 0s
+    terminal:
+      - type: /extensions
+        caption: /extensions lists every extension, installed or not
+        say: Slash extensions lists every extension, installed or not.
+      - key: Enter
+      - wait: listed
+      - pause: 1s
+      - key: Down 20
+        caption: Pick one and press i
+        say: Pick one, and press I.
+      - pause: 600ms
+      - key: i
+      - wait: It asks for
+        caption: It shows what it asks for before anything runs
+        say: "Before anything runs, it shows what the extension asks for. You decide."
+      - pause: 1.8s
+      - key: Enter
+      - wait: 1 installed
+        caption: Installed, not attached to this session yet
+        say: It is installed, but not attached to this session yet.
+      - pause: 1.2s
+      - vhs: |                   # cut 4 s: right after the consent, Esc is swallowed for a moment (plan 20, phase 0)
+          Hide
+          Sleep 4s
+          Show
+        seconds: 0
+      - key: Escape              # the search box to the list
+      - key: Escape              # the list: close
+      - type: /extensions reload
+        caption: Reload attaches it to this session
+        say: "Reload attaches it to this session."
+      - key: Enter
+      - wait: Attached
+      - pause: 2.5s

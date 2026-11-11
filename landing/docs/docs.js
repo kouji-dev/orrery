@@ -66,3 +66,46 @@
   phone.addEventListener("change", spy);
   spy();
 })();
+
+// Docs clips (decisions 0036 and 0038): play muted while on screen, never under reduced motion (then the poster stays,
+// with the browser's controls, which have their own volume). Each clip has a voice: its Sound button, beside the
+// caption, turns it on, starts the clip over so the first line is heard, and turns every other clip's sound off.
+(function () {
+  var clips = document.querySelectorAll("video[data-clip]");
+  if (!clips.length) return;
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  if (still.matches || !("IntersectionObserver" in window)) {
+    clips.forEach(function (v) { v.controls = true; });
+    return;
+  }
+  var ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/>'
+    + '<g class="off"><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></g><g class="on"><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g></svg>';
+  function sound(v, on) {
+    v.muted = !on;
+    v._sound.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  clips.forEach(function (v) {
+    var cap = v.closest("figure").querySelector("figcaption");
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "o-btn o-btn--outline o-btn--sm clip-sound";
+    b.setAttribute("aria-pressed", "false");
+    b.innerHTML = ICON + "<span>Sound</span>";
+    b.addEventListener("click", function () {
+      var on = v.muted;
+      clips.forEach(function (o) { if (o !== v) sound(o, false); });
+      sound(v, on);
+      if (on) { v.currentTime = 0; v.play().catch(function () { v.controls = true; }); }
+    });
+    v._sound = b;
+    cap.appendChild(b);
+  });
+  var seen = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) { e.target.preload = "auto"; e.target.play().catch(function () { e.target.controls = true; }); }
+      else e.target.pause();
+    });
+  }, { threshold: 0.4 });
+  clips.forEach(function (v) { seen.observe(v); });
+})();

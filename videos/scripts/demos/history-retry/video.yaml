@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Search what you sent
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # two real turns first, so there are two prompts to find
+      - run: orrery
+      - type: What does this project do?
+      - key: Enter
+      - reply: 0s
+      - type: How many files are in src? Do not edit anything.
+      - key: Enter
+      - reply: 0s
+    terminal:
+      - key: Ctrl+r
+        caption: "Ctrl+R searches what you sent before"
+        say: "Control R searches everything you sent before."
+      - wait: enter use                                  # clients/ratatui/src/app/screen.rs:822
+      - pause: 1.2s
+      - type: project
+        caption: Type to narrow the matches
+        say: Type to narrow the matches.
+      - pause: 1.5s
+      - key: Enter
+        caption: Enter puts it back in the input, to send again
+        say: "Enter puts it back in the input, to edit or send again."
+      - pause: 2.5s

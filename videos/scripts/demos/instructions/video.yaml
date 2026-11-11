@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Make the model follow AGENTS.md
+docs: use/instructions.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # written before the session starts: instructions are read at its start
+      - run: "Set-Content -Path AGENTS.md -Value 'Always answer in one short sentence.'"
+    terminal:
+      - run: orrery
+        caption: The AGENTS file in the project root is read at start
+        say: Oruh-ree reads the AGENTS file in the project root when a session starts.
+      - pause: 1.5s
+      - type: What does this project do? Do not run any tool.
+        caption: "The answer follows the file: one short sentence"
+        say: The answer follows the file, in one short sentence.
+      - key: Enter
+      - reply: 4s
+      - pause: 2s
+      - type: /context
+        caption: /context shows the instructions row, in tokens
+        say: "Slash context shows the instructions row, in tokens, so you see what they cost."
+      - key: Enter
+      - wait: instructions           # source: harness/core/crates/orrery-cli/src/cmd/context.rs:14
+      - pause: 4s

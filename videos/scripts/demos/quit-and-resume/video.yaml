@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "press ctrl+c again to quit" clients/cells/src/el/chrome.rs:1479; "session ended"
+# clients/cells/src/el/feedback.rs:371; "orrery --resume" clients/ratatui/src/app/screen.rs:1149.
+kind: demo
+title: Quit, then resume the same session
+docs: start/first-session.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:
+      - run: orrery
+      - type: "What does this project do?"
+      - key: Enter
+      - reply: 0s
+    terminal:
+      - key: Ctrl+C
+      - pause: 1.5s
+        caption: "The first Ctrl+C arms the quit"
+        say: "Press Control C once. Oruh-ree asks you to press it again, so a stray key never ends a session."
+      - key: Ctrl+C
+      - wait: "orrery --resume"
+        caption: "The second one quits and prints the resume command"
+        say: "Press it again to quit. Oruh-ree prints the command that resumes this session."
+      - pause: 2s
+      - run: orrery --continue
+        until: enter send
+        caption: "orrery --continue reopens the latest session here"
+        say: "Run Oruh-ree with continue. It reopens the latest session in this folder."
+      - pause: 3s

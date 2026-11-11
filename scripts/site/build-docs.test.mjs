@@ -1,11 +1,12 @@
 // node --test scripts/site/build-docs.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, SECTIONS } from './build-docs.mjs';
+import { build, SECTIONS, staleClips } from './build-docs.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const src = path.join(repo, 'docs-site');
@@ -28,7 +29,8 @@ test('every page renders, every internal link resolves, search has every page', 
   const html = (url) => fs.readFileSync(path.join(out, url.replace(/^\/docs\//, ''), 'index.html'), 'utf8');
   for (const page of [{ url: '/docs/' }, ...pages]) {
     const body = html(page.url);
-    assert.match(body, /href="https:\/\/github\.com\/kouji-dev\/orrery\/edit\/main\/docs-site\/|<h1[^>]*>Orrery docs<\/h1>/);
+    // The source path stands in for an edit link: the private repository is not linked (build-docs.mjs REPO_URL).
+    assert.match(body, /<span>docs-site\/[a-z-]+\/[a-z0-9-]+\.md<\/span>|<h1[^>]*>Orrery docs<\/h1>/);
     for (const [, href] of body.matchAll(/href="(\/docs\/[^"]*)"/g)) {
       if (href === '/docs/docs.css') continue;
       const [url, anchor] = href.split('#');
@@ -52,7 +54,7 @@ test('the page follows the Landing-02 layout: site bar, docs nav, article, index
   const out = tmp('layout-out');
   build({ src: dir, out });
   const a = fs.readFileSync(path.join(out, 'start', 'a', 'index.html'), 'utf8');
-  assert.match(a, /<header class="nav">[\s\S]*href="\/ade\.html"/, 'the site bar links the ADE page');
+  assert.match(a, /<orr-site-nav page="docs">[\s\S]*href="\/ade\.html"/, 'the site bar links the ADE page');
   assert.match(a, /<a href="\/docs\/start\/a\/" class="on" aria-current="page">A<\/a>/, 'the sidebar marks the page');
   assert.match(a, /<aside class="toc"[\s\S]*href="#one"/, 'the index lists the headings');
   assert.match(a, /<div class="tbl"><table class="o-table">/, 'tables get the docs table');
@@ -97,4 +99,36 @@ test('a page missing from the sidebar fails the build', () => {
   assert.throws(() => build({ src: brokenSite(page('x'), 'misc'), out: tmp('o') }), /`misc\/` is not a sidebar section/);
   assert.throws(() => build({ src: brokenSite(page('x', 'Use')), out: tmp('o') }), /says `section: Use`/);
   assert.throws(() => build({ src: brokenSite('# no front matter'), out: tmp('o') }), /no front matter/);
+});
+
+test('a clip (an .mp4 image) becomes a muted looping video, copied with its poster', () => {
+  const src = brokenSite(page('Before.\n\n![Install one](../media/clip.mp4)\n\nAfter.'));
+  fs.mkdirSync(path.join(src, 'media'));
+  fs.writeFileSync(path.join(src, 'media', 'clip.mp4'), 'mp4');
+  fs.writeFileSync(path.join(src, 'media', 'clip.jpg'), 'jpg');
+  const out = tmp('clip-out');
+  build({ src, out });
+  const html = fs.readFileSync(path.join(out, 'start', 'b', 'index.html'), 'utf8');
+  assert.match(html, /<figure class="docs-clip"><div class="frame"><video src="\/docs\/media\/clip\.mp4" poster="\/docs\/media\/clip\.jpg" muted loop playsinline preload="none" aria-label="Install one" data-clip><\/video><\/div><figcaption>Install one<\/figcaption><\/figure>/);
+  assert.doesNotMatch(html, /<p><figure/);
+  assert.ok(fs.existsSync(path.join(out, 'media', 'clip.mp4')) && fs.existsSync(path.join(out, 'media', 'clip.jpg')));
+});
+
+test('a missing clip fails the build with the command that makes it', () => {
+  assert.throws(() => build({ src: brokenSite(page('![x](../media/gone.mp4)')), out: tmp('o') }), /no clip docs-site\/media\/gone\.mp4; render it: pnpm videos:render gone/);
+});
+
+test('a clip whose script changed is reported stale', () => {
+  const src = tmp('stale-src');
+  const scripts = tmp('stale-scripts');
+  fs.mkdirSync(path.join(src, 'media'));
+  fs.mkdirSync(path.join(scripts, 'demos', 'clip'), { recursive: true });
+  fs.writeFileSync(path.join(scripts, 'demos', 'clip', 'video.yaml'), 'kind: demo\n');
+  const hash = crypto.createHash('sha256').update('kind: demo\n').digest('hex');
+  fs.writeFileSync(path.join(src, 'media', 'clip.json'), JSON.stringify({ script: hash }));
+  assert.deepEqual(staleClips(src, scripts), []);
+  fs.writeFileSync(path.join(scripts, 'demos', 'clip', 'video.yaml'), 'kind: demo\ntitle: changed\n');
+  assert.match(staleClips(src, scripts)[0], /clip: its script changed .* pnpm videos:render clip/);
+  fs.writeFileSync(path.join(src, 'media', 'orphan.json'), '{}');
+  assert.match(staleClips(src, scripts).join('\n'), /orphan: no videos\/scripts/);
 });

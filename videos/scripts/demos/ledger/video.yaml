@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Read the ledger of decisions
+docs: use/permissions.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # a real turn that reads a file, run hidden
+      - run: 'orrery run -p "Read README.md and say in one line what it says. Do not change any file."'
+        until: "resume: orrery --resume"   # source: harness/core/crates/orrery-cli/src/cmd/run.rs:504
+    terminal:
+      - run: orrery ledger -n 20
+        until: <- read(./**)         # source: harness/core/crates/orrery-cli/src/cmd/ledger.rs:210
+        caption: orrery ledger lists every decision and the rule behind it
+        say: "Oruh-ree ledger lists every permission decision, and the rule behind it. An audit trail, on your machine."
+      - pause: 4s
+        caption: The read rule is the one that allowed the read
+        say: The read rule is the one that allowed it, so nothing asked you.
+      - pause: 4s
+        caption: Each call names the session it ran in
+        say: Each call names the session it ran in, so you can trace it back.
+      - pause: 3s

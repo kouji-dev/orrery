@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Open the TUI and ask a question
+docs: start/quickstart.md
+world:                             # no replies: the take asks the default model for real (anthropic:claude-haiku-5-5)
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery
+        caption: Bare orrery opens the TUI in your terminal
+        say: "Run Oruh-ree with nothing else. It opens right in your terminal."
+      - pause: 1.5s
+      - type: What does this project do?
+        caption: Ask in plain words
+        say: Ask in plain words.
+      - key: Enter
+      - reply: 6s                  # 6 s of the live turn, then a cut to its end
+        caption: It reads what it needs, then answers
+        say: It reads what it needs, then answers.
+      - pause: 3s
+        caption: The footer counts tokens and cost
+        say: "The footer counts the tokens and the cost, as you go."

@@ -19,6 +19,8 @@ orrery run -p "List the TODOs in src/ as a Markdown table"
 
 ## Attach files
 
+![Attach a file to a one-shot run](../media/attach-files.mp4)
+
 ```bash
 orrery run -p "What does this config do?" --attach ./orrery.toml --attach ./shot.png
 ```
@@ -26,6 +28,8 @@ orrery run -p "What does this config do?" --attach ./orrery.toml --attach ./shot
 A text file goes into the context inline, under its name. An image goes as an image when the model reads images, and is refused otherwise. Up to 5 MB a file, 10 MB in all.
 
 ## Machine-readable output
+
+![Stream every event as JSON lines](../media/json-stream.mp4)
 
 `--json` prints the raw AG-UI event stream on stdout, one JSON object per line. Logs never mix into it.
 
@@ -74,6 +78,8 @@ Without `run`, when stdin or stdout is not a terminal, `orrery` reads one line a
 **Wait for `RUN_FINISHED` before sending the next line.** A branch takes one turn at a time, so a second prompt sent while the first runs is refused (`branch … is busy`). Closing stdin ends the session cleanly once every started run has finished.
 
 ## In CI
+
+![Exit with code 4 when a call is denied](../media/ci-exit-codes.mp4)
 
 ```bash
 orrery --provider "$PROVIDER" --max-turns 30 --budget 2 --consent never \

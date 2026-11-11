@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Scaffold your own client
+docs: extend/your-own-client.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery client new --from ratatui acme-client
+        until: wrote your own client in   # source: harness/core/crates/orrery-cli/src/cmd/client.rs:47
+        caption: client new scaffolds a client from the shipped one
+        say: "Client new copies the shipped client into a project of your own, ready to change."
+      - run: ls acme-client
+        caption: A Cargo project, one example component, and orrery.toml
+        say: A Cargo project, one example component, and the manifest that installs it.
+      - pause: 3s
+        caption: Build it, install it, then use it with --ui
+        say: "Build it, install it, and start Oruh-ree with the ui flag. Same harness, your interface."

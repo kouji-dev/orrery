@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Show the keys, then search the palette
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery
+      - key: "?"
+        caption: "? on an empty input shows every key"
+        say: Question mark, on an empty input, shows every key.
+      - wait: search history                             # clients/ratatui/src/app/screen.rs:105
+      - type: hist
+        caption: Type to filter the list
+        say: Type to filter the list.
+      - pause: 1.5s
+      - key: Escape
+        caption: null
+      - key: Ctrl+k
+        caption: "Ctrl+K opens the palette, for commands and settings"
+        say: "Control K opens the palette, for every command and setting."
+      - wait: search commands, settings, sessions        # clients/cells/src/el/input.rs:268
+      - type: theme
+        caption: Type to search them
+        say: Type to search them.
+      - wait: ui.theme                                   # clients/ratatui/src/app/screen.rs:1185
+      - pause: 2s
+      - key: Escape

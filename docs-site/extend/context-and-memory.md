@@ -13,6 +13,8 @@ Every pass, the harness builds what the model is sent. Every part has three laye
 orrery context <session>      # the same, for a script
 ```
 
+![See what fills the context window](../media/context-window.mp4)
+
 ## Three zones
 
 | Zone | Holds | Changes |
@@ -125,6 +127,8 @@ outputShare = 0.2
 A builder named by `context = "<name>"` replaces this policy with its own edits.
 
 ## Compaction
+
+![Compact the history, keeping what you name](../media/compact.mp4)
 
 A compaction is a **checkpoint**: the log is replaced by a summary and the top is rebuilt. Nothing before it reaches the model again, though it stays in the session and on screen. Its cost is kept with it and counts toward the turn.
 

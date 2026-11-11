@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: stderr footer "resume: orrery --resume" harness/core/crates/orrery-cli/src/cmd/run.rs:504;
+# --append-system-prompt harness/core/crates/orrery-cli/src/args.rs.
+kind: demo
+title: Add to the system prompt for one run
+docs: use/instructions.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: 'orrery --append-system-prompt "Always answer in French." run -p "What is the capital of France? Do not use any tool."'
+        until: "resume: orrery --resume"
+        caption: --append-system-prompt adds to the prompt, for this run
+        say: "The append system prompt flag adds your own line to the prompt, for this run only. Your config stays as it is."
+      - pause: 4s
+        caption: The answer follows it, and comes back in French
+        say: The answer follows it, and comes back in French.
+      - pause: 3s

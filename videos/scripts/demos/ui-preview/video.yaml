@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Preview a component without a session
+docs: extend/components.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:
+      - run: |-
+          Set-Content ci.json '{"type":"column","children":[{"type":"text","value":"${/workflow} \u00b7 ${/status}"},{"type":"text","value":"${/failed} failed of ${/total}"},{"type":"row","children":[{"type":"button","label":"Explain","action":"explain"},{"type":"button","label":"Rerun","action":"rerun"}]}]}'; Set-Content status.json '{"workflow":"build","status":"failed","failed":1,"total":12}'; Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery ui preview ./ci.json --data status.json --width 40
+        until: build · failed      # source: harness/extensions/fixtures/ci-watch-declared/ci.json (the template); orrery-cli/tests/components.rs:502
+        caption: ui preview draws a component from its data, no session
+        say: "U I preview draws a component from its data. No session needed."
+      - pause: 2.5s
+      - key: Ctrl+L
+      - run: orrery ui preview ./ci.json --data status.json --mono
+        until: 1 failed of 12      # source: the same template, failed 1 and total 12 (status.json)
+        caption: --mono draws it with no colour, each glyph with its word
+        say: "With the mono flag, it draws with no colour, and each symbol gets its word."
+      - pause: 2s

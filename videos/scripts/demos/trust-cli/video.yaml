@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Revoke and grant a workspace trust
+docs: work-safely/trust.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery trust list
+        until: this workspace          # source: harness/core/crates/orrery-cli/src/cmd/trust.rs:257
+        caption: trust list shows every stored answer
+        say: Trust list shows every stored answer, and marks this workspace.
+      - pause: 3s
+      - run: orrery trust revoke .
+        until: is no longer trusted    # source: harness/core/crates/orrery-cli/src/cmd/trust.rs:73
+        caption: "revoke forgets the answer: untrusted again"
+        say: Revoke forgets the answer. The workspace is untrusted again.
+      - pause: 3s
+      - run: orrery trust grant .
+        until: is trusted              # source: harness/core/crates/orrery-cli/src/cmd/trust.rs:64
+        caption: grant vouches for it again
+        say: Grant vouches for it again.
+      - pause: 3s

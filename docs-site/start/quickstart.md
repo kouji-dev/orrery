@@ -40,6 +40,8 @@ model = "qwen3:4b"
 
 ## 2. Ask once
 
+![Ask once, print the answer, then exit](../media/run-once.mp4)
+
 ```bash
 orrery run -p "Summarise README.md in three lines"
 ```
@@ -52,9 +54,13 @@ orrery run -p "Summarise README.md in three lines"
 orrery
 ```
 
+![Open the TUI and ask a question](../media/tui-first-question.mp4)
+
 Bare `orrery` opens the conversation in your terminal. If nothing is set up yet, it opens `/providers` first and walks you through it. See [Your first session](first-session.md).
 
 ## Try it without any model
+
+![Try a fixture recording, no model needed](../media/fixture-no-model.mp4)
 
 The fixture provider replays a recorded model stream from a `.jsonl` file. It needs no key and no network:
 

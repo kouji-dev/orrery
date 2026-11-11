@@ -163,6 +163,8 @@ without that list sitting in every prompt.
 
 ## Config and `/ui`
 
+![Move a surface with slash ui](../media/ui-placements.mp4)
+
 A placement can be written in config, so it is there from the next session on:
 
 ```toml

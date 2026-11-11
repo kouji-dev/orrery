@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: harness/extensions/fixtures/ci-watch-declared (inlined by setup, so no repo path shows);
+# "exit 0" harness/core/crates/orrery-cli/src/flows/manage.rs:720.
+kind: demo
+title: Show a file in a pane, and watch it update
+docs: extend/components.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # the page's ci-watch extension, installed hidden, with a failing status and the next one
+      - run: |-
+          $d = Join-Path $env:TEMP 'cw'; New-Item -ItemType Directory -Force $d, .ci | Out-Null; Set-Content "$d/orrery.toml" -Value @('[extension]','api     = "orrery-ext/1"','name    = "ci-watch-declared"','version = "0.1.0"','runtime = "none"','','[requires]','read = ["$WORKSPACE/.ci/**"]','"run.send" = true','','[[provides.components]]','name    = "ci"','summary = "The last CI run: its status, what failed, and buttons to explain or rerun it"','file    = "ci.json"','schema  = { type = "object", properties = { workflow = { type = "string", default = "CI" }, status = { type = "string", default = "unknown" }, failed = { type = "integer", default = 0 }, total = { type = "integer", default = 0 } } }','','[[provides.placements]]','id        = "ci"','placement = "pane.right"','title     = "CI"','component = "ci"','data      = { file = ".ci/status.json" }','','[provides.actions.explain]','send = "Explain why CI failed, from .ci/status.json"','','[provides.actions.rerun]','command = "/ci rerun"'); Set-Content "$d/ci.json" -Value '{"type":"column","children":[{"type":"text","value":"${/workflow} \u00b7 ${/status}"},{"type":"text","value":"${/failed} failed of ${/total}"},{"type":"row","children":[{"type":"button","label":"Explain","action":"explain"},{"type":"button","label":"Rerun","action":"rerun"}]}]}'; Set-Content .ci/status.json -Value '{"workflow":"build","status":"failed","failed":1,"total":12}'; Set-Content .ci/next.json -Value '{"workflow":"build","status":"passed","failed":0,"total":12}'; orrery install $d --yes | Out-Null; Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery
+        caption: A declared extension shows .ci/status.json in the right pane
+        say: "A declared extension shows a file from your workspace in the right pane. A few lines of manifest, no code."
+      - pause: 2.5s
+      - type: '!copy /Y .ci\next.json .ci\status.json'
+        caption: Change the file from the input with a bang command
+        say: Change the file with a bang command.
+      - key: Enter
+      - wait: { for: "0 failed of 12", show: 3s, timeout: 30s }   # source: ci.json binding ${/failed} failed of ${/total}
+        caption: The pane follows within a second, no reload
+        say: The pane follows within a second, with no reload.
+      - pause: 2.5s
+        caption: "The extension runs no code; the host reads the file"
+        say: "The extension runs no code. The host reads the file, so there is nothing to trust."
+      - pause: 1.5s

@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: docs-site/use/tui.md Keys table (alt+enter is a new line); the take sends one two-line message.
+kind: demo
+title: Write a message over two lines
+docs: use/tui.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery
+      - type: Answer in one word. Do not use any tool.
+        caption: "Shift+Enter or Alt+Enter starts a new line"
+        say: "Shift enter, or alt enter, starts a new line in the input."
+      - vhs: |
+          Alt+Enter
+        seconds: 0.6
+      - type: What is two plus two?
+        caption: Enter on its own sends the whole message
+        say: Enter on its own sends the whole message.
+      - key: Enter
+      - reply: 4s
+      - pause: 2.5s

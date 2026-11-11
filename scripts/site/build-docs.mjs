@@ -10,6 +10,7 @@
 // Fails, writing nothing, on a broken internal link or anchor, or a page the sidebar does not hold
 // (a folder that is not a section, or front matter that is missing or names another section).
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -73,15 +74,38 @@ function collect(src, problems) {
   return pages.sort((a, b) => at(a) - at(b) || a.meta.order - b.meta.order || a.slug.localeCompare(b.slug));
 }
 
+/**
+ * A docs clip (platform decisions 0036 and 0038): `![alt](../media/<id>.mp4)` on a line of its own. Looping, with
+ * its poster, muted until its Sound button (docs.js adds it beside the caption); docs.js starts the clip when it is
+ * on screen and never under reduced motion.
+ */
+const isClip = (href) => /\.mp4$/i.test(href ?? '');
+function clip(href, alt, page, clips) {
+  const rel = path.posix.normalize(path.posix.join(path.posix.dirname(page.rel), href));
+  clips.push(rel);
+  const url = `/docs/${rel}`;
+  return `<figure class="docs-clip"><div class="frame"><video src="${esc(url)}" poster="${esc(url.replace(/\.mp4$/i, '.jpg'))}" muted loop playsinline preload="none" aria-label="${esc(alt)}" data-clip></video></div><figcaption>${esc(alt)}</figcaption></figure>\n`;
+}
+
 /** Markdown -> HTML with heading ids, rewritten .md links (checked later) and escaped code. */
 function render(page, byRel) {
   const ids = new Set();
   const headings = [];
   const links = [];
+  const clips = [];
   let h1 = esc(page.meta.title);
   const marked = new Marked({
     gfm: true,
     renderer: {
+      paragraph({ tokens }) {
+        const only = tokens.filter((t) => !(t.type === 'text' && !t.text.trim()));
+        if (only.length === 1 && only[0].type === 'image' && isClip(only[0].href)) return clip(only[0].href, only[0].text, page, clips);
+        return `<p>${this.parser.parseInline(tokens)}</p>\n`;
+      },
+      image({ href, title: t, text }) {
+        if (isClip(href)) return clip(href, text, page, clips);
+        return `<img src="${esc(href)}" alt="${esc(text)}"${t ? ` title="${esc(t)}"` : ''}>`;
+      },
       heading({ tokens, depth }) {
         const inner = this.parser.parseInline(tokens);
         if (depth === 1) { h1 = inner; return ''; } // the template draws the h1
@@ -121,7 +145,36 @@ function render(page, byRel) {
   });
   const html = marked.parse(page.body);
   const first = /<p>([\s\S]*?)<\/p>/.exec(html);
-  return { html, title: page.meta.title, h1, headings, links, ids, description: first ? plain(first[1]).slice(0, 200) : page.meta.title };
+  return { html, title: page.meta.title, h1, headings, links, clips, ids, description: first ? plain(first[1]).slice(0, 200) : page.meta.title };
+}
+
+/**
+ * Docs clips whose script changed since they were rendered: `<id>: …` lines, a warning, never a failure.
+ * A clip's manifest (`media/<id>.json`) holds the hash of `videos/scripts/**\/<id>/video.yaml` it was made from.
+ */
+export function staleClips(src, scripts = path.join(repo, 'videos', 'scripts')) {
+  const media = path.join(src, 'media');
+  if (!fs.existsSync(media)) return [];
+  const find = (dir, name) => {
+    for (const e of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) {
+      if (!e.isDirectory()) continue;
+      const d = path.join(dir, e.name);
+      if (e.name === name && fs.existsSync(path.join(d, 'video.yaml'))) return path.join(d, 'video.yaml');
+      const hit = find(d, name);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const out = [];
+  for (const f of fs.readdirSync(media).filter((f) => f.endsWith('.json'))) {
+    const id = f.slice(0, -5);
+    const meta = JSON.parse(fs.readFileSync(path.join(media, f), 'utf8'));
+    const script = find(scripts, id);
+    if (!script) { out.push(`${id}: no videos/scripts/**/${id}/video.yaml made it; delete docs-site/media/${id}.*`); continue; }
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(script, 'utf8')).digest('hex');
+    if (hash !== meta.script) out.push(`${id}: its script changed since the clip was made; run pnpm videos:render ${id}`);
+  }
+  return out;
 }
 
 const ICONS = {
@@ -216,12 +269,21 @@ export function build({ src = path.join(repo, 'docs-site'), out = path.join(repo
       if (l.url !== '/docs/' && !to) problems.push(`${p.rel}: broken link \`${l.href}\`: no such page`);
       else if (to && l.anchor && !to.ids.has(l.anchor)) problems.push(`${p.rel}: broken link \`${l.href}\`: ${to.rel} has no heading #${l.anchor}`);
     }
+    for (const rel of p.clips) {
+      if (!rel.startsWith('media/')) problems.push(`${p.rel}: a clip lives in docs-site/media/, not ${rel}`);
+      else if (!fs.existsSync(path.join(src, rel))) problems.push(`${p.rel}: no clip docs-site/${rel}; render it: pnpm videos:render ${path.posix.basename(rel, '.mp4')}`);
+    }
   }
   if (problems.length) throw new Error(`docs build failed:\n  ${problems.join('\n  ')}`);
 
   // Clean what an earlier build wrote, keep the committed stylesheet.
   fs.mkdirSync(out, { recursive: true });
   for (const e of fs.readdirSync(out)) if (!KEEP.has(e)) fs.rmSync(path.join(out, e), { recursive: true, force: true });
+  // Docs clips: the .mp4, its poster; the manifest stays in the repository.
+  if (fs.existsSync(path.join(src, 'media'))) {
+    fs.mkdirSync(path.join(out, 'media'), { recursive: true });
+    for (const f of fs.readdirSync(path.join(src, 'media')).filter((f) => /\.(mp4|jpg)$/.test(f))) fs.copyFileSync(path.join(src, 'media', f), path.join(out, 'media', f));
+  }
 
   pages.forEach((p, i) => {
     const prev = pages[i - 1];
@@ -272,6 +334,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? path.resolve(process.argv[i + 1]) : undefined; };
   try {
     const pages = build({ src: arg('--src'), out: arg('--out') });
+    for (const w of staleClips(arg('--src') ?? path.join(repo, 'docs-site'))) console.warn(`warning: stale clip ${w}`);
     console.log(`docs: ${pages.length} pages -> ${path.relative(repo, arg('--out') ?? path.join(repo, 'landing', 'docs')) || '.'}`);
   } catch (e) {
     console.error(e.message);

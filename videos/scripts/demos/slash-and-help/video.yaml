@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Pick a command with slash, then ask for help
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery
+      - type: /co
+        caption: A slash lists the matching commands
+        say: Type a slash, and the matching commands open.
+      - wait: /context                                   # harness/core/crates/orrery-cli/src/flows/commands.rs:259
+      - key: Down
+        caption: Arrow keys move the highlight
+        say: Arrow keys move the highlight.
+      - key: Tab
+        caption: Tab completes the name
+        say: Tab fills in the name.
+      - pause: 1s
+      - key: Backspace 9                                 # the name and the space Tab adds after it
+        caption: null
+      - type: /he
+        caption: Slash help lists what you can type
+        say: Slash help lists what you can type.
+      - key: Enter
+      - wait: Type a message to talk to the model        # harness/core/crates/orrery-cli/src/flows/commands.rs:133
+      - pause: 2.5s

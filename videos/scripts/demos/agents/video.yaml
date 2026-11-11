@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: /agents table harness/extensions/crates/orrery-ext-agents/src/lib.rs:784 ("WHAT IT DOES");
+# the folded run line is the ratatui client's "<agent> · done" (harness/clients/ratatui/tests/fullscreen.rs:742).
+# Agents are Markdown files in <workspace>/.orrery/agents/ (orrery-ext-agents/orrery.toml); the example is
+# harness/extensions/crates/orrery-ext-agents/examples/code-reviewer.md, written inline so no repo path shows.
+kind: demo
+title: List your agents, then run one
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # the code-reviewer agent file, as a person would write it
+      - run: |-
+          New-Item -ItemType Directory -Force .orrery/agents | Out-Null; Set-Content .orrery/agents/code-reviewer.md -Value @('---','name: code-reviewer','description: Reviews a change for bugs and risky edits. Use after code changes.','tools: [builtin.read, builtin.grep, builtin.glob, builtin.bash(readonly)]','effort: low','---','You are a code reviewer. Read the diff first, then only the files it touches. Report in three lines at most, most severe first. Change nothing.'); Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery
+      - type: /agents
+        caption: /agents lists the agents, each with its own command
+        say: Slash agents lists your agents, each with its own command.
+      - key: Enter
+      - wait: WHAT IT DOES
+      - pause: 3.5s
+      - type: /agents run code-reviewer Review the last commit with git show. Read no other file.
+        caption: /agents run sends an agent a task
+        say: Slash agents run sends an agent a task.
+      - key: Enter
+      - wait: { for: "code-reviewer · done", show: 5s, timeout: 150s }
+        caption: The run folds to one line when it is done
+        say: "When it is done, the run folds to one line, so the thread stays short."
+      - pause: 3s

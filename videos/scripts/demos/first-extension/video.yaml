@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Test and install your first extension
+docs: extend/first-extension.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # the page's hello extension, written hidden
+      - run: |-
+          New-Item -ItemType Directory -Force hello | Out-Null; Set-Content hello/orrery.toml -Value @('[extension]', 'api     = "orrery-ext/1"', 'name    = "hello"', 'version = "0.1.0"', 'runtime = "node"', '', '[provides]', 'tools = ["greet", "count_files"]', '', '[requires]', 'read = ["$WORKSPACE/**"]'); Set-Content hello/index.mjs -Value @('import { defineExtension } from "@getorrery/ext";', 'export default defineExtension({', '  tools: {', '    greet: {', '      description: "Say hello to someone.",', '      input: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },', '      async run({ name }, ctx) { return ctx.ui.text("hello, " + name); },', '    },', '    count_files: {', '      description: "How many files are under a directory.",', '      input: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },', '      requires: ["read"],', '      async run({ path }, ctx) {', '        const listing = await ctx.fs.list(path, { recursive: true, limit: 1000 });', '        const files = listing.entries.filter((e) => !e.is_dir);', '        return ctx.ui.table({ columns: ["what", "count"], rows: [["files", files.length]] });', '      },', '    },', '  },', '});'); Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery ext test ./hello
+        until: recorded            # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:1215 (the last line of ext test)
+        caption: ext test runs it against a mock broker, with no model
+        say: "Ext test runs your extension against a mock broker. No model, no network, no cost."
+      - pause: 2s
+      - run: orrery install ./hello --yes
+        until: installed           # source: harness/core/crates/orrery-cli/src/cmd/install.rs:190 (--link needs symlink rights on Windows)
+        caption: "orrery install adds it; --yes grants what it asks for"
+        say: "Install adds it, and the yes flag grants what it asks for."
+      - pause: 2s
+      - run: orrery ext show hello
+        until: TOOLS               # source: harness/core/crates/orrery-cli/src/cmd/ext.rs:606
+        caption: ext show lists the tools it offers
+        say: "Ext show lists the tools it now offers the model."
+      - pause: 2s

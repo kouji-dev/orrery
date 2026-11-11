@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# The recording is written by setup (hidden). Its events: orrery-provider/src/event.rs (started, text-delta, done).
+kind: demo
+title: Try a fixture recording, no model needed
+docs: start/quickstart.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:
+      - run: 'Set-Content hello.jsonl -Value ''{"t":"started","id":"m1"}'',''{"t":"text-delta","text":"Hello from a fixture."}'',''{"t":"done","stop":"end-turn"}'''
+    terminal:
+      - pause: 2.5s
+        caption: "The fixture replays a recorded stream from a file"
+        say: "A fixture replays a recorded model stream from a file. No key, no network, no bill."
+      - run: orrery --provider fixture:./hello.jsonl run -p "hi"
+        until: "Hello from a fixture."
+        caption: "The answer is the text the recording holds"
+        say: "The answer is the text the recording holds, every time. Made for tests."
+      - pause: 6s

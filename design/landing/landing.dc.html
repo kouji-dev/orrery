@@ -1665,6 +1665,45 @@ a{color:#c39afc}
 .prose .lede{font-size:17px;margin-top:18px;}
 .prose h2{font-family:var(--font-brand);font-weight:600;font-size:24px;letter-spacing:-.015em;margin:44px 0 12px;color:var(--ink);display:flex;align-items:baseline;gap:10px;}
 .prose h2 .n{font-family:var(--font-mono);font-size:13px;color:var(--ui-ink);font-weight:500;}
+/* Docs clip (decisions 0036 and 0038): a looping video, muted until its Sound button; the frame is the video's own. */
+.docs-clip{margin:20px 0 0;max-width:820px;}
+.docs-clip .frame{position:relative;aspect-ratio:64/45;border-radius:var(--r-lg);overflow:hidden;background:var(--well);border:1px solid var(--hair-2);box-shadow:var(--sh-2);}
+.docs-clip video{display:block;width:100%;height:100%;}
+.docs-clip .shot{display:block;width:100%;height:88.9%;}
+.docs-clip figcaption{margin-top:8px;font-size:13px;color:var(--ink-3);display:flex;align-items:center;justify-content:space-between;gap:12px;}
+/* the clip's voice (decision 0038): off until asked for; on, the button is pressed and shows the waves */
+.clip-sound{flex:none;}
+.clip-sound .on,.clip-sound[aria-pressed="true"] .off{display:none;}
+.clip-sound[aria-pressed="true"] .on{display:inline;}
+.clip-state{margin-top:10px;font-size:12.5px;color:var(--ink-3);display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.clip-term{box-sizing:border-box;padding:26px 30px;font-family:var(--font-mono);font-size:12.5px;line-height:1.6;color:var(--ink-3);white-space:pre;overflow:hidden;}
+.clip-term b{color:var(--ink);font-weight:600;}
+.clip-q{color:var(--ink);}
+.clip-sel{background:rgba(var(--accent-rgb),.16);color:var(--ink);}
+.clip-callout{position:absolute;left:0;right:0;bottom:0;height:11.1%;display:flex;align-items:center;gap:9px;padding:0 22px;background:var(--panel);border-top:1px solid var(--hair);color:var(--ink);font-size:14px;font-weight:500;}/* the caption band under the take (videos: compose.mjs BAND): a caption never covers a row */
+.clip-callout::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);}
+.clip-frames{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px;max-width:820px;}
+.clip-mini{position:relative;aspect-ratio:16/9;border-radius:var(--r-md);overflow:hidden;background:var(--well);border:1px solid var(--hair);}
+.clip-mini em{position:absolute;top:6px;right:8px;font-style:normal;font-size:10px;color:var(--ink-4);font-family:var(--font-mono);}
+.clip-term--sm{font-size:9px;padding:14px;}
+.clip-caption{position:absolute;left:8%;right:8%;bottom:10%;text-align:center;font-size:12px;line-height:1.35;font-weight:600;color:var(--ink);background:color-mix(in srgb,var(--well) 80%,transparent);border-radius:var(--r-sm);padding:5px 8px;}
+.clip-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:radial-gradient(60% 80% at 30% 0%,rgba(var(--accent-rgb),.22),transparent 70%),var(--panel);}
+.clip-card-t{font-family:var(--font-brand);font-weight:600;font-size:17px;letter-spacing:-.015em;color:var(--ink);}
+.clip-card-s{font-family:var(--font-mono);font-size:11px;color:var(--ink-3);}
+.clip-note{font-size:12.5px!important;color:var(--ink-4)!important;margin-top:8px!important;}
+/* The showcase's other aspects (plan 20, phase 2): the take in the middle, the title above (9:16), the caption below. */
+.clip-aspects{display:grid;grid-template-columns:1fr 1fr 2fr;gap:12px;margin-top:12px;max-width:820px;align-items:end;}
+.clip-mini--v{aspect-ratio:9/16;}
+.clip-mini--sq{aspect-ratio:1/1;}
+.clip-stack{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7%;padding:0 0 4%;}
+.clip-stack .clip-card-t{font-size:12px;text-align:center;padding:0 10%;}
+.clip-take{width:100%;aspect-ratio:16/10;background:var(--panel);border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);overflow:hidden;}
+.clip-take .clip-term{font-size:6.5px;padding:8px;}
+.clip-stack .clip-caption{position:static;font-size:10px;margin:0 8%;}
+/* 16:9: the take a little smaller, framed, so the caption sits under it and never over the TUI's input row. */
+.clip-stack--wide{gap:5%;padding:3% 0 4%;}
+.clip-stack--wide .clip-take{width:83%;border:1px solid var(--hair);border-radius:var(--r-sm);}
+.clip-stack--wide .clip-caption{font-size:11px;padding:3px 8px;}
 .prose p{font-size:15px;line-height:1.7;color:var(--ink-2);margin-top:12px;}
 .prose p strong{color:var(--ink);font-weight:600;}
 .prose ul{margin:12px 0 0 20px;font-size:15px;line-height:1.7;color:var(--ink-2);}
@@ -1981,6 +2020,21 @@ a{color:#c39afc}
 .prose .lede{font-size:17px;margin-top:18px;}
 .prose h2{font-family:var(--font-brand);font-weight:600;font-size:24px;letter-spacing:-.015em;margin:44px 0 12px;color:var(--ink);display:flex;align-items:baseline;gap:10px;}
 .prose h2 .n{font-family:var(--font-mono);font-size:13px;color:var(--ui-ink);font-weight:500;}
+/* Docs clip (decision 0036): a muted looping video; on a phone it scales with the column. */
+.docs-clip{margin:16px 0 0;}
+.docs-clip .frame{position:relative;aspect-ratio:64/45;border-radius:var(--r-md);overflow:hidden;background:var(--well);border:1px solid var(--hair-2);}
+.docs-clip .shot{display:block;width:100%;height:88.9%;}
+.docs-clip figcaption{margin-top:6px;font-size:12.5px;color:var(--ink-3);display:flex;align-items:center;justify-content:space-between;gap:10px;}
+/* the clip's voice (decision 0038): off until asked for; on, the button is pressed and shows the waves */
+.clip-sound{flex:none;}
+.clip-sound .on,.clip-sound[aria-pressed="true"] .off{display:none;}
+.clip-sound[aria-pressed="true"] .on{display:inline;}
+.clip-state{margin-top:10px;font-size:12.5px;color:var(--ink-3);display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.clip-term{box-sizing:border-box;padding:10px 12px;font-family:var(--font-mono);font-size:6.5px;line-height:1.55;color:var(--ink-3);white-space:pre;overflow:hidden;}
+.clip-term b{color:var(--ink);font-weight:600;}
+.clip-sel{background:rgba(var(--accent-rgb),.16);color:var(--ink);}
+.clip-callout{position:absolute;left:0;right:0;bottom:0;height:11.1%;display:flex;align-items:center;gap:9px;padding:0 10px;background:var(--panel);border-top:1px solid var(--hair);color:var(--ink);font-size:11px;font-weight:500;}/* the caption band under the take (videos: compose.mjs BAND): a caption never covers a row */
+.clip-callout::before{content:"";flex:none;width:5px;height:5px;border-radius:50%;background:var(--accent);}
 .prose p{font-size:15px;line-height:1.7;color:var(--ink-2);margin-top:12px;}
 .prose p strong{color:var(--ink);font-weight:600;}
 .prose ul{margin:12px 0 0 20px;font-size:15px;line-height:1.7;color:var(--ink-2);}
@@ -4951,6 +5005,40 @@ orrery ext show buildgraph       # its folder, the copy it shadows, its tools, c
 orrery ext test ./my-extension   # run its tests against the mock broker</pre></ds-code
 ><p>Extensions load from <code>~/.orrery/extensions</code> (<code>FROM</code> <code>user</code>) and the project's <code>.orrery/extensions</code> (<code>workspace</code>). Both are listed; for one id the workspace copy is used, and the user copy it hides is listed as <code>shadowed</code> right under it. <code>ext list</code> reads what each offers from the cache filled at install, so listing starts nothing; <code>ext test</code> actually starts one.</p
 ><h2 id="extend-install--in-a-session">In a session</h2
+><figure class="docs-clip"><div class="frame"><div class="shot clip-term">orrery · ~/sample-rust                                    <b>Extensions</b>
+
+  <span class="clip-q">/ git</span>                       All 21 · Installed 18 · Updates 0
+
+  <b>●</b> agents        0.3.6   agents, sub-agents
+    tools · orrery · Spawn sub-agents and hand them a task.
+  <span class="clip-sel"><b>○</b> git           0.2.2   tools                                    </span>
+    tools · orrery · Git status, diffs, commits and branches.
+  <b>●</b> lsp           0.3.1   tools
+    tools · orrery · Diagnostics and symbols from your LSP.
+
+  21 listed · tab filter · i install · enter details · esc close</div>
+<span class="clip-callout">Pick one and press i</span></div>
+<figcaption>Install an extension from the list<button class="o-btn o-btn--outline o-btn--sm clip-sound" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><g class="off"><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></g><g class="on"><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g></svg><span>Sound</span></button></figcaption></figure>
+<p class="clip-state">The clip plays muted. <b>Sound</b> turns its voice on and starts it over; pressed, it shows the waves: <button class="o-btn o-btn--outline o-btn--sm clip-sound" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><g class="off"><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></g><g class="on"><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g></svg><span>Sound</span></button></p>
+<div class="clip-frames" aria-label="Video frames: the showcase and launch templates, not built yet">
+<div class="clip-mini"><div class="clip-stack clip-stack--wide"><div class="clip-take"><div class="clip-term clip-term--sm">  <b>●</b> agents   0.3.6
+  <span class="clip-sel"><b>○</b> git      0.2.2      </span>
+  <b>●</b> lsp      0.3.1</div></div><span class="clip-caption">it shows what it asks</span></div><em>Caption · 16:9</em></div>
+<div class="clip-mini clip-card"><span class="clip-card-t">New tools, same session</span><em>Hook card</em></div>
+<div class="clip-mini clip-card"><ds-logo wordmark=""></ds-logo><span class="clip-card-s">getorrery.dev</span><em>End card</em></div>
+</div>
+<div class="clip-aspects" aria-label="The showcase at 9:16 and 1:1">
+<div class="clip-mini clip-mini--v"><div class="clip-stack"><span class="clip-card-t">See what fills the window</span><div class="clip-take"><div class="clip-term">  <b>Context</b> claude-haiku-5-5 · 0% of 1000k
+  ■ base           0.1k
+  ■ tools          3.0k
+  ■ results        0.5k
+  ■ messages       0.3k</div></div><span class="clip-caption">Every part, in tokens.</span></div><em>9:16</em></div>
+<div class="clip-mini clip-mini--sq"><div class="clip-stack"><div class="clip-take"><div class="clip-term">  <b>Context</b> claude-haiku-5-5 · 0% of 1000k
+  ■ base           0.1k
+  ■ tools          3.0k
+  ■ results        0.5k</div></div><span class="clip-caption">Every part, in tokens.</span></div><em>1:1</em></div>
+</div>
+<p class="clip-note">Showcase frames (16:9, 9:16, 1:1, with the hook and end cards): plan 20, phase 2. A launch uses the same frames in 16:9 and 1:1 (phase 4).</p
 ><p><code>/mcp</code> and <code>/skills</code> add and remove MCP servers and skills from the TUI. A change applies from the next turn.</p
 ><h2 id="extend-install--when-an-organisation-pins-versions">When an organisation pins versions</h2
 ><p>Under a managed <code>[registry] unpinned = "refuse"</code>, every unpinned source is refused, and the ledger says why. See <a href="#docs" data-doc="work-safely-supply-chain">Grants and the supply chain</a>.</p
@@ -7895,6 +7983,18 @@ orrery ext show buildgraph       # its folder, the copy it shadows, its tools, c
 orrery ext test ./my-extension   # run its tests against the mock broker</pre></ds-code
 ><p>Extensions load from <code>~/.orrery/extensions</code> (<code>FROM</code> <code>user</code>) and the project's <code>.orrery/extensions</code> (<code>workspace</code>). Both are listed; for one id the workspace copy is used, and the user copy it hides is listed as <code>shadowed</code> right under it. <code>ext list</code> reads what each offers from the cache filled at install, so listing starts nothing; <code>ext test</code> actually starts one.</p
 ><h2 id="extend-install--in-a-session-p">In a session</h2
+><figure class="docs-clip"><div class="frame"><div class="shot clip-term">orrery · ~/sample-rust                    <b>Extensions</b>
+
+  / git          All 21 · Installed 18 · Updates 0
+
+  <b>●</b> agents        0.3.6   agents, sub-agents
+  <span class="clip-sel"><b>○</b> git           0.2.2   tools                  </span>
+  <b>●</b> lsp           0.3.1   tools
+
+  21 listed · tab filter · i install · esc close</div>
+<span class="clip-callout">Pick one and press i</span></div>
+<figcaption>Install an extension from the list<button class="o-btn o-btn--outline o-btn--sm clip-sound" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><g class="off"><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></g><g class="on"><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g></svg><span>Sound</span></button></figcaption></figure>
+<p class="clip-state">The clip plays muted. <b>Sound</b> turns its voice on and starts it over; pressed, it shows the waves: <button class="o-btn o-btn--outline o-btn--sm clip-sound" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><g class="off"><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></g><g class="on"><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g></svg><span>Sound</span></button></p
 ><p><code>/mcp</code> and <code>/skills</code> add and remove MCP servers and skills from the TUI. A change applies from the next turn.</p
 ><h2 id="extend-install--when-an-organisation-pins-versions-p">When an organisation pins versions</h2
 ><p>Under a managed <code>[registry] unpinned = "refuse"</code>, every unpinned source is refused, and the ledger says why. See <a href="#doc-top-p" data-doc="work-safely-supply-chain">Grants and the supply chain</a>.</p

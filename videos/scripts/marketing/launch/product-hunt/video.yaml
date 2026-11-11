@@ -1,0 +1,103 @@
+# yaml-language-server: $schema=../../../../pipeline/schema.json
+# The Product Hunt launch (16:9, also for YouTube): motion design, about 70 s.
+# The story, one problem and one product an act:
+#   the harness: the agent is someone else's sealed box (their model, their rules, a hidden context; or start from
+#     scratch), so the box opens into levels you shape, each answer mirroring a problem (consent, tokens, any model, swap);
+#   the ADE: five agents in five terminals is chaos, so every agent goes on one screen, each on its branch;
+#   Orrery Cloud (coming soon, as the site says): stepping away stalls them, so every session is on every screen.
+# The page is motion.html; the footage is one live session on the real model, played inside it at the marked steps.
+# The ADE, Cloud and the phone are their design/ boards (the mockups the apps match), shot by stills: below.
+# The voice says the name (spelled Oruh-ree: Kokoro reads "Orrery" as "Ori"), except over the closing wordmark.
+kind: launch
+title: Orrery, the agent you build
+voice: { name: af_heart, speed: 1.0 }   # under a minute for Product Hunt
+motion: motion.html
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+  config: |
+    [permissions]
+    allow = ["tool(*)"]
+    ask = ["tool(builtin.write)"]
+scenes:
+  - id: session
+    terminal:
+      - run: orrery
+      - pause: 500ms
+      - type: Add a test for greeting in tests/greeting.rs. Do not run it.
+      - key: Enter
+        mark: consent
+      - wait: { for: allow once, show: 3s, timeout: 120s }
+      - pause: 1s
+      - key: y
+        mark: allowed              # the page presses its key cap here
+      - reply: 3s
+      - pause: 1s
+      - type: /context
+        mark: context
+      - key: Enter
+      - wait: compaction
+      - pause: 5s
+beats:
+  - id: open
+    say: Coding agents got good. Really good.
+    min: 3s
+  - id: catch
+    say: But whose agent is it?
+  - id: theirs
+    say: Their model. Their rules. A context you pay for, but never see.
+  - id: scratch
+    say: Want it your way? Start from scratch.
+  - id: meet
+    say: Meet Oruh-ree.            # spelled for the voice: "Orrery" comes out as "Ori"
+    min: 2.8s
+  - id: levels
+    say: The harness you shape at every level. Model, tools, context, memory, permissions, interface. Down to the loop.
+  - id: consent
+    say: It works in the open. You decide what needs your yes.   # the floor writes without asking: the yes is a rule you set
+    min: 6.4s
+  - id: tokens
+    say: Every token, in plain sight.
+    min: 3.6s
+  - id: models
+    say: Any model. Cloud or local.
+    min: 3s
+  - id: swap
+    say: Swap any part, or write your own.
+    min: 2.8s
+  - id: many
+    say: One agent is never enough. But five terminals at once?
+  - id: ade
+    say: The Oruh-ree ADE puts every agent on one screen, each on its own branch, and flags the ones that need you.
+  - id: away
+    say: And when you step away?
+    min: 2.2s
+  - id: cloud
+    say: Oruh-ree Cloud, coming soon, puts every session on every screen. Answer from your phone.
+    min: 8.4s
+  - id: install
+    say: Free. On your machine. One line to install.   # not "open source": the source is not public yet
+    min: 3.8s
+  - id: end
+    say: Build the agent you want. Run it anywhere.   # the wordmark closes the film: the name is shown, not said
+    min: 4.4s
+# The real apps: shots of their design/ pages, each prototype opened at the state shown. The names on them are the designer's machines; they are swapped for neutral
+# ones, and the phone's demo session (api-refactor) becomes the ADE's (stripe-retry), so one question crosses every screen.
+stills:
+  - { id: ade, board: ade/ade, start: agent, size: 1440x908, hide: &badge ['text=v0.9.2 >> xpath=..'], find: { rows: .rail-row, groups: .rail-grp, branch: 'text=agent/stripe-retry', card: section.card.consent } }
+  - { id: ade-rail, board: ade/ade, start: agent, size: 1440x908, hide: ['text=v0.9.2 >> xpath=..', .rail-row, .rail-grp] }
+  - { id: ade-after, board: ade/ade, start: agent, size: 1440x908, click: Allow once, hide: *badge }
+  - { id: ade-needs, board: ade/ade#needs-you, size: 1440x908, find: { menu: .o-menu } }
+  - { id: web, board: cloud/cloud, start: session, size: 1440x908, text: &names { VECTORGP66: workstation, narut-desktop: desktop }, find: { card: section.card.consent } }
+  - { id: web-after, board: cloud/cloud, start: session, size: 1440x908, click: Allow once, text: *names }
+  - id: phone
+    board: phone/phone
+    start: home
+    size: 390x844
+    text: &phone { api-refactor: stripe-retry, 'pnpm add -D supertest && pnpm install': pnpm add p-retry@5, 'pnpm add -D supertest': pnpm add p-retry@5, narut-desktop: desktop, VECTORGP66: workstation }
+  - { id: phone-push, board: phone/phone, start: push, size: 390x844, text: *phone, find: { banner: 'button:has-text("Tap to review") >> xpath=..' } }
+  - { id: phone-chat, board: phone/phone, start: consent, size: 390x844, text: *phone, hide: [.o-sheet] }
+  - { id: phone-sheet, board: phone/phone, start: consent, size: 390x844, text: *phone, find: { sheet: .o-sheet, allow: '.o-sheet ds-button' } }
+  - { id: phone-after, board: phone/phone, start: consent, size: 390x844, click: Allow once, text: *phone }
+post: "Coding agents got good. But whose agent is it? Orrery is the harness you shape at every level, down to the loop. The ADE puts every agent on one screen; Orrery Cloud (soon) answers from your phone. Free, on your machine. getorrery.dev"

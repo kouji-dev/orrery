@@ -38,7 +38,7 @@ A rule names an aspect and a scope:
 
 **Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), never the shell around it (`cmd /C`, `/bin/sh -c`). `spawn(cmd: git *)` is the same rule as `spawn(git *)`. A line that chains, groups, substitutes or redirects (`;`, `&`, `&&`, `||`, `|`, a newline, `>`, `( )`, `{ }`, a backtick, `$(`, `<(`) is checked part by part, what runs inside a group or a substitution being a part of its own: a `deny` or `ask` that matches the line or any part applies, and only `spawn(*)` can allow it, so `allow = ["spawn(git *)"]` does not cover `git add . && rm -rf x` and you are asked, and `deny = ["spawn(rm *)"]` catches `echo $(rm x)`. A `deny` or `ask` on a tool's command (`tool(builtin.bash: rm *)`) is read part by part the same way.
 
-**The floor.** With no rules at all, the agent may read, write and spawn inside the workspace and call every registered tool: `tool(*)`, `read(./**)`, `write(./**)`, `spawn(*)`. A path outside the workspace root does not match `./**`, so it is refused.
+**The floor.** With no rules at all, the agent may read, write and spawn inside the workspace and call every registered tool: `tool(*)`, `read(./**)`, `write(./**)`, `spawn(*)`. A path outside the workspace root does not match `./**`, so it is refused. The floor is kept per aspect: an `allow` or `ask` that names an aspect replaces that aspect's floor, so `ask = ["tool(builtin.write)"]` alone offers the agent that one tool and no other. Add `allow = ["tool(*)"]` to keep the rest. A `deny` only narrows the floor.
 
 ### Per-action keys
 
@@ -81,11 +81,15 @@ read(./notes.txt) for agent: Allow — `read(./**)` in the allow list
   by allow `read(./**)` [Project] <built-in default>:2
 ```
 
+![Ask why a call is allowed or asked](../media/permissions-explain.mp4)
+
 It names the rule, the layer, the file and the line. The argument is one call, not a pattern. `--subject` is `agent` (the default), `agent:<name>` for a sub-agent, or `ext:<id>` for an extension.
 
 ## Consent
 
 When a call matches an `ask` rule, the run waits and a consent bar appears above the input:
+
+![Answer a consent prompt](../media/consent-a-write.mp4)
 
 | Key | Answer |
 |---|---|
@@ -112,6 +116,8 @@ Set it per run with `--consent <once|always|never>`, or in a file as `consent = 
 If no attached client can answer, the call is denied at once, and the message says why.
 
 ## The record
+
+![Read the ledger of decisions](../media/ledger.mp4)
 
 Every decision is audited, allowed or denied:
 

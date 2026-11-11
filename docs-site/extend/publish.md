@@ -41,6 +41,8 @@ Publish **one zip per language** on a GitHub release, plus one `SHA256SUMS` for 
 
 ### Pack it
 
+![Pack an extension into a release zip](../media/ext-pack.mp4)
+
 ```bash
 orrery ext pack [DIR] [--lang NAME] [--target TRIPLE] [--out DIR]
 ```

@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Set up a provider in the TUI
+docs: use/providers.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery
+      - type: /providers
+        caption: /providers lists every provider and its setups
+        say: Slash providers lists every provider, and its setups.
+      - key: Enter
+      - wait: Providers              # source: harness/core/crates/orrery-cli/src/flows/setup.rs:286
+        caption: Pick a provider to set it up, or see its key
+        say: Pick a provider to set it up, or to see where its key comes from.
+      - pause: 2s
+      - key: Down 2
+        caption: Move with the arrow keys
+        say: Move with the arrow keys.
+      - pause: 2.5s
+      - key: Escape
+        caption: Escape closes the list
+        say: Escape closes the list.
+      - pause: 3s

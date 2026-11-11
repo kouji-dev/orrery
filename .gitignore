@@ -120,3 +120,6 @@ landing/docs/*
 
 # kouji-design: which canvas and Design System artifact design/ syncs with (local only)
 design/.canvas.json
+
+# Videos pipeline (plan 20): takes, audio, caches and renders
+videos/out/

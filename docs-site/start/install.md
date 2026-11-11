@@ -55,6 +55,8 @@ curl -fsSL https://getorrery.dev/install.sh | ORRERY_VERSION=0.2.0 sh
 
 ### Check it
 
+![Check the installed version](../media/version-check.mp4)
+
 ```bash
 orrery --version
 orrery providers

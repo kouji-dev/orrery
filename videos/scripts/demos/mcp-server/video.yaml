@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: mcp list header TRANSPORT harness/core/crates/orrery-cli/src/cmd/mcp.rs:167; mcp tools prints mcp.<server>.<tool> :243;
+# /mcp view count "N servers" harness/clients/cells/src/el/sessions.rs (the view's title count).
+# The server is a dependency-free JSON-RPC file written in setup; a server's command starts in the workspace root.
+kind: demo
+title: Declare an MCP server and check it
+docs: extend/mcp.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+  config: |
+    [mcp_servers.notes]
+    command = "node"
+    args = ["notes-server.mjs"]
+scenes:
+  - setup:                         # a tiny stdio MCP server, hidden
+      - run: |-
+          Set-Content notes-server.mjs -Value @('import readline from "node:readline";', 'const tools = [{ name: "shout", description: "Upper-case a phrase.", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }];', 'const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");', 'readline.createInterface({ input: process.stdin }).on("line", (l) => {', '  const m = JSON.parse(l);', '  if (m.id === undefined) return;', '  let r = {};', '  if (m.method === "initialize") r = { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "notes", version: "0.1.0" } };', '  if (m.method === "tools/list") r = { tools };', '  if (m.method === "tools/call") r = { content: [{ type: "text", text: String(m.params.arguments.text).toUpperCase() }] };', '  send({ jsonrpc: "2.0", id: m.id, result: r });', '});'); Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery mcp list
+        until: mcp.notes           # source: mcp.rs (the EXT column)
+        caption: mcp list shows the declared server, and starts nothing
+        say: "M C P list shows the declared server, without starting it."
+      - pause: 2s
+      - run: orrery mcp tools notes
+        until: mcp.notes.shout     # source: mcp.rs (each tool by the name a rule would use)
+        caption: mcp tools connects, and names each tool as a rule would
+        say: "M C P tools connects, and names each tool the way a permission rule would."
+      - pause: 2.5s
+      - run: orrery
+      - type: /mcp
+        caption: In a session, slash mcp lists the servers it runs
+        say: "In a session, slash M C P lists the servers it runs."
+      - key: Enter
+      - wait: 1 servers            # source: harness/clients/cells/src/el/sessions.rs (the view's count)
+      - pause: 3s

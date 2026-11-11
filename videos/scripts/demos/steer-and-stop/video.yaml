@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "steer: " clients/cells/src/el/block.rs:217; busy hint "esc stop" clients/ratatui/src/app/screen.rs:753;
+# "interrupted" clients/cells/src/lib.rs:744.
+kind: demo
+title: Steer a running turn, then stop it
+docs: start/first-session.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery
+      - type: "Read README.md, then src/lib.rs, then src/main.rs, then Cargo.toml, one tool call each, and after each explain it in three sentences. Do not write files."
+        caption: "Ask for a turn that takes several steps"
+        say: "Ask for a turn that takes several steps."
+      - key: Enter
+      - wait: esc stop
+      - type: "Skip Cargo.toml."
+        caption: "Type while it runs, then Enter, to steer it"
+        say: "Type while it runs, then press Enter, to steer it."
+      - key: Enter
+      - wait: "steer:"
+        caption: "The steer lands in the agent's next step"
+        say: "The steer lands in the agent's next step."
+      - pause: 2s
+      - wait: enter send
+      - type: "Now read every file again and explain each one in detail."
+      - key: Enter
+      - wait: esc stop
+      - key: Escape
+        caption: "Esc stops the turn"
+        say: "Press Escape to stop the turn."
+      - wait: interrupted
+      - pause: 2s

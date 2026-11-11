@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: stderr footer "resume: orrery --resume" core/crates/orrery-cli/src/cmd/run.rs:504.
+kind: demo
+title: Attach a file to a one-shot run
+docs: automate/run.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery run -p "What does this config do?" --attach ./Cargo.toml
+        until: "resume: orrery --resume"
+        caption: "--attach puts a file in the context, under its name"
+        say: "The attach flag puts a file in the context, under its name. No pasting."
+      - pause: 6s
+        caption: "The answer is about the file it was given"
+        say: "The answer is about the file it was given."
+      - pause: 4s

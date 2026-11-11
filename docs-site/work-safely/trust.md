@@ -12,6 +12,8 @@ Until you answer, every command says the workspace is not trusted, and only the 
 
 ## Decide
 
+![Revoke and grant a workspace trust](../media/trust-cli.mp4)
+
 ```bash
 orrery trust grant              # the current workspace (or the one --workspace names)
 orrery trust grant ~/code/app

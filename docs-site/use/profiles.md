@@ -32,6 +32,8 @@ write = false
 
 ## Use one
 
+![Make a profile and use it](../media/profiles.mp4)
+
 | How | Effect |
 |---|---|
 | `orrery --profile review` | This run. |

@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: See what fills the context window
+docs: extend/context-and-memory.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # a real turn first, so the window has something in it
+      - run: orrery
+      - type: What does this project do?
+      - key: Enter
+      - reply: 0s
+    terminal:
+      - type: /context
+        caption: /context shows what fills the window, by part
+        say: "Slash context shows what fills the window, part by part. Nothing hidden."
+      - key: Enter
+      - wait: compaction
+      - pause: 1s
+      - pause: 3.5s
+        caption: The prompt, the tools, results and messages, in tokens
+        say: "The prompt, the tools, the results and the messages, each in tokens."
+      - pause: 3s
+        caption: When it will compact, and who compacts
+        say: And when it will compact, and who does it.
+      - pause: 1.5s

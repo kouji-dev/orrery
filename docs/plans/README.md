@@ -31,6 +31,7 @@ same sections:
 | [17](17-metering-and-guards.md) | Agent-time metering, budgets, outbound allowlist, audit log, abuse checks (decisions 0030 §5, 0031) | not started |
 | [18](18-sdks-on-npm-and-crates-io.md) | Publish the SDKs: `@getorrery/*` on npm, `orrery-*` on crates.io, with every harness release; the ADE drops `vendor/orrery` (decision 0032) | in progress |
 | [19](19-releases-from-the-owners-pc.md) | Releases from the owner's PC, GitHub for Mac only | built; first releases done, upgrade test and paper open |
+| [20](20-videos-pipeline.md) | Videos: docs clips, daily showcases and launch videos from YAML scripts (decisions 0036, 0037) | phases 0-2 built 2026-11-09 (5 docs clips on 4 pages, takes on a real model, voiced dailies in 3 aspects), uncommitted; phases 3-4 open |
 
 Release readiness and the log of decisions taken during the build: [`../release-readiness.md`](../release-readiness.md).
 

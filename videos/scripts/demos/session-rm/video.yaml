@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "WORKSPACE" harness/core/crates/orrery-cli/src/cmd/session.rs:129; "deleted" session.rs:435;
+# "no sessions recorded" session.rs:158. The session id is read hidden into $id by setup.
+kind: demo
+title: Delete a session you no longer need
+docs: use/sessions.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # one real turn, then its id kept in $id
+      - run: 'orrery run -p "Say hello. Do not use any tool."'
+        until: "resume: orrery --resume"
+      - run: '$id = (orrery session list --json | ConvertFrom-Json).session; Write-Output ("id" + " kept")'
+        until: id kept
+    terminal:
+      - run: orrery session list
+        until: WORKSPACE
+        caption: session list shows the session and its id
+        say: Session list shows the session, and its id.
+      - pause: 2.5s
+      - run: orrery session rm $id --yes
+        until: deleted
+        caption: session rm deletes it, and the tool output kept with it
+        say: "Session R M deletes it, and the tool output kept with it. It always asks for the yes flag."
+      - pause: 2.5s
+      - run: orrery session list
+        until: no sessions recorded
+        caption: The workspace has no sessions left
+        say: The workspace has no sessions left.
+      - pause: 3s

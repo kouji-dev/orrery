@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Open a tool call to see what it returned
+docs: use/tui.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery
+      - type: Read src/main.rs and tell me what it prints. Do not edit anything.
+        caption: The model reads a file, which is a tool call
+        say: The model reads a file. That is a tool call.
+      - key: Enter
+      - reply: 4s
+      - wait: "● read"                                   # harness/clients/cells/src/lib.rs:708 (glyph) and from.rs:151 (name)
+        caption: A tool call is one line, with its name and its file
+        say: Each tool call is one line, with its name and its file.
+      - key: Ctrl+o
+        caption: Ctrl O opens the last tool call
+        say: "Control O opens the last tool call, to see exactly what it returned."
+      - pause: 3s

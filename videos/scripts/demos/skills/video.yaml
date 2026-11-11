@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Check the skills the model can load
+docs: extend/skills.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # a skill in the user layer, written hidden
+      - run: |-
+          New-Item -ItemType Directory -Force "$env:HOME/.orrery/skills/review-checklist" | Out-Null; Set-Content "$env:HOME/.orrery/skills/review-checklist/SKILL.md" -Value @('---', 'name: review-checklist', 'description: The checklist to run before calling a change done.', '---', '1. The tests for the change pass.', '2. The diff has no leftover debug output.'); Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+      - run: Clear-Host
+    terminal:
+      - run: orrery skills list
+        until: SKILL               # source: harness/core/crates/orrery-cli/src/cmd/skills.rs:101 (the header)
+        caption: skills list finds every skill and its layer
+        say: Skills list finds every skill, and the layer it is in.
+      - pause: 2s
+      - run: orrery
+        caption: In a session, slash skills shows what the model has
+        say: In a session, slash skills shows what the model has of each one.
+      - type: /skills
+      - key: Enter
+      - wait: in the index         # source: harness/core/crates/orrery-harness/src/skills.rs:50
+        caption: Each one is loaded, in the index, name only or you only
+        say: Each one is loaded, in the index, name only, or you only.
+      - pause: 2s
+      - key: Escape

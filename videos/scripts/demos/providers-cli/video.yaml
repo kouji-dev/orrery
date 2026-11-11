@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: List the providers and their keys
+docs: use/providers.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery providers
+        until: WHAT IT IS              # source: harness/core/crates/orrery-cli/src/cmd/providers.rs:474
+        caption: orrery providers lists each provider and its key
+        say: Oruh-ree providers lists each provider, and where its key comes from.
+      - pause: 4s
+      - run: orrery providers status
+        until: ready                   # source: harness/core/crates/orrery-cli/src/cmd/providers.rs:993
+        caption: orrery providers status says which setups are ready
+        say: Providers status says which setups are ready.
+      - pause: 3s
+      - run: orrery models
+        until: claude-haiku-5-5        # source: harness/core/crates/orrery-cli/src/cmd/models.rs:122
+        caption: orrery models lists every model across your setups
+        say: Oruh-ree models lists every model across your setups.
+      - pause: 3s

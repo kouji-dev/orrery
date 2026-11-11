@@ -105,6 +105,9 @@ What every part keeps. Changing one takes a decision that names it.
 | [0033](decisions/0033-ci-tests-run-on-main.md) | The `test` workflow runs on a push to `main` and by hand, not on pull requests; a pull request is checked locally (amends 0027 §2) | accepted |
 | [0034](decisions/0034-two-brand-fills.md) | Two brand fills, named apart: `.o-fill-gradient` for the mark's colours, `.o-fill-shader` for a rare call to action (amends the Color spec's gradient line) | accepted |
 | [0035](decisions/0035-agent-mode-draws-acp-agents.md) | Agent mode lists harness sessions whoever runs their loop, Orrery or another agent through ACP, always as a chat; New session gains an Agent step; rows show the agent and mark its tools as outside Orrery's rules; agents install through the harness; IDE mode unchanged (amends 0011 §1, §3 and its ACP note) | proposed |
+| [0036](decisions/0036-videos-from-scripts.md) | Videos (docs clips, daily showcases, launches) are made from one `video.yaml` each in `videos/`, apart from the tests: HyperFrames, VHS, Kokoro, playwright-recast; timing is computed before recording | accepted |
+| [0037](decisions/0037-video-takes-run-a-real-model.md) | Video takes run a real model (Claude Haiku 5.5 by default) on the render shell's key, a turn shown live for a fixed time; authored replies stay for a take with no model (amends 0036 §5) | accepted |
+| [0038](decisions/0038-docs-clips-speak-and-every-demoable-feature-has-one.md) | Docs clips speak (a line for every caption), share one voice and one derived sound, start muted with a Sound button, and every demoable feature has one, embedded in its page in the same change; amends 0036 §6 |
 
 ## 6 · Open questions
 
