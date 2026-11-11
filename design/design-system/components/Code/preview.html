@@ -1,6 +1,5 @@
-<!-- @dsCard group="Code" height=510 -->
-<div class="stack" style="padding: 16px;">
-<div class="eyebrow">Code · ds-code, Terminal · ds-terminal</div>
+<!-- @dsCard group="Code" height=266 -->
+<div class="stack" style="padding: 16px; min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--ink);">
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
 <ds-code lang="rs"><pre>fn main() {
     let v: Vec&lt;u8&gt; = vec![1, 2]; // bytes
@@ -12,19 +11,10 @@ version = "0.24.6"
 edition = "2021"</pre></ds-code>
 <ds-code lang="json"><pre>{ "agent": "planner", "tokens": 1200, "ok": true }</pre></ds-code>
 <ds-code lang="css"><pre>.o-btn { height: var(--ctl-h); padding: 0 10px; }</pre></ds-code>
-<ds-code lang="md"><pre># Fix redirect
-Use `safePath` and **never** trust `next`.</pre></ds-code>
 </div>
 <ds-code lang="ts" highlight="3"><pre>export function safePath(p: string) {
   // collapse doubled slashes
   return p.replace(/\/{2,}/g, "/");
 }</pre></ds-code>
-<ds-terminal prompt="$" cursor="">
-<div>$ orrery run -p "fix the login redirect" --json</div>
-<div class="o-term__line--sys">session 7f3a attached · fixture provider</div>
-<div class="o-term__line--ok">✓ 12 tests passed</div>
-<div class="o-term__line--warn">warn: context at 82%</div>
-<div class="o-term__line--err">error: push rejected (non-fast-forward)</div>
-</ds-terminal>
 </div>
 <script></script>

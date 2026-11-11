@@ -83,16 +83,16 @@ describe("orrery-session-rail", () => {
     expect(sec.querySelector("h2")!.textContent).toBe("Live changes · 2 files");
     // orr-filetree, as the review's list: a tree by default, folders first.
     const tree = sec.querySelector("orr-filetree")!;
-    const files = () => [...tree.querySelectorAll(".o-changes__row:not(.o-changes__row--dir)")];
+    const files = () => [...tree.querySelectorAll(".o-tree__row:not(.o-tree__dir)")];
     expect(files().map((x) => x.getAttribute("data-path"))).toEqual(["src/a.rs", "new.rs"]);
-    expect([...tree.querySelectorAll(".o-changes__row--dir")].map((x) => x.getAttribute("data-path"))).toEqual(["src"]);
+    expect([...tree.querySelectorAll(".o-tree__dir")].map((x) => x.getAttribute("data-path"))).toEqual(["src"]);
     expect(files().map((x) => x.getAttribute("data-status"))).toEqual(["M", "A"]);
     // Flat, from the switch on the "Live changes" row (the list draws no head of its own): one row per file, no folders.
     expect(tree.querySelector(".o-changes__head")).toBeNull();
     sec.querySelector<HTMLElement>('.head orr-seg [role="tab"][aria-selected="false"]')!.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.mode).toBe("flat");
-    expect(tree.querySelectorAll(".o-changes__row--dir").length).toBe(0);
+    expect(tree.querySelectorAll(".o-tree__dir").length).toBe(0);
     expect(files().map((x) => x.getAttribute("data-path")).sort()).toEqual(["new.rs", "src/a.rs"]);
     // The machine alone, on one line; "streaming from …" in its title.
     const live = sec.querySelector(".live")!;
@@ -121,7 +121,7 @@ describe("orrery-session-rail", () => {
     const { fixture, el } = mount(state);
     const edits = state.items().find((i) => i.kind === "edits")!;
     expect(edits.kind === "edits" && edits.open).toBe(false);
-    const row = el.querySelector<HTMLElement>('.o-changes__row:not(.o-changes__row--dir)[data-path="api/routes.rs"]')!;
+    const row = el.querySelector<HTMLElement>('.o-tree__row:not(.o-tree__dir)[data-path="api/routes.rs"]')!;
     row.click();
     expect(fixture.componentInstance.opened).toEqual(["api/routes.rs"]);
     const after = state.items().find((i) => i.key === edits.key)!;

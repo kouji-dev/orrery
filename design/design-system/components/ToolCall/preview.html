@@ -1,23 +1,12 @@
-<!-- @dsCard group="Chat" height=749 -->
-<div class="stack" style="padding: 16px;">
-<div class="eyebrow">Chat · ds-message, ds-tool-call, ds-composer</div>
+<!-- @dsCard group="Chat" height=285 -->
+<div class="stack" style="padding: 16px; min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--ink);">
 <div style="display: flex; flex-direction: column; gap: 14px">
-<ds-message kind="user" author="You" time="10:42">Fix the open redirect after login, then run the auth tests.</ds-message>
-<ds-message kind="agent" author="planner" time="10:42">The redirect trusts any <code>next</code> value. I will restrict it to same-origin paths.</ds-message>
 <ds-tool-call name="Edit" state="ok" arg="src/auth/redirect.ts" time="0.4s"></ds-tool-call>
 <ds-tool-call name="Bash" state="running" arg="pnpm vitest run src/auth" open="">RUN  v2.1.4 src/auth
  ✓ redirect.test.ts (6)</ds-tool-call>
 <ds-tool-call name="Bash" state="error" arg="git push origin HEAD" time="1.2s"></ds-tool-call>
 <ds-tool-call compact="" name="Read" state="ok" arg="src/auth/redirect.ts" meta="1.2k tok · 48 lines"></ds-tool-call>
 <ds-tool-call compact="" name="Bash" state="running" arg="pnpm vitest run src/auth" meta="run 4s"></ds-tool-call>
-<ds-message kind="tool">Read 3 files · 412 lines</ds-message>
-<ds-message kind="system">Session resumed from hibernation</ds-message>
 </div>
-<ds-composer placeholder="Ask, or type / for commands">
-<ds-button slot="tools" variant="ghost" size="sm" icon="paperclip" label="Attach"></ds-button>
-<ds-button slot="tools" variant="ghost" size="sm" icon="at" label="Mention"></ds-button>
-<span slot="meta" class="meta">sonnet · 41%</span>
-</ds-composer>
-<ds-composer busy="" value="Also update the changelog"></ds-composer>
 </div>
 <script></script>

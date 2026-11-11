@@ -1,9 +1,5 @@
-<!-- @dsCard group="Layout" height=442 -->
-<div class="stack" style="padding: 16px;">
-<div class="eyebrow">Consent · ds-consent (y / a / n)</div>
-<ds-consent command="rm -rf node_modules &amp;&amp; pnpm install" rule="Bash(pnpm install:*)" age="12s" tool="Bash"></ds-consent>
-<ds-consent command="git push --force-with-lease origin feat/login" age="2m" decided="deny"></ds-consent>
-<div class="eyebrow" style="margin-top: 8px">Status bar · ds-statusbar</div>
+<!-- @dsCard group="Layout" height=56 -->
+<div class="stack" style="padding: 16px; min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--ink);">
 <ds-statusbar>
 <span class="o-status__item"><ds-icon name="git-branch" size="sm"></ds-icon>feat/login-redirect</span>
 <span class="o-status__item"><ds-dot state="running" pulse=""></ds-dot>3 running</span>

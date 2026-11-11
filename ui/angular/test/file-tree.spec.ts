@@ -114,8 +114,14 @@ describe("orr-filetree", () => {
     expect(el.querySelector(".o-changes__title")!.textContent).toBe("Changed · 5");
     expect(el.querySelector(".o-changes__head .o-addel")!.textContent).toBe("+62−4");
     const row = el.querySelector('[data-path="src/webhooks/retry.ts"]')!;
-    expect(row.querySelector(".o-state")!.getAttribute("data-state")).toBe("A");
-    expect(row.querySelector(".o-addel")!.textContent).toBe("+40");
+    expect(row.classList).toContain("o-tree__row");
+    expect(row.querySelector(".o-tree__status")!.textContent).toBe("A");
+    expect(row.getAttribute("data-status")).toBe("A");
+    expect(row.querySelector(".o-tree__add")!.textContent).toBe("+40");
+    expect(row.querySelector(".o-tree__del")).toBeNull();
+    // one row for the tree and the changes list: a folder carries its name only, no totals and no state
+    const dir = el.querySelector('.o-tree__dir[data-path="src"]')!;
+    expect(dir.querySelector(".o-tree__add, .o-tree__del, .o-tree__status, .o-state")).toBeNull();
   });
 
   it("a click selects the file and emits it; folders fold on click", () => {
@@ -147,10 +153,10 @@ describe("orr-filetree", () => {
     const { fixture, el, host } = mount();
     host.mode.set("flat");
     fixture.detectChanges();
-    expect(el.querySelectorAll(".o-changes__row--dir")).toHaveLength(0);
-    expect(el.querySelectorAll(".o-changes__row")).toHaveLength(5);
-    expect(el.querySelector('[data-path="src/webhooks/stripe.ts"] .o-changes__dir')!.textContent).toBe("src/webhooks");
-    expect(el.querySelector('[data-path="src/old.ts"] .o-changes__dir--from')!.textContent).toBe("← src/legacy.ts");
+    expect(el.querySelectorAll(".o-tree__dir")).toHaveLength(0);
+    expect(el.querySelectorAll(".o-tree__row")).toHaveLength(5);
+    expect(el.querySelector('[data-path="src/webhooks/stripe.ts"] .o-tree__path')!.textContent).toBe("src/webhooks");
+    expect(el.querySelector('[data-path="src/old.ts"] .o-tree__path')!.textContent).toBe("← src/legacy.ts");
   });
 
   it("the switch writes the mode back", () => {
@@ -165,6 +171,6 @@ describe("orr-filetree", () => {
     const { fixture, el, host } = mount();
     host.files.set([]);
     fixture.detectChanges();
-    expect(el.querySelector(".o-changes__empty")!.textContent).toBe("No changes");
+    expect(el.querySelector(".o-tree__empty")!.textContent).toBe("No changes");
   });
 });

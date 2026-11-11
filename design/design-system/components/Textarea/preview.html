@@ -1,17 +1,7 @@
-<!-- @dsCard group="Forms" height=347 -->
-<div class="stack" style="padding: 16px;">
-<div class="eyebrow">Fields · ds-input, ds-textarea, ds-select</div>
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
-<ds-input label="Session name" placeholder="fix-login-redirect" hint="Shown in the sidebar and on your phone."></ds-input>
-<ds-input label="Search" icon="search" placeholder="Files, agents, commands"></ds-input>
-<ds-input label="Repository" value="git@github.com:kouji/orrery" error="Cannot reach the remote. Check your SSH key, then retry." mono=""></ds-input>
-<ds-input label="Machine" value="hetzner-fsn1-02" disabled=""></ds-input>
-<ds-select label="Model" value="sonnet">
-<option value="sonnet">claude-sonnet-4.5</option>
-<option value="opus">claude-opus-4.1</option>
-<option value="local">qwen2.5-coder (local)</option>
-</ds-select>
-<ds-textarea label="System prompt" rows="2" placeholder="You are the reviewer agent. Read the diff, then…"></ds-textarea>
+<!-- @dsCard group="Forms" height=137 -->
+<div class="stack" style="padding: 16px; min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--ink);">
+<div style="max-width: 340px">
+<ds-textarea label="System prompt" rows="3" placeholder="You are the reviewer agent. Read the diff, then…"></ds-textarea>
 </div>
 </div>
 <script></script>

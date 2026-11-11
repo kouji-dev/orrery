@@ -2,7 +2,9 @@
 // Mirrors the package CSS into the design system (decision 0010 §5: design/design-system is the canvas copy of
 // @getorrery/styles), with the design's tag prefix (`orr-` here, `ds-` there: kouji-design names design-system
 // elements `ds-…`):
-//   tokens.css                          → design/design-system/tokens.css, then tokens.json from it
+//   tokens.css                          → design/design-system/tokens.css, then tokens.json from it, and what
+//                                          tokens.json cannot hold → the tokens-rest.css part of bundle.css (a
+//                                          Design System card compiles its tokens from tokens.json alone)
 //   base.css, layout.css, components.css → their parts of design/design-system/components/bundle.css (page CSS)
 //   layout.css, components.css          → their shared sheets in components/bundle.js (ORR_LAYOUT_CSS,
 //                                          ORR_COMPONENTS_CSS: the shadow roots adopt them)
@@ -14,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundlePath, escapeCss, replacePart } from '../../../scripts/design/bundle-source.mjs';
-import { tokensJson } from '../../../scripts/design/tokens-json.mjs';
+import { tokensJson, tokensRest } from '../../../scripts/design/tokens-json.mjs';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(pkg, '..', '..');
@@ -29,7 +31,8 @@ const want = {
   'tokens.css': tokens,
   'tokens.json': JSON.stringify(tokensJson(tokens), null, 2) + '\n',
   'components/bundle.css': ['base.css', 'layout.css', 'components.css']
-    .reduce((t, f) => replacePart(t, 'design-system/' + f, asDesign(f)), read(bundlePath(repo, 'bundle.css'))),
+    .reduce((t, f) => replacePart(t, 'design-system/' + f, asDesign(f)),
+      replacePart(read(bundlePath(repo, 'bundle.css')), 'design-system/tokens-rest.css', tokensRest(tokens))),
   'components/bundle.js': [['layout.css', 'ORR_LAYOUT_CSS'], ['components.css', 'ORR_COMPONENTS_CSS']]
     .reduce((t, [f, name]) => replacePart(t, 'design-system/' + f, `const ${name} = DS.css\`${escapeCss(asDesign(f))}\`;\n`), read(bundlePath(repo, 'bundle.js'))),
 };

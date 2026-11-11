@@ -11,6 +11,9 @@
 // - Spacing: --sp-1..11 at regular density (their @property initial-value); radius: --r-* with a literal length.
 // - Type: the families (--font-ui, --font-mono, --font-brand, var() expanded) and the type roles and ramp, as styles.
 // - tokens.css stays hand-written: ds-install.mjs only rewrites a tokens.css whose first line says "generated".
+// - tokensRest(): tokens.css minus what tokens.json holds. A Design System card gets its tokens COMPILED from
+//   tokens.json, never from tokens.css, so every token left out above (var(), color-mix(), sizes, weights, shadows,
+//   density) is undefined there: the rest is a part of components/bundle.css, which a card does load.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,11 +111,22 @@ export function tokensJson(css) {
   return {
     name: 'Orrery',
     version: 1,
-    color: { themes: [{ id: 'graphite', name: 'Graphite' }, { id: 'paper', name: 'Paper' }], tokens: colour },
+    // the names say dark and light: the Design System page reads a theme as dark only when its NAME has 'dark' or
+    // 'night', then pairs it with the reader's mode and paints a ground when they differ. Unnamed, Graphite drew on a light page.
+    color: { themes: [{ id: 'graphite', name: 'Graphite (dark)' }, { id: 'paper', name: 'Paper (light)' }], tokens: colour },
     type: { fonts: [], families, groups },
     spacing: { tokens: spacing },
     radius: { tokens: radius },
   };
+}
+
+// tokens.css without the declarations tokens.json holds as the same literal (the colours and the radii): one source
+// for those, so a value edited on the Design System page wins. Spacing stays (density-scaled), and so do the fonts.
+export function tokensRest(css, json = tokensJson(css)) {
+  const held = new Set([...json.color.tokens, ...json.radius.tokens].map((t) => t.name));
+  const rest = css.replace(/\r\n/g, '\n').replace(/--([\w-]+)\s*:[^;{}]+;[ \t]*/g, (m, n) => (held.has(n) ? '' : m))
+    .replace(/^[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n');
+  return'/* The tokens tokens.json cannot hold: generated from tokens.css (pnpm -C ui/styles sync-design), do not edit. */\n' + rest.replace(/^\/\*[\s\S]*?\*\/\n/, '');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -20,7 +20,7 @@ test.describe("desktop", () => {
     const panel = page.locator("orr-changes-panel");
     await expect(panel.locator("orr-monaco-diff")).toBeVisible();
     await expect(panel.locator("orr-diff")).toHaveCount(0);
-    await panel.locator('.o-changes__row[data-path="api/routes/users.rs"]').click();
+    await panel.locator('.o-tree__row[data-path="api/routes/users.rs"]').click();
     await expect(panel.locator("orr-diff")).toBeVisible();
   });
 
@@ -35,7 +35,7 @@ test.describe("desktop", () => {
     await edits.locator(".card-head").click();
     const panel = page.locator("orr-changes-panel");
     await expect(panel).toHaveAttribute("data-state", "column");
-    await expect(panel.locator(".o-changes__row:not(.o-changes__row--dir)")).toHaveCount(2);
+    await expect(panel.locator(".o-tree__row:not(.o-tree__dir)")).toHaveCount(2);
     await expect(page.locator("orrery-session-rail")).toHaveCount(0);
 
     // a file of the card: list + its diff, syntax-highlighted (Rust), no "Open file" (Cloud has no editor)
@@ -63,12 +63,12 @@ test.describe("desktop", () => {
     await expect(rail).toBeVisible();
     // The rail's list is the review's (orr-filetree): Tree by default, Flat on the switch; one setting for both, kept on reload.
     const layout = rail.getByRole("tablist", { name: "File list layout" });
-    await expect(rail.locator(".o-changes__row--dir").first()).toBeVisible();
+    await expect(rail.locator(".o-tree__dir").first()).toBeVisible();
     await layout.getByRole("tab", { name: /Flat/ }).click();
-    await expect(rail.locator(".o-changes__row--dir")).toHaveCount(0);
-    await rail.locator('.o-changes__row[data-path="api/routes/users.rs"]').click();
+    await expect(rail.locator(".o-tree__dir")).toHaveCount(0);
+    await rail.locator('.o-tree__row[data-path="api/routes/users.rs"]').click();
     await expect(page.locator("orr-changes-panel .orr-cp__path")).toHaveText("api/routes/users.rs");
-    await expect(page.locator("orr-changes-panel .o-changes__row--dir")).toHaveCount(0);
+    await expect(page.locator("orr-changes-panel .o-tree__dir")).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("cw.fileListMode"))).toBe("flat");
   });
 

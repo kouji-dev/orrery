@@ -576,7 +576,7 @@ const ORR_COMPONENTS_CSS = DS.css`/* Orrery design system — components. Every 
 .o-toast__actions { display: flex; gap: var(--sp-3); align-items: center; flex-shrink: 0; }
 .o-toast--info { --tt: var(--sem-change); }
 .o-toast--ok { --tt: var(--sem-add); }
-.o-toast--warn { --tt: var(--sem-attn); }
+.o-toast--warn { --tt: var(--sem-attn); border-color: var(--attn-line); }
 .o-toast--error { --tt: var(--sem-del); border-color: var(--del-line); }
 
 /* ═══ banner ═══ */
@@ -734,7 +734,10 @@ const ORR_COMPONENTS_CSS = DS.css`/* Orrery design system — components. Every 
 .o-tree__chev { width: 12px; height: 12px; color: var(--ink-4); transition: transform var(--dur-fast) var(--ease); flex-shrink: 0; }
 .o-tree__dir[aria-expanded="false"] .o-tree__chev { transform: rotate(-90deg); }
 .o-tree__ico { width: 14px; height: 14px; color: var(--ink-4); flex-shrink: 0; }
-.o-tree__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--fs-meta); }
+.o-tree__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+/* a flat list: the name, then its folder (or what it was renamed from), muted */
+.o-tree__name:has(+ .o-tree__path) { flex: 0 1 auto; }
+.o-tree__path { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; font-size: var(--fs-meta); color: var(--ink-3); }
 .o-tree__status { width: 14px; text-align: center; font: var(--fw-strong) var(--fs-badge) / 1 var(--font-mono); flex-shrink: 0; }
 .o-tree__status[data-status="A"], .o-tree__row[data-status="A"] .o-tree__name { color: var(--vcs-added); }
 .o-tree__status[data-status="M"], .o-tree__row[data-status="M"] .o-tree__name { color: var(--vcs-modified); }
@@ -977,7 +980,9 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 .o-table__num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
 .o-table__muted { color: var(--ink-3); }
 
-/* ═══ changes list (ds-filetree mode="tree|flat" = the ADE diff-file-list) ═══ */
+/* ═══ changes list (ds-filetree = the ADE diff-file-list) ═══
+   The head and the list. Its rows are the file tree's (.o-tree__row): ds-filetree and <ds-filetree mode> draw the same.
+   The .o-changes__row rules below are no longer drawn by either; they stay for an app on an earlier @getorrery/ui. */
 .o-changes { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--panel); color: var(--ink); font: var(--fs-body) / 1.35 var(--font-ui); }
 .o-changes__head { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--hair); flex: none; min-width: 0; }
 .o-changes__title { flex: 0 1 auto; min-width: 0; font-size: var(--fs-badge); text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1185,6 +1190,7 @@ const ORR_ELEMENT_CSS = DS.css`/* Every ds- shadow root: reset and the .r render
 *,*::before,*::after{box-sizing:border-box}
 button{font:inherit;color:inherit;letter-spacing:inherit;margin:0}
 button:not([class]){background:none;border:0;padding:0;cursor:pointer}
+code,kbd,samp,pre{font-family:var(--font-mono)}
 .o-icon-svg{display:block;flex-shrink:0}
 [hidden]{display:none!important}
 .r{display:contents}
@@ -3377,8 +3383,9 @@ const M2 = {idle:[4.8,{orb:'0%{transform:rotate(0deg)}13.542%{transform:rotate(6
   function define({ Element, styles, esc, emit, parseJSON, svgIcon }) {
     /* ═══ ds-filetree ═══
        files='[{"path":"src/a.ts","status":"M","add":3,"del":1}]'  selected="src/a.ts"  flat
-       mode="tree|flat" = the ADE changes list (diff-file-list): header "<heading> . N", totals, Tree|Flat pills
-       (ds-change {mode}), state badges, folder aggregates, inline dir in flat rows. Without `mode`: the quiet tree.
+       One row everywhere: chevron, folder or file icon, the name in the UI face coloured by its status, +N −N, the
+       status letter. mode="tree|flat" adds the changes head: "<heading> · N", totals, Tree|Flat (ds-change {mode});
+       a flat row is the file's name, then its folder. With a mode a file is a change (status M) unless it says "".
        Keys (focus inside the tree): ↑ ↓ move · ← collapse / parent · → expand · Enter/Space open · Home/End. */
     ds.define('ds-filetree', class extends Element {
       static attributes = ['files', 'selected', 'flat', 'label', 'mode', 'heading', 'nohead'];
@@ -3404,9 +3411,7 @@ const M2 = {idle:[4.8,{orb:'0%{transform:rotate(0deg)}13.542%{transform:rotate(6
             // collapse single-child chains: a/b/c
             let dd = d, name = d.name;
             while (dd.files.length === 0 && dd.dirs.size === 1) { dd = dd.dirs.values().next().value; name += '/' + dd.name; }
-            const all = []; (function col(n) { all.push(...n.files.map((x) => x.f)); n.dirs.forEach(col); })(dd);
-            const sts = new Set(all.map((x) => (x.status == null ? 'M' : x.status)));
-            out.push({ kind: 'dir', path: dd.path, name, depth, add: all.reduce((t, x) => t + (+x.add || 0), 0), del: all.reduce((t, x) => t + (+x.del || 0), 0), state: sts.size === 1 ? [...sts][0] : '' });
+            out.push({ kind: 'dir', path: dd.path, name, depth });
             if (!this._collapsed.has(dd.path)) walk(dd, depth + 1);
           });
           node.files.sort((a, b) => a.name.localeCompare(b.name)).forEach((x) => out.push({ kind: 'file', path: x.f.path, name: x.name, depth, f: x.f }));
@@ -3416,63 +3421,36 @@ const M2 = {idle:[4.8,{orb:'0%{transform:rotate(0deg)}13.542%{transform:rotate(6
       }
       render() {
         const rows = this.rows(); this._rows = rows;
-        const sel = this.a('selected');
+        const files = parseJSON(this.a('files'), []);
+        const sel = this.a('selected'), mode = this.a('mode'), flat = this.has('flat') || mode === 'flat';
         if (this._focus == null || !rows.some((r) => r.path === this._focus)) this._focus = sel || (rows[0] && rows[0].path);
-        if (this.has('mode')) return this.renderChanges(rows, sel);
-        if (!rows.length) { this.html('<div class="o-tree"><div class="o-tree__empty"><slot name="empty">No changed files</slot></div></div>'); return; }
+        const count = (v, cls, sign) => (+v > 0 ? '<span class="' + cls + '">' + sign + esc(+v) + '</span>' : '');
         const h = rows.map((r) => {
           const isDir = r.kind === 'dir', f = r.f || {};
-          const st = f.status || '';
+          const st = f.status == null ? (mode ? 'M' : '') : f.status;
+          const slash = String(r.path).lastIndexOf('/');
+          const name = flat ? String(r.path).slice(slash + 1) : f.from ? f.from + ' → ' + r.name : r.name;
+          const hint = !flat ? '' : f.from ? '← ' + f.from : slash > 0 ? String(r.path).slice(0, slash) : '';
           return '<div class="o-tree__row' + (isDir ? ' o-tree__dir' : '') + '" role="treeitem" data-path="' + esc(r.path) + '" style="--indent:' + r.depth + '"' +
             (isDir ? ' aria-expanded="' + !this._collapsed.has(r.path) + '"' : ' aria-selected="' + (r.path === sel) + '" data-status="' + esc(st) + '"') +
             (r.path === this._focus ? ' data-focus' : '') + ' aria-level="' + (r.depth + 1) + '">' +
             (isDir ? svgIcon('chevron-down', 'xs', 'o-tree__chev') + svgIcon('folder', 'sm', 'o-tree__ico') : '<span style="width:12px;flex-shrink:0"></span>' + svgIcon('file', 'sm', 'o-tree__ico')) +
-            '<span class="o-tree__name" title="' + esc(r.path) + '">' + esc(f.from ? f.from + ' → ' + r.name : r.name) + '</span>' +
-            (isDir ? '' : (f.add != null ? '<span class="o-tree__add">+' + esc(f.add) + '</span>' : '') + (f.del != null ? '<span class="o-tree__del">−' + esc(f.del) + '</span>' : '') +
+            '<span class="o-tree__name" title="' + esc(r.path) + '">' + esc(name) + '</span>' + (hint ? '<span class="o-tree__path">' + esc(hint) + '</span>' : '') +
+            (isDir ? '' : count(f.add, 'o-tree__add', '+') + count(f.del, 'o-tree__del', '−') +
               '<span class="o-tree__status" data-status="' + esc(st) + '">' + esc(st) + '</span>') + '</div>';
         }).join('');
-        const hadFocus = this.shadowRoot.activeElement && this.shadowRoot.activeElement.classList.contains('o-tree');
-        this.html('<div class="o-tree" data-tree role="tree" tabindex="0" aria-label="' + esc(this.a('label', 'Changed files')) + '">' + h + '</div>');
-        const tree = this.$('.o-tree');
-        tree.addEventListener('click', (e) => {
-          const row = e.target.closest('.o-tree__row'); if (!row) return;
-          this._focus = row.dataset.path;
-          this.activate(row.dataset.path, true);
-        });
-        tree.addEventListener('keydown', (e) => this.key(e));
-        if (hadFocus) tree.focus();
-      }
-      renderChanges(rows, sel) {
-        const files = parseJSON(this.a('files'), []);
-        const flat = this.a('mode') === 'flat';
-        const addDel = (a, d) => '<span class="o-addel">' + (a > 0 ? '<span class="o-addel__add">+' + a + '</span>' : '') + (d > 0 ? '<span class="o-addel__del">−' + d + '</span>' : '') + '</span>';
-        const badge = (st) => st ? '<span class="o-state" data-state="' + esc(st) + '" title="' + esc({ A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed' }[st] || st) + '">' + esc(st) + '</span>' : '';
-        const totA = files.reduce((t, f) => t + (+f.add || 0), 0), totD = files.reduce((t, f) => t + (+f.del || 0), 0);
-        const body = !files.length ? '<div class="o-changes__empty"><slot name="empty">No changes</slot></div>' : rows.map((r) => {
-          const f = r.f || {};
-          const common = ' data-path="' + esc(r.path) + '"' + (r.path === this._focus ? ' data-focus' : '');
-          if (r.kind === 'dir') {
-            const open = !this._collapsed.has(r.path);
-            return '<div class="o-changes__row o-changes__row--dir' + (r.state === 'D' ? ' o-changes__row--gone' : '') + '" role="treeitem" aria-expanded="' + open + '" aria-level="' + (r.depth + 1) + '"' + common + ' style="padding-left:' + (8 + r.depth * 13) + 'px">' +
-              svgIcon(open ? 'chevron-down' : 'chevron-right', 'sm', 'o-changes__ico') + svgIcon(open ? 'folder-open' : 'folder', 'sm', 'o-changes__ico') +
-              '<span class="o-changes__dname">' + esc(r.name) + '</span>' + badge(r.state) + '<span class="o-changes__counts">' + addDel(r.add, r.del) + '</span></div>';
-          }
-          const st = f.status == null ? 'M' : f.status;  // "" = unchanged: a file listed for browsing
-          const slash = String(f.path).lastIndexOf('/');
-          const name = flat ? String(f.path).slice(slash + 1) : r.name, dir = slash > 0 ? String(f.path).slice(0, slash) : '';
-          return '<div class="o-changes__row' + (st ? '' : ' o-changes__row--clean') + '" role="treeitem" aria-selected="' + (r.path === sel) + '" aria-level="' + (r.depth + 1) + '"' + common + (flat ? '' : ' style="padding-left:' + (12 + r.depth * 13) + 'px"') + '>' +
-            (st ? badge(st) : '<span class="o-state o-state--none" aria-hidden="true"></span>') + '<span class="o-changes__name" title="' + esc(f.path) + '">' + esc(name) + '</span>' +
-            (flat ? (st === 'R' && f.from ? '<span class="o-changes__dir o-changes__dir--from">← ' + esc(f.from) + '</span>' : dir ? '<span class="o-changes__dir">' + esc(dir) + '</span>' : '') : '') +
-            '<span class="o-changes__counts">' + addDel(+f.add || 0, +f.del || 0) + '</span></div>';
-        }).join('');
-        const hadFocus = this.shadowRoot.activeElement && this.shadowRoot.activeElement.hasAttribute('data-tree');
-        this.html('<div class="o-changes">' + (this.has('nohead') ? '' : '<div class="o-changes__head"><span class="o-changes__title">' + esc(this.a('heading', 'Changed')) + ' · ' + files.length + '</span>' + addDel(totA, totD) +
+        const sum = (k) => files.reduce((t, f) => t + (+f[k] || 0), 0);
+        const head = !mode || this.has('nohead') ? '' : '<div class="o-changes__head"><span class="o-changes__title">' + esc(this.a('heading', 'Changed')) + ' · ' + files.length + '</span>' +
+          '<span class="o-addel">' + count(sum('add'), 'o-addel__add', '+') + count(sum('del'), 'o-addel__del', '−') + '</span>' +
           '<div class="o-seg o-seg--xs" role="tablist" aria-label="File list layout" style="margin-left:auto">' +
           '<button type="button" class="o-seg__opt" role="tab" data-mode="tree" title="Tree view" aria-label="Tree view" aria-selected="' + !flat + '">' + svgIcon('git-branch', 'sm') + '</button>' +
-          '<button type="button" class="o-seg__opt" role="tab" data-mode="flat" title="Flat view" aria-label="Flat view" aria-selected="' + flat + '">' + svgIcon('menu', 'sm') + '</button></div></div>') +
-          '<div class="o-changes__list" data-tree role="tree" tabindex="0" aria-label="' + esc(this.a('label', 'Changed files')) + '">' + body + '</div></div>');
+          '<button type="button" class="o-seg__opt" role="tab" data-mode="flat" title="Flat view" aria-label="Flat view" aria-selected="' + flat + '">' + svgIcon('menu', 'sm') + '</button></div></div>';
+        const hadFocus = this.shadowRoot.activeElement && this.shadowRoot.activeElement.hasAttribute('data-tree');
+        const tree = '<div class="o-tree' + (mode ? ' o-changes__list' : '') + '" data-tree role="tree" tabindex="0" aria-label="' + esc(this.a('label', 'Changed files')) + '">' +
+          (h || '<div class="o-tree__empty"><slot name="empty">No changed files</slot></div>') + '</div>';
+        this.html(mode ? '<div class="o-changes">' + head + tree + '</div>' : tree);
         this.$$('[data-mode]').forEach((b) => b.addEventListener('click', () => {
-          const m = b.dataset.mode; if (m === this.a('mode')) return;
+          const m = b.dataset.mode; if (m === mode) return;
           if (emit(this, 'ds-change', { mode: m, value: m })) this.setAttribute('mode', m);
         }));
         const list = this.$('[data-tree]');
@@ -3498,7 +3476,7 @@ const M2 = {idle:[4.8,{orb:'0%{transform:rotate(0deg)}13.542%{transform:rotate(6
           case 'ArrowRight': e.preventDefault(); if (r && r.kind === 'dir' && this._collapsed.has(r.path)) this.activate(r.path); else go(i + 1); break;
           case 'ArrowLeft': e.preventDefault();
             if (r && r.kind === 'dir' && !this._collapsed.has(r.path)) this.activate(r.path);
-            else { for (let j = i - 1; j >= 0; j--) if (rows[j].kind === 'dir' && rows[j].depth < r.depth) { go(j); break; } }
+            else if (r) { for (let j = i - 1; j >= 0; j--) if (rows[j].kind === 'dir' && rows[j].depth < r.depth) { go(j); break; } }
             break;
           case 'Enter': case ' ': e.preventDefault(); if (r) this.activate(r.path); break;
         }

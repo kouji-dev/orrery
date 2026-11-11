@@ -40,5 +40,6 @@ import { tokenize, highlight, lang } from '@getorrery/styles/syntax';
   kouji-ui, after asking); the app keeps only its page layout.
 - **Never rename an `.o-*` class**: `@getorrery/ui` and the canvas build against them.
 - The design system mirrors this package: `design/design-system/tokens.css` (+ `tokens.json` made from it), and the base, layout and components parts of `design/design-system/components/bundle.css` and `bundle.js`. Edit here, then `pnpm -C ui/styles sync-design`.
+- `tokens.json` holds literal colours, radii, spacing and type only. What it cannot hold (a `var()`, a `color-mix()`, sizes, weights, shadows, density) is written to the `tokens-rest.css` part of `bundle.css` by the same command, because a Design System card compiles its tokens from `tokens.json` alone. Keep one declaration per `--name: value;` in `tokens.css`, each ending with `;`.
 - After editing `tokens.css`: `pnpm -C ui/styles gen`. `pnpm -C ui/styles check` fails when `tokens.ts` / `tokens.json`
   or the canvas mirror are stale.

@@ -1,15 +1,6 @@
-<!-- @dsCard group="Chat" height=442 -->
-<div class="stack" style="padding: 16px;">
-<div class="eyebrow">Consent · ds-consent (y / a / n)</div>
+<!-- @dsCard group="Chat" height=335 -->
+<div class="stack" style="padding: 16px; min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--ink);">
 <ds-consent command="rm -rf node_modules &amp;&amp; pnpm install" rule="Bash(pnpm install:*)" age="12s" tool="Bash"></ds-consent>
 <ds-consent command="git push --force-with-lease origin feat/login" age="2m" decided="deny"></ds-consent>
-<div class="eyebrow" style="margin-top: 8px">Status bar · ds-statusbar</div>
-<ds-statusbar>
-<span class="o-status__item"><ds-icon name="git-branch" size="sm"></ds-icon>feat/login-redirect</span>
-<span class="o-status__item"><ds-dot state="running" pulse=""></ds-dot>3 running</span>
-<span class="o-status__item"><ds-dot state="waiting"></ds-dot>1 waiting</span>
-<span slot="right" class="o-status__item"><ds-icon name="relay" size="sm"></ds-icon>relay ok</span>
-<span slot="right" class="o-status__item">UTF-8 · LF</span>
-</ds-statusbar>
 </div>
 <script></script>

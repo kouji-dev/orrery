@@ -1,28 +1,9 @@
-<!-- @dsCard group="Forms" height=452 -->
-<div class="stack" style="padding: 16px;">
-<div class="eyebrow">Switch · ds-switch, Checkbox · ds-checkbox</div>
+<!-- @dsCard group="Forms" height=53 -->
+<div class="stack" style="padding: 16px; min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--ink);">
 <div class="row" style="gap: 24px">
 <ds-switch checked="">Notify on phone</ds-switch>
 <ds-switch>Auto-approve reads</ds-switch>
 <ds-switch disabled="">Telemetry</ds-switch>
-</div>
-<div class="row" style="gap: 24px">
-<ds-checkbox checked="">Stage all</ds-checkbox>
-<ds-checkbox>Sign commit</ds-checkbox>
-<ds-checkbox indeterminate="">3 of 7 files</ds-checkbox>
-<ds-checkbox disabled="">Force push</ds-checkbox>
-</div>
-<div class="eyebrow" style="margin-top: 8px">Setting row · ds-row</div>
-<div class="o-card" style="padding: 0 16px">
-<ds-set-group heading="Appearance">
-<ds-row label="Density" config="ui.density" hint="Compact fits more rows; comfy is easier to read.">
-<ds-seg value="regular"><ds-seg-opt value="compact">Compact</ds-seg-opt><ds-seg-opt value="regular">Regular</ds-seg-opt><ds-seg-opt value="comfy">Comfy</ds-seg-opt></ds-seg>
-</ds-row>
-<ds-row label="Reduce motion" config="ui.motion" hint="Stops pulses, rises and shimmers."><ds-switch></ds-switch></ds-row>
-</ds-set-group>
-<ds-set-group heading="Updates">
-<ds-row label="Channel" config="update.channel" hint="Beta receives pre-release builds first."><ds-seg value="stable"><ds-seg-opt value="stable">Stable</ds-seg-opt><ds-seg-opt value="beta">Beta</ds-seg-opt></ds-seg></ds-row>
-</ds-set-group>
 </div>
 </div>
 <script></script>

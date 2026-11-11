@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, booleanAttribute, compu
 
 import { OrrSegComponent, type SegOption } from "../controls/controls.components";
 import { OrrIconComponent } from "../icon/icon.component";
-import { OrrAddDelComponent, OrrStateComponent, VCS_STATE_NAMES } from "../status/status.components";
+import { OrrAddDelComponent, VCS_STATE_NAMES } from "../status/status.components";
 import { type ChangedFile, type FileListMode, type FileRow, fileRows, sameChangedFiles, sameRows, treeKey } from "./file-tree";
 
 const MODES: SegOption[] = [
@@ -13,14 +13,15 @@ const MODES: SegOption[] = [
 /**
  * `<orr-filetree [files]="files" [(selected)]="path" [(mode)]="mode" />`: the changed-file list
  * (`.o-changes`, the ADE's diff-file-list). Head: `heading · N`, the ±total, the Tree / Flat switch.
- * Rows: the VCS letter (`--vcs-*`), the name (flat: + its folder, or `← from` for a rename), ±counts;
- * folders aggregate and collapse. Keys inside the list: ↑ ↓ Home End move, ← → fold, Enter / Space open.
+ * Rows are the file tree's (`.o-tree__row`, as `<ds-filetree>` draws them): a folder or file icon, the name in the
+ * UI face coloured by its state (`--vcs-*`; flat: + its folder, or `← from` for a rename), ±counts, the VCS letter.
+ * Folders collapse and carry no totals. Keys inside the list: ↑ ↓ Home End move, ← → fold, Enter / Space open.
  */
 @Component({
   selector: "orr-filetree",
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrStateComponent, OrrAddDelComponent, OrrSegComponent],
+  imports: [OrrIconComponent, OrrAddDelComponent, OrrSegComponent],
   host: { class: "o-changes" },
   template: `
     @if (head()) {
@@ -33,36 +34,36 @@ const MODES: SegOption[] = [
         <ng-content select="[orrTreeActions]" />
       </div>
     }
-    <div class="o-changes__list" role="tree" tabindex="0" [attr.aria-label]="label()" (keydown)="onKey($event)">
+    <div class="o-tree o-changes__list" role="tree" tabindex="0" [attr.aria-label]="label()" (keydown)="onKey($event)">
       @for (r of rows(); track r.path) {
         @if (r.kind === 'dir') {
-          <div class="o-changes__row o-changes__row--dir" role="treeitem" [class.o-changes__row--gone]="r.state === 'D'"
-            [attr.aria-expanded]="!collapsed().has(r.path)" [attr.aria-level]="r.depth + 1" [attr.data-path]="r.path"
-            [attr.data-focus]="r.path === focusPath() ? '' : null" [style.padding-left.px]="8 + r.depth * 13" (click)="toggleDir(r.path)">
-            <orr-icon class="o-changes__ico" [name]="collapsed().has(r.path) ? 'chevron-right' : 'chevron-down'" size="sm" />
-            <orr-icon class="o-changes__ico" [name]="collapsed().has(r.path) ? 'folder' : 'folder-open'" size="sm" />
-            <span class="o-changes__dname">{{ r.name }}</span>
-            @if (r.state) { <orr-state [state]="r.state" /> }
-            <span class="o-changes__counts"><orr-addel [add]="r.add" [del]="r.del" /></span>
+          <div class="o-tree__row o-tree__dir" role="treeitem" [attr.aria-expanded]="!collapsed().has(r.path)" [attr.aria-level]="r.depth + 1"
+            [attr.data-path]="r.path" [attr.data-focus]="r.path === focusPath() ? '' : null" [style.--indent]="r.depth" (click)="toggleDir(r.path)">
+            <orr-icon class="o-tree__chev" name="chevron-down" size="sm" />
+            <orr-icon class="o-tree__ico" name="folder" size="sm" />
+            <span class="o-tree__name" [attr.title]="r.path">{{ r.name }}</span>
           </div>
         } @else {
-          <div class="o-changes__row" role="treeitem" [attr.aria-selected]="r.path === selected()" [attr.aria-level]="r.depth + 1"
+          <div class="o-tree__row" role="treeitem" [attr.aria-selected]="r.path === selected()" [attr.aria-level]="r.depth + 1"
             [attr.data-path]="r.path" [attr.data-status]="r.state" [attr.data-focus]="r.path === focusPath() ? '' : null"
-            [style.padding-left.px]="mode() === 'flat' ? null : 12 + r.depth * 13" (click)="open(r.path)">
-            @if (r.state) { <orr-state [state]="r.state" /> }
-            <span class="o-changes__name" [attr.title]="r.state ? r.path + ' · ' + stateName(r.state) : r.path">{{ r.name }}</span>
+            [style.--indent]="r.depth" (click)="open(r.path)">
+            <span style="width:12px;flex-shrink:0"></span>
+            <orr-icon class="o-tree__ico" name="file" size="sm" />
+            <span class="o-tree__name" [attr.title]="r.state ? r.path + ' · ' + stateName(r.state) : r.path">{{ mode() !== 'flat' && r.file?.from ? r.file.from + ' → ' + r.name : r.name }}</span>
             @if (mode() === 'flat') {
               @if (r.state === 'R' && r.file?.from) {
-                <span class="o-changes__dir o-changes__dir--from">← {{ r.file.from }}</span>
+                <span class="o-tree__path">← {{ r.file.from }}</span>
               } @else if (r.dir) {
-                <span class="o-changes__dir">{{ r.dir }}</span>
+                <span class="o-tree__path">{{ r.dir }}</span>
               }
             }
-            <span class="o-changes__counts"><orr-addel [add]="r.add" [del]="r.del" /></span>
+            @if (r.add > 0) { <span class="o-tree__add">+{{ r.add }}</span> }
+            @if (r.del > 0) { <span class="o-tree__del">−{{ r.del }}</span> }
+            <span class="o-tree__status" [attr.data-status]="r.state">{{ r.state }}</span>
           </div>
         }
       } @empty {
-        <div class="o-changes__empty">{{ emptyText() }}</div>
+        <div class="o-tree__empty">{{ emptyText() }}</div>
       }
     </div>
   `,

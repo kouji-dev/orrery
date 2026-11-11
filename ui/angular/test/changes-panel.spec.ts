@@ -137,7 +137,7 @@ describe("orr-changes-panel", () => {
     host.state.set("expanded");
     host.selected.set("src/b.ts");
     fixture.detectChanges();
-    const rows = [...el.querySelectorAll(".o-changes__row")];
+    const rows = [...el.querySelectorAll(".o-tree__row")];
     const diffLines = [...el.querySelectorAll("orr-diff .o-diff__line")];
     const list = el.querySelector(".o-changes__list") as HTMLElement;
     const seen: MutationRecord[] = [];
@@ -150,25 +150,25 @@ describe("orr-changes-panel", () => {
     seen.push(...mo.takeRecords());
     mo.disconnect();
     expect(seen).toHaveLength(0);
-    expect([...el.querySelectorAll(".o-changes__row")]).toEqual(rows);
+    expect([...el.querySelectorAll(".o-tree__row")]).toEqual(rows);
     expect([...el.querySelectorAll("orr-diff .o-diff__line")]).toEqual(diffLines);
     expect(list.isConnected).toBe(true);
   });
 
   it("a real change updates only what moved: the row's count, same row elements, folder state kept", () => {
     const { fixture, el, host } = mount();
-    const dir = el.querySelector(".o-changes__row--dir[data-path='assets']") as HTMLElement;
+    const dir = el.querySelector(".o-tree__dir[data-path='assets']") as HTMLElement;
     dir.click(); // collapse a folder: it must stay collapsed across updates
     fixture.detectChanges();
-    const row = el.querySelector(".o-changes__row[data-path='src/a.ts']");
+    const row = el.querySelector(".o-tree__row[data-path='src/a.ts']");
     const next = copy(FILES);
     next[1]!.add = 7;
     host.files.set(next);
     fixture.detectChanges();
-    expect(el.querySelector(".o-changes__row[data-path='src/a.ts']")).toBe(row);
+    expect(el.querySelector(".o-tree__row[data-path='src/a.ts']")).toBe(row);
     expect(row!.textContent).toContain("7");
-    expect(el.querySelector(".o-changes__row--dir[data-path='assets']")!.getAttribute("aria-expanded")).toBe("false");
-    expect(el.querySelector(".o-changes__row[data-path='assets/logo.png']")).toBeNull();
+    expect(el.querySelector(".o-tree__dir[data-path='assets']")!.getAttribute("aria-expanded")).toBe("false");
+    expect(el.querySelector(".o-tree__row[data-path='assets/logo.png']")).toBeNull();
   });
   it("column: the file tree only; collapsed hides the panel; the wide toggle widens it", () => {
     const { fixture, el, host, panel } = mount();
