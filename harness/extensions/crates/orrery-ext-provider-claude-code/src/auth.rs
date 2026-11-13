@@ -107,7 +107,7 @@ pub async fn status(
     let Some(program) = find(command) else {
         return Ok((Status::Missing, None));
     };
-    let mut req = launch::brokered(&program, &["--version"]);
+    let mut req = launch::brokered(&program, &["--version"]).own();
     req.timeout_ms = Some(STATUS_MS);
     req.output_bytes = Some(4 * 1024);
     broker.spawn(req).await.map_err(from_broker)?;
@@ -182,7 +182,7 @@ pub async fn ready(
 /// The broker refused.
 pub async fn workspace(broker: &Arc<dyn BrokerFacade>) -> Result<PathBuf, ProviderError> {
     let out = broker
-        .spawn(SpawnRequest::shell(Os::PRINT_CWD))
+        .spawn(SpawnRequest::shell(Os::PRINT_CWD).own())
         .await
         .map_err(from_broker)?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();

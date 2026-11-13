@@ -25,6 +25,22 @@ A run that the last process was cut off in carries on at once. A tool call that 
 
 A session already open in another live `orrery` is refused, naming that process.
 
+## From inside a session: `/resume`
+
+`/resume` lists this workspace's other sessions, newest first: each one's first prompt, how long ago it was last used and its turns. `↑↓` move, Enter switches to it, Esc closes and nothing changes. `/resume <id>` switches at once; a prefix of the id is enough, as with `--resume`.
+
+The switch happens in place: this session is kept and released, the chosen one is claimed, and your next message goes to it with its whole history. The thread says `── resumed · <first prompt> · <age> ──`.
+
+It works the same under `orrery serve` + `attach`. Down a pipe with `orrery run -p "/resume"` it is refused: use `orrery --resume <id> run -p "..."`.
+
+**Limits**
+- **The earlier turns are not drawn again** on screen: the model has them, the thread does not. `orrery session show <id>` prints them.
+- **Not a full `--resume`:** a run the last process was cut off in is not carried on, sub-agents are not restored, and extension state is not reloaded. Quit and use `orrery --resume <id>` for that.
+- **Refused during a turn**, or while sub-agents still work: finish or stop it with Esc first.
+- **This workspace only, the newest 30.** Sessions where nothing ran are left out; `orrery session list` shows every one. No type-to-filter yet.
+- **No cost column:** each row shows `$ —`.
+- **A session open in another live `orrery`** is refused when you pick it, naming that process.
+
 ## List and inspect
 
 ![List sessions and inspect one](../media/session-inspect.mp4)

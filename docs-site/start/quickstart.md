@@ -26,9 +26,11 @@ export GEMINI_API_KEY=...
 orrery providers add gemini --api-key '$GEMINI_API_KEY' --model gemini-2.5-flash --use
 ```
 
-`providers add` asks the provider for its models before it saves anything. A refused key saves nothing.
+A fresh install has only `openai-compat`. When the provider you name is one of Orrery's own and not installed yet, `providers add` installs it first and says so in one line; that needs the network once. At a terminal it asks before installing; in a script it installs without asking.
 
-What it saves is a few keys in `~/.orrery/config.toml`. Writing them by hand does the same thing:
+`providers add` then asks the provider for its models before it saves anything. A refused key saves nothing.
+
+What it saves is a few keys in `~/.orrery/config.toml`. Writing them by hand does the same thing, once the provider is installed (`orrery install ollama`):
 
 ```toml
 [providers]

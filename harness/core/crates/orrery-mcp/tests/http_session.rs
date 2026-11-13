@@ -389,9 +389,15 @@ async fn streamable_http_carries_tools_prompts_and_resources() {
         .expect("tools/list over an event stream");
     assert_eq!(tools[0].name, "echo");
 
-    let echoed = McpConnector::call(&servers, "loop", "echo", json!({ "text": "hi" }))
-        .await
-        .unwrap();
+    let echoed = McpConnector::call(
+        &servers,
+        "loop",
+        "echo",
+        json!({ "text": "hi" }),
+        &tokio_util::sync::CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(echoed.text(), "hi");
 
     let prompts = servers.prompts("loop").await.unwrap();

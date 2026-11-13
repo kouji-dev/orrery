@@ -472,7 +472,7 @@ async fn overflow_triggers_compact_then_rebuild() {
         provider,
         Arc::new(registry(TestHost::echoing())),
         KernelConfig {
-            context_reserve_tokens: 0,
+            context_reserve_tokens: Some(0),
             system_prompt: "s".to_owned(),
             ..KernelConfig::default()
         },
@@ -524,7 +524,7 @@ async fn compaction_gives_up() {
         provider.clone(),
         Arc::new(registry(TestHost::echoing())),
         KernelConfig {
-            context_reserve_tokens: 0,
+            context_reserve_tokens: Some(0),
             system_prompt: "s".to_owned(),
             ..KernelConfig::default()
         },
@@ -575,7 +575,7 @@ async fn no_compactor_leaves_the_oldest_out_and_carries_on() {
         provider,
         Arc::new(registry(TestHost::echoing())),
         KernelConfig {
-            context_reserve_tokens: 0,
+            context_reserve_tokens: Some(0),
             ..KernelConfig::default()
         },
     )
@@ -606,7 +606,7 @@ async fn no_compactor_stops_when_nothing_can_fit() {
         provider,
         Arc::new(registry(TestHost::echoing())),
         KernelConfig {
-            context_reserve_tokens: 0,
+            context_reserve_tokens: Some(0),
             ..KernelConfig::default()
         },
     )
@@ -630,7 +630,7 @@ async fn the_models_own_window_beats_max_context() {
         max_output: 16,
     };
     let config = || KernelConfig {
-        context_reserve_tokens: 0,
+        context_reserve_tokens: Some(0),
         ..KernelConfig::default()
     };
 
@@ -682,6 +682,93 @@ async fn the_models_own_window_beats_max_context() {
         1,
         "400 tokens, not 200K, decided what fit"
     );
+}
+
+/// Keeps the output ceiling every request asked for.
+struct Asked(Arc<common::Passes>, Arc<Mutex<Vec<u64>>>);
+
+impl orrery_provider::Provider for Asked {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn capabilities(&self) -> &Capabilities {
+        self.0.capabilities()
+    }
+
+    fn stream(
+        &self,
+        req: orrery_provider::ModelRequest,
+        cancel: CancellationToken,
+    ) -> futures_util::stream::BoxStream<
+        'static,
+        Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+    > {
+        self.1.lock().push(req.max_output_tokens);
+        self.0.stream(req, cancel)
+    }
+
+    fn counter(&self) -> Arc<dyn orrery_provider::TokenCounter> {
+        self.0.counter()
+    }
+
+    fn auth(&self) -> Arc<dyn orrery_provider::ProviderAuth> {
+        self.0.auth()
+    }
+}
+
+/// The output ceiling the first request asked for, under the configuration an
+/// empty file gives (no `contextReserveTokens`), in a window of `window`.
+async fn asked_for(limits: Option<orrery_kernel::WindowOf>, window: u64) -> u64 {
+    let rig = Rig::open().await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let provider = Passes::repeating(fixture("text-turn.jsonl")).with_capabilities(Capabilities {
+        tools: true,
+        images: false,
+        cache: false,
+        max_context: window,
+        max_output: 1_000_000,
+    });
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        Arc::new(Asked(provider, asked.clone())),
+        Arc::new(registry(TestHost::echoing())),
+        KernelConfig {
+            max_output_tokens: orrery_harness::config::DEFAULT_MAX_OUTPUT_TOKENS,
+            ..KernelConfig::default()
+        },
+    );
+    if let Some(limits) = limits {
+        kernel.set_output_limits(limits);
+    }
+    run(&rig, &kernel).await;
+    let first = asked.lock()[0];
+    first
+}
+
+/// Audit item 74: a request asks for what `set_output_limits` names for the
+/// model, set after build, and `max_output_tokens` when it names nothing; the
+/// reserve follows it, so nothing cuts it to the old 4,096.
+#[tokio::test]
+async fn the_models_output_limit_is_what_a_request_asks_for() {
+    let listed: orrery_kernel::WindowOf = Arc::new(|m: &str| (m == "fixture").then_some(8_192));
+    assert_eq!(asked_for(Some(listed), 1_000_000).await, 8_192);
+    assert_eq!(
+        asked_for(Some(Arc::new(|_: &str| Some(4_000))), 1_000_000).await,
+        4_000
+    );
+    assert_eq!(
+        asked_for(Some(Arc::new(|_: &str| None)), 1_000_000).await,
+        16_384
+    );
+}
+
+/// The default configuration and no listed limit: a 200K window asks for
+/// 16,384, a 32K one for a quarter of it.
+#[tokio::test]
+async fn the_default_output_limit_reaches_the_request() {
+    assert_eq!(asked_for(None, 200_000).await, 16_384);
+    assert_eq!(asked_for(None, 32_768).await, 8_192);
 }
 
 // ---------------------------------------------------------------- Task 9 ---

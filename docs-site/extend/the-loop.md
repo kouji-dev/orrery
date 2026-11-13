@@ -53,6 +53,58 @@ Nothing returns "continue". An extension adds input or takes a hold, and core ch
 
 Core keeps the rest for every harness: the policy check on every call, the recording of what was sent, the budgets, the agent tree, and that the top holds still inside a turn.
 
+## Change the flow: plan, act, verify
+
+The default flow answers one input with one turn. The `node-plan-act-verify` example ([whole at the end of this page](#the-whole-example)) makes one run plan, carry out each step, then check its work, with three of the points above and no change to the pass.
+
+**Plan.** A context section asks the first turn for a numbered plan, and a `tool.before` gate refuses every tool until it exists. `runs` holds each session's plan; no entry is the plan phase:
+
+```ts
+contextSections: [{ name: "plan-first", render: (host) =>
+  runs.has(keyOf(host)) ? null : "Plan first. Answer only with a short numbered plan, ..." }],
+interceptors: { "tool.before": { name: "no-tools-while-planning", mode: "gate", agents: ["main"],
+  run: (_payload, host) => runs.has(keyOf(host)) ? null
+    : { deny: "plan-act-verify: no tools while planning. Answer with a numbered plan first; tools open at step 1." } } },
+```
+
+**Act, then verify.** The driver answers each completed turn. `tasks` is how many the run has completed, so the first is the plan:
+
+```ts
+driver: { name: "plan-act-verify", afterTask({ last, tasks }, host) {
+  if (tasks === 1) { /* read the numbered lines of `last`, keep at most maxSteps */
+    return `Carry out step 1 of ${steps.length}: ${steps[0]}`; }
+  const done = tasks - 1;
+  if (done < run.steps.length) return `Carry out step ${done + 1} of ${run.steps.length}: ${run.steps[done]}`;
+  if (done === run.steps.length) return "Verify: check your work against the plan, step by step: ...";
+  runs.delete(key); return null;   // nothing: the run ends
+} },
+```
+
+Select it, and grant only what it uses (the driver's input reaches the inbox through core, so no `run.send`):
+
+```toml
+# config.toml
+driver = "plan-act-verify"
+[extensions.plan-act-verify]
+maxSteps = 6
+
+# the extension's orrery.toml
+[requires]
+intercept = ["tool.before:*"]
+```
+
+Replay all three phases with no model: one `--provider fixture:` per pass, as its README shows.
+
+The pass itself stays core's (decision 0008, decision 0078): the driver only adds input between turns, and core runs every pass, checks every call and holds the budget.
+
+### Limits
+
+- **One extra turn per step,** plus one to verify: a 3-step plan is 5 turns, all on the run's budget. A cap (`maxSteps`, 6) bounds it; the rest of a longer plan is named as not done.
+- **It cannot change the pass:** not the model call, the policy check, the budgets or `--max-turns`. A step a policy denies stays denied.
+- **A refused plan-phase call is a denial,** so `orrery run` exits `4` when the model tried a tool while planning.
+- **Steps count turns.** Input queued mid-run is a turn too and moves the count on.
+- **State is the extension's memory.** A cancelled run leaves its plan behind, so the next run's first turn is not gated; a restarted extension forgets the plan and the run ends.
+
 ## The same words in other agents
 
 | Elsewhere | In Orrery |
@@ -69,3 +121,15 @@ Core keeps the rest for every harness: the policy check on every call, the recor
 - **A turn can stop on what does not fit.** The message names what fills the window and a fix that works: `/context`, or a model with a larger window.
 - **Compaction inside a turn replaces the log at once,** and the top waits for the turn's end.
 - **Steering joins at a pass boundary,** so it waits for the tools already running.
+
+## The whole example
+
+`index.mjs` of `node-plan-act-verify`:
+
+```js file=harness/extensions/examples/node-plan-act-verify/index.mjs
+```
+
+Its manifest:
+
+```toml file=harness/extensions/examples/node-plan-act-verify/orrery.toml
+```

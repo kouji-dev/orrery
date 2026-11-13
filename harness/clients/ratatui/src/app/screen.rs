@@ -107,13 +107,11 @@ pub const KEYS: &[(&str, &str)] = &[
     ("enter", "send"),
     ("shift+enter", "newline"),
     ("↑ / ↓", "history"),
+    ("← →", "move"),
     ("ctrl+r", "search history"),
     ("/", "commands"),
-    ("@", "files"),
     ("!", "shell"),
     ("esc", "stop turn"),
-    ("esc esc", "rewind"),
-    ("shift+tab", "mode"),
     ("ctrl+o", "reasoning"),
     ("ctrl+k", "palette"),
     ("ctrl+p", "panes"),
@@ -919,7 +917,7 @@ impl App {
                 .collect::<Vec<_>>()
                 .join("|");
         }
-        "? keys|/ commands|shift+tab mode".into()
+        "? keys|/ commands".into()
     }
 
     fn footer_view(&self, doc: &UiDoc, consent: bool, docked: bool) -> FooterView {
@@ -1889,10 +1887,37 @@ impl App {
         paint.row(l, x, y, w, buf)
     }
 
-    /// Where the terminal's cursor goes in the input: where the element put
-    /// the caret, after what is typed.
-    fn input_caret(&self, _top: u16, _area: Rect, painted: Option<Position>) -> Option<Position> {
-        painted
+    /// Where the terminal's cursor goes in the input: the element puts the
+    /// caret after what is typed, and this moves it back to the composer's.
+    fn input_caret(&self, _top: u16, area: Rect, painted: Option<Position>) -> Option<Position> {
+        let end = painted?;
+        let text = self.composer.text();
+        // shortcut: with a paste chip in the input the caret stays after the text; map it through the chip when chips edit in place.
+        if self
+            .paste_chip
+            .as_ref()
+            .is_some_and(|(p, _)| text.contains(p.as_str()))
+        {
+            return painted;
+        }
+        let before = &text[..self.composer.caret()];
+        let lines: Vec<&str> = text.split('\n').collect();
+        let last = lines.len() - 1;
+        let at = before.matches('\n').count();
+        // shortcut: the input shows its last six lines; a caret above them sits at the start of the first shown.
+        let row = at.max(lines.len().saturating_sub(6));
+        let col = if row == at {
+            before.rsplit('\n').next().map_or(0, |l| l.chars().count())
+        } else {
+            0
+        };
+        let n = |c: usize| i64::try_from(c).unwrap_or(0);
+        // Every row's text starts where the last one's does: the caret cell less its length.
+        let x = i64::from(end.x) - n(lines[last].chars().count()) + n(col);
+        // A long line shown by its end never puts the caret on the prefix.
+        let x = u16::try_from(x.max(i64::from(area.x) + 4)).unwrap_or(end.x);
+        let up = u16::try_from(last - row).unwrap_or(0);
+        Some(Position::new(x, end.y.saturating_sub(up)))
     }
 }
 

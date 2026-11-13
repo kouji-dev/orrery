@@ -12,7 +12,7 @@
 import type { SurfaceView, TurnView } from "@getorrery/client";
 import type { Field, Status, Surface, SurfaceKind, TextStyle, TreeNode, TurnMeta, UiDoc } from "@getorrery/protocol";
 
-import { type Item, type Line, flow, flowItems, g, hfit, items, keys, para, res, rule, soft, sp, t, tr, user, sel } from "./cells";
+import { type Item, type Line, chars, flow, flowItems, g, hfit, items, keys, para, res, rule, soft, sp, t, tr, user, sel } from "./cells";
 import { type Block, type OutcomeKind, type ToolSt, blocks } from "./el/block";
 import { type FoldView, fold } from "./el/chrome";
 import * as content from "./el/content";
@@ -322,7 +322,7 @@ function surfaceItems(s: Surface, local: Local, w: number, m: boolean): Item[] {
     case "table": {
       const rows = k.rows ?? [];
       const widths = k.columns.map((h, j) =>
-        Math.min(Math.max(Array.from(h).length, ...rows.map((r) => (r[j] ? Array.from(r[j]!.text).length : 0))), 40),
+        Math.min(Math.max(chars(h), ...rows.map((r) => (r[j] ? chars(r[j]!.text) : 0))), 40),
       );
       return content.table(
         {

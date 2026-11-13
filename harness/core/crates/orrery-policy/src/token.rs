@@ -209,7 +209,18 @@ pub struct TokenLedger {
     /// nonce it ever issued.
     first: std::sync::atomic::AtomicU64,
     last: std::sync::atomic::AtomicU64,
+    /// Nonces swept from `live` past their deadline, the newest [`SWEPT_KEPT`]:
+    /// a late redeem of one is `Expired`, not `Spent`.
+    swept: std::sync::Mutex<std::collections::BTreeSet<u64>>,
+    /// The size of `live` at which the next issue sweeps it.
+    sweep_at: std::sync::atomic::AtomicUsize,
 }
+
+/// Swept nonces remembered as expired; an older one redeemed late answers `Spent`.
+const SWEPT_KEPT: usize = 4096;
+
+/// `live` is swept no sooner than at this size, then at twice what survived.
+const SWEEP_FLOOR: usize = 64;
 
 impl TokenLedger {
     /// An empty ledger.
@@ -223,6 +234,7 @@ impl TokenLedger {
         // Monotonic rather than random: a nonce never leaves the process, and a
         // counter cannot collide.
         let nonce = NEXT_NONCE.fetch_add(1, SeqCst);
+        self.sweep(Instant::now());
         let _ = self.first.compare_exchange(0, nonce, SeqCst, SeqCst);
         self.last.store(nonce, SeqCst);
         if self.revoked_calls.contains(&call) {
@@ -248,6 +260,9 @@ impl TokenLedger {
             return Err(TokenError::Revoked);
         }
         let Some((_, live)) = self.live.remove(&nonce) else {
+            if self.swept.lock().is_ok_and(|mut s| s.remove(&nonce)) {
+                return Err(TokenError::Expired);
+            }
             // A nonce this ledger did issue and has already taken back is
             // spent; one it never issued at all is unknown. The counter tells
             // them apart without keeping every nonce forever.
@@ -290,5 +305,56 @@ impl TokenLedger {
     #[must_use]
     pub fn live(&self) -> usize {
         self.live.len()
+    }
+
+    /// Drop live tokens past their deadline, remembering them as expired. A
+    /// token nobody redeems would otherwise stay for the life of the process.
+    fn sweep(&self, now: Instant) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.live.len() < self.sweep_at.load(Relaxed) {
+            return;
+        }
+        let mut gone = Vec::new();
+        self.live.retain(|nonce, l| {
+            let keep = now <= l.deadline;
+            if !keep {
+                gone.push(*nonce);
+            }
+            keep
+        });
+        // Twice what survived: a sweep costs one walk per that many issues.
+        self.sweep_at
+            .store((self.live.len() * 2).max(SWEEP_FLOOR), Relaxed);
+        if let Ok(mut swept) = self.swept.lock() {
+            swept.extend(gone);
+            while swept.len() > SWEPT_KEPT {
+                swept.pop_first();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A token past its deadline is swept as later ones are issued, and a late
+    /// redeem of it still says expired, then spent, as before the sweep.
+    #[test]
+    fn a_swept_token_still_answers_expired() {
+        let ledger = TokenLedger::new();
+        let past = Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .expect("a second after boot");
+        let old = ledger.issue(CallId::new(), past);
+        for _ in 0..SWEEP_FLOOR {
+            ledger.issue(CallId::new(), Instant::now() + DEFAULT_TTL);
+        }
+        assert_eq!(ledger.live(), SWEEP_FLOOR, "the expired token was swept");
+        assert!(matches!(ledger.redeem(old), Err(TokenError::Expired)));
+        assert!(matches!(ledger.redeem(old), Err(TokenError::Spent)));
+        let fresh = ledger.issue(CallId::new(), Instant::now() + DEFAULT_TTL);
+        assert!(ledger.redeem(fresh).is_ok());
+        assert!(matches!(ledger.redeem(fresh), Err(TokenError::Spent)));
     }
 }

@@ -41,7 +41,24 @@ The manifest's `runtime` line says how the code runs. The rest is the same in ev
 | `native` | Rust compiled into the harness. | No process boundary. |
 | `none` | No process: a manifest that only provides mods (`[surface.<id>]`), placements, keys, elements and skills ([Mods](mods.md)). | Nothing runs; it reads only the files its `read` grant covers. |
 
-`node`, `python` and `process` extensions get no file, process or network handles: everything goes through `ctx`, which the policy engine checks. But a determined extension in those runtimes can reach around that. No runtime that runs today is a real boundary. See [Grants and the supply chain](../work-safely/supply-chain.md).
+`node`, `python` and `process` extensions get no file, process or network handles: everything goes through `ctx`, which the policy engine checks. But nothing at the operating-system level stops an extension in those runtimes, or a command it starts, from opening files, starting processes or connecting out on its own: the checks cover only what goes through `ctx`. No runtime that runs today is a real boundary. See [Grants and the supply chain](../work-safely/supply-chain.md).
+
+## Languages
+
+An extension is a program that speaks JSON-RPC over stdin and stdout, so any language can write one. What differs is how much is done for you:
+
+| Language | How | Status |
+|---|---|---|
+| Rust | SDK: the `orrery-ext-sdk` crate | Supported |
+| TypeScript / JavaScript | SDK: `@getorrery/ext`, `runtime = "node"` | Supported ([first extension](first-extension.md)) |
+| Python | No SDK: the raw protocol, `runtime = "python"` | Works; a worked example, [Without an SDK](without-an-sdk.md) |
+| Any other language | No SDK: the raw protocol as a `process` | Works; same page, with a `[process]` table |
+| Wasm | `runtime = "wasm"` | Not runnable yet: skipped with "no host" |
+
+Limits:
+
+- Without an SDK you write every request yourself: no typed `ctx`, no hooks, no retries. [Without an SDK](without-an-sdk.md#limits) lists what that costs.
+- No SDK is promised for another language. One would be a new package; the protocol does not change.
 
 ## Tools are namespaced
 
@@ -76,4 +93,5 @@ orrery ext show theme    # what one registered: tools, commands, state
 
 - [Install and manage](install.md)
 - [Write your first extension](first-extension.md)
+- [Without an SDK](without-an-sdk.md)
 - [Manifest reference](manifest.md)

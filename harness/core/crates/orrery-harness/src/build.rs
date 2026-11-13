@@ -807,7 +807,7 @@ fn engine_for(config: &ResolvedConfig) -> Result<Arc<PolicyEngine>, BuildError> 
             PolicyBuilder::new(&config.workspace)
                 .layer_toml(
                     DEFAULT_RULES,
-                    config.workspace.join("orrery.toml"),
+                    orrery_config::DEFAULT_PERMISSIONS_SOURCE,
                     Layer::Project,
                     true,
                 )?
@@ -875,12 +875,14 @@ pub(crate) async fn load_providers(
             continue;
         }
         let ext = manifest.name.clone();
-        let Some(host) = crate::features::host_for(
+        // Listed, never used from here: a session starts its own.
+        let Some(host) = crate::features::host_with(
             &manifest.runtime,
             &ext,
             &source.root,
             facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
             Some(offers.clone()),
+            true,
         ) else {
             continue;
         };
@@ -958,6 +960,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             Capability::all(Aspect::Read),
             Capability::all(Aspect::Write),
             Capability::all(Aspect::Spawn),
+            // A tool requiring `net` is offered; the rules still decide each host.
+            Capability::all(Aspect::Net),
         ],
         consent: Consent::Always,
     };
@@ -1048,6 +1052,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         managed: crate::plan::managed_registry(),
         installed: Vec::new(),
         providers: Vec::new(),
+        chosen: served_kind(&config.provider),
         runtimes: Arc::default(),
         mcp: None,
         inputs: (
@@ -1644,6 +1649,9 @@ pub(crate) struct Tools {
     /// (plan 39 P7), preferred over a linked one of the same id, by the
     /// extension serving each: a removed one takes its own with it.
     providers: Vec<(orrery_proto::ExtId, ProviderDef)>,
+    /// The provider kind the session runs on: any other provider-only
+    /// extension is spare (`features::is_spare_provider`).
+    chosen: Option<String>,
     /// Each installed extension's runtime, by id, whether it loaded or not:
     /// the ledger does not keep it, and `extensions/status` shows it.
     runtimes: crate::status::Runtimes,
@@ -1867,7 +1875,8 @@ impl Tools {
             self.table.ledger().record(outcome);
             return None;
         }
-        let Some(host) = self.host_for(&manifest.runtime, &ext, &source.root) else {
+        let spare = crate::features::is_spare_provider(&manifest, self.chosen.as_deref());
+        let Some(host) = self.host_for(&manifest.runtime, &ext, &source.root, spare) else {
             // Unreachable while `plan::no_host_reason` and `features::host_for`
             // agree, which `plan::tests::the_two_agree` holds them to.
             tracing::warn!(
@@ -1912,12 +1921,13 @@ impl Tools {
 
     /// A host for one installed extension: `features::host_for`, with the
     /// process host kept typed and given the session's timers, `at` and
-    /// `[limits]` (decisions 0074, 0077).
+    /// `[limits]` (decisions 0074, 0077). `spare`: parked soon after its last call.
     fn host_for(
         &self,
         runtime: &orrery_ext_api::RuntimeKind,
         ext: &orrery_proto::ExtId,
         root: &std::path::Path,
+        spare: bool,
     ) -> Option<Arc<dyn orrery_host::ExtensionHost>> {
         #[cfg(feature = "rpc-extensions")]
         if !matches!(runtime, orrery_ext_api::RuntimeKind::Native) {
@@ -1925,6 +1935,11 @@ impl Tools {
             let host = orrery_host_rpc::RpcHost::with(def)
                 .with_ours(orrery_config::layer::trusted_at)
                 .with_timers(self.timers.clone());
+            let host = if spare {
+                host.with_supervision(crate::features::spare_supervision())
+            } else {
+                host
+            };
             let host = match orrery_config::layer::user_dir() {
                 Some(home) => host.with_data_root(home.join("data")),
                 None => host,
@@ -1946,12 +1961,13 @@ impl Tools {
             self.hosts.lock().push(host.clone());
             return Some(host);
         }
-        crate::features::host_for(
+        crate::features::host_with(
             runtime,
             ext,
             root,
             self.facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
             Some(self.offers.clone()),
+            spare,
         )
     }
 

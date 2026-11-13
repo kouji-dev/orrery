@@ -15,5 +15,5 @@ test/webhooks/retry.test.ts or run pnpm test (dim note)
 │ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode
+default  ? keys · / commands
 — tok                                               no model

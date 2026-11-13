@@ -87,3 +87,50 @@ impl ModelRequest {
         }
     }
 }
+
+/// A request's messages moved back out of it once nothing else holds them: a
+/// conversation kept from one request to the next is then appended to, not
+/// copied. `None` while another holder (a provider still streaming, a test)
+/// keeps a clone.
+#[must_use]
+pub fn reclaim_messages(mut shared: Arc<[Message]>) -> Option<Vec<Message>> {
+    let only = Arc::get_mut(&mut shared)?;
+    Some(
+        only.iter_mut()
+            .map(|m| Message {
+                role: m.role,
+                content: std::mem::take(&mut m.content),
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_proto::MessageRole;
+
+    use super::*;
+
+    /// The messages come back whole and uncopied, and only from the last holder.
+    #[test]
+    fn messages_are_reclaimed_uncopied_from_the_last_holder() {
+        let messages = vec![
+            Message::text(MessageRole::User, "one"),
+            Message::text(MessageRole::System, "two"),
+        ];
+        let shared: Arc<[Message]> = Arc::from(messages.clone());
+        let text = |m: &Message| match &m.content[0] {
+            orrery_proto::ContentBlock::Text { text } => text.as_ptr(),
+            other => panic!("{other:?}"),
+        };
+        let before: Vec<*const u8> = shared.iter().map(text).collect();
+        let other = Arc::clone(&shared);
+        assert!(
+            reclaim_messages(shared).is_none(),
+            "another still holds them"
+        );
+        let back = reclaim_messages(other).expect("the last holder");
+        assert_eq!(back, messages);
+        assert_eq!(back.iter().map(text).collect::<Vec<_>>(), before);
+    }
+}

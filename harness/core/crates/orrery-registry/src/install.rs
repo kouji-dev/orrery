@@ -370,6 +370,29 @@ impl Installer<'_> {
         on_step: &dyn Fn(InstallStep),
         consent: &dyn Fn(&ExtensionManifest, &Path, &GrantDiff) -> Consent,
     ) -> Result<InstallRecord, RegistryError> {
+        let installed = self.install_staged(source, options, on_step, consent);
+        // Landed or failed, the staged copy is read no more: the placed copy and
+        // the cache are what later starts and installs verify.
+        if let Some(scratch) = self.scratch(source) {
+            let _ = remove_path(&scratch);
+        }
+        installed
+    }
+
+    /// Where `source` is staged: always one folder inside the quarantine, never
+    /// the quarantine itself.
+    fn scratch(&self, source: &Source) -> Option<PathBuf> {
+        let name = sanitise(&source.provisional_id());
+        (!name.is_empty()).then(|| self.quarantine.join(name))
+    }
+
+    fn install_staged(
+        &self,
+        source: &Source,
+        options: &InstallOptions,
+        on_step: &dyn Fn(InstallStep),
+        consent: &dyn Fn(&ExtensionManifest, &Path, &GrantDiff) -> Consent,
+    ) -> Result<InstallRecord, RegistryError> {
         // 1. Pinning first. A refusal must not fetch anything: under managed
         //    `refuse`, nothing about the source should be contacted at all.
         let pin = decide(source, self.managed, self.user_unpinned, options.link)?;
@@ -711,7 +734,12 @@ impl Installer<'_> {
         pin: &PinDecision,
     ) -> Result<Staged, RegistryError> {
         let _ = pin;
-        let scratch = self.quarantine.join(sanitise(&source.provisional_id()));
+        let scratch = self
+            .scratch(source)
+            .ok_or_else(|| RegistryError::SourceSyntax {
+                input: source.label(),
+                message: "it names no extension; give a name, a path or a URL".to_owned(),
+            })?;
         if scratch.symlink_metadata().is_ok() {
             remove_path(&scratch)?;
         }
@@ -969,10 +997,11 @@ fn remove_path(path: &Path) -> Result<(), RegistryError> {
 
 /// Create a directory symlink, or say why it could not be created.
 ///
-/// On Windows this needs Developer Mode or `SeCreateSymbolicLinkPrivilege`, and
-/// a machine without either gets [`RegistryError::SymlinkUnavailable`] naming
-/// both — an install that silently copied instead would be an install whose
-/// `--link` did not link.
+/// On Windows a symlink needs Developer Mode or `SeCreateSymbolicLinkPrivilege`;
+/// without either, a directory junction is made instead, which needs neither
+/// and is read through the same way. What still fails (a path `mklink` cannot
+/// take, a full disk) is [`RegistryError::SymlinkUnavailable`] — an install that
+/// silently copied instead would be an install whose `--link` did not link.
 pub fn symlink_dir(target: &Path, link: &Path) -> Result<(), RegistryError> {
     Os::symlink_dir(target, link).map_err(|e| RegistryError::SymlinkUnavailable {
         path: link.to_path_buf(),

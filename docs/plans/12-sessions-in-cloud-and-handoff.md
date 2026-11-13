@@ -67,7 +67,7 @@ harness [0058](../../harness/docs/decisions/0058-requests-carry-who-sent-them.md
      key under its own scope and re-wrapped by `rotate-key`.)
    - [x] Node: an outbox replicating `turns`, `entries`, `events` and blobs in order, which survives
      a restart and resends from the `409 expected=N`. (`orrery-ext-session-sqlite::outbox`, in the
-     session's own `sessions.db`; `orrery-cli/src/cmd/cloud_sync.rs`. A container session's
+     session's own `sessions.db`; `orrery-node/src/sync.rs` (the protocol) and `orrery-cli/src/cmd/cloud_sync.rs` (which sessions, and the loop). A container session's
      `serve` keeps its store in the session's own mount, `<node dir>/container-state/<id>` at
      `/orrery-state` (`RunnerConfig::session_state`), which the node replicates like a host
      session's; a container made before that mount keeps it inside and is not replicated. A pod's
@@ -242,7 +242,7 @@ harness [0058](../../harness/docs/decisions/0058-requests-carry-who-sent-them.md
 ## Wire (step 2: sessions kept in Cloud)
 
 All under `/api/v1` on the control plane, JSON, errors `{error, message, ...}`. The relay is not
-involved. Server: `cloud/server/src/routes/sessions.rs`; node: `orrery-cli/src/cmd/cloud_sync.rs`.
+involved. Server: `cloud/server/src/routes/sessions.rs`; node: `orrery-node/src/sync.rs`, started from `orrery-cli/src/cmd/cloud_sync.rs`.
 
 **Node to Cloud** (node token; the account and machine come from the token, never the body):
 

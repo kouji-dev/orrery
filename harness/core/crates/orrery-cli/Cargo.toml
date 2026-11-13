@@ -8,10 +8,8 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-# No `[lib]`, on purpose. This crate is the composition root: the one place
-# allowed to name a kernel, a transport and two renderers in the same file.
-# `cargo xtask deps-check` rule 1 excuses a binary-only core crate for exactly
-# that reason, and would flag the same dependency from a library.
+# The binary only: the command tree is `orrery-cli-core`, the node and Cloud
+# commands `orrery-node`, which depends on it; `main.rs` joins the two.
 [[bin]]
 name = "orrery"
 path = "src/main.rs"
@@ -38,19 +36,26 @@ doc = false
 
 [features]
 # `cloud` (harness decision 0059): session replication to Orrery Cloud
-# (platform decision 0013, `cmd/cloud_sync.rs`). On by default, so the shipped
+# (platform decision 0013, `orrery-node`'s `cmd/cloud_sync.rs`). On by default, so the shipped
 # and the dev build both have it; being joined is what turns it on at run time.
 # A build without it (`--no-default-features`) replicates nothing.
 default = ["cloud"]
-cloud = ["orrery-harness/sqlite", "dep:reqwest"]
+cloud = [
+  "orrery-cli-core/cloud",
+  "orrery-node/cloud",
+  "orrery-harness/sqlite",
+  "dep:reqwest",
+]
 # `node.sessions = "k8s"`: one pod per session on a cluster (platform
 # decision 0015). The release build and the node image carry it; a build
 # without it refuses the key, naming this flag.
 #
 #     cargo build -p orrery-cli --features k8s
-k8s = ["orrery-runner/k8s"]
+k8s = ["orrery-node/k8s", "orrery-runner/k8s"]
 
 [dependencies]
+# Everything of the command tree but the node and Cloud commands.
+orrery-cli-core = { path = "../orrery-cli-core" }
 orrery-platform = { workspace = true, features = ["signals"] }
 async-trait = { workspace = true }
 clap = { workspace = true }
@@ -83,6 +88,8 @@ orrery-relay = { path = "../orrery-relay" }
 # The Cloud outbox's HTTPS client (platform decision 0013): the `cloud`
 # feature's. The outbox itself comes through `orrery-harness` (`session_sqlite`).
 reqwest = { workspace = true, features = ["json"], optional = true }
+# The node and Cloud commands; its Cloud half is the `cloud` feature's.
+orrery-node = { path = "../orrery-node" }
 sha2 = { workspace = true }
 # The session runner: containers per session, live changes (platform plan 07).
 orrery-runner = { path = "../orrery-runner" }

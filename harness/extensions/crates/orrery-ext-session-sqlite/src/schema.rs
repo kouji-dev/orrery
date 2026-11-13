@@ -53,7 +53,9 @@ CREATE TABLE IF NOT EXISTS events (
     UNIQUE(session, seq)
 );
 
-CREATE INDEX IF NOT EXISTS turns_branch_seq ON turns(branch, seq);
+-- UNIQUE(branch, seq) already indexes turns by branch and seq.
+DROP INDEX IF EXISTS turns_branch_seq;
+CREATE INDEX IF NOT EXISTS branches_session ON branches(session);
 
 -- v2 (decisions 0006, 0011): the session's entry log beside the turn tree,
 -- and one writer per session. Additive: a v1 file gains both on open.
@@ -108,6 +110,8 @@ pub fn prepare(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    // A checkpoint after a burst truncates the log to this size rather than leaving it at its peak.
+    conn.pragma_update(None, "journal_size_limit", 16 * 1024 * 1024)?;
     Ok(())
 }
 

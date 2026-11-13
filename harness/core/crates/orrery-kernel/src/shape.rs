@@ -283,8 +283,16 @@ pub(crate) fn clear_result(
     let Some(i) = ids.iter().position(|x| x.as_ref() == Some(entry)) else {
         return false;
     };
+    clear_at(draft, i, text)
+}
+
+/// [`clear_result`] at a known position in the history.
+pub(crate) fn clear_at(draft: &mut ContextDraft, i: usize, text: &str) -> bool {
+    let Some(message) = draft.history.get_mut(i) else {
+        return false;
+    };
     let mut found = false;
-    for block in &mut draft.history[i].content {
+    for block in &mut message.content {
         if let orrery_proto::ContentBlock::ToolResult { outcome, .. } = block {
             *outcome = orrery_proto::Outcome::Ok {
                 surface: None,

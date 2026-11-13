@@ -91,14 +91,13 @@ fn a_call_that_is_not_a_call_is_usage() {
 
 /// Plan 10 task 7, at a shell: the winning layer, and what it beat.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn config_names_the_winning_layer() {
     let home = home_with("model = \"sonnet\"\n");
-    std::fs::create_dir_all(home.path().join("ProgramData/Orrery")).expect("the managed directory");
-    std::fs::write(
-        home.path().join("ProgramData/Orrery/managed.toml"),
-        "# written by IT\nmodel = \"managed-model\"\n",
-    )
-    .expect("the managed layer");
+    let _managed = common::managed(home.path(), "# written by IT\nmodel = \"managed-model\"\n");
     let ws = tempfile::tempdir().expect("a workspace");
 
     let out = orrery_in(

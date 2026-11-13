@@ -421,6 +421,12 @@ impl PolicyBroker {
 
     /// Ask the engine, and keep the token it mints.
     async fn allow(&self, call: PendingCall) -> BrokerResult<CapabilityToken> {
+        self.allow_as(call, false).await
+    }
+
+    /// [`Self::allow`], for a start the extension marked as its own machinery
+    /// when `own` is set (decision 0132 §8).
+    async fn allow_as(&self, call: PendingCall, own: bool) -> BrokerResult<CapabilityToken> {
         let call = match self.call {
             Some(id) => call.in_call(id),
             None => call,
@@ -434,7 +440,16 @@ impl PolicyBroker {
             orrery_proto::Aspect::Creds => self.granted.creds,
             _ => false,
         };
-        let decision = if granted {
+        // Its own machinery, marked so, declared and granted, outside any tool call (decision 0132 §8).
+        let own_spawn = self.ext.as_ref().filter(|ext| {
+            own && call.aspect == orrery_proto::Aspect::Spawn
+                && self.call.is_none()
+                && self.engine.starts_own(ext)
+        });
+        let decision = if let Some(ext) = own_spawn {
+            self.engine
+                .check_own_spawn(&call, ext, &caller.subject, &caller.scope)
+        } else if granted {
             self.engine
                 .check_granted(&call, &caller.subject, &caller.scope)
         } else {
@@ -592,16 +607,27 @@ impl Lister {
         let mut examined = 0usize;
         let mut entries: Vec<ListEntry> = Vec::new();
         let mut truncated = false;
-        let mut queue = vec![root];
+        let mut queue: Vec<(PathBuf, Arc<Vec<IgnoreRule>>)> = vec![(root, Arc::default())];
 
         if self.cancelled() {
             return Err(cancelled());
         }
-        'walk: while let Some(dir) = queue.pop() {
+        'walk: while let Some((dir, inherited)) = queue.pop() {
             // A directory that cannot be listed is one this call cannot see,
             // which is the same answer a denied read gives.
             let Ok(read) = std::fs::read_dir(&dir) else {
                 continue;
+            };
+            // Pruned before descent, so `node_modules` or `target` cannot use up the cap before the source.
+            let rules = if recursive {
+                let own = gitignore_rules(&dir);
+                if own.is_empty() {
+                    inherited
+                } else {
+                    Arc::new(inherited.iter().cloned().chain(own).collect())
+                }
+            } else {
+                inherited
             };
             for entry in read.flatten() {
                 examined += 1;
@@ -614,12 +640,15 @@ impl Lister {
                 }
                 let path = entry.path();
                 let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+                if recursive && (entry.file_name() == ".git" || ignored(&rules, &path, is_dir)) {
+                    continue;
+                }
                 if is_dir {
                     if recursive {
                         // Descended into whatever the rules allow *inside* it:
                         // a readable file under an unreadable parent is still a
                         // readable file.
-                        queue.push(path.clone());
+                        queue.push((path.clone(), rules.clone()));
                     }
                     if !self.may_read_under(&path) {
                         continue;
@@ -644,6 +673,129 @@ impl Lister {
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(Listing { entries, truncated })
     }
+}
+
+/// One line of a `.gitignore`, with the directory it was found in.
+#[derive(Clone, Debug)]
+struct IgnoreRule {
+    base: PathBuf,
+    glob: String,
+    negate: bool,
+    dir_only: bool,
+    /// A pattern with a `/` in it matches from `base`; one without, any name below it.
+    anchored: bool,
+}
+
+impl IgnoreRule {
+    fn matches(&self, path: &Path) -> bool {
+        let subject = if self.anchored {
+            let Ok(rel) = path.strip_prefix(&self.base) else {
+                return false;
+            };
+            rel.to_string_lossy().replace('\\', "/")
+        } else {
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        glob_match(self.glob.as_bytes(), subject.as_bytes())
+    }
+}
+
+/// The rules of `dir/.gitignore`; none when there is no such file.
+fn gitignore_rules(dir: &Path) -> Vec<IgnoreRule> {
+    let Ok(text) = std::fs::read_to_string(dir.join(".gitignore")) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim_end();
+            if line.is_empty() || line.starts_with('#') {
+                return None;
+            }
+            let (negate, line) = line.strip_prefix('!').map_or((false, line), |l| (true, l));
+            let (dir_only, line) = line.strip_suffix('/').map_or((false, line), |l| (true, l));
+            let anchored = line.contains('/');
+            let glob = line.strip_prefix('/').unwrap_or(line);
+            (!glob.is_empty()).then(|| IgnoreRule {
+                base: dir.to_path_buf(),
+                glob: glob.to_owned(),
+                negate,
+                dir_only,
+                anchored,
+            })
+        })
+        .collect()
+}
+
+/// Whether the rules in force ignore `path`: the last rule that matches decides, as in git.
+fn ignored(rules: &[IgnoreRule], path: &Path, is_dir: bool) -> bool {
+    rules
+        .iter()
+        .rev()
+        .find(|r| (is_dir || !r.dir_only) && r.matches(path))
+        .is_some_and(|r| !r.negate)
+}
+
+/// A `.gitignore` glob: `*`, `?`, `[a-z]`, `[!x]`, `\` escapes and `**` across directories.
+fn glob_match(p: &[u8], s: &[u8]) -> bool {
+    match p {
+        [] => s.is_empty(),
+        [b'*', b'*', rest @ ..] => {
+            // `**/x` matches `x` at any depth, including none.
+            let (rest, at_dir) = match rest {
+                [b'/', r @ ..] => (r, true),
+                _ => (rest, false),
+            };
+            (0..=s.len())
+                .any(|i| (!at_dir || i == 0 || s[i - 1] == b'/') && glob_match(rest, &s[i..]))
+        }
+        [b'*', rest @ ..] => {
+            for i in 0..=s.len() {
+                if glob_match(rest, &s[i..]) {
+                    return true;
+                }
+                if i < s.len() && s[i] == b'/' {
+                    return false;
+                }
+            }
+            false
+        }
+        [b'?', rest @ ..] => matches!(s, [c, tail @ ..] if *c != b'/' && glob_match(rest, tail)),
+        [b'[', body @ ..] => match body.iter().position(|&c| c == b']') {
+            Some(end) => {
+                let (set, rest) = (&body[..end], &body[end + 1..]);
+                let (negate, set) = match set {
+                    [b'!' | b'^', r @ ..] => (true, r),
+                    _ => (false, set),
+                };
+                matches!(s, [c, tail @ ..]
+                    if *c != b'/' && in_class(set, *c) != negate && glob_match(rest, tail))
+            }
+            None => matches!(s, [b'[', tail @ ..] if glob_match(body, tail)),
+        },
+        [b'\\', c, rest @ ..] | [c, rest @ ..] => {
+            matches!(s, [d, tail @ ..] if d == c && glob_match(rest, tail))
+        }
+    }
+}
+
+fn in_class(set: &[u8], c: u8) -> bool {
+    let mut i = 0;
+    while i < set.len() {
+        if i + 2 < set.len() && set[i + 1] == b'-' {
+            if (set[i]..=set[i + 2]).contains(&c) {
+                return true;
+            }
+            i += 3;
+        } else {
+            if set[i] == c {
+                return true;
+            }
+            i += 1;
+        }
+    }
+    false
 }
 
 #[async_trait]
@@ -763,7 +915,9 @@ impl BrokerFacade for PolicyBroker {
                 .as_ref()
                 .map_or_else(|| self.workspace.clone(), |c| self.resolve(c)),
         );
-        let token = self.allow(PendingCall::spawn(spec.command_text())).await?;
+        let token = self
+            .allow_as(PendingCall::spawn(spec.command_text()), req.own)
+            .await?;
         // `timeout_ms` shortens or lengthens the call's wall clock (decision
         // 0032 §3): the default is a default, not a ceiling. Esc still stops
         // the child at once through the cancel below.
@@ -1041,5 +1195,182 @@ impl LedgerRevoker {
 impl CallRevoker for LedgerRevoker {
     fn revoke(&self, call: CallId) {
         self.0.revoke_call(call);
+    }
+}
+
+/// Decision 0132 §8: only a start the extension marks as its own passes the floor's ask.
+#[cfg(test)]
+mod own_spawn_tests {
+    use super::*;
+    use orrery_proto::{Aspect, BranchId, Capability, Consent, ExtId, Grant, Layer};
+
+    const FLOOR: &str = "[permissions]\nallow = [\"tool(*)\", \"read(./**)\", \"write(./**)\"]\nask = [\"spawn(*)\"]\n";
+
+    /// `claude-code`'s broker outside any call, loaded with `spawn` declared, under `run -p`.
+    fn own_broker(dir: &Path) -> Arc<dyn BrokerFacade> {
+        let rules = orrery_policy::PolicyBuilder::new(dir)
+            .layer_toml(FLOOR, orrery_policy::FLOOR_SOURCE, Layer::Project, true)
+            .expect("the floor parses")
+            .build()
+            .expect("it compiles");
+        let engine =
+            Arc::new(PolicyEngine::new(rules).with_consent(orrery_policy::ConsentMode::Never));
+        let scope = AgentScope {
+            agent: "main".to_owned(),
+            branch: BranchId::new(),
+            tools: vec!["*".to_owned()],
+            grant: Grant::nothing(),
+        };
+        let ext = ExtId::new("claude-code").expect("a valid id");
+        let _ = orrery_broker::grant_for(
+            &engine,
+            &ext,
+            &[Capability::scoped(Aspect::Spawn, vec!["claude".to_owned()])],
+            Consent::Always,
+            &scope,
+        );
+        let host = PolicyBroker::new(
+            engine.clone(),
+            Arc::new(LocalBroker::new(engine.ledger().clone())),
+            dir,
+            Subject::Agent,
+            scope,
+            crate::default_tool_budget(),
+        );
+        host.for_ext(&ext).expect("a broker for the extension")
+    }
+
+    fn start(broker: &Arc<dyn BrokerFacade>, req: SpawnRequest) -> BrokerResult<SpawnOutput> {
+        tokio::runtime::Runtime::new()
+            .expect("a runtime")
+            .block_on(broker.spawn(req))
+    }
+
+    #[test]
+    fn a_marked_own_start_by_a_granted_extension_runs() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let broker = own_broker(dir.path());
+        start(&broker, SpawnRequest::shell("echo hi").own()).expect("its own machinery starts");
+    }
+
+    #[test]
+    fn an_unmarked_start_by_a_granted_extension_is_still_asked() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let broker = own_broker(dir.path());
+        assert!(
+            matches!(
+                start(&broker, SpawnRequest::shell("echo hi")),
+                Err(BrokerError::Denied { .. })
+            ),
+            "an unmarked start is checked as the agent's: asked, refused unanswered"
+        );
+    }
+}
+
+#[cfg(test)]
+mod walk_tests {
+    use super::*;
+    use orrery_policy::PolicyBuilder;
+    use orrery_proto::Layer;
+
+    /// A recursive walk of `dir` under a rule that reads everything, as paths relative to it.
+    fn walk(dir: &Path, limit: usize) -> (Vec<String>, bool) {
+        let rules = PolicyBuilder::new(dir)
+            .layer_toml(
+                "[permissions]\nallow = [\"read(./**)\"]\n",
+                "orrery.toml",
+                Layer::Project,
+                true,
+            )
+            .expect("the rules parse")
+            .build()
+            .expect("the rules compile");
+        let lister = Lister {
+            engine: Arc::new(PolicyEngine::new(rules)),
+            subject: Subject::Agent,
+            cancel: None,
+        };
+        let listing = lister
+            .walk(dir.to_path_buf(), true, limit)
+            .expect("the walk runs");
+        let names = listing
+            .entries
+            .iter()
+            .filter(|e| !e.is_dir)
+            .map(|e| {
+                e.path
+                    .strip_prefix(dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        (names, listing.truncated)
+    }
+
+    fn put(root: &Path, rel: &str, body: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+
+    #[test]
+    fn a_walk_skips_git_and_what_gitignore_names() {
+        let dir = tempfile::tempdir().expect("a temporary workspace");
+        let root = dir.path();
+        put(
+            root,
+            ".gitignore",
+            "node_modules/\n*.log\n/build\n!keep.log\n",
+        );
+        put(root, "src/a.txt", "a");
+        put(root, "src/run.log", "noise");
+        put(root, "src/keep.log", "kept");
+        put(root, "src/build/x.txt", "only the root build is anchored");
+        put(root, "build/out.txt", "ignored");
+        put(root, "node_modules/dep/x.js", "ignored");
+        put(root, "pkg/node_modules/dep/y.js", "ignored at any depth");
+        put(root, ".git/HEAD", "ref: refs/heads/main");
+        put(root, "sub/.gitignore", "secret.txt\n");
+        put(root, "sub/secret.txt", "ignored by the nested file");
+        put(root, "sub/open.txt", "seen");
+
+        let (mut names, truncated) = walk(root, 1000);
+        names.sort();
+        assert!(!truncated);
+        assert_eq!(
+            names,
+            [
+                ".gitignore",
+                "src/a.txt",
+                "src/build/x.txt",
+                "src/keep.log",
+                "sub/.gitignore",
+                "sub/open.txt",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_walk_cut_short_says_so() {
+        let dir = tempfile::tempdir().expect("a temporary workspace");
+        for i in 0..10 {
+            put(dir.path(), &format!("f{i}.txt"), "x");
+        }
+        let (names, truncated) = walk(dir.path(), 3);
+        assert_eq!(names.len(), 3);
+        assert!(truncated);
+    }
+
+    #[test]
+    fn gitignore_globs_match_as_git_does() {
+        assert!(glob_match(b"*.py[cod]", b"x.pyc"));
+        assert!(!glob_match(b"*.py[cod]", b"x.pyx"));
+        assert!(glob_match(b"**/target", b"target"));
+        assert!(glob_match(b"**/target", b"a/b/target"));
+        assert!(!glob_match(b"**/target", b"a/btarget"));
+        assert!(glob_match(b"docs/**", b"docs/a/b.md"));
+        assert!(!glob_match(b"*.txt", b"a/b.txt"));
+        assert!(glob_match(b"\\#notes", b"#notes"));
     }
 }

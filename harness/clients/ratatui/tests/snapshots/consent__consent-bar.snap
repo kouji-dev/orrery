@@ -5,7 +5,7 @@ expression: consent
 ⏺ I will remove the build directory.
      ▾ ▸ builtin.shell
      {"command":"rm -rf target","cwd":"."}
-⣾⠛⢻⡆ needs approval
+⣾⠛⢑⡄ needs approval
 ⠻⠶⠾⠃
 
 

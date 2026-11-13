@@ -210,7 +210,11 @@ async fn write_is_atomic() {
 /// only the first of them.
 #[tokio::test]
 async fn bash_is_contained() {
-    let rig = Rig::open(ToolBudget::new(700, 1 << 20));
+    // The default floor asks before a process starts, and nobody answers here.
+    let rig = Rig::with_rules(
+        ToolBudget::new(700, 1 << 20),
+        "[permissions]\nallow = [\"tool(*)\", \"read(./**)\", \"write(./**)\", \"spawn(*)\"]\n",
+    );
     let beacon = rig.path("alive.log");
     let probe = probe_exe();
     assert!(
@@ -236,7 +240,7 @@ async fn bash_is_contained() {
         .expect("the harness carried the call");
     assert!(
         !matches!(outcome, Outcome::Denied { .. }),
-        "spawn is granted by the default rules, got {outcome:?}"
+        "spawn is granted by the rules, got {outcome:?}"
     );
 
     tokio::time::sleep(Duration::from_millis(700)).await;

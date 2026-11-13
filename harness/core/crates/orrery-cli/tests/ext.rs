@@ -364,6 +364,10 @@ fn test_says_a_disk_native_extension_is_skipped() {
 /// **load**, not merely to install. An extension installed before the admin set
 /// the pin used to go on loading afterwards.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn an_unpinned_extension_refuses_to_load_once_the_pin_is_set() {
     let home = tempfile::tempdir().expect("a sandboxed home");
     let work = tempfile::tempdir().expect("a workspace");
@@ -377,14 +381,11 @@ fn an_unpinned_extension_refuses_to_load_once_the_pin_is_set() {
     );
 
     // The admin arrives afterwards.
-    let managed = home.path().join("ProgramData").join("Orrery");
-    std::fs::create_dir_all(&managed).expect("the managed directory");
-    std::fs::write(
-        managed.join("managed.toml"),
+    let _managed = common::managed(
+        home.path(),
         "[registry]\nindex = \"https://registry.corp.internal/orrery/index.toml\"\n\
          unpinned = \"refuse\"\n",
-    )
-    .expect("managed.toml");
+    );
 
     let out = sandboxed(home.path(), work.path(), &["ext", "list"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -451,6 +452,10 @@ tools = [\"hello\"]
 /// logged, and the inspection commands seeing what the run path does not record
 /// is the defect class this round is about.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn a_refused_load_is_recorded_by_the_run_that_refused_it() {
     let home = tempfile::tempdir().expect("a sandboxed home");
     let work = tempfile::tempdir().expect("a workspace");
@@ -463,14 +468,11 @@ fn a_refused_load_is_recorded_by_the_run_that_refused_it() {
         String::from_utf8_lossy(&installed.stderr)
     );
 
-    let managed = home.path().join("ProgramData").join("Orrery");
-    std::fs::create_dir_all(&managed).expect("the managed directory");
-    std::fs::write(
-        managed.join("managed.toml"),
+    let _managed = common::managed(
+        home.path(),
         "[registry]\nindex = \"https://registry.corp.internal/orrery/index.toml\"\n\
          unpinned = \"refuse\"\n",
-    )
-    .expect("managed.toml");
+    );
 
     let state = work.path().join(".orrery");
     let provider = format!("fixture:{}", common::stream("text-turn.jsonl").display());
@@ -839,6 +841,10 @@ fn ps_json_is_one_object_with_no_processes_without_a_node() {
 /// the binary — while an unreceipted package dropped into the user layer is
 /// still refused.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn a_shipped_extension_is_listed_and_loaded_under_managed_refuse() {
     let home = tempfile::tempdir().expect("a sandboxed home");
     let work = tempfile::tempdir().expect("a workspace");
@@ -869,14 +875,11 @@ fn a_shipped_extension_is_listed_and_loaded_under_managed_refuse() {
         copy_tree(&common::shipped().join(id), &shipped.join(id));
     }
 
-    let managed = home.path().join("ProgramData").join("Orrery");
-    std::fs::create_dir_all(&managed).expect("the managed directory");
-    std::fs::write(
-        managed.join("managed.toml"),
+    let _managed = common::managed(
+        home.path(),
         "[registry]\nindex = \"https://registry.corp.internal/orrery/index.toml\"\n\
          unpinned = \"refuse\"\n",
-    )
-    .expect("managed.toml");
+    );
 
     let run = |argv: &[&str]| {
         std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))

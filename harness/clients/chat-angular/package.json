@@ -12,8 +12,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kouji-dev/orrery",
-    "directory": "harness/clients/chat-angular"
+    "url": "https://github.com/kouji-dev/orrery-releases"
   },
   "scripts": {
     "build": "ng-packagr -p ng-package.json -c tsconfig.lib.json",

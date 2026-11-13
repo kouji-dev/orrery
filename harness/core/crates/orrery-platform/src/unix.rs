@@ -5,6 +5,7 @@ use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
 use crate::{Lead, Limits, PrivateChannel};
@@ -21,7 +22,7 @@ impl Hold {
     /// Never on Unix.
     pub fn attach(self, pid: Option<u32>) -> io::Result<Tree> {
         Ok(Tree {
-            group: pid.and_then(|p| i32::try_from(p).ok()),
+            group: AtomicI32::new(pid.and_then(|p| i32::try_from(p).ok()).unwrap_or(0)),
         })
     }
 }
@@ -31,18 +32,29 @@ impl Hold {
 /// its grandchildren with it instead of leaving them under `init`.
 #[derive(Debug)]
 pub struct Tree {
-    group: Option<i32>,
+    /// The group id; 0 once there is none to signal.
+    group: AtomicI32,
 }
 
 impl Tree {
     /// Kill the child and everything it spawned, now.
     pub fn kill(&self) {
-        if let Some(group) = self.group {
-            // SAFETY: `killpg` has no memory-safety contract. A group already gone
-            // answers ESRCH, the outcome wanted anyway.
-            unsafe {
-                libc::killpg(group, libc::SIGKILL);
-            }
+        signal(self.group.load(Ordering::Acquire));
+    }
+
+    /// The leader was reaped: kill what is left of its group now and never
+    /// signal that id again, since an emptied group's id may be reused.
+    pub fn reaped(&self) {
+        signal(self.group.swap(0, Ordering::AcqRel));
+    }
+}
+
+fn signal(group: i32) {
+    if group > 0 {
+        // SAFETY: `killpg` has no memory-safety contract. A group already gone
+        // answers ESRCH, the outcome wanted anyway.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
         }
     }
 }

@@ -50,6 +50,35 @@ const MAX_SLOTS: u16 = 8;
 /// Whether an image protocol was ever used, so exit can delete what is left.
 static IMAGES: AtomicBool = AtomicBool::new(false);
 
+/// Reduced motion (`[ui] motion`, `ORRERY_REDUCED_MOTION`): every mark holds its settled frame.
+static REDUCED: AtomicBool = AtomicBool::new(false);
+
+/// Hold every mark on its settled frame from now on, or let them play again.
+pub fn set_reduced(on: bool) {
+    REDUCED.store(on, Ordering::SeqCst);
+}
+
+/// Whether marks hold their settled frame.
+#[must_use]
+pub fn reduced() -> bool {
+    REDUCED.load(Ordering::SeqCst)
+}
+
+/// How far into `state` the mark is drawn: `elapsed`, or under reduced motion the
+/// settled frame's time: a loop's first frame, a one-shot's (`done`, `error`) last.
+#[must_use]
+pub fn shown_elapsed(def: &AnimDef, state: &str, elapsed: u64, reduced: bool) -> u64 {
+    if !reduced {
+        return elapsed;
+    }
+    // An hour is past the end of any one-shot, which then holds its last frame.
+    if def.states.get(state).is_some_and(|s| !s.looping) {
+        3_600_000
+    } else {
+        0
+    }
+}
+
 struct Since {
     kind: Kind,
     anim: String,
@@ -272,6 +301,7 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
         &idle
     };
     let (elapsed, since_at) = g.elapsed(spot.kind, mark, spot.now_ms);
+    let elapsed = shown_elapsed(&def, &mark.state, elapsed, reduced());
     let theme = if spot.theme == ThemeKind::Paper {
         "paper"
     } else {
@@ -393,6 +423,9 @@ pub fn picture(rect: Rect, key: &str, buf: &mut Buffer) {
 /// visible (nothing is placed when it scrolled away).
 #[must_use]
 pub fn due(now_ms: u64) -> bool {
+    if reduced() {
+        return false;
+    }
     let g = lock();
     g.placed.iter().any(|p| {
         g.def_of(&p.anim).is_some_and(|d| {
@@ -878,6 +911,29 @@ mod tests {
             &mut buf,
         );
         assert!(buf.content.iter().any(|c| c.symbol() != " "), "not blank");
+    }
+
+    /// Reduced motion: whatever the clock says, a running state's mark is its first frame
+    /// and `done` its last, in the picture and in the pixel mark alike.
+    #[test]
+    fn reduced_motion_draws_the_settled_frame() {
+        let d = def("orrery");
+        let thinking: Vec<usize> = [0, 700, 5_000, 9_999]
+            .into_iter()
+            .map(|t| {
+                let e = shown_elapsed(&d, "thinking", t, true);
+                image_frame(&d, Kind::Block, "graphite", "thinking", e)
+            })
+            .collect();
+        assert!(thinking.iter().all(|f| *f == 0), "{thinking:?}");
+        let done = shown_elapsed(&d, "done", 0, true);
+        let last = d.states["done"].frames as usize - 1;
+        assert_eq!(image_frame(&d, Kind::Tiny, "graphite", "done", done), last);
+        assert_eq!(
+            shown_elapsed(&d, "thinking", 700, false),
+            700,
+            "full motion plays"
+        );
     }
 
     #[test]

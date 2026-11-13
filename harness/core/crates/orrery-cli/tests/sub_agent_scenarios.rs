@@ -775,14 +775,7 @@ fn serve_the_person_talks_stops_one_and_steers_another() {
         stdout.contains("sub-3 finished · cancelled"),
         "main's thread says sub-3 was stopped: {stdout}"
     );
-    let views: Vec<Value> = stdout
-        .lines()
-        .map(frame)
-        .filter(|f| f["type"] == "STATE_DELTA")
-        .flat_map(|f| f["delta"].as_array().cloned().unwrap_or_default())
-        .filter(|op| op["path"] == "/ui/nodes/agent-view" && op["value"]["el"] == "agentview")
-        .map(|op| op["value"]["props"].clone())
-        .collect();
+    let views = common::agent_views(&stdout.lines().map(frame).collect::<Vec<Value>>());
     assert!(
         views.first().is_some_and(|v| v["name"] == "sub-1"),
         "sub-1's view was drawn: {stdout}"

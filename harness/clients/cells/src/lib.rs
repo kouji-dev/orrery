@@ -59,7 +59,7 @@ impl Seg {
     #[must_use]
     pub fn width(&self) -> usize {
         match self {
-            Seg::T(t, _) => t.chars().count(),
+            Seg::T(t, _) => chars(t),
             Seg::Px(_) => 2,
             Seg::Spin(_) => 1,
             Seg::Blank(w) => *w,
@@ -197,8 +197,29 @@ pub fn len(l: &[Seg]) -> usize {
     l.iter().map(Seg::width).sum()
 }
 
-fn chars(s: &str) -> usize {
-    s.chars().count()
+/// Cells `ch` takes on a terminal, as drawn ([`printable`]): 2 for CJK and emoji, 0 for a
+/// combining mark, 1 otherwise.
+#[must_use]
+pub fn cw(ch: char) -> usize {
+    unicode_width::UnicodeWidthChar::width(printable(ch)).unwrap_or(1)
+}
+
+/// Cells a string takes: the sum of [`cw`].
+#[must_use]
+pub fn chars(s: &str) -> usize {
+    s.chars().map(cw).sum()
+}
+
+/// The longest start of `s` that fits in `n` cells.
+fn take_w(s: &str, n: usize) -> &str {
+    let mut used = 0;
+    for (i, ch) in s.char_indices() {
+        used += cw(ch);
+        if used > n {
+            return &s[..i];
+        }
+    }
+    s
 }
 
 // ── Fitting ─────────────────────────────────────────────────────────────────
@@ -262,7 +283,7 @@ pub fn hfit(l: Line, w: usize) -> Line {
             Seg::T(text, c) => {
                 let r = w as isize - 1 - n as isize;
                 if r > 0 {
-                    o.push(Seg::T(text.chars().take(r as usize).collect(), c.clone()));
+                    o.push(Seg::T(take_w(text, r as usize).to_owned(), c.clone()));
                 }
                 c.clone()
             }
@@ -330,7 +351,7 @@ pub fn tr(s: &str, n: usize) -> String {
     if chars(s) <= n {
         return s.to_owned();
     }
-    let mut o: String = s.chars().take(n.saturating_sub(1)).collect();
+    let mut o = take_w(s, n.saturating_sub(1)).to_owned();
     o.push('…');
     o
 }
@@ -338,14 +359,19 @@ pub fn tr(s: &str, n: usize) -> String {
 /// Cut text to `n` cells from the left, starting with `…`.
 #[must_use]
 pub fn tr_l(s: &str, n: usize) -> String {
-    let c: Vec<char> = s.chars().collect();
-    if c.len() <= n {
+    if chars(s) <= n {
         return s.to_owned();
     }
-    let from = (c.len() + 1).saturating_sub(n).min(c.len());
-    let mut o = String::from("…");
-    o.extend(&c[from..]);
-    o
+    let room = n.saturating_sub(1);
+    let (mut used, mut from) = (0, s.len());
+    for (i, ch) in s.char_indices().rev() {
+        used += cw(ch);
+        if used > room {
+            break;
+        }
+        from = i;
+    }
+    format!("…{}", &s[from..])
 }
 
 /// Text cut and padded to exactly `n` cells, left-aligned.
@@ -370,20 +396,34 @@ pub fn wrap(text: &str, n: isize) -> Vec<String> {
     let n = n.max(4) as usize;
     let mut out = Vec::new();
     for para in text.split('\n') {
-        let mut line = String::new();
+        let (mut line, mut lw) = (String::new(), 0);
         for w in para.split(' ') {
+            let ww = chars(w);
             if line.is_empty() {
                 line = w.to_owned();
-            } else if chars(&line) + 1 + chars(w) <= n {
+                lw = ww;
+            } else if lw + 1 + ww <= n {
                 line.push(' ');
                 line.push_str(w);
+                lw += 1 + ww;
             } else {
                 out.push(std::mem::take(&mut line));
                 line = w.to_owned();
+                lw = ww;
             }
-            while chars(&line) > n {
-                out.push(line.chars().take(n).collect());
-                line = line.chars().skip(n).collect();
+            if lw > n {
+                // One pass: re-collecting the rest per chunk was quadratic in a long word.
+                let (mut row, mut rw) = (String::new(), 0);
+                for ch in std::mem::take(&mut line).chars() {
+                    let k = cw(ch);
+                    if rw + k > n && rw > 0 {
+                        out.push(std::mem::take(&mut row));
+                        rw = 0;
+                    }
+                    row.push(ch);
+                    rw += k;
+                }
+                (line, lw) = (row, rw);
             }
         }
         out.push(line);
@@ -909,7 +949,7 @@ enum Unit {
 impl Unit {
     fn w(&self) -> usize {
         match self {
-            Unit::Ch(..) => 1,
+            Unit::Ch(ch, _) => cw(*ch),
             Unit::Obj(s) => s.width(),
         }
     }
@@ -1063,6 +1103,41 @@ mod tests {
             rows.iter().map(|r| plain(r)).collect::<Vec<_>>(),
             vec!["● one two", "  three", "  four"]
         );
+    }
+
+    /// A wide character takes two cells: a CJK or emoji line wraps at the column, and one
+    /// that would straddle the edge starts the next row.
+    #[test]
+    fn wide_characters_wrap_at_the_right_column() {
+        assert_eq!(chars("日本語"), 6);
+        assert_eq!(chars("ok 🚀"), 5);
+        assert_eq!(chars("e\u{301}"), 1, "a combining mark takes no cell");
+        let rows = flow(vec![t("日本語日本語", "i")], 7);
+        assert_eq!(
+            rows.iter().map(|r| plain(r)).collect::<Vec<_>>(),
+            ["日本語", "日本語"]
+        );
+        let rows = flow(vec![t("🚀🚀🚀🚀", "i")], 5);
+        assert_eq!(
+            rows.iter().map(|r| plain(r)).collect::<Vec<_>>(),
+            ["🚀🚀", "🚀🚀"]
+        );
+        assert_eq!(wrap("日本語日本語", 7), ["日本語", "日本語"]);
+        assert_eq!(wrap("a 🚀🚀🚀", 5), ["a", "🚀🚀", "🚀"]);
+        assert_eq!(
+            hfit(vec![t("日本語", "i")], 5),
+            vec![t("日本", "i"), t("…", "i")]
+        );
+        assert_eq!(tr("日本語", 4), "日…");
+        assert_eq!(tr_l("日本語", 4), "…語");
+    }
+
+    /// A word longer than the row is cut into rows of exactly `n`, in one pass.
+    #[test]
+    fn a_long_word_is_chunked() {
+        assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
+        assert_eq!(wrap("ab abcdefgh", 4), ["ab", "abcd", "efgh"]);
+        assert_eq!(wrap(&"x".repeat(100_000), 80).len(), 1250);
     }
 
     #[test]

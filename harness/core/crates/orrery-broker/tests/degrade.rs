@@ -128,6 +128,148 @@ fn an_undeclared_aspect_is_still_refusable() {
     );
 }
 
+/// The built-in floor asks before a process starts (audit 2026-11-12, item
+/// 69). That ask must not take `spawn` away at load: `builtin.bash` stays
+/// offered, and the call itself is what asks.
+#[test]
+fn an_asked_spawn_is_granted_at_load_and_asked_per_call() {
+    const FLOOR: &str = "[permissions]\nallow = [\"tool(*)\", \"read(./**)\", \"write(./**)\"]\nask = [\"spawn(*)\"]\n";
+    let fx = Fixture::with_rules(FLOOR);
+    let builtin = ExtId::new("builtin").expect("a valid id");
+    let grant = grant_for(
+        &fx.engine,
+        &builtin,
+        &[Capability::scoped(Aspect::Spawn, vec!["*".to_owned()])],
+        Consent::Always,
+        &Fixture::scope(),
+    );
+    assert!(carries(&grant, Aspect::Spawn), "{:?}", grant.capabilities);
+    let agent = orrery_proto::Subject::Agent;
+    let offered = fx.engine.check(
+        &orrery_policy::PendingCall::tool("builtin.bash"),
+        &agent,
+        &Fixture::scope(),
+    );
+    assert_eq!(offered.verdict(), orrery_policy::Verdict::Allow);
+    let call = fx.engine.check(
+        &orrery_policy::PendingCall::spawn("curl https://example.com"),
+        &agent,
+        &Fixture::scope(),
+    );
+    assert_eq!(call.verdict(), orrery_policy::Verdict::Ask);
+}
+
+/// The grant for `builtin`, and one spawn's verdict for the agent.
+fn shell_under(rules: &str) -> (bool, impl Fn(&str) -> orrery_policy::Verdict) {
+    let fx = Fixture::with_rules(rules);
+    let builtin = ExtId::new("builtin").expect("a valid id");
+    let grant = grant_for(
+        &fx.engine,
+        &builtin,
+        &[Capability::scoped(Aspect::Spawn, vec!["*".to_owned()])],
+        Consent::Always,
+        &Fixture::scope(),
+    );
+    let offered = carries(&grant, Aspect::Spawn);
+    let verdict = move |line: &str| {
+        fx.engine
+            .check(
+                &orrery_policy::PendingCall::spawn(line),
+                &orrery_proto::Subject::Agent,
+                &Fixture::scope(),
+            )
+            .verdict()
+    };
+    (offered, verdict)
+}
+
+/// Following the denial's own advice must not remove the shell.
+#[test]
+fn a_narrowed_spawn_allow_keeps_the_shell_and_checks_each_call() {
+    use orrery_policy::Verdict;
+    let (offered, verdict) =
+        shell_under("[permissions]\nallow = [\"tool(*)\", \"spawn(curl *)\"]\n");
+    assert!(offered, "bash stays offered");
+    assert_eq!(verdict("curl x"), Verdict::Allow);
+    assert_eq!(verdict("rm x"), Verdict::Deny);
+}
+
+#[test]
+fn a_whole_spawn_deny_still_removes_the_shell() {
+    let (offered, _) = shell_under("[permissions]\nallow = [\"tool(*)\"]\ndeny = [\"spawn(*)\"]\n");
+    assert!(!offered);
+}
+
+#[test]
+fn a_narrowed_spawn_ask_keeps_the_shell_and_asks_per_call() {
+    use orrery_policy::Verdict;
+    let (offered, verdict) =
+        shell_under("[permissions]\nallow = [\"tool(*)\"]\nask = [\"spawn(git *)\"]\n");
+    assert!(offered, "bash stays offered");
+    assert_eq!(verdict("git status"), Verdict::Ask);
+    assert_eq!(verdict("ls"), Verdict::Deny);
+}
+
+#[test]
+fn no_spawn_rule_at_all_removes_the_shell() {
+    let (offered, _) = shell_under("[permissions]\nallow = [\"tool(*)\"]\n");
+    assert!(!offered, "nothing could ever start");
+}
+
+/// A deny on `spawn` still refuses it at load, under an ask.
+#[test]
+fn a_denied_spawn_is_refused_at_load_under_an_ask() {
+    let fx = Fixture::with_rules(
+        "[permissions]\nallow = [\"tool(*)\"]\nask = [\"spawn(*)\"]\n\n[permissions.\"ext:buildgraph\"]\nallow = [\"tool(*)\"]\ndeny = [\"spawn(*)\"]\n",
+    );
+    let grant = grant_for(
+        &fx.engine,
+        &ext(),
+        &wants(),
+        Consent::Always,
+        &Fixture::scope(),
+    );
+    assert!(!carries(&grant, Aspect::Spawn), "{:?}", grant.capabilities);
+}
+
+/// Whether an extension declaring `net = ["https://**"]` is granted `net`.
+fn net_granted_under(rules: &str) -> bool {
+    let fx = Fixture::with_rules(rules);
+    let grant = grant_for(
+        &fx.engine,
+        &ext(),
+        &[Capability::scoped(
+            Aspect::Net,
+            vec!["https://**".to_owned()],
+        )],
+        Consent::Always,
+        &Fixture::scope(),
+    );
+    carries(&grant, Aspect::Net)
+}
+
+/// Audit item 81: a tool that requires `net` is offered unless a deny covers
+/// `net` whole; each request is still checked per host when made.
+#[test]
+fn net_is_granted_at_load_unless_denied_whole() {
+    assert!(
+        net_granted_under("[permissions]\nallow = [\"tool(*)\"]\n"),
+        "no net rule"
+    );
+    assert!(
+        net_granted_under("[permissions]\nallow = [\"tool(*)\", \"net(domain: example.com)\"]\n"),
+        "a narrowed allow"
+    );
+    assert!(
+        net_granted_under("[permissions]\nallow = [\"tool(*)\"]\nask = [\"net(domain: *)\"]\n"),
+        "an ask"
+    );
+    assert!(
+        !net_granted_under("[permissions]\nallow = [\"tool(*)\"]\ndeny = [\"net(domain: *)\"]\n"),
+        "a whole deny"
+    );
+}
+
 /// The decision is in the audit, with the rule that produced it.
 #[test]
 fn the_decision_is_evidence() {

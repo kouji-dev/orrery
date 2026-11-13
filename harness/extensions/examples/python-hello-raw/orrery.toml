@@ -1,0 +1,12 @@
+# A Python extension with no SDK: `main.py` speaks the protocol itself.
+# `runtime = "python"` runs `python main.py` from this folder over stdio.
+# No [requires]: greeting needs no file, process, network or UI grant.
+api     = "orrery-ext/2"
+runtime = "python"
+
+[extension]
+id      = "python-hello-raw"
+version = "0.1.0"
+
+[provides]
+tools = ["greet"]

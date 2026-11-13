@@ -1,0 +1,5 @@
+# Pass 1, the plan phase: a numbered plan and no tool call.
+{"t":"started","id":"pav_plan"}
+{"delay_ms":5,"t":"text-delta","text":"Plan:\n1. Find where the greeting is built\n2. Change it to say hello\n3. Check the output\n"}
+{"t":"usage","usage":{"input_tokens":400,"output_tokens":30,"cache_hits":0}}
+{"t":"done","stop":"end-turn"}

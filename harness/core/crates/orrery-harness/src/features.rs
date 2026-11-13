@@ -320,7 +320,9 @@ pub fn load_served(config: &crate::ResolvedConfig) {
         }
         let Some(runtime) = RUNTIME
             .get_or_init(|| {
+                // Two workers: it only supervises provider processes.
                 tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
                     .enable_all()
                     .build()
                     .ok()
@@ -566,6 +568,52 @@ pub fn host_for(
     broker: Arc<dyn BrokerFacade>,
     offers: Option<Arc<orrery_ext_api::offer::ExtRegistry>>,
 ) -> Option<Arc<dyn orrery_host::ExtensionHost>> {
+    host_with(runtime, ext, root, broker, offers, false)
+}
+
+/// How long a spare provider's process lives after its last call: one that
+/// was started only to say what it offers stops soon after, not in 10 minutes.
+#[cfg(feature = "rpc-extensions")]
+pub(crate) const SPARE_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A provider-only extension that does not serve `chosen`: the session lists
+/// it, and only a switch to it uses it (memory audit item 87).
+pub(crate) fn is_spare_provider(
+    manifest: &orrery_ext_api::ExtensionManifest,
+    chosen: Option<&str>,
+) -> bool {
+    let only_providers = orrery_ext_api::manifest::Provides {
+        providers: manifest.provides.providers.clone(),
+        ..Default::default()
+    } == manifest.provides;
+    only_providers
+        && !manifest.provides.providers.is_empty()
+        && !manifest
+            .provides
+            .providers
+            .iter()
+            .any(|p| Some(p.as_str()) == chosen)
+}
+
+/// The supervision of a spare provider's process: lazy, parked after [`SPARE_IDLE`].
+#[cfg(feature = "rpc-extensions")]
+pub(crate) fn spare_supervision() -> orrery_host_rpc::SupervisorConfig {
+    orrery_host_rpc::SupervisorConfig {
+        idle_after: Some(SPARE_IDLE),
+        ..Default::default()
+    }
+}
+
+/// [`host_for`]; `spare` parks the process [`SPARE_IDLE`] after its last call.
+#[allow(unused_variables)]
+pub(crate) fn host_with(
+    runtime: &orrery_ext_api::RuntimeKind,
+    ext: &orrery_proto::ExtId,
+    root: &Path,
+    broker: Arc<dyn BrokerFacade>,
+    offers: Option<Arc<orrery_ext_api::offer::ExtRegistry>>,
+    spare: bool,
+) -> Option<Arc<dyn orrery_host::ExtensionHost>> {
     use orrery_ext_api::RuntimeKind;
     match runtime {
         // A compiled-in bundle has no code on disk this process could run.
@@ -577,6 +625,11 @@ pub fn host_for(
             // (decision 0066 §6). No home directory means no data folder.
             let host =
                 orrery_host_rpc::RpcHost::with(def).with_ours(orrery_config::layer::trusted_at);
+            let host = if spare {
+                host.with_supervision(spare_supervision())
+            } else {
+                host
+            };
             let host = match orrery_config::layer::user_dir() {
                 Some(home) => host.with_data_root(home.join("data")),
                 None => host,
@@ -762,4 +815,29 @@ pub mod session_store {
     pub use orrery_ext_session_sqlite::SqliteSessionStore as LocalStore;
     #[cfg(feature = "sqlite")]
     pub use orrery_ext_session_sqlite::outbox;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_spare_provider;
+
+    fn manifest(provides: &str) -> orrery_ext_api::ExtensionManifest {
+        let text = format!(
+            "api = \"orrery-ext/1\"\nruntime = \"process\"\n\n[extension]\nid = \"p\"\nversion = \"0.0.0\"\n\n[provides]\n{provides}\n\n[process]\ncommand = \"./p\"\nchannel = \"pipe\"\n"
+        );
+        orrery_ext_api::ExtensionManifest::from_toml_str(&text, "orrery.toml").expect("a manifest")
+    }
+
+    #[test]
+    fn only_a_provider_the_session_does_not_run_on_is_spare() {
+        let compat = manifest("providers = [\"openai-compat\"]");
+        assert!(is_spare_provider(&compat, Some("fixture")));
+        assert!(is_spare_provider(&compat, None));
+        assert!(!is_spare_provider(&compat, Some("openai-compat")));
+        let with_tools = manifest("providers = [\"x\"]\ntools = [\"t\"]");
+        assert!(
+            !is_spare_provider(&with_tools, Some("fixture")),
+            "tools keep the default"
+        );
+    }
 }

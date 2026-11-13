@@ -106,7 +106,7 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
     if w >= 64 && !m {
         let rw = w - 17;
         // A long path gives way from the left before the branch does.
-        let room = br.map_or(rw, |b| rw.saturating_sub(b.chars().count() + 4));
+        let room = br.map_or(rw, |b| rw.saturating_sub(crate::chars(b) + 4));
         let mut where_ = vec![t(tr_l(&p.path, room), "d2")];
         if let Some(b) = br {
             where_.push(t(format!("  ⎇ {b}"), "d"));
@@ -1036,7 +1036,7 @@ pub fn slash(p: &SlashView, w: usize, m: bool) -> Vec<Item> {
             .min(it.len().saturating_sub(SLASH_ROWS));
         for (i, c) in it.iter().enumerate().skip(top).take(SLASH_ROWS) {
             let on = i == p.selected;
-            let nl = c.name.chars().count();
+            let nl = crate::chars(&c.name);
             let mut l = vec![t(if on { "❯ " } else { "  " }, if on { "ac" } else { "" })];
             if c.disabled {
                 l.push(t(&c.name, "dd"));

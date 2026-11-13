@@ -9,8 +9,8 @@
 //! - **mono** — no hue at all: ink, faint, bold, italic, underline, reverse.
 //!
 //! Classes cascade in the design stylesheet's order, so `b ac` is the accent
-//! in bold and `chip er` is a chip. One character is one cell, as the design
-//! forces it.
+//! in bold and `chip er` is a chip. A character takes the cells the terminal
+//! gives it ([`orrery_cells::cw`]): two for CJK and emoji.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
@@ -92,6 +92,9 @@ pub struct Paint {
     /// Paint the caret cell (otherwise only report where it is, for the
     /// terminal's own cursor).
     pub caret: bool,
+    /// Reduced motion: nothing blinks, the spinner is one still `✻`. Read once from the
+    /// process's setting by [`Paint::new`]; a test sets it here, never the global.
+    pub still: bool,
 }
 
 impl Paint {
@@ -102,12 +105,14 @@ impl Paint {
             kind,
             now_ms,
             caret: false,
+            still: crate::marks::reduced(),
         }
     }
 
-    /// Whether blinking things are in their bright half.
+    /// Whether blinking things are in their bright half: always, under
+    /// reduced motion, so nothing blinks.
     fn lit(&self, period_ms: u64) -> bool {
-        (self.now_ms % period_ms) < period_ms / 2
+        self.still || (self.now_ms % period_ms) < period_ms / 2
     }
 
     fn truecolor(&self, p: &Rgb, cls: &str) -> Style {
@@ -136,12 +141,17 @@ impl Paint {
             ("lv", p.lv),
             ("ch", p.ch),
             ("ac", p.ac),
+            // Fenced code: keyword, string, number, comment.
+            ("ck", p.ac),
+            ("cs", p.ok),
+            ("cn", p.at),
+            ("cc", p.ink3),
         ] {
             if has(k) {
                 fg = c;
             }
         }
-        if has("it") {
+        if has("it") || has("cc") {
             st = st.add_modifier(Modifier::ITALIC);
         }
         if has("u") {
@@ -232,12 +242,16 @@ impl Paint {
             ("lv", Color::Cyan),
             ("ch", Color::Blue),
             ("ac", Color::Magenta),
+            ("ck", Color::Magenta),
+            ("cs", Color::Green),
+            ("cn", Color::Yellow),
+            ("cc", Color::DarkGray),
         ] {
             if has(k) {
                 fg = c;
             }
         }
-        if has("it") {
+        if has("it") || has("cc") {
             st = st.add_modifier(Modifier::ITALIC);
         }
         if has("u") {
@@ -289,13 +303,14 @@ impl Paint {
     fn mono_style(cls: &str) -> Style {
         let has = |k: &str| cls.split_whitespace().any(|c| c == k);
         let mut st = Style::default();
-        if has("d") || has("dd") {
+        // The cells draw fenced code in mono as `b` and `d it`; `ck` / `cc` reach here only from another sender.
+        if has("d") || has("dd") || has("cc") {
             st = st.add_modifier(Modifier::DIM);
         }
-        if has("b") {
+        if has("b") || has("ck") {
             st = st.add_modifier(Modifier::BOLD);
         }
-        if has("it") {
+        if has("it") || has("cc") {
             st = st.add_modifier(Modifier::ITALIC);
         }
         if has("u") || has("hl2") {
@@ -339,6 +354,7 @@ impl Paint {
         let mut caret = None;
         let end = x.saturating_add(w);
         let mut spin_at = 0u64;
+        let mut last: Option<u16> = None;
         for seg in &line {
             match seg {
                 Seg::T(text, cls) => {
@@ -348,11 +364,32 @@ impl Paint {
                     }
                     let st = self.style(cls);
                     for ch in text.chars() {
-                        if cx >= end {
+                        let ch = orrery_cells::printable(ch);
+                        let k = u16::try_from(orrery_cells::cw(ch)).unwrap_or(1);
+                        if k == 0 {
+                            // A combining mark joins the character before it, in its cell.
+                            if let Some(px) = last
+                                && let Some(cell) = buf.cell_mut((px, y))
+                            {
+                                let joined = format!("{}{ch}", cell.symbol());
+                                cell.set_symbol(&joined);
+                            }
+                            continue;
+                        }
+                        // A wide character that does not fit is not drawn half.
+                        if cx.saturating_add(k) > end {
                             break;
                         }
+                        // The cell a wide character covers holds nothing of its own.
+                        for i in 1..k {
+                            if let Some(cell) = buf.cell_mut((cx + i, y)) {
+                                cell.reset();
+                                cell.set_style(st);
+                            }
+                        }
+                        last = Some(cx);
                         if let Some(cell) = buf.cell_mut((cx, y)) {
-                            cell.set_char(orrery_cells::printable(ch)).set_style(st);
+                            cell.set_char(ch).set_style(st);
                             // Steady, never blinking: a caret that blinks redraws the
                             // input on every tick (decision 0018).
                             if is_cur && self.caret {
@@ -364,11 +401,16 @@ impl Paint {
                                 cell.set_style(caret_st);
                             }
                         }
-                        cx += 1;
+                        cx += k;
                     }
                 }
                 Seg::Spin(cls) => {
-                    let i = usize::try_from((self.now_ms / 140 + spin_at) % 6).unwrap_or(0);
+                    // Reduced motion: one still `✻`.
+                    let i = if self.still {
+                        4
+                    } else {
+                        usize::try_from((self.now_ms / 140 + spin_at) % 6).unwrap_or(0)
+                    };
                     spin_at += 1;
                     if cx < end
                         && let Some(cell) = buf.cell_mut((cx, y))
@@ -516,6 +558,23 @@ mod tests {
             .collect::<String>()
     }
 
+    /// Reduced motion: a blinking thing stays in its bright half.
+    #[test]
+    fn nothing_blinks_under_reduced_motion() {
+        let dark_half = Paint {
+            still: false,
+            ..Paint::new(ThemeKind::Graphite, 600)
+        };
+        assert!(!dark_half.lit(1000));
+        assert!(
+            Paint {
+                still: true,
+                ..dark_half
+            }
+            .lit(1000)
+        );
+    }
+
     #[test]
     fn a_row_is_one_cell_per_character_and_reports_its_caret() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
@@ -541,6 +600,25 @@ mod tests {
         p.row(&vec![t("a\x1b[2Jb\x07\tc", "i")], 0, 0, 12, &mut buf);
         assert_eq!(text(&buf, 0).trim_end(), "a\u{FFFD}[2Jb\u{FFFD} c");
         assert!(!ansi(&p, &vec![t("x\x1b]52;c;aGk=\x07", "i")]).contains("\x1b]52"));
+    }
+
+    /// A wide character takes two cells and the next one is drawn after both; one that
+    /// would straddle the edge is cut with the row, never drawn half.
+    #[test]
+    fn wide_characters_advance_by_their_width() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 8, 1));
+        let p = Paint::new(ThemeKind::Graphite, 0);
+        let row = vec![t("日本", "i"), t("e\u{301}", "i"), t(" ", "cur")];
+        let caret = p.row(&row, 0, 0, 8, &mut buf);
+        assert_eq!(buf[(0, 0)].symbol(), "日");
+        assert_eq!(buf[(2, 0)].symbol(), "本");
+        assert_eq!(buf[(4, 0)].symbol(), "e\u{301}");
+        assert_eq!(caret, Some(Position::new(5, 0)));
+        let mut buf = Buffer::empty(Rect::new(0, 0, 5, 1));
+        p.row(&vec![t("日本語", "i")], 0, 0, 5, &mut buf);
+        assert_eq!(buf[(0, 0)].symbol(), "日");
+        assert_eq!(buf[(2, 0)].symbol(), "本");
+        assert_eq!(buf[(4, 0)].symbol(), "…");
     }
 
     /// Decision 0018: the painted caret is steady, so an idle redraw leaves
@@ -593,5 +671,20 @@ mod tests {
         assert!(p.style("d").add_modifier.contains(Modifier::DIM));
         assert!(p.style("i sel").add_modifier.contains(Modifier::REVERSED));
         assert!(p.style("hl2").add_modifier.contains(Modifier::UNDERLINED));
+    }
+
+    #[test]
+    fn code_kinds_have_their_colour_in_every_theme() {
+        let g = Paint::new(ThemeKind::Graphite, 0);
+        assert_eq!(g.style("ck").fg, Some(rgb(GRAPHITE.ac)));
+        assert_eq!(g.style("cs").fg, Some(rgb(GRAPHITE.ok)));
+        assert_eq!(g.style("cn").fg, Some(rgb(GRAPHITE.at)));
+        assert!(g.style("cc").add_modifier.contains(Modifier::ITALIC));
+        let a = Paint::new(ThemeKind::Ansi16, 0);
+        assert_eq!(a.style("cs").fg, Some(Color::Green));
+        let m = Paint::new(ThemeKind::Mono, 0);
+        assert_eq!(m.style("ck").fg, None);
+        assert!(m.style("ck").add_modifier.contains(Modifier::BOLD));
+        assert!(m.style("cc").add_modifier.contains(Modifier::DIM));
     }
 }

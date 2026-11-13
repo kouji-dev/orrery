@@ -2,17 +2,17 @@
 
 use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
 use orrery_jsonrpc::framing::{StderrRing, pump_stderr, read_frame, write_frame};
 use orrery_jsonrpc::{Framing, Handler, Peer};
 use orrery_platform::{Channels, Os, Paths, PrivateChannel};
-use parking_lot::Mutex;
 use tokio::process::{Child, Command};
+use tokio::sync::{oneshot, watch};
 
-use crate::contain::Containment;
+use crate::contain::{Console, Containment};
 
 /// How much of a chatty guest's stderr to keep.
 ///
@@ -40,15 +40,15 @@ pub struct Guest {
     pub peer: Peer,
     /// The last few KB it complained about.
     pub stderr: Arc<StderrRing>,
-    child: Mutex<Child>,
+    child: Reaper,
     /// Dropping this kills the child and everything it spawned.
-    containment: Option<Containment>,
+    containment: Option<Arc<Containment>>,
 }
 
 impl std::fmt::Debug for Guest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Guest")
-            .field("pid", &self.containment.as_ref().map(Containment::pid))
+            .field("pid", &self.pid())
             .field("connected", &self.peer.is_connected())
             .finish_non_exhaustive()
     }
@@ -66,10 +66,14 @@ impl Guest {
     /// [`std::io::Error`] when the program cannot be started, or when the OS
     /// refuses to contain it — in which case the child is killed rather than
     /// kept, because an uncontainable child is worse than no child.
+    ///
+    /// `console`: [`Console::Detached`] only for a guest known to start its own
+    /// children with no console (Orrery's own binaries); else a window may flash.
     pub fn start(
         command: Command,
         framing: Framing,
         handler: Arc<dyn Handler>,
+        console: Console,
     ) -> std::io::Result<Self> {
         let mut command = from_run_copy(command);
         command
@@ -77,11 +81,11 @@ impl Guest {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        Containment::configure(&mut command);
+        Containment::configure(&mut command, console);
 
         let mut child = command.spawn()?;
         let containment = match Containment::capture(&child) {
-            Ok(containment) => Some(containment),
+            Ok(containment) => Arc::new(containment),
             Err(e) => {
                 let _ = child.start_kill();
                 return Err(e);
@@ -98,8 +102,8 @@ impl Guest {
         Ok(Self {
             peer: Peer::spawn(stdout, stdin, framing, handler),
             stderr: ring,
-            child: Mutex::new(child),
-            containment,
+            child: Reaper::watch(child, Some(containment.clone())),
+            containment: Some(containment),
         })
     }
 
@@ -123,6 +127,7 @@ impl Guest {
         framing: Framing,
         handler: Arc<dyn Handler>,
         timeout: Duration,
+        console: Console,
     ) -> std::io::Result<Self> {
         let mut command = from_run_copy(command);
         let channel = ExtChannel::open()?;
@@ -134,11 +139,11 @@ impl Guest {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        Containment::configure(&mut command);
+        Containment::configure(&mut command, console);
 
         let mut child = command.spawn()?;
         let containment = match Containment::capture(&child) {
-            Ok(containment) => containment,
+            Ok(containment) => Arc::new(containment),
             Err(e) => {
                 let _ = child.start_kill();
                 return Err(e);
@@ -150,13 +155,13 @@ impl Guest {
         let stderr = child.stderr.take().expect("stderr was piped");
         tokio::spawn(pump_stderr(stdout, ring.clone()));
         tokio::spawn(pump_stderr(stderr, ring.clone()));
-        let child = Mutex::new(child);
+        let mut child = Reaper::watch(child, Some(containment.clone()));
 
         let shaken = tokio::time::timeout(timeout, async {
             // The one connection, unless the child dies first.
             let stream = tokio::select! {
                 stream = channel.accept() => stream?,
-                () = exited(&child) => {
+                _ = child.exited() => {
                     return Err(Error::new(
                         ErrorKind::ConnectionAborted,
                         "the guest exited before it connected to its channel",
@@ -185,7 +190,7 @@ impl Guest {
             }),
             Err(e) => {
                 containment.kill_tree();
-                let _ = child.lock().start_kill();
+                child.kill();
                 Err(Error::new(
                     e.kind(),
                     format!("{e}; output: {}", ring.tail()),
@@ -201,19 +206,19 @@ impl Guest {
     /// than as a call that never answered.
     #[must_use]
     pub fn is_alive(&self) -> bool {
-        matches!(self.child.lock().try_wait(), Ok(None))
+        self.child.status().is_none()
     }
 
     /// How it exited, once it has; `None` while it runs.
     #[must_use]
     pub fn exit_status(&self) -> Option<std::process::ExitStatus> {
-        self.child.lock().try_wait().ok().flatten()
+        self.child.status().and_then(Result::ok)
     }
 
     /// Its process id, while it has one.
     #[must_use]
     pub fn pid(&self) -> Option<u32> {
-        self.containment.as_ref().map(Containment::pid)
+        self.containment.as_ref().map(|c| c.pid())
     }
 
     /// What it last complained about. The first thing to reach for when a
@@ -228,7 +233,63 @@ impl Guest {
         if let Some(containment) = self.containment.take() {
             containment.kill_tree();
         }
-        let _ = self.child.lock().start_kill();
+        self.child.kill();
+    }
+}
+
+/// A child waited on by a task of its own, so its exit is pushed, never polled.
+/// Dropping this kills the child, as `kill_on_drop` did.
+pub(crate) struct Reaper {
+    exit: watch::Receiver<Option<Result<ExitStatus, String>>>,
+    kill: Option<oneshot::Sender<()>>,
+}
+
+impl Reaper {
+    /// Own `child`, its pipes already taken; `containment` hears when it is reaped.
+    pub(crate) fn watch(mut child: Child, containment: Option<Arc<Containment>>) -> Self {
+        let (tx, exit) = watch::channel(None);
+        let (kill, killed) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let status = tokio::select! {
+                status = child.wait() => status,
+                // Asked to, or the owner is gone (the sender dropped).
+                _ = killed => {
+                    let _ = child.start_kill();
+                    child.wait().await
+                }
+            };
+            if let Some(containment) = &containment {
+                containment.reaped();
+            }
+            tx.send_replace(Some(status.map_err(|e| e.to_string())));
+        });
+        Self {
+            exit,
+            kill: Some(kill),
+        }
+    }
+
+    /// How it exited, once it has.
+    pub(crate) fn status(&self) -> Option<Result<ExitStatus, String>> {
+        self.exit.borrow().clone()
+    }
+
+    /// Resolves when it has exited.
+    pub(crate) async fn exited(&self) -> Result<ExitStatus, String> {
+        let mut exit = self.exit.clone();
+        match exit.wait_for(Option::is_some).await {
+            Ok(seen) => seen
+                .clone()
+                .unwrap_or_else(|| Err("no exit status".to_owned())),
+            Err(_) => Err("the child's waiter ended".to_owned()),
+        }
+    }
+
+    /// Kill the child; its task reaps it.
+    pub(crate) fn kill(&mut self) {
+        if let Some(kill) = self.kill.take() {
+            let _ = kill.send(());
+        }
     }
 }
 
@@ -357,14 +418,6 @@ fn from_run_copy(command: Command) -> Command {
         fresh.current_dir(dir);
     }
     fresh
-}
-
-/// Resolves when the child has exited. Polled, because the child sits behind
-/// a lock that `wait` would hold.
-async fn exited(child: &Mutex<Child>) {
-    while matches!(child.lock().try_wait(), Ok(None)) {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
 }
 
 /// One spawn's channel: a named pipe on Windows, a Unix socket in a private

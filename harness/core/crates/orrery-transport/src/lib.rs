@@ -60,6 +60,17 @@ pub const CLIENT_BACKLOG_LIMIT: usize = 4096;
 /// How many frames the replay ring holds by default.
 pub const REPLAY_RING_FRAMES: usize = 8192;
 
+/// How many bytes a live session's replay ring holds at most, counted as the
+/// frames cost in memory: their text plus a share per JSON token
+/// ([`ReplayRing::bounded`]), since a held JSON tree is several times its text.
+///
+/// The count above bounds nothing on its own: one frame can carry a megabyte
+/// of tool output. 4 MiB is about 8192 ordinary frames (a text delta is about
+/// 150 bytes on the wire, 500 held), so the count stays near the bound for
+/// those and this one for the large ones. A client that fell further behind
+/// reads the session store.
+pub const REPLAY_RING_BYTES: usize = 4 * 1024 * 1024;
+
 /// A connected client's handle, for logs and for `per_client` assertions.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientId(pub u64);
@@ -312,17 +323,35 @@ impl Hub {
     /// A hub for one session.
     #[must_use]
     pub fn new(thread_id: &str) -> Self {
-        Self::with_capacity(thread_id, REPLAY_RING_FRAMES)
+        Self::with_ring(
+            thread_id,
+            ReplayRing::bounded(REPLAY_RING_FRAMES, REPLAY_RING_BYTES),
+        )
     }
 
-    /// A hub whose replay ring holds `ring` frames.
+    /// A hub for a session nobody attaches to after it starts (`orrery run`,
+    /// whose clients subscribe before its first frame): its ring keeps only
+    /// the newest frame, so nothing is held for a replay no one will ask for.
+    /// A late joiner is told `TooOld`, as one past any ring's reach is.
+    #[must_use]
+    pub fn without_replay(thread_id: &str) -> Self {
+        Self::with_ring(thread_id, ReplayRing::bounded(1, 0))
+    }
+
+    /// A hub whose replay ring holds `ring` frames, each as it was published:
+    /// no byte budget and nothing folded, which is what `orrery replay` reads
+    /// a whole session back from.
     #[must_use]
     pub fn with_capacity(thread_id: &str, ring: usize) -> Self {
+        Self::with_ring(thread_id, ReplayRing::new(ring))
+    }
+
+    fn with_ring(thread_id: &str, ring: ReplayRing) -> Self {
         Self {
             inner: Arc::new(Inner {
                 encoder: Mutex::new(Encoder::new(thread_id)),
                 seq: SeqAuthority::new(),
-                ring: Mutex::new(ReplayRing::new(ring)),
+                ring: Mutex::new(ring),
                 clients: Mutex::new(Vec::new()),
                 consent: Mutex::new(ConsentLedger::default()),
                 clock: MonoClock::new(),

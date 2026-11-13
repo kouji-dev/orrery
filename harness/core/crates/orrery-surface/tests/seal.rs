@@ -43,14 +43,11 @@ fn patch_after_settle_is_refused() {
     }
 
     // And nothing was produced: an `Err` is the whole answer, so there is no
-    // frame for a transport to send.
-    assert_eq!(
-        store.get(&turn, &id).map(|s| s.kind.clone()),
-        Some(SurfaceKind::Text {
-            value: "working".into(),
-            style: None
-        }),
-        "the stored surface is the one the client already has"
+    // frame for a transport to send. A closed turn's surfaces are not held
+    // here any more (decision 0131): the client and the session store have them.
+    assert!(
+        store.get(&turn, &id).is_none(),
+        "a closed turn holds no surface, and the refused one was not stored"
     );
 
     // Removing from a sealed turn is refused on the same rule.
@@ -149,4 +146,38 @@ fn a_status_change_is_one_set() {
         panic!("expected a set, got {:?}", patches[0]);
     };
     assert_eq!(path, &["status".to_owned()]);
+}
+
+/// One long open turn keeps at most `OPEN_TURN_SURFACES` surfaces to diff
+/// against: the oldest leaves, and a later emit for it goes out whole.
+#[test]
+fn an_open_turn_keeps_its_latest_surfaces_only() {
+    use orrery_surface::store::OPEN_TURN_SURFACES;
+    let mut store = SurfaceStore::new();
+    let turn = TurnId::new();
+    let ids: Vec<SurfaceId> = (0..OPEN_TURN_SURFACES + 10)
+        .map(|_| SurfaceId::new())
+        .collect();
+    for id in &ids {
+        store.emit(turn, *id, text("drawn")).expect("an emit");
+    }
+    assert_eq!(store.surfaces(&turn).len(), OPEN_TURN_SURFACES);
+    assert!(store.get(&turn, &ids[0]).is_none(), "the oldest left");
+    assert!(
+        store.get(&turn, &ids[ids.len() - 1]).is_some(),
+        "the newest stays"
+    );
+
+    // The one that left, drawn again: whole, not a diff against nothing.
+    let again = store
+        .emit(turn, ids[0], text("drawn, revised"))
+        .expect("an emit");
+    assert!(
+        matches!(again.as_slice(), [SurfacePatch::Replace { .. }]),
+        "{again:?}"
+    );
+    // One that stayed, drawn the same again: diffed, so nothing goes out.
+    let last = ids[ids.len() - 1];
+    let diffed = store.emit(turn, last, text("drawn")).expect("an emit");
+    assert!(diffed.is_empty(), "{diffed:?}");
 }

@@ -521,6 +521,8 @@ fn an_extension_installed_by_another_process_attaches_on_reload() {
     );
 
     other(&["remove", "greet"]);
+    // A session looks for a removed extension every two seconds: the next turn waits past one look.
+    std::thread::sleep(std::time::Duration::from_secs(3));
     say("greet me again");
     let second = until_finished();
     assert!(

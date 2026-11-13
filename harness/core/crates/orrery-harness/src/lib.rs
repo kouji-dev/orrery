@@ -129,6 +129,19 @@ fn window_of(
     .find(|w| *w > 0)
 }
 
+/// Each model's output ceiling (audit item 74): `configured` capped by the
+/// model's listed limit. `configured` is the kernel's already-folded value, so
+/// exactly the default means no layer set it and the listing wins.
+fn output_of(configured: u64) -> orrery_kernel::WindowOf {
+    let configured = (configured != config::DEFAULT_MAX_OUTPUT_TOKENS).then_some(configured);
+    Arc::new(move |model: &str| {
+        Some(config::output_limit(
+            configured,
+            models::listed_output(model),
+        ))
+    })
+}
+
 /// A tool's command, as a person types it (decision 0020).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolCommand {
@@ -337,7 +350,10 @@ impl Harness {
     /// the rules will not compile, a provider will not load, or a first-party
     /// extension contributed nothing at all.
     pub fn build(config: ResolvedConfig) -> Result<Self, BuildError> {
+        // Pinned: the default is one worker per core; the work here is I/O, and
+        // what blocks goes through `spawn_blocking` or `block_in_place`.
         let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
             .enable_all()
             .build()
             .map_err(BuildError::Runtime)?;
@@ -485,6 +501,8 @@ impl Harness {
                 &declared.read(),
             )
         }));
+        self.kernel
+            .set_output_limits(output_of(self.kernel.config().max_output_tokens));
         let provider = self.provider.clone();
         self.runtime.spawn(async move {
             if let Ok(Ok(Some(listed))) =
@@ -802,6 +820,32 @@ impl Harness {
         self.recorder.switch(session);
         *self.conversation.write() = (session, branch);
         Ok(session)
+    }
+
+    /// Carry on an earlier session (`/resume`): the next turn has its history.
+    /// Its calls left open are closed first, as a resumed start does. The
+    /// current one is kept, and resuming it again does nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError`](orrery_session::SessionError) when the store will not
+    /// open, repair or claim it: another live process holding it, most of all.
+    pub async fn resume_conversation(
+        &self,
+        session: SessionId,
+    ) -> Result<(), orrery_session::SessionError> {
+        let old = self.conversation.read().0;
+        if session == old {
+            return Ok(());
+        }
+        let branch = self.store.open(session).await?.root;
+        crate::resume::repair(&self.store, branch).await?;
+        let holder = self.holder.lock().clone();
+        self.store.claim(session, holder).await?;
+        let _ = self.store.release(old).await;
+        self.recorder.switch(session);
+        *self.conversation.write() = (session, branch);
+        Ok(())
     }
 
     /// Write where this process can be reached into the session's writer
@@ -1497,5 +1541,24 @@ mod window_tests {
         );
         let config = sheet(&[(m, 200_000)]);
         assert_eq!(window_of(m, &config, None, &declared), Some(200_000));
+    }
+
+    /// Audit item 74: a listed limit wins over the default, a configured value
+    /// caps it, and nothing at all is 16,384.
+    #[test]
+    fn output_limit_is_the_listing_capped_by_config() {
+        use super::config::DEFAULT_MAX_OUTPUT_TOKENS;
+        let m = "output-limit-test-model-1";
+        let mut listed = ModelInfo::new(m);
+        listed.max_output = Some(8_192);
+        super::models::remember(&[listed]);
+        let unset = super::output_of(DEFAULT_MAX_OUTPUT_TOKENS);
+        assert_eq!(unset(m), Some(8_192), "the listing, no config");
+        assert_eq!(super::output_of(4_000)(m), Some(4_000), "config caps it");
+        assert_eq!(
+            unset("output-limit-test-unlisted"),
+            Some(DEFAULT_MAX_OUTPUT_TOKENS),
+            "nothing says"
+        );
     }
 }

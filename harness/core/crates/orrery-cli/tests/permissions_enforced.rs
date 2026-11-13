@@ -31,13 +31,6 @@ fn home(config: &str) -> tempfile::TempDir {
     dir
 }
 
-/// Write a managed layer inside the sandboxed `ProgramData`.
-fn managed(home: &Path, config: &str) {
-    let dir = home.join("ProgramData/Orrery");
-    std::fs::create_dir_all(&dir).expect("the managed directory");
-    std::fs::write(dir.join("managed.toml"), config).expect("the managed layer");
-}
-
 /// Write the workspace's own layer, `<root>/.orrery/config.toml`.
 fn workspace_layer(ws: &Path, config: &str) {
     std::fs::create_dir_all(ws.join(".orrery")).expect("the workspace directory");
@@ -198,12 +191,16 @@ fn a_workspace_layer_deny_is_enforced() {
 /// Deny is a union and a managed deny is final: the user layer allowing the
 /// read does not relax what the managed layer refused, in either half.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn a_managed_deny_beats_a_user_allow_in_both_halves() {
     let home = home(
         "[permissions]\n\
          allow = [\"tool(*)\", \"read(./**)\", \"write(./**)\", \"spawn(*)\"]\n",
     );
-    managed(home.path(), "[permissions]\ndeny = [\"read(./**)\"]\n");
+    let _managed = common::managed(home.path(), "[permissions]\ndeny = [\"read(./**)\"]\n");
     let ws = common::workspace();
     they_agree(home.path(), ws.path(), &[], "deny");
 }

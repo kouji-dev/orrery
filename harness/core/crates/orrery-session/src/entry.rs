@@ -584,6 +584,7 @@ mod tests {
                     title: Some("CI".into()),
                     state: orrery_proto::PlacedState::Live,
                     fallback: None,
+                    matches: None,
                 },
                 surface: orrery_proto::Surface::new(orrery_proto::SurfaceKind::Text {
                     value: "3 green".into(),

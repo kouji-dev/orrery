@@ -62,6 +62,7 @@ where
         shutdown: CancellationToken::new(),
         registry: ExtRegistry::new(),
         outbox,
+        conversations: Mutex::default(),
     });
     let peer = Peer::spawn(reader, writer, Framing::ContentLength, guest.clone());
     let _ = guest.peer.set(peer.clone());
@@ -126,6 +127,8 @@ struct Guest {
     registry: Arc<ExtRegistry>,
     /// What goes up to the host while a call runs, in order.
     outbox: Outbox,
+    /// The conversations the host sends in parts (`request_delta`).
+    conversations: Mutex<crate::conversations::Conversations>,
 }
 
 /// One thing for the host, or a mark that everything before it has arrived.
@@ -251,6 +254,8 @@ fn provider_wire(def: &ProviderDef) -> wire::ProviderWire {
                 secret: v.secret,
             })
             .collect(),
+        // Every provider this SDK serves takes its requests in parts: `provide` makes them whole.
+        request_delta: true,
     }
 }
 
@@ -639,6 +644,33 @@ impl Guest {
             Arc::new(RpcBroker::new(peer.clone(), token.clone()).in_provider_stream(p.stream));
         let creds = orrery_ext_api::creds::BrokerCredStore::new(self.id.as_str(), broker.clone());
         let ctx = ProviderCtx::new(Arc::new(creds)).with_broker(broker);
+        // A request in parts is made whole here, so the provider's code sees
+        // exactly the request it would have been sent whole.
+        let mut wire_request = p.request;
+        let key = wire_request
+            .conversation
+            .take()
+            .map(|key| format!("{}/{key}", p.provider));
+        let base = wire_request.messages_base.take();
+        let messages = std::mem::take(&mut wire_request.messages);
+        let whole = match &key {
+            Some(key) => self
+                .conversations
+                .lock()
+                .expect("conversations lock")
+                .assemble(key, base, messages),
+            None => base.is_none().then_some(messages),
+        };
+        let Some(whole) = whole else {
+            return Err(RpcError::Rpc {
+                code: wire::NEED_FULL,
+                message: "this conversation is not held here: send the request whole".to_owned(),
+                data: None,
+            });
+        };
+        wire_request.messages = whole;
+        let request: orrery_provider::ModelRequest = wire_request.into();
+        let sent = key.as_ref().map(|_| Arc::clone(&request.messages));
         let reply = match (def.build)(&p.settings, &ctx) {
             Err(e) => wire::ProviderStreamReply {
                 events: 0,
@@ -649,7 +681,7 @@ impl Guest {
                     .lock()
                     .expect("calls lock")
                     .insert(id.clone(), token.clone());
-                let mut stream = provider.stream(p.request.into(), token.clone());
+                let mut stream = provider.stream(request, token.clone());
                 let (mut events, mut error) = (0u64, None);
                 let ended = loop {
                     let next = tokio::select! {
@@ -665,7 +697,9 @@ impl Guest {
                                 stream: p.stream,
                                 event,
                             };
-                            peer.notify(wire::PROVIDER_EVENT, serde_json::json!(params));
+                            // Paced: a model faster than the host reads waits here, not in memory.
+                            peer.notify_paced(wire::PROVIDER_EVENT, serde_json::json!(params))
+                                .await;
                             events += 1;
                         }
                         Some(Err(e)) => {
@@ -675,6 +709,16 @@ impl Guest {
                     }
                 };
                 self.calls.lock().expect("calls lock").remove(&id);
+                drop(stream);
+                // Kept for the next part, once the provider has let the request go.
+                if let (Some(key), Some(sent)) = (key, sent) {
+                    if let Some(messages) = orrery_provider::reclaim_messages(sent) {
+                        self.conversations
+                            .lock()
+                            .expect("conversations lock")
+                            .put(key, messages);
+                    }
+                }
                 if !ended {
                     return Err(RpcError::Cancelled);
                 }

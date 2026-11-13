@@ -5,7 +5,10 @@ import { CRATES, cargoVersion, currentVersion, stamp, stampRequirements } from '
 
 const toml = (name, v) =>
   `[package]\nname = "${name}"\nversion = "${v}"\n\n[dependencies]\nserde = { version = "1" }\n`;
-const lock = `[[package]]\nname = "orrery-cli"\nversion = "0.0.0"\n\n[[package]]\nname = "orrery-relay"\nversion = "0.1.0"\n\n[[package]]\nname = "serde"\nversion = "1.0.0"\n`;
+// Every shipped crate at 0.0.0 or 0.1.0, in its Cargo.toml and the lockfile.
+const at = (i) => `0.${i % 2}.0`;
+const lock = `${CRATES.map((c, i) => `[[package]]\nname = "${c.name}"\nversion = "${at(i)}"\n\n`).join('')}[[package]]\nname = "serde"\nversion = "1.0.0"\n`;
+const tomls = () => Object.fromEntries(CRATES.map((c, i) => [c.toml, toml(c.name, at(i))]));
 
 test('the current version is the highest shipped crate', () => {
   assert.equal(currentVersion(['0.0.0', '0.1.0']), '0.1.0');
@@ -19,25 +22,19 @@ test('a requirement on a stamped crate follows a minor bump, others stay', () =>
   assert.equal(stampRequirements(agui('0.2.0') + others, '0.3.0'), agui('0.3.0') + others);
 });
 
-test('stamp sets both crates and their lock entries, nothing else', () => {
-  const files = {
-    [CRATES[0].toml]: toml('orrery-cli', '0.0.0'),
-    [CRATES[1].toml]: toml('orrery-relay', '0.1.0'),
-    'Cargo.lock': lock,
-  };
-  const out = stamp(files, '0.2.0');
-  assert.equal(cargoVersion(out[CRATES[0].toml]), '0.2.0');
-  assert.equal(cargoVersion(out[CRATES[1].toml]), '0.2.0');
+test('stamp sets every shipped crate and its lock entry, nothing else', () => {
+  const out = stamp({ ...tomls(), 'Cargo.lock': lock }, '0.2.0');
+  for (const c of CRATES) {
+    assert.equal(cargoVersion(out[c.toml]), '0.2.0');
+    assert.ok(out['Cargo.lock'].includes(`name = "${c.name}"\nversion = "0.2.0"`), c.name);
+  }
   assert.match(out[CRATES[0].toml], /serde = \{ version = "1" \}/);
-  assert.match(out['Cargo.lock'], /name = "orrery-cli"\nversion = "0.2.0"/);
-  assert.match(out['Cargo.lock'], /name = "orrery-relay"\nversion = "0.2.0"/);
   assert.match(out['Cargo.lock'], /name = "serde"\nversion = "1.0.0"/);
 });
 
 test('a lockfile without the crate fails loudly', () => {
   const files = {
-    [CRATES[0].toml]: toml('orrery-cli', '0.0.0'),
-    [CRATES[1].toml]: toml('orrery-relay', '0.1.0'),
+    ...tomls(),
     'Cargo.lock': '[[package]]\nname = "serde"\nversion = "1.0.0"\n',
   };
   assert.throws(() => stamp(files, '0.2.0'), /no entry for orrery-cli/);

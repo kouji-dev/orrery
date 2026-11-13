@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use orrery_proto::{BranchId, Event, Seq, SessionId, TurnId, Usage};
 use orrery_session::SessionError;
 use orrery_session::turn::TurnKind;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::convert::{self, map_err};
@@ -193,8 +193,21 @@ pub async fn wait<T>(rx: oneshot::Receiver<Result<T, SessionError>>) -> Result<T
     })?
 }
 
+/// Writes after which an idle writer cuts the log file back to empty.
+const CHECKPOINT_EVERY: u32 = 2048;
+
+/// Fold the log into the database and truncate it, without waiting: a reader or
+/// another session's writer holding it only means the next burst tries again.
+fn truncate_log(conn: &Connection) {
+    let _ = conn.busy_timeout(std::time::Duration::ZERO);
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(10));
+}
+
 fn run(mut conn: Connection, mut rx: mpsc::UnboundedReceiver<WriteOp>) {
+    let mut writes = 0u32;
     while let Some(op) = rx.blocking_recv() {
+        writes += 1;
         // Every arm answers. A failure is a value, never the end of the loop.
         match op {
             WriteOp::CreateSession {
@@ -256,10 +269,13 @@ fn run(mut conn: Connection, mut rx: mpsc::UnboundedReceiver<WriteOp>) {
                 let _ = reply.send(claim(&mut conn, session, &holder));
             }
             WriteOp::Heartbeat { session, pid } => {
-                let _ = conn.execute(
-                    "UPDATE writers SET heartbeat_at = ?1 WHERE session = ?2 AND pid = ?3",
-                    params![now_ms(), session.to_string(), i64::from(pid)],
-                );
+                let _ = conn
+                    .prepare_cached(
+                        "UPDATE writers SET heartbeat_at = ?1 WHERE session = ?2 AND pid = ?3",
+                    )
+                    .and_then(|mut s| {
+                        s.execute(params![now_ms(), session.to_string(), i64::from(pid)])
+                    });
             }
             WriteOp::Release {
                 session,
@@ -286,6 +302,10 @@ fn run(mut conn: Connection, mut rx: mpsc::UnboundedReceiver<WriteOp>) {
             } => {
                 let _ = reply.send(compact(&mut conn, session, branch, seq, id, &kind, upto));
             }
+        }
+        if writes >= CHECKPOINT_EVERY && rx.is_empty() {
+            writes = 0;
+            truncate_log(&conn);
         }
     }
     tracing::debug!("session writer stopped: every handle was dropped");
@@ -390,18 +410,20 @@ fn insert_turn(
     tag: &str,
     payload: &[u8],
 ) -> Result<(), SessionError> {
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO turns (id, branch, seq, kind, payload, created_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
+    )
+    .and_then(|mut s| {
+        s.execute(params![
             convert::id_str(&id),
             convert::id_str(&branch),
             seq.0 as i64,
             tag,
             payload,
             convert::now_ms()
-        ],
-    )
+        ])
+    })
     .map_err(map_err)?;
     Ok(())
 }
@@ -417,22 +439,18 @@ fn insert_event(
 ) -> Result<(), SessionError> {
     let id = convert::id_str(&session);
     let next: i64 = tx
-        .query_row(
-            "SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE session = ?1",
-            params![id],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE session = ?1")
+        .and_then(|mut s| s.query_row(params![id], |r| r.get(0)))
         .map_err(map_err)?;
     let event = Event::TurnSettled {
         seq: Seq(next as u64),
         turn,
         usage,
     };
-    tx.execute(
-        "INSERT INTO events (session, seq, payload) VALUES (?1, ?2, ?3)",
-        params![id, next, convert::encode_event(&event)?],
-    )
-    .map_err(map_err)?;
+    let payload = convert::encode_event(&event)?;
+    tx.prepare_cached("INSERT INTO events (session, seq, payload) VALUES (?1, ?2, ?3)")
+        .and_then(|mut s| s.execute(params![id, next, payload]))
+        .map_err(map_err)?;
     Ok(())
 }
 
@@ -526,16 +544,21 @@ fn record(
     let payload = serde_json::to_vec(kind).map_err(SessionError::backend)?;
     let tx = conn.transaction().map_err(map_err)?;
     let next: i64 = tx
-        .query_row(
-            "SELECT COALESCE(MAX(seq), 0) + 1 FROM entries WHERE session = ?1",
-            [session.to_string()],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT COALESCE(MAX(seq), 0) + 1 FROM entries WHERE session = ?1")
+        .and_then(|mut s| s.query_row([session.to_string()], |r| r.get(0)))
         .map_err(map_err)?;
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO entries (session, seq, kind, payload, at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![session.to_string(), next, kind.tag(), payload, now_ms()],
     )
+    .and_then(|mut s| {
+        s.execute(params![
+            session.to_string(),
+            next,
+            kind.tag(),
+            payload,
+            now_ms()
+        ])
+    })
     .map_err(map_err)?;
     tx.commit().map_err(map_err)?;
     Ok(u64::try_from(next).unwrap_or(0))
@@ -569,7 +592,9 @@ fn claim(
             [session.to_string()],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
-        .ok();
+        // Only "no row" means free: any other error could hide a live holder.
+        .optional()
+        .map_err(map_err)?;
     if let Some((pid, kind, _beat, claimed)) = held {
         let pid = u32::try_from(pid).unwrap_or(0);
         // A live holder keeps it whatever its heartbeat says: a laptop that
@@ -605,5 +630,27 @@ mod tests {
         // A claim from before this process started was some other process's
         // with the same pid (a container's restarted pid namespace).
         assert!(!alive(me, 0));
+    }
+
+    #[test]
+    fn a_holder_row_that_cannot_be_read_fails_the_claim() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE writers (session TEXT PRIMARY KEY, pid, kind, endpoint, started_at, heartbeat_at);",
+        )
+        .unwrap();
+        let session = orrery_proto::SessionId::new();
+        // A pid that is not a number: the row is there, but reading it fails.
+        conn.execute(
+            "INSERT INTO writers VALUES (?1, 'not a pid', 'run', NULL, 0, 0)",
+            [session.to_string()],
+        )
+        .unwrap();
+        let holder = orrery_session::Holder {
+            pid: std::process::id(),
+            kind: "run".to_owned(),
+            endpoint: None,
+        };
+        assert!(super::claim(&mut conn, session, &holder).is_err());
     }
 }

@@ -6,7 +6,7 @@ order: 2
 
 # Providers and models
 
-A **provider** is where the model runs: a hosted API (Anthropic, OpenAI, Gemini), a local server (Ollama, vLLM) or any OpenAI-compatible endpoint. Each provider is an extension, and your build lists the ones it has:
+A **provider** is where the model runs: a hosted API (Anthropic, OpenAI, Gemini), a local server (Ollama, vLLM) or any OpenAI-compatible endpoint. Each provider is an extension. A fresh install has only `openai-compat`; Orrery's other providers install when you set one up. The list shows the ones installed:
 
 ```bash
 orrery providers
@@ -27,7 +27,7 @@ openai-compat  openai-compat  none needed                  Any OpenAI-compatible
 
 Three routes, one result. Whichever you take, what is saved is keys in `~/.orrery/config.toml`.
 
-**In the TUI:** type `/providers`, pick one, answer its steps.
+**In the TUI:** type `/providers`, pick one, answer its steps. Orrery's own providers that are not installed are listed as `ollama · not installed`: picking one asks once, installs it, attaches it to the session (no restart) and goes on to its steps. `/providers ollama` does the same.
 
 ![Set up a provider in the TUI](../media/providers-tui.mp4)
 
@@ -50,6 +50,17 @@ echo "$KEY" | orrery providers add anthropic --api-key-stdin --model claude-sonn
 | `--use` | Also make it the one in use. |
 | `--set key=value` | A setting the provider declares. Repeatable. |
 | `--no-verify` | Save without asking the provider first. |
+
+`<kind>` may be one of Orrery's own providers that is not installed yet (`ollama`, `gemini`, `anthropic`, …): `providers add` installs it first, the way `orrery install <kind>` does, prints `installing <kind> · one of Orrery's own providers, not installed yet` on stderr, then carries on. A kind that is neither installed nor Orrery's own fails with exit 2 and lists every kind you can add, installed or not.
+
+### Limits
+
+- **Needs the network the first time.** The provider comes from Orrery's releases at this Orrery's version, and the list of Orrery's own providers from the extension list (cached after the first read).
+- **Offline, or the download fails:** nothing is installed and nothing is saved. It exits 6 with the reason and the two commands to retry: `orrery install <kind>`, then `orrery providers add <kind> …`. Offline with no cached list, the kind is not recognised as Orrery's own and the error lists only what is installed.
+- **Consent.** At a terminal it shows what the provider asks for and waits for `y`; anything else declines and exits 4. With no terminal, or with `--json`, it never asks: one of Orrery's own is installed with what it declares granted, as the first run's defaults are. `claude-code` is not on the list, so it is never installed this way: `orrery install claude-code` first.
+- **Into your user layer only** (`~/.orrery/extensions`). `orrery install <kind> --to workspace` puts it in a workspace.
+- **In the TUI**, the list is read when `/providers` opens: on a fresh install with no cached copy that is one request, up to 20 seconds when the network hangs. Esc during the install's question cancels it; the download itself cannot be stopped.
+- A provider you removed (turned off) is listed as `not installed` again; adding or picking it turns it back on, with no download.
 
 **By hand:**
 
@@ -110,6 +121,8 @@ orrery --provider openai-compat:my-model@http://localhost:8080/v1 run -p "hello"
 `--provider ?` lists the ids this build has.
 
 **Precedence.** Provider: `--provider`, then `[providers] default`. Model: the `--provider` spec, then a top-level `model =`, then the setup's own `model`.
+
+**Limits:** one answer holds at most the model's own output limit when its provider lists one (Anthropic, Gemini), else 16,384 tokens; `maxOutputTokens` asks for less ([config keys](../reference/config-keys.md#top-level)).
 
 ## How hard it thinks
 

@@ -1,0 +1,29 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "web"
+version = "0.1.0"
+
+# One tool: `fetch`, a GET through the broker, the page back as text.
+[provides]
+tools = ["fetch"]
+
+# Any http(s) host, because the model picks the page: the host is not known
+# here. This is the ceiling, not the answer: each request is still checked as
+# `net(domain: <host>)` against the person's rules, and with no rule it is
+# refused, never silently allowed. It uses the plain `fetch`, which a shipped
+# extension's declared `net` does not pre-grant.
+[requires]
+net = ["http://**", "https://**"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-web"
+channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Web"
+description = "Fetch a web page as text for the agent to read."

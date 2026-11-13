@@ -80,7 +80,7 @@ These work on every subcommand.
 | Command | Does |
 |---|---|
 | `orrery providers [list]` | Every provider kind and every setup. |
-| `orrery providers add <kind> [flags]` | Set one up. See [Providers and models](../use/providers.md). |
+| `orrery providers add <kind> [flags]` | Set one up. One of Orrery's own that is not installed is installed first (network needed). See [Providers and models](../use/providers.md). |
 | `orrery providers remove <name>` | Forget a setup and its sign-in. |
 | `orrery providers status [<name>]` | Whether each setup has a key. Exits 5 when one needs one. |
 | `orrery models` | Every model your setups serve. |
@@ -116,6 +116,7 @@ These work on every subcommand.
 | `orrery ext ps [--watch] [--json]` | One row per running process, the kernel first (with `orrery node up`). |
 | `orrery ext show <name>` | Its folder, the copy it shadows, and what it registered. |
 | `orrery ext test [<name\|path>]` | Run an extension's tests against the mock broker. |
+| `orrery ext new <name> [--lang node\|rust\|python]` | Scaffold an extension in `./<name>`: its `orrery.toml` (id, version, `[listing]` title and a placeholder description), one tool `hello` that greets, a test and a README with the run, test and install commands ([Write your first extension](../extend/first-extension.md#or-start-from-a-scaffold)). `--lang` defaults to `node`. Refused when the folder exists, or when the name is not lowercase words joined by `-` (2 to 32 characters, not `orrery-…`), each with the fix. Nothing is built or installed. |
 | `orrery client new --from ratatui\|ink <name>` | Scaffold your own client in `./<name>`: a Cargo project on the ratatui client library (`ratatui`) or a pnpm project on `@getorrery/client-ink` (`ink`), with one example component, its `orrery.toml` and a README ([Build your own client](../extend/your-own-client.md)). Refused when the folder exists, or when the name is not lowercase letters, digits and dashes. |
 | `orrery ui preview <surface> [--name <id>] [--data <file>] [--width <n>] [--mono] [--fixture <file>] [--now <ms>]` | Draw an A2UI surface headless, as the TUI draws it, and print it ([Preview a surface](../extend/components.md#preview-a-surface)). `<surface>` is a mod file, a `createSurface` message or `{catalogId, components}` file, `<ext>.<id>` from an installed extension, or an `orrery.toml` with `--name` (a `[surface.<id>]`). A mod file is checked as the host loads it and its reach card goes to stderr; a mistake exits 2 naming the JSON path and the fix, a path that resolves to nothing is a warning and exits 0. `--data` is laid over the starting data model. `--width` 20 to 500, default 80. `--fixture` also writes a conformance scenario. `--now` sets "now" for `formatRelative` and `formatDate`. Limits: feeds are not fetched; the size limits are not checked; colour is ANSI-16, plain text in a pipe or with `NO_COLOR`; nothing is focused or interactive. |
 | `orrery mcp list` | Declared MCP servers. Starts nothing. |
@@ -169,6 +170,18 @@ Typed in a session; [The TUI](../use/tui.md#commands) lists them all.
 - If it crashes again while starting, the reply says why and the surfaces stay `stopped`; `orrery ext show <id>` has its output.
 - `restart` is the only subcommand.
 - Down a pipe (`orrery run -p`) slash commands are not run: restart from a session (the TUI, or `serve` + `attach`).
+
+The ones about sessions:
+
+| Command | What it does |
+|---|---|
+| `/resume` | Lists this workspace's other sessions, newest first (first prompt, last used, turns); Enter switches to one in place, Esc closes ([Sessions](../use/sessions.md#from-inside-a-session-resume)). |
+| `/resume <id>` | Switches at once; an unambiguous prefix of the id is enough. |
+
+**Limits**
+- Refused during a turn or while sub-agents work: finish or stop it with Esc first.
+- The earlier turns are not drawn again, and a cut-off run, sub-agents and extension state are not restored: that is `orrery --resume <id>`.
+- Down a pipe (`orrery run -p`) it is refused: use `orrery --resume <id> run -p "..."`.
 
 The ones about the context:
 

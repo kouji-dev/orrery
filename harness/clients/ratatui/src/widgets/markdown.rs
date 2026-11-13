@@ -102,7 +102,7 @@ fn wrap_spans(spans: &[Span], width: u16) -> Vec<Vec<Span>> {
     let mut used = 0usize;
     for span in spans {
         for word in span.text.split_inclusive(' ') {
-            let len = word.chars().count();
+            let len = orrery_cells::chars(word);
             if used + len > width && used > 0 {
                 trim_end(rows.last_mut().expect("a row"));
                 rows.push(Vec::new());
@@ -211,7 +211,7 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
         }
         let mut x = 0u16;
         for span in spans {
-            let taken = u16::try_from(span.text.chars().count()).unwrap_or(u16::MAX);
+            let taken = u16::try_from(orrery_cells::chars(&span.text)).unwrap_or(u16::MAX);
             let room = area.width.saturating_sub(x);
             if room == 0 {
                 break;

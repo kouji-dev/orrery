@@ -93,7 +93,7 @@ pub fn entries(
             "description": description,
             "author": "kouji-dev",
             "source": format!("github:{RELEASES}#{id}@{version}"),
-            "repository": "https://github.com/kouji-dev/orrery",
+            "repository": "https://github.com/kouji-dev/orrery-releases",
             "version": version,
             "kinds": kinds_of(&manifest),
             "capabilities": capabilities_of(&text)?,

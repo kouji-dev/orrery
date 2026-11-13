@@ -4,7 +4,7 @@
 //!
 //! ```toml
 //! [permissions]
-//! shell = "ask"       # tool(builtin.bash)
+//! shell = "ask"       # tool(builtin.bash); "allow" also adds spawn(*)
 //! network = "allow"   # net(domain: *)
 //! commit = "allow"    # tool(git.commit)
 //! push = "deny"       # tool(git.push)
@@ -23,6 +23,15 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("push", "tool(git.push)"),
     ("pr", "tool(git.pr)"),
 ];
+
+/// The rule an action key adds beside its own, in the same list: `shell =
+/// "allow"` allows the commands too, which the floor otherwise asks about.
+/// Only for `allow`: a shell `ask` or `deny` must not reach git's or a task's
+/// commands.
+#[must_use]
+pub fn also(action: &str, list: &str) -> Option<&'static str> {
+    (action == "shell" && list == "allow").then_some("spawn(*)")
+}
 
 /// The values an action key takes.
 pub const VALUES: &[&str] = &["allow", "ask", "deny"];
@@ -68,11 +77,13 @@ pub fn expand(permissions: &toml::Value) -> Result<Vec<(&'static str, &'static s
     let Some(table) = permissions.as_table() else {
         return Ok(Vec::new());
     };
-    table
-        .iter()
-        .filter_map(|(k, v)| v.as_str().map(|s| (k, s)))
-        .map(|(k, v)| expand_one(k, v))
-        .collect()
+    let mut out = Vec::new();
+    for (k, v) in table.iter().filter_map(|(k, v)| v.as_str().map(|s| (k, s))) {
+        let (list, rule) = expand_one(k, v)?;
+        out.push((list, rule));
+        out.extend(also(k, list).map(|extra| (list, extra)));
+    }
+    Ok(out)
 }
 
 /// A `[permissions]` list with the action keys that name it added: what
@@ -165,6 +176,30 @@ docker = \"ask\"
         assert_eq!(
             format!("{:?}", git.rule(crate::git::GitAction::Push)),
             format!("{:?}", crate::git::Rule::Deny)
+        );
+    }
+
+    #[test]
+    fn shell_allow_allows_the_commands_too() {
+        let p: toml::Value = toml::from_str("shell = \"allow\"\n").unwrap();
+        assert_eq!(
+            list_with_actions(Some(&p), "allow"),
+            ["tool(builtin.bash)", "spawn(*)"]
+        );
+        for value in ["ask", "deny"] {
+            let p: toml::Value = toml::from_str(&format!("shell = \"{value}\"\n")).unwrap();
+            assert_eq!(list_with_actions(Some(&p), value), ["tool(builtin.bash)"]);
+        }
+        let loaded = crate::parse::load_toml(
+            "[permissions]\nshell = \"allow\"\n",
+            "config.toml",
+            orrery_proto::Layer::User,
+            false,
+        )
+        .unwrap();
+        assert!(
+            loaded.rules.iter().any(|r| r.text == "spawn(*)"),
+            "the loaded rules carry it"
         );
     }
 

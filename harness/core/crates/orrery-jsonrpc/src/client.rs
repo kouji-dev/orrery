@@ -24,7 +24,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::cancel;
@@ -105,8 +105,40 @@ pub const MAX_INBOUND_REQUESTS: usize = 256;
 /// a busy one cannot delay it.
 pub const PING: &str = "$/ping";
 
+/// How many paced frames (our answers, pings' answers, [`Peer::notify_paced`])
+/// wait to be written before the next one waits for room.
+///
+/// Counted in frames, not bytes. A far side that stops reading stops our
+/// answers to it and, past this, our reading of its pings; nothing is dropped.
+pub const OUTBOUND_ROOM: usize = 1024;
+
 /// A request for an [`Handler::ordered`] method, waiting its turn.
-type Queued = (Id, String, Value, tokio::sync::OwnedSemaphorePermit);
+type Queued = (Id, String, Value, OwnedSemaphorePermit);
+
+/// A frame to write, holding its room until it is written, when it is paced.
+type Outbound = (Out, Option<OwnedSemaphorePermit>);
+
+/// What the writer is handed: a frame to serialise, or one serialised already.
+enum Out {
+    Envelope(Box<Envelope>),
+    Body(Vec<u8>),
+}
+
+/// The bytes `Envelope::request(id, method, params)` serialises to, with
+/// `params` already JSON: written in as they are, never parsed back.
+#[must_use]
+pub fn request_body(id: &Id, method: &str, params: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(params.len() + method.len() + 48);
+    body.extend_from_slice(br#"{"jsonrpc":"2.0","id":"#);
+    // An id and a string always serialise.
+    let _ = serde_json::to_writer(&mut body, id);
+    body.extend_from_slice(br#","method":"#);
+    let _ = serde_json::to_writer(&mut body, method);
+    body.extend_from_slice(br#","params":"#);
+    body.extend_from_slice(params);
+    body.push(b'}');
+    body
+}
 
 type Pending = Arc<Mutex<HashMap<Id, oneshot::Sender<Result<Value, RpcError>>>>>;
 
@@ -116,7 +148,11 @@ type Pending = Arc<Mutex<HashMap<Id, oneshot::Sender<Result<Value, RpcError>>>>>
 /// lets a tool call and a cancellation be issued from different tasks.
 #[derive(Clone)]
 pub struct Peer {
-    outbound: mpsc::UnboundedSender<Envelope>,
+    outbound: mpsc::UnboundedSender<Outbound>,
+    /// Room for paced frames: [`OUTBOUND_ROOM`] permits, closed with the writer.
+    room: Arc<Semaphore>,
+    /// Set once the read loop has ended and every notification it read was handled.
+    drained: CancellationToken,
     pending: Pending,
     next_id: Arc<AtomicU64>,
     /// Set when the read loop ends.
@@ -159,17 +195,21 @@ impl Peer {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        // Unbounded on purpose: only this side puts frames here — our calls,
-        // our notifications, our answers, each answer behind a capped handler —
-        // so the far side cannot grow it. Bounding it would make `notify` and
-        // `Drop` (which cannot await) fail or block instead.
-        let (outbound, mut rx) = mpsc::unbounded_channel::<Envelope>();
+        // One queue, so frames go out in the order they were sent. What a slow
+        // far side can grow (our answers to it, pings' answers, a stream we
+        // relay) is paced by `room` and waits; `notify` and `Drop` cannot
+        // await, so they and our own calls (each awaited by its caller) are not.
+        let (outbound, mut rx) = mpsc::unbounded_channel::<Outbound>();
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
+        let room = Arc::new(Semaphore::new(OUTBOUND_ROOM));
 
         let closed = CancellationToken::new();
         let hang_up = CancellationToken::new();
+        let drained = CancellationToken::new();
         let peer = Self {
             outbound: outbound.clone(),
+            room: room.clone(),
+            drained: drained.clone(),
             pending: pending.clone(),
             next_id: Arc::new(AtomicU64::new(1)),
             closed: closed.clone(),
@@ -181,26 +221,31 @@ impl Peer {
         let hung_up = hang_up.clone();
         tokio::spawn(async move {
             loop {
-                let envelope = tokio::select! {
+                let (out, _room) = tokio::select! {
                     next = rx.recv() => match next {
-                        Some(envelope) => envelope,
-                        None => return,
+                        Some(next) => next,
+                        None => break,
                     },
                     // `close`: drop the writer, which is the far side's EOF.
-                    () = hung_up.cancelled() => return,
+                    () = hung_up.cancelled() => break,
                 };
-                let body = match serde_json::to_vec(&envelope) {
-                    Ok(body) => body,
-                    Err(e) => {
-                        tracing::error!(target: "orrery.jsonrpc", error = %e, "unserialisable frame");
-                        continue;
-                    }
+                let body = match out {
+                    Out::Body(body) => body,
+                    Out::Envelope(envelope) => match serde_json::to_vec(&envelope) {
+                        Ok(body) => body,
+                        Err(e) => {
+                            tracing::error!(target: "orrery.jsonrpc", error = %e, "unserialisable frame");
+                            continue;
+                        }
+                    },
                 };
                 if let Err(e) = write_frame(&mut writer, framing, &body).await {
                     tracing::debug!(target: "orrery.jsonrpc", error = %e, "the connection went away");
-                    return;
+                    break;
                 }
             }
+            // Nothing will be written again: whoever waits for room stops waiting.
+            room.close();
         });
 
         // Notifications, one at a time and in order: a stream of them
@@ -219,6 +264,7 @@ impl Peer {
             while let Some((method, params)) = notes_rx.recv().await {
                 note_handler.notify(&method, params).await;
             }
+            drained.cancel();
         });
 
         // Ordered requests: one task answers them in arrival order. Unbounded
@@ -298,6 +344,35 @@ impl Peer {
         params: Value,
         cancel_token: &CancellationToken,
     ) -> Result<Value, RpcError> {
+        self.call_with(cancel_token, |id| {
+            Out::Envelope(Box::new(Envelope::request(id, method, params)))
+        })
+        .await
+    }
+
+    /// [`Peer::call`] with `params` serialised already (compact JSON): they
+    /// go into the frame as they are, so a large request is serialised once.
+    ///
+    /// # Errors
+    ///
+    /// As [`Peer::call`].
+    pub async fn call_serialized(
+        &self,
+        method: &str,
+        params: &[u8],
+        cancel_token: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        self.call_with(cancel_token, |id| {
+            Out::Body(request_body(&id, method, params))
+        })
+        .await
+    }
+
+    async fn call_with(
+        &self,
+        cancel_token: &CancellationToken,
+        frame: impl FnOnce(Id) -> Out,
+    ) -> Result<Value, RpcError> {
         if !self.is_connected() {
             return Err(RpcError::Closed);
         }
@@ -313,11 +388,7 @@ impl Peer {
             return Err(RpcError::Closed);
         }
 
-        if self
-            .outbound
-            .send(Envelope::request(id.clone(), method, params))
-            .is_err()
-        {
+        if self.outbound.send((frame(id.clone()), None)).is_err() {
             self.pending.lock().remove(&id);
             return Err(RpcError::Closed);
         }
@@ -336,7 +407,35 @@ impl Peer {
 
     /// Tell the far side something. There is no answer and no waiting.
     pub fn notify(&self, method: &str, params: Value) {
-        let _ = self.outbound.send(Envelope::notification(method, params));
+        let _ = self.outbound.send((
+            Out::Envelope(Box::new(Envelope::notification(method, params))),
+            None,
+        ));
+    }
+
+    /// Tell the far side something, first waiting for room: for a stream of
+    /// notifications whose source can outrun the far side's reading.
+    pub async fn notify_paced(&self, method: &str, params: Value) {
+        self.send_paced(Envelope::notification(method, params))
+            .await;
+    }
+
+    /// Queue a frame once there is room. Dropped when nothing will be written
+    /// again, which is what an unpaced send to a gone writer does too.
+    async fn send_paced(&self, envelope: Envelope) {
+        if let Ok(room) = self.room.clone().acquire_owned().await {
+            let _ = self
+                .outbound
+                .send((Out::Envelope(Box::new(envelope)), Some(room)));
+        }
+    }
+
+    /// Resolves once the connection has ended and every notification read
+    /// from it has been handed to the handler: nothing more will arrive.
+    /// Holds no handle on the connection.
+    pub fn drained(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let drained = self.drained.clone();
+        async move { drained.cancelled().await }
     }
 
     /// How many calls are waiting for an answer.
@@ -422,16 +521,18 @@ async fn dispatch(
         Incoming::Result { id, result } => complete(pending, &id, Ok(result)),
         Incoming::Failure { id, error } => complete(pending, &id, Err(error.into())),
         Incoming::Request { id, method, .. } if method == PING => {
-            // Answered here, never by the handler and never behind a slot.
-            let _ = replies
-                .outbound
-                .send(Envelope::result(id, Value::Object(Default::default())));
+            // Answered here, never by the handler and never behind a slot; but
+            // paced, so a far side that pings and never reads cannot grow us.
+            replies
+                .send_paced(Envelope::result(id, Value::Object(Default::default())))
+                .await;
         }
         Incoming::Request { id, method, params } => {
-            // `try_`, never a wait: the reader must stay free (see `Peer::spawn`).
+            // `try_`, never a wait for a slot: the reader must stay free (see
+            // `Peer::spawn`). Waiting for room only waits for the far side to read.
             let Ok(slot) = running.clone().try_acquire_owned() else {
                 let busy = RpcError::busy(MAX_INBOUND_REQUESTS).to_object();
-                let _ = replies.outbound.send(Envelope::failure(id, busy));
+                replies.send_paced(Envelope::failure(id, busy)).await;
                 return;
             };
             if handler.ordered(&method) {
@@ -460,7 +561,7 @@ async fn answer(handler: &Arc<dyn Handler>, replies: &Peer, id: Id, method: &str
         Ok(result) => Envelope::result(id, result),
         Err(e) => Envelope::failure(id, e.to_object()),
     };
-    let _ = replies.outbound.send(frame);
+    replies.send_paced(frame).await;
 }
 
 /// Hand an answer to whoever is waiting for it.
@@ -491,5 +592,23 @@ pub async fn read_line<R: AsyncBufReadExt + Unpin>(
     match reader.read_line(&mut line).await? {
         0 => Ok(None),
         _ => Ok(Some(line)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A request built around serialised params is the bytes the envelope
+    /// makes of the same params, ids of both kinds and a method that escapes.
+    #[test]
+    fn a_serialized_request_is_the_envelope_byte_for_byte() {
+        let params = serde_json::json!({ "a": [1, 2.5, null], "q": "say \"hi\"\n", "e": {} });
+        let raw = serde_json::to_vec(&params).expect("serialises");
+        for id in [Id::Num(7), Id::Text("x\"y".to_owned())] {
+            let envelope = Envelope::request(id.clone(), "provider/stream", params.clone());
+            let whole = serde_json::to_vec(&envelope).expect("serialises");
+            assert_eq!(request_body(&id, "provider/stream", &raw), whole);
+        }
     }
 }

@@ -9,7 +9,7 @@
  * merged into the props before drawing; a batch in flight is drawn under the list.
  */
 
-import { type Item, type Line, type Seg, boxed, fit, g, keys, lr, para, ps, sel, sp, spin, t, tr } from "../cells";
+import { type Item, type Line, type Seg, boxed, chars, fit, g, keys, lr, para, ps, sel, sp, spin, t, tr } from "../cells";
 import { inputBox } from "./chrome";
 import { arrow, out, panelHead } from "./helpers";
 
@@ -132,7 +132,7 @@ function fitTotals(totals: string, room: number): string {
   let kept = "";
   for (const part of totals.split(" · ")) {
     const next = kept === "" ? part : `${kept} · ${part}`;
-    if ([...next].length > room) break;
+    if (chars(next) > room) break;
     kept = next;
   }
   return kept;
@@ -380,7 +380,7 @@ function row(r: ExtRowV, cur: boolean, marked: boolean, w: number): Line[] {
 
 /** Header and rows as plain columns, two spaces apart, the cursor's row marked. */
 function grid(head: string[], rows: string[][], keep: number[], cursor: number | null, w: number): Line[] {
-  const widths = keep.map((c) => Math.max(head[c]!.length, ...rows.map((r) => [...r[c]!].length)));
+  const widths = keep.map((c) => Math.max(head[c]!.length, ...rows.map((r) => chars(r[c]!))));
   const line = (cells: string[], cls: string, on: boolean | null): Line => {
     const l: Line = [on === null ? sp(2) : arrow(on)];
     cells.forEach((cell, k) => {

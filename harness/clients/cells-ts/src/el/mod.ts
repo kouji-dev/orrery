@@ -162,4 +162,5 @@ export function render(id: string, props: unknown, w: number, m: boolean): Item[
 export { agent, chrome, content, context, extensions, feedback, input, sessions };
 export { type Block, blocks } from "./block";
 export * as markdown from "./markdown";
+export * as highlight from "./highlight";
 export { arrow, errLines, flag, hl, ov, panelHead, warnLines } from "./helpers";

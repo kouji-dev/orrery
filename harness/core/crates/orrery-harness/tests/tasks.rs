@@ -28,6 +28,8 @@ fn busy(dir: &Path, session: SessionChoice) -> Arc<Harness> {
     let mut config = ResolvedConfig::fixture(dir, vec![stream("never-ends.jsonl")]);
     config.session = session;
     config.state_dir = dir.join(".state");
+    // A shell command is asked by default (decision 0132); these tests are about the process, not the ask.
+    config.consent = orrery_policy::ConsentMode::Always;
     Arc::new(Harness::build(config).expect("builds"))
 }
 

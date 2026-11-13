@@ -1,0 +1,5 @@
+# Pass 5, verify: checked against the plan. The driver adds nothing after it.
+{"t":"started","id":"pav_verify"}
+{"delay_ms":5,"t":"text-delta","text":"Verified: 1, 2 and 3 are done. Nothing is left."}
+{"t":"usage","usage":{"input_tokens":560,"output_tokens":14,"cache_hits":0}}
+{"t":"done","stop":"end-turn"}

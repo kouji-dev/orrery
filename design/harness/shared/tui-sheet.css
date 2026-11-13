@@ -19,6 +19,7 @@
 .t .it{font-style:italic}.t .u{text-decoration:underline}
 .t .bgp{background:var(--panel-2)}.t .sel{background:var(--ui-sel)}.t .chip,.t .btn{background:var(--panel-3)}
 .t .code{color:var(--accent-ink);background:var(--panel-3)}
+.t .ck{color:var(--accent-ink)}.t .cs{color:var(--sem-add)}.t .cn{color:var(--sem-attn)}.t .cc{color:var(--ink-3);font-style:italic}
 .t .addb{background:var(--code-add-bg);color:var(--code-add-ink)}.t .delb{background:var(--code-del-bg);color:var(--code-del-ink)}
 .t .cur{display:inline-block;width:8px;height:16px;vertical-align:top;background:var(--ink-2);animation:blink 1.06s steps(2) infinite}
 .t .blink{animation:blink 1s steps(2) infinite}

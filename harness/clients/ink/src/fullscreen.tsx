@@ -16,9 +16,10 @@ import type { session } from "@getorrery/cells";
 import { Row, type ThemeKind, followPalette, frameKey, paint } from "./paint.js";
 import { type Key, type Out, Screen } from "./screen.js";
 import { ImageLayer } from "@getorrery/anim";
-import { findBoxes, getGraphics, setGraphics } from "./mark.js";
+import { findBoxes, getGraphics, isReduced, setGraphics } from "./mark.js";
 import { PictureLayer, findPictures, pictureProtocol } from "./picture.js";
 import { onDrawn } from "./registry.js";
+import { homeEnd, isDelete, useLastRead } from "./caret.js";
 
 /** Each store's screen: made by `prewarm` or by the first `<Fullscreen>` over it. */
 const SCREENS = new WeakMap<SurfaceStore, Screen>();
@@ -46,6 +47,16 @@ export function prewarm(store: SurfaceStore, width: number, height: number, them
  */
 export function anyRunning(state: StoreState): boolean {
   return state.turns.some((t) => !t.settled && t.id !== DETACHED_TURN);
+}
+
+/**
+ * How often the idle clock looks for a changed frame: a spinner's 140 ms while
+ * something moves, the blink's half second otherwise. Reduced motion has nothing
+ * to animate: once a second, for an elapsed count.
+ */
+export function tickMs(moving: boolean, reduced: boolean = isReduced()): number {
+  if (reduced) return 1000;
+  return moving ? 140 : 530;
 }
 
 /** Whether the document declares a layout this client draws. */
@@ -83,8 +94,9 @@ export interface FullscreenProps {
 }
 
 /** Ink's key, as the screen reads it. */
-export function keyOf(input: string, key: import("ink").Key): Key {
+export function keyOf(input: string, key: import("ink").Key, read = ""): Key {
   const base = { ctrl: key.ctrl, shift: key.shift };
+  if (key.delete && isDelete(read)) return { code: "delete", ...base };
   if (key.upArrow) return { code: "up", ...base };
   if (key.downArrow) return { code: "down", ...base };
   if (key.leftArrow) return { code: "left", ...base };
@@ -96,8 +108,8 @@ export function keyOf(input: string, key: import("ink").Key): Key {
   if (key.escape) return { code: "esc", ...base };
   if (key.tab) return { code: "tab", ...base };
   // Ink reads `\x7f` (what Backspace sends on most terminals) as delete.
-  if (key.backspace || key.delete) return { code: "backspace", ...base };
-  if (input) return { code: "char", ch: input, ...base };
+  if (key.backspace || key.delete) return { code: "backspace", ...base, alt: key.meta };
+  if (input) return { code: "char", ch: input, ...base, alt: key.meta };
   return { code: "none", ...base };
 }
 
@@ -120,14 +132,7 @@ export function parseMouse(data: string): Mouse[] {
   return out;
 }
 
-/** Home or End, with ctrl, from a raw escape sequence; `null` for anything else. */
-export function homeEnd(data: string): Key | null {
-  const m = /^\u001B(?:\[(?:1;(\d))?([HF])|\[([1478])~|O([HF]))$/.exec(data);
-  if (!m) return null;
-  const letter = m[2] ?? m[4] ?? (m[3] === "1" || m[3] === "7" ? "H" : "F");
-  const mods = m[1] !== undefined ? Number(m[1]) - 1 : 0;
-  return { code: letter === "H" ? "home" : "end", ctrl: (mods & 4) !== 0, shift: (mods & 1) !== 0 };
-}
+export { homeEnd } from "./caret.js";
 
 /** F6, from a raw escape sequence (Ink reads it as no key): it moves focus into a pane (decision 0087, W0.2). */
 export function isF6(data: string): boolean {
@@ -235,6 +240,7 @@ export function Fullscreen({
     if (pending.length > 0) send(pending);
   });
 
+  const lastRead = useLastRead();
   useInput((input, key) => {
     // A mouse report is read raw, below; it is never typing.
     if (/\[<\d+;\d+;\d+[Mm]/.test(input)) return;
@@ -259,7 +265,7 @@ export function Fullscreen({
       bump((n) => n + 1);
       return;
     }
-    send(screen.key(keyOf(input, key)));
+    send(screen.key(keyOf(input, key, lastRead.current)));
     bump((n) => n + 1);
   });
   const { internal_eventEmitter: events } = useStdin();
@@ -302,7 +308,7 @@ export function Fullscreen({
         const { width: w, height: h } = size.current;
         if (frameKey(screen.draw(w, h), w, screen.kind, Date.now(), store.state().anims) !== shown.current) bump((n) => n + 1);
       },
-      moving ? 140 : 530,
+      tickMs(moving),
     );
     return () => clearInterval(timer);
   }, [moving, screen]);

@@ -392,7 +392,20 @@ pub fn rules(
     root: &Path,
     layers: &[LayerFile],
 ) -> Result<ResolvedRules, ConfigError> {
-    let mut builder = crate::merge::builder(root, layers)?;
+    // A `true` shorthand speaks for its aspect, as a layer's allow does, so
+    // the floor's `spawn` ask (walked before any allow) does not shadow it.
+    let allowed: Vec<Aspect> = profile
+        .permissions
+        .iter()
+        .filter(|s| s.allowed)
+        .filter_map(|s| {
+            SHORTHANDS
+                .iter()
+                .find(|(k, ..)| *k == s.key)
+                .map(|(_, a, _)| *a)
+        })
+        .collect();
+    let mut builder = crate::merge::builder_permitting(root, layers, &allowed)?;
     let shorthands: Vec<Rule> = profile
         .permissions
         .iter()

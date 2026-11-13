@@ -8,6 +8,7 @@
 //! bold; levels 1 and 2 underlined by a rule), emphasis is bold, italic or
 //! struck through, a quote hangs off a bar, a list nests by its indent.
 
+use super::highlight::{State, highlight};
 use crate::{Col, Line, TRow, TableOpts, fit, g, t, table};
 
 fn with(base: &str, extra: &str) -> String {
@@ -41,11 +42,15 @@ fn inline(
             o.push(t(std::mem::take(buf), base));
         }
     };
-    let chars: Vec<char> = text.chars().collect();
+    // A byte offset and a slice: building the rest per character was quadratic in a line.
     let mut i = 0;
-    while i < chars.len() {
-        let rest: String = chars[i..].iter().collect();
-        let prev_word = i > 0 && chars[i - 1].is_alphanumeric();
+    while i < text.len() {
+        let rest = &text[i..];
+        let ch = rest.chars().next().expect("i is on a char boundary");
+        let prev_word = text[..i]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric);
         // Emphasis, longest marker first; `_` only at a word's edge, so
         // snake_case stays as written.
         let mut found = None;
@@ -60,7 +65,7 @@ fn inline(
             if mark.starts_with('_') && prev_word {
                 continue;
             }
-            if let Some(inner) = span(&rest, mark) {
+            if let Some(inner) = span(rest, mark) {
                 let after = rest[mark.len() * 2 + inner.len()..].chars().next();
                 if mark.starts_with('_') && after.is_some_and(char::is_alphanumeric) {
                     continue;
@@ -72,18 +77,18 @@ fn inline(
         if let Some((n, inner, extra)) = found {
             flush(&mut buf, &mut o);
             o.extend(inline(&inner, &with(base, extra), code, link, links, w));
-            i += n * 2 + inner.chars().count();
+            i += n * 2 + inner.len();
             continue;
         }
-        if chars[i] == '`'
+        if ch == '`'
             && let Some(end) = rest[1..].find('`')
         {
             flush(&mut buf, &mut o);
             o.push(t(&rest[1..=end], code));
-            i += 1 + rest[1..=end].chars().count() + 1;
+            i += end + 2;
             continue;
         }
-        if chars[i] == '['
+        if ch == '['
             && let Some(close) = rest.find("](")
             && let Some(end) = rest[close..].find(')')
         {
@@ -104,11 +109,11 @@ fn inline(
                 },
                 "d",
             ));
-            i += rest[..close + end + 1].chars().count();
+            i += close + end + 1;
             continue;
         }
-        buf.push(chars[i]);
-        i += 1;
+        buf.push(ch);
+        i += ch.len_utf8();
     }
     flush(&mut buf, &mut o);
     o
@@ -159,21 +164,66 @@ fn item(trimmed: &str) -> Option<(Option<String>, &str)> {
 /// Markdown source as rows at `w` columns.
 #[must_use]
 pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>) -> Vec<Line> {
+    render_from(src, &Mark::default(), w, m, streaming, link).0
+}
+
+/// Where a render can pick up again: every line before `byte` is finished, and drew `rows`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Mark {
+    /// The start of the first line whose rows may still change.
+    pub byte: usize,
+    /// Rows the lines before it drew.
+    pub rows: usize,
+    fence: Option<String>,
+    /// Inside a fence: a comment or string the line before left open.
+    hl: State,
+    links: usize,
+}
+
+/// The rows of `src` from `from` on, and the mark before the group that holds the last line.
+pub(crate) fn render_from(
+    src: &str,
+    from: &Mark,
+    w: usize,
+    m: bool,
+    streaming: bool,
+    link: Option<usize>,
+) -> (Vec<Line>, Mark) {
     let code = if m { "i" } else { "code" };
     let mut o: Vec<Line> = Vec::new();
-    let mut links = 0;
-    let lines: Vec<&str> = src.split('\n').collect();
+    let mut links = from.links;
+    let lines: Vec<&str> = src[from.byte..].split('\n').collect();
     let mut i = 0;
-    let mut fence: Option<String> = None;
+    let mut fence: Option<String> = from.fence.clone();
+    let mut hl = from.hl.clone();
+    let mut at = from.clone();
+    let (mut seen, mut byte) = (0, from.byte);
     while i < lines.len() {
+        // The lines before `i` are finished: the last line is only consumed after this.
+        for l in &lines[seen..i] {
+            byte += l.len() + 1;
+        }
+        seen = i;
+        at = Mark {
+            byte,
+            rows: from.rows + o.len(),
+            fence: fence.clone(),
+            hl: hl.clone(),
+            links,
+        };
         let raw = lines[i];
         let last = i + 1 == lines.len();
-        if let Some(_lang) = &fence {
+        if let Some(lang) = &fence {
             if raw.trim_start().starts_with("```") {
                 o.push(vec![t("└", "dd")]);
                 fence = None;
+                hl = State::default();
             } else {
-                o.push(vec![t("│ ", "dd"), t(raw, "i")]);
+                let (coloured, next) = highlight(lang, raw, &hl, m);
+                hl = next;
+                let mut l = vec![t("│ ", "dd")];
+                l.extend(coloured);
+                o.push(l);
             }
             i += 1;
             continue;
@@ -204,7 +254,7 @@ pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>
                     .map(|(j, h)| {
                         let wd = parsed
                             .iter()
-                            .map(|r| r[j].chars().count())
+                            .map(|r| crate::chars(&r[j]))
                             .max()
                             .unwrap_or(1);
                         Col {
@@ -246,7 +296,7 @@ pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>
             // The rule only under a finished line, so a streaming title does
             // not drag it along.
             if level <= 2 && !(streaming && last) {
-                let n = title.chars().count().clamp(1, w.max(1));
+                let n = crate::chars(title).clamp(1, w.max(1));
                 o.push(vec![if level == 1 {
                     t("━".repeat(n), "ac")
                 } else {
@@ -307,7 +357,7 @@ pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>
     if streaming && let Some(l) = o.last_mut() {
         l.push(t(" ", "cur"));
     }
-    o.into_iter().map(|l| fit(l, w)).collect()
+    (o.into_iter().map(|l| fit(l, w)).collect(), at)
 }
 
 #[cfg(test)]
@@ -397,5 +447,44 @@ mod tests {
         assert_eq!(runs(&o[6])[1].1, "d2 it");
         let mono = render("- [x] done", 20, true, false, None);
         assert_eq!(text(&mono[0]), "• [x] done");
+    }
+
+    fn own(r: &[(&str, &str)]) -> Vec<(String, String)> {
+        r.iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_tagged_fence_is_coloured_an_untagged_one_is_not() {
+        let o = render(
+            "```rs\nlet a = 1;\n```\n```\nlet a = 1;\n```",
+            40,
+            false,
+            false,
+            None,
+        );
+        assert_eq!(
+            runs(&o[1]),
+            own(&[
+                ("│ ", "dd"),
+                ("let", "ck"),
+                (" a = ", "i"),
+                ("1", "cn"),
+                (";", "i")
+            ])
+        );
+        assert_eq!(runs(&o[4]), own(&[("│ ", "dd"), ("let a = 1;", "i")]));
+    }
+
+    /// A comment open at one line's end colours the next, also when the render resumes from a mark.
+    #[test]
+    fn a_fence_carries_its_open_comment_line_to_line() {
+        let src = "```ts\n/* a\nb */ x\n```";
+        let o = render(src, 40, false, false, None);
+        assert_eq!(runs(&o[2])[1], ("b */".into(), "cc".into()));
+        let (_, mark) = render_from("```ts\n/* a\nb", &Mark::default(), 40, false, true, None);
+        let (rest, _) = render_from(src, &mark, 40, false, false, None);
+        assert_eq!(rest[0], o[2]);
     }
 }

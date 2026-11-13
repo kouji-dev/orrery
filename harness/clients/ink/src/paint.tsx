@@ -23,12 +23,30 @@ import { type Line, el, hfit, printable } from "@getorrery/cells";
 
 import type { Cell } from "@getorrery/anim";
 
-import { type Anims, PIXEL, markCells, parseMarker } from "./mark.js";
+import { type Anims, PIXEL, isReduced, markCells, parseMarker } from "./mark.js";
 
 export { PIXEL };
 
 /** The spinner's frames, 140 ms each. */
 export const SPIN = ["·", "✢", "✳", "∗", "✻", "✽"];
+
+/** The spinner's glyph at `now`, the `at`-th on its row; under reduced motion always `✻`. */
+function spinGlyph(now: number, at: number): string {
+  return isReduced() ? "✻" : SPIN[(Math.floor(now / 140) + at) % SPIN.length]!;
+}
+
+/** Motion and screen-reader settings, from what the host writes for `[ui] motion` and `[ui] screenReader` (decision 0003). */
+export interface Access {
+  reducedMotion: boolean;
+  screenReader: boolean;
+}
+
+/** `ORRERY_SCREEN_READER` and `ORRERY_REDUCED_MOTION`: `1`, `true`, `yes` or `on`. A screen reader implies reduced motion. */
+export function accessFrom(env: NodeJS.ProcessEnv = process.env): Access {
+  const on = (k: string): boolean => ["1", "true", "yes", "on"].includes((env[k] ?? "").trim().toLowerCase());
+  const screenReader = on("ORRERY_SCREEN_READER");
+  return { reducedMotion: screenReader || on("ORRERY_REDUCED_MOTION"), screenReader };
+}
 
 /** Which palette. */
 export type ThemeKind = "graphite" | "paper" | "ansi-16" | "mono";
@@ -85,6 +103,8 @@ export function restoreColours(write: (s: string) => void): void {
 }
 
 export function detectTheme(env: NodeJS.ProcessEnv = process.env): ThemeKind {
+  // A screen reader gets words for marks: never colour as the only signal.
+  if (accessFrom(env).screenReader) return "mono";
   const named = themeNamed(env["ORRERY_THEME"]);
   if (named) return named;
   if (env["NO_COLOR"] !== undefined || env["TERM"] === "dumb") return "mono";
@@ -125,7 +145,7 @@ function has(cls: string, k: string): boolean {
 
 /** Whether blinking things are in their bright half. */
 function lit(now: number, period: number): boolean {
-  return now % period < period / 2;
+  return isReduced() || now % period < period / 2;
 }
 
 function truecolor(p: Rgb, cls: string, now: number): Look {
@@ -149,10 +169,15 @@ function truecolor(p: Rgb, cls: string, now: number): Look {
     ["lv", p.lv],
     ["ch", p.ch],
     ["ac", p.ac],
+    // Fenced code: keyword, string, number, comment.
+    ["ck", p.ac],
+    ["cs", p.ok],
+    ["cn", p.at],
+    ["cc", p.ink3],
   ] as const) {
     if (has(cls, k)) fg = c;
   }
-  if (has(cls, "it")) st.italic = true;
+  if (has(cls, "it") || has(cls, "cc")) st.italic = true;
   if (has(cls, "u")) st.underline = true;
   if (has(cls, "st")) st.strikethrough = true;
   if (has(cls, "bgp")) bg = p.panel2;
@@ -229,10 +254,14 @@ function ansi(cls: string, now: number): Look {
     ["lv", "cyan"],
     ["ch", "blue"],
     ["ac", "magenta"],
+    ["ck", "magenta"],
+    ["cs", "green"],
+    ["cn", "yellow"],
+    ["cc", "gray"],
   ] as const) {
     if (has(cls, k)) fg = c;
   }
-  if (has(cls, "it")) st.italic = true;
+  if (has(cls, "it") || has(cls, "cc")) st.italic = true;
   if (has(cls, "u")) st.underline = true;
   if (has(cls, "st")) st.strikethrough = true;
   if (has(cls, "code")) fg = "magenta";
@@ -265,9 +294,10 @@ function ansi(cls: string, now: number): Look {
 
 function mono(cls: string, now: number): Look {
   const st: Look = {};
-  if (has(cls, "d") || has(cls, "dd")) st.dimColor = true;
-  if (has(cls, "b")) st.bold = true;
-  if (has(cls, "it")) st.italic = true;
+  // The cells draw fenced code in mono as `b` and `d it`; `ck` / `cc` reach here only from another sender.
+  if (has(cls, "d") || has(cls, "dd") || has(cls, "cc")) st.dimColor = true;
+  if (has(cls, "b") || has(cls, "ck")) st.bold = true;
+  if (has(cls, "it") || has(cls, "cc")) st.italic = true;
   if (has(cls, "u") || has(cls, "hl2")) st.underline = true;
   if (has(cls, "st")) st.strikethrough = true;
   if (["sel", "inv", "btn", "hl", "sel2"].some((k) => has(cls, k)) || has(cls, "cur")) {
@@ -373,7 +403,7 @@ export function frameKey(rows: readonly Line[], w: number, kind: ThemeKind, now:
           } else out.push(s.text, s.cls, has(s.cls, "blink") ? String(lit(now, 1000)) : "");
           break;
         case "spin":
-          out.push(SPIN[(Math.floor(now / 140) + spinAt) % SPIN.length]!);
+          out.push(spinGlyph(now, spinAt));
           spinAt += 1;
           break;
         case "px":
@@ -409,7 +439,7 @@ export function Row({ line, w, kind, now, anims }: { line: Line; w: number; kind
         } else if (s.text !== "") kids.push(<Text key={i} {...styleOf(k, s.cls, now)}>{printable(s.text)}</Text>);
         break;
       case "spin": {
-        const f = SPIN[(Math.floor(now / 140) + spinAt) % SPIN.length]!;
+        const f = spinGlyph(now, spinAt);
         spinAt += 1;
         kids.push(<Text key={i} {...styleOf(k, s.cls, now)}>{f}</Text>);
         break;

@@ -15,8 +15,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kouji-dev/orrery",
-    "directory": "harness/protocol"
+    "url": "https://github.com/kouji-dev/orrery-releases"
   },
   "publishConfig": {
     "access": "public"

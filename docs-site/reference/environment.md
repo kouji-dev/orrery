@@ -16,6 +16,8 @@ A variable and the config key it stands for are the same setting. Where both exi
 | `ORRERY_THEME` | The palette the TUI starts in. |
 | `NO_COLOR` · `TERM=dumb` | Draw in mono. |
 | `ORRERY_GRAPHICS` | How the animated mark is drawn: `kitty`, `iterm2`, `sixel` or `none`. Overrides the terminal probe. |
+| `ORRERY_REDUCED_MOTION` | `1` (or `true`): nothing on screen animates. For a shell that cannot edit config; `ui.motion` wins when set. See [Motion and screen readers](../use/tui.md#motion-and-screen-readers). |
+| `ORRERY_SCREEN_READER` | `1` (or `true`): screen-reader mode, inline and mono, each state change one new line. Implies reduced motion. `ui.screenReader` wins when set. |
 | `ORRERY_NODE_TOKEN` | The token `orrery attach` presents, instead of `--token`. |
 | `ORRERY_NO_AUTOSTART` | `1`: `orrery node join` does not install the start-at-login. Same as `--no-autostart`. |
 | `GITHUB_TOKEN` | A GitHub token `orrery install github:...` sends to GitHub: raises the 60-an-hour limit. Else `gh auth token` is used. Never stored. |

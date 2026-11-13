@@ -401,7 +401,7 @@ pub fn band_rows(
     }
     let ow = all
         .iter()
-        .map(|(_, p, _)| owner_label(&p.owner).chars().count())
+        .map(|(_, p, _)| crate::chars(owner_label(&p.owner)))
         .max()
         .unwrap_or(0);
     let iw = w.saturating_sub(ow + 2);

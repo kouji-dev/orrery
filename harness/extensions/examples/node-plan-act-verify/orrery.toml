@@ -1,0 +1,19 @@
+# Shape the loop: plan, act, verify. A driver adds each step's input after a
+# turn; a context section and a tool.before gate keep the first turn to a plan.
+api     = "orrery-ext/1"
+runtime = "node"
+
+[extension]
+id      = "plan-act-verify"
+version = "0.1.0"
+
+[provides]
+interceptors = ["no-tools-while-planning"]
+
+# The driver's input goes to the run's inbox through core, so no `run.send`.
+[requires]
+intercept = ["tool.before:*"]
+
+[listing]
+title       = "Plan, act, verify"
+description = "The agent writes a numbered plan, carries out each step in turn, then checks its work against the plan."

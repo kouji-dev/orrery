@@ -325,6 +325,8 @@ pub(crate) struct BranchContext {
     pub(crate) compactions: u64,
     /// The turn a compaction failed in: not tried again in it.
     pub(crate) compact_failed: Option<TurnId>,
+    /// Calls whose result was not a success, since the round began.
+    pub(crate) round_failed: HashSet<CallId>,
 }
 
 /// What a checkpoint leaves for the next turn boundary.

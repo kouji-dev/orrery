@@ -8,7 +8,14 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
-use common::{args, base, orrery, orrery_with_stdin};
+use common::{args, base, orrery_with_stdin};
+
+/// Run the binary with a home whose user layer allows every process start:
+/// the floor asks, and `run -p` refuses an ask.
+fn orrery(args: &[String]) -> std::process::Output {
+    let home = common::home_with("[permissions]\nallow = [\"spawn(*)\"]\n");
+    common::orrery_in(home.path(), args)
+}
 
 /// A command that says `tick` about once a second, from a child of the
 /// shell, until its tree is killed.

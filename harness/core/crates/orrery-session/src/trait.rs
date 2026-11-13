@@ -139,6 +139,30 @@ pub trait SessionStore: Send + Sync + 'static {
     /// Required, with no default: see the note on [`list_sessions`](Self::list_sessions).
     async fn turns(&self, branch: BranchId) -> Result<Vec<TurnRow>, SessionError>;
 
+    /// [`turns`](Self::turns), shared rather than copied, for a caller that
+    /// reads the rows every pass. Default: `turns`, wrapped. A backend that
+    /// keeps the rows hands out its own; a wrapping store forwards this too.
+    async fn turns_shared(&self, branch: BranchId) -> Result<Arc<Vec<TurnRow>>, SessionError> {
+        Ok(Arc::new(self.turns(branch).await?))
+    }
+
+    /// The rows on one branch after `after` (exclusive; `None` from the
+    /// start), in order: what a caller that holds the rest reads each pass.
+    /// A backend answers it without keeping what it read; a wrapping store
+    /// forwards it. Default: [`turns_shared`](Self::turns_shared), filtered.
+    async fn turns_after(
+        &self,
+        branch: BranchId,
+        after: Option<Seq>,
+    ) -> Result<Vec<TurnRow>, SessionError> {
+        let rows = self.turns_shared(branch).await?;
+        Ok(rows
+            .iter()
+            .filter(|r| after.is_none_or(|a| r.seq > a))
+            .cloned()
+            .collect())
+    }
+
     /// Replay, for `session.attach(since)` and `orrery replay`.
     ///
     /// `since` is exclusive; `None` means from the start. The returned

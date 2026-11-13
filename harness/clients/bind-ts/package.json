@@ -8,8 +8,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kouji-dev/orrery",
-    "directory": "harness/clients/bind-ts"
+    "url": "https://github.com/kouji-dev/orrery-releases"
   },
   "scripts": {
     "build": "node scripts/build-wasm.mjs && node ../../../scripts/release/build-lib.mjs src/index.ts",

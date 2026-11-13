@@ -26,7 +26,7 @@ const setLockVersion = (content, crate, version) =>
 //   pnpm release:harness patch     → next patch (0.1.4 → 0.1.5)
 //   pnpm release:harness patch --dry-run   prints the next version, touches nothing
 //
-// Stamps orrery-cli, orrery-relay, the SDK crates and the @getorrery packages
+// Stamps orrery-cli with its libraries, orrery-relay, the SDK crates and the @getorrery packages
 // (decision 0032; Cargo.toml, Cargo.lock, package.json) to one version,
 // commits `release(harness): vX.Y.Z`, tags `harness-vX.Y.Z` with the notes
 // (commits since the previous harness tag that touched harness/), and pushes
@@ -42,6 +42,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const CRATES = [
   { name: 'orrery-cli', toml: 'harness/core/crates/orrery-cli/Cargo.toml' },
   { name: 'orrery-relay', toml: 'harness/core/crates/orrery-relay/Cargo.toml' },
+  // The binary's two libraries: their `CARGO_PKG_VERSION` is what `orrery` reports.
+  { name: 'orrery-cli-core', toml: 'harness/core/crates/orrery-cli-core/Cargo.toml' },
+  { name: 'orrery-node', toml: 'harness/core/crates/orrery-node/Cargo.toml' },
 ];
 
 /** The [package] version of a Cargo.toml. */

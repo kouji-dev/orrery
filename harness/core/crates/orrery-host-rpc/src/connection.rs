@@ -25,6 +25,19 @@ pub trait Connection: Send + Sync {
         cancel: &CancellationToken,
     ) -> Result<Value, RpcError>;
 
+    /// [`call`](Self::call) with `params` serialised already (compact JSON).
+    /// Default: parsed back and called; a JSON-RPC peer writes them in as they are.
+    async fn call_serialized(
+        &self,
+        method: &str,
+        params: &[u8],
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let params = serde_json::from_slice(params)
+            .map_err(|e| RpcError::internal(format!("params that are not JSON: {e}")))?;
+        self.call(method, params, cancel).await
+    }
+
     /// Tell the far side something. No answer, no waiting.
     fn notify(&self, method: &str, params: Value);
 
@@ -54,6 +67,15 @@ impl Connection for Peer {
         cancel: &CancellationToken,
     ) -> Result<Value, RpcError> {
         Peer::call(self, method, params, cancel).await
+    }
+
+    async fn call_serialized(
+        &self,
+        method: &str,
+        params: &[u8],
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        Peer::call_serialized(self, method, params, cancel).await
     }
 
     fn notify(&self, method: &str, params: Value) {

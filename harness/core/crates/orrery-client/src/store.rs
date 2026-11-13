@@ -686,12 +686,20 @@ impl SurfaceStore {
             return Vec::new();
         };
         let rel = rel.to_owned();
-        let Some(doc) = self.state.ui.as_ref() else {
+        let Some(doc) = self.state.ui.as_mut() else {
             return vec![StoreChange::Ignored {
                 what: format!("ui patch before any ui snapshot: {}", op.path()),
             }];
         };
-        let Ok(mut json) = serde_json::to_value(doc) else {
+        if let Some(done) = patch_node(doc, op, &rel) {
+            return match done {
+                Ok(()) => vec![StoreChange::UiChanged { path: rel }],
+                Err(why) => vec![StoreChange::Ignored {
+                    what: format!("ui patch {}: {why}", op.path()),
+                }],
+            };
+        }
+        let Ok(mut json) = serde_json::to_value(&*doc) else {
             return vec![StoreChange::Ignored {
                 what: "unserialisable ui document".into(),
             }];
@@ -1096,9 +1104,113 @@ fn tokens(text: &str) -> String {
 }
 
 /// The part of a pointer under `/ui`, or `None` for any other root.
+/// An op under `/nodes/<id>`, applied to that node alone: the whole document through JSON per
+/// op made a busy `/ui` cost its size on every patch. `None` for a path outside the nodes.
+fn patch_node(doc: &mut UiDoc, op: &PatchOp, rel: &str) -> Option<Result<(), String>> {
+    let rest = rel.strip_prefix("/nodes/")?;
+    let (raw, inner) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
+    let id = orrery_proto::NodeId::new(raw.replace("~1", "/").replace("~0", "~"));
+    let ill = |e: serde_json::Error| format!("left the document ill-formed: {e}");
+    if inner.is_empty() {
+        return Some(match op {
+            PatchOp::Add { value, .. } | PatchOp::Replace { value, .. } => {
+                serde_json::from_value(value.clone())
+                    .map(|node| {
+                        doc.nodes.insert(id, node);
+                    })
+                    .map_err(ill)
+            }
+            PatchOp::Remove { .. } => doc
+                .nodes
+                .remove(&id)
+                .map(drop)
+                .ok_or_else(|| format!("no key `{}`", id.as_str())),
+        });
+    }
+    let Some(node) = doc.nodes.get_mut(&id) else {
+        return Some(Err(format!("no node `{}`", id.as_str())));
+    };
+    let patched = serde_json::to_value(&*node)
+        .map_err(|e| e.to_string())
+        .and_then(|mut json| {
+            orrery_agui::apply_patch(&mut json, op, inner)?;
+            serde_json::from_value(json).map_err(ill)
+        });
+    Some(patched.map(|n| *node = n))
+}
+
 fn ui_relative(path: &str) -> Option<&str> {
     let rest = path.strip_prefix(orrery_agui::UI_ROOT)?;
     (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+}
+
+#[cfg(test)]
+mod node_patches {
+    use super::*;
+    use serde_json::json;
+
+    /// The old route: the whole document through JSON.
+    fn whole(doc: &UiDoc, op: &PatchOp, rel: &str) -> Option<UiDoc> {
+        let mut json = serde_json::to_value(doc).ok()?;
+        orrery_agui::apply_patch(&mut json, op, rel).ok()?;
+        serde_json::from_value(json).ok()
+    }
+
+    /// Patched one node at a time, the document ends as the whole-document route left it,
+    /// and what that route refused is refused too.
+    #[test]
+    fn a_node_patch_matches_the_whole_document_route() {
+        let start: UiDoc = serde_json::from_value(json!({
+            "root": "t",
+            "nodes": { "t": { "type": "thread", "children": ["a"] }, "a": { "type": "thread" } }
+        }))
+        .expect("a document");
+        let ops = [
+            PatchOp::Add {
+                path: "/nodes/b".into(),
+                value: json!({ "type": "thread" }),
+            },
+            PatchOp::Add {
+                path: "/nodes/t/children/-".into(),
+                value: json!("b"),
+            },
+            PatchOp::Replace {
+                path: "/nodes/a/children".into(),
+                value: json!(["b"]),
+            },
+            PatchOp::Remove {
+                path: "/nodes/t/children/0".into(),
+            },
+            PatchOp::Remove {
+                path: "/nodes/a".into(),
+            },
+            PatchOp::Remove {
+                path: "/nodes/gone".into(),
+            },
+            PatchOp::Add {
+                path: "/nodes/gone/children/-".into(),
+                value: json!("b"),
+            },
+            PatchOp::Replace {
+                path: "/nodes/b/type".into(),
+                value: json!("not-a-kind"),
+            },
+            PatchOp::Add {
+                path: "/nodes/c".into(),
+                value: json!({ "type": "not-a-kind" }),
+            },
+        ];
+        let mut doc = start;
+        for op in &ops {
+            let expected = whole(&doc, op, op.path());
+            let done = patch_node(&mut doc, op, op.path()).expect("a node path");
+            match expected {
+                Some(e) => assert_eq!((done, &doc), (Ok(()), &e), "{op:?}"),
+                None => assert!(done.is_err(), "{op:?} should be refused"),
+            }
+        }
+        assert!(patch_node(&mut doc, &ops[0], "/turns/x").is_none());
+    }
 }
 
 #[cfg(test)]

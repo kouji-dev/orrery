@@ -76,6 +76,19 @@ pub trait GuestCalls: Send + Sync {
         params: Value,
         cancel: &CancellationToken,
     ) -> Result<Value, RpcError>;
+
+    /// [`call`](Self::call) with `params` serialised already (compact JSON),
+    /// so a large request is serialised once. Default: parsed back and called.
+    async fn call_serialized(
+        &self,
+        method: &str,
+        params: Vec<u8>,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let params = serde_json::from_slice(&params)
+            .map_err(|e| RpcError::internal(format!("params that are not JSON: {e}")))?;
+        self.call(method, params, cancel).await
+    }
 }
 
 #[async_trait]
@@ -88,6 +101,15 @@ impl GuestCalls for Peer {
     ) -> Result<Value, RpcError> {
         Peer::call(self, method, params, cancel).await
     }
+
+    async fn call_serialized(
+        &self,
+        method: &str,
+        params: Vec<u8>,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        Peer::call_serialized(self, method, &params, cancel).await
+    }
 }
 
 #[async_trait]
@@ -99,6 +121,20 @@ impl GuestCalls for Supervisor {
         cancel: &CancellationToken,
     ) -> Result<Value, RpcError> {
         Supervisor::call(self, method, params, cancel)
+            .await
+            .map_err(|e| match e {
+                CallError::Rpc(e) => e,
+                CallError::Unavailable(why) => RpcError::internal(why),
+            })
+    }
+
+    async fn call_serialized(
+        &self,
+        method: &str,
+        params: Vec<u8>,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        Supervisor::call_serialized(self, method, params, cancel)
             .await
             .map_err(|e| match e {
                 CallError::Rpc(e) => e,

@@ -439,6 +439,7 @@ impl App {
             && self.composer.text().contains(pasted.as_str())
             && key.code == KeyCode::Backspace
             && self.composer.text().ends_with(pasted.as_str())
+            && self.composer.caret() == self.composer.text().len()
         {
             let rest = self.composer.text().replacen(pasted.as_str(), "", 1);
             self.composer.set_text(rest);

@@ -18,6 +18,7 @@ orrery-ext-api = { version = "0.4.0", path = "../../../core/crates/orrery-ext-ap
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }
 globset = { workspace = true }
+regex = { workspace = true }
 serde_json = { workspace = true }
 
 # The suite is `tests/tools.rs`, against the published mock broker in

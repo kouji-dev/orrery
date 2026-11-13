@@ -116,6 +116,10 @@ pub const PROVIDER_EVENT: &str = "provider/event";
 /// does not know the method cannot list, as a provider whose `models` says
 /// `None`.
 pub const PROVIDER_MODELS: &str = "provider/models";
+/// A guest's answer to a `provider/stream` with `messages_base` when it does
+/// not hold that many messages of the conversation: the host sends the same
+/// request again, whole. Never shown to anyone.
+pub const NEED_FULL: i64 = -32012;
 
 /// Guest → host: list what is under a directory.
 pub const BROKER_LIST: &str = "broker/list";
@@ -1099,6 +1103,11 @@ pub struct ProviderWire {
     /// The variables its credential is read from, first that answers wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vars: Vec<AuthVarWire>,
+    /// Whether its `provider/stream` takes a request carrying only the
+    /// messages after `messages_base` ([`RequestWire::messages_base`]). Absent:
+    /// every request is whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request_delta: bool,
 }
 
 /// One [`AuthVar`](orrery_proto::AuthVar), as the wire carries it.
@@ -1170,6 +1179,18 @@ pub struct RequestWire {
     /// Reasoning bound to an edited prefix may no longer hold.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub prefix_edited: bool,
+    /// The chain of requests this one belongs to, for a guest that declared
+    /// `request_delta`: `<conversation>.<chain>`, opaque on both sides of the
+    /// last dot. Every request in a chain is the one before plus messages; a
+    /// whole request under a new chain ends the conversation's older ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
+    /// With `conversation`: `messages` are what follows the first
+    /// `messages_base` messages of the conversation's last request. Absent: a
+    /// whole request. A guest that does not hold that many answers
+    /// [`NEED_FULL`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages_base: Option<usize>,
 }
 
 impl From<&orrery_provider::ModelRequest> for RequestWire {
@@ -1191,6 +1212,8 @@ impl From<&orrery_provider::ModelRequest> for RequestWire {
                 .clone()
                 .map(|c| (c.trigger_tokens, c.keep, c.at_least_tokens, c.exclude)),
             prefix_edited: r.prefix_edited,
+            conversation: None,
+            messages_base: None,
         }
     }
 }
@@ -1684,6 +1707,10 @@ pub struct SpawnParams {
     /// ([`crate::broker::SpawnRequest::shell_line`]).
     #[serde(default)]
     pub shell_line: bool,
+    /// The extension's own machinery (`SpawnRequest`'s `own`, decision 0132 §8);
+    /// left out when false, so an older host reads the same request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// What `broker/spawn` answers.
@@ -2762,7 +2789,12 @@ mod tests {
             timeout_ms: Some(2000),
             output_bytes: Some(4096),
             shell_line: true,
+            own: false,
         };
+        assert!(
+            serde_json::to_value(&params).unwrap().get("own").is_none(),
+            "an unmarked start leaves the wire as it was"
+        );
         let back: super::SpawnParams =
             serde_json::from_value(serde_json::to_value(&params).unwrap()).unwrap();
         assert_eq!(back.args, params.args);
@@ -2776,6 +2808,17 @@ mod tests {
         )
         .unwrap();
         assert!(reply.timed_out);
+    }
+
+    /// Decision 0132 §8: `own` is on the wire only when set.
+    #[test]
+    fn an_unmarked_spawn_serialises_with_no_own_key() {
+        let mut params: super::SpawnParams =
+            serde_json::from_str(r#"{"program":"claude"}"#).unwrap();
+        assert!(!params.own);
+        assert!(serde_json::to_value(&params).unwrap().get("own").is_none());
+        params.own = true;
+        assert_eq!(serde_json::to_value(&params).unwrap()["own"], true);
     }
 
     #[test]

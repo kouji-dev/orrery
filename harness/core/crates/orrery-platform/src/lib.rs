@@ -178,6 +178,21 @@ pub enum Lead {
     Session,
 }
 
+/// How a contained child meets a console. Only Windows tells them apart.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Console {
+    /// A console of its own, never shown: the console programs it starts reuse it
+    /// instead of opening a window each. Costs a console host process.
+    #[default]
+    Hidden,
+    /// No console at all. Only for a child whose stdio is all piped and which
+    /// starts its own children with [`Processes::no_console`]: a console program
+    /// it starts any other way opens a visible window.
+    Detached,
+    /// This process's console: a terminal client draws in it.
+    Shared,
+}
+
 /// What containment is asked to do.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct Limits {
@@ -186,6 +201,8 @@ pub struct Limits {
     /// A child started with breakaway may leave the job (Windows). Only a node
     /// that restarts itself needs it: its successor must outlive it.
     pub allow_breakaway: bool,
+    /// Its console (Windows).
+    pub console: Console,
 }
 
 /// Spawning, containing and ending processes.
@@ -204,7 +221,9 @@ pub trait Processes {
     fn share_console(cmd: &mut Command) {
         let _ = cmd;
     }
-    /// Set the command up before it is spawned.
+    /// Set the command up before it is spawned. On Windows it sets the creation
+    /// flags whole (the console comes from `limits`) and starts the child
+    /// suspended: [`Hold::attach`] must follow the spawn, or the child never runs.
     fn isolate(cmd: &mut Command, lead: Lead, limits: Limits);
     /// What must exist before the spawn for the tree to be held after it.
     ///

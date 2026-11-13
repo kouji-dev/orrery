@@ -1,0 +1,62 @@
+[package]
+name = "orrery-node"
+version = "0.4.0"
+description = "The orrery node and Cloud commands, and a joined node's Cloud wire and session replication. Host code."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# `cloud` (harness decision 0059): Cloud mode, session replication and the
+# handoff. `orrery-cli`'s `cloud` (default) turns it on.
+cloud = [
+  "orrery-cli-core/cloud",
+  "orrery-harness/sqlite",
+  "dep:reqwest",
+]
+# `node.sessions = "k8s"`: one pod per session on a cluster (platform
+# decision 0015). `orrery-cli`'s `k8s` turns it on.
+k8s = ["orrery-runner/k8s"]
+# The in-memory control plane `sync`'s tests run against.
+testing = ["cloud", "dep:axum"]
+
+[dependencies]
+orrery-cli-core = { path = "../orrery-cli-core" }
+orrery-platform = { workspace = true, features = ["signals"] }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+orrery-audit = { workspace = true }
+orrery-proto = { workspace = true }
+orrery-session = { workspace = true }
+orrery-config = { path = "../orrery-config" }
+orrery-kernel = { path = "../orrery-kernel" }
+orrery-harness = { path = "../orrery-harness" }
+orrery-transport = { path = "../orrery-transport" }
+orrery-relay = { path = "../orrery-relay" }
+# The Cloud outbox's HTTPS client (platform decision 0013).
+reqwest = { workspace = true, features = ["json"], optional = true }
+sha2 = { workspace = true }
+# The session runner: containers per session, live changes (platform plan 07).
+orrery-runner = { path = "../orrery-runner" }
+base64 = { workspace = true }
+# The extension cache's key, by what is installed (platform decision 0015 §3).
+blake3 = { workspace = true }
+orrery-agui = { version = "0.4.0", path = "../orrery-agui" }
+orrery-ext-api = { workspace = true }
+orrery-client-host = { workspace = true }
+orrery-client = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Whether the node a pidfile names is still running, and what it is.
+sysinfo = { workspace = true }
+tokio = { workspace = true, features = ["signal", "net", "io-std"] }
+toml = { workspace = true }
+tracing = { workspace = true }
+axum = { workspace = true, optional = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+ring = { workspace = true }
+tempfile = { workspace = true }

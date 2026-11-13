@@ -158,6 +158,37 @@ pub fn jsonl(stdout: &[u8]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The `agent-view` element's props each time a frame changed them, in order.
+///
+/// Read off the UI document as a client keeps it: the last `STATE_SNAPSHOT`,
+/// then every `STATE_DELTA` applied in order. A redraw arrives whole or as
+/// field ops (decision 0131 §4), and both read the same here.
+#[must_use]
+pub fn agent_views(frames: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let mut state = serde_json::json!({});
+    let mut views: Vec<serde_json::Value> = Vec::new();
+    for frame in frames {
+        match frame["type"].as_str() {
+            Some("STATE_SNAPSHOT") => state = frame["snapshot"].clone(),
+            Some("STATE_DELTA") => {
+                for op in frame["delta"].as_array().into_iter().flatten() {
+                    // An op the document cannot take is one no client could draw either.
+                    if let Ok(op) = serde_json::from_value::<orrery_agui::PatchOp>(op.clone()) {
+                        let path = op.path().to_owned();
+                        let _ = orrery_agui::apply_patch(&mut state, &op, &path);
+                    }
+                }
+            }
+            _ => continue,
+        }
+        let node = &state["ui"]["nodes"]["agent-view"];
+        if node["el"] == "agentview" && views.last() != Some(&node["props"]) {
+            views.push(node["props"].clone());
+        }
+    }
+    views
+}
+
 /// The `type` field of every AG-UI frame on stdout, in order.
 #[must_use]
 pub fn event_types(stdout: &[u8]) -> Vec<String> {
@@ -211,6 +242,33 @@ pub fn quiet(dir: &Path) -> Vec<String> {
 
 /// The provider key variables a developer's shell may hold: a test of
 /// "no key" removes them, or it reads the machine instead of the sandbox.
+/// A managed layer, placed where this system's `orrery` reads it and removed when dropped.
+///
+/// On Windows that is the test's own `%ProgramData%` (`home/ProgramData`). Elsewhere it is one
+/// system file, so a test that calls this is ignored there and runs alone and in order where
+/// that folder is writable (`.github/workflows/test.yml`).
+pub struct Managed(PathBuf);
+
+/// Place the managed layer for the commands that follow.
+#[must_use = "the managed layer is removed when this is dropped"]
+pub fn managed(home: &Path, text: &str) -> Managed {
+    let file = if cfg!(windows) {
+        home.join("ProgramData/Orrery/managed.toml")
+    } else {
+        <orrery_platform::Os as orrery_platform::Paths>::managed_config()
+    };
+    std::fs::create_dir_all(file.parent().expect("a folder")).expect("the managed directory");
+    std::fs::write(&file, text)
+        .expect("the managed layer (off Windows its folder must be writable)");
+    Managed(file)
+}
+
+impl Drop for Managed {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 pub const PROVIDER_KEYS: [&str; 4] = [
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",

@@ -16,6 +16,7 @@
 //! `/usr/bin/curl https://x` or `sh -c 'curl https://x'`. Patterns describe
 //! intent. A `spawn` grant is enforced where the process is created.
 
+use std::cell::OnceCell;
 use std::path::{Component, Path, PathBuf};
 
 use orrery_platform::{Os, Paths};
@@ -119,6 +120,14 @@ impl Compiled {
     /// matches on the regex alone.
     #[must_use]
     pub fn matches(&self, call: &PendingCall) -> bool {
+        self.matches_in(call, &OnceCell::new())
+    }
+
+    /// [`Self::matches`], with the call's normalised path shared across every
+    /// rule one check walks: the first path rule fills `path`, the rest reuse it.
+    /// Every rule in `path`'s check must be compiled against the same root.
+    #[must_use]
+    pub fn matches_in(&self, call: &PendingCall, path: &OnceCell<String>) -> bool {
         if call.aspect != self.rule.aspect {
             return false;
         }
@@ -136,8 +145,8 @@ impl Compiled {
                             && self.params.is_empty()
                     }
                     _ => {
-                        self.matches_target(call, &call.target)
-                            || parts.iter().any(|p| self.matches_target(call, p))
+                        self.matches_target(call, &call.target, path)
+                            || parts.iter().any(|p| self.matches_target(call, p, path))
                     }
                 };
             }
@@ -148,26 +157,38 @@ impl Compiled {
             && self.specifier.is_some()
             && let Some(parts) = call.specifier.as_deref().and_then(chained)
         {
-            return self.matches_target(call, &call.target)
+            return self.matches_target(call, &call.target, path)
                 || parts
                     .iter()
-                    .any(|p| self.matches_with(call, &call.target, Some(p)));
+                    .any(|p| self.matches_with(call, &call.target, Some(p), path));
         }
-        self.matches_target(call, &call.target)
+        self.matches_target(call, &call.target, path)
     }
 
     /// The main pattern, the specifier and the params, against one target.
-    fn matches_target(&self, call: &PendingCall, target: &str) -> bool {
-        self.matches_with(call, target, call.specifier.as_deref())
+    fn matches_target(&self, call: &PendingCall, target: &str, path: &OnceCell<String>) -> bool {
+        self.matches_with(call, target, call.specifier.as_deref(), path)
     }
 
     /// [`Self::matches_target`] with the call's specifier as `written`.
-    fn matches_with(&self, call: &PendingCall, target: &str, written: Option<&str>) -> bool {
-        let target = match self.rule.kind {
-            SelectorKind::Path => normalise_path(target, &self.root),
-            _ => fold(target),
+    fn matches_with(
+        &self,
+        call: &PendingCall,
+        target: &str,
+        written: Option<&str>,
+        path: &OnceCell<String>,
+    ) -> bool {
+        let folded;
+        let target: &str = match self.rule.kind {
+            // Only read and write rules are paths, and their target is always
+            // `call.target`, so one normalisation serves every rule.
+            SelectorKind::Path => path.get_or_init(|| normalise_path(target, &self.root)),
+            _ => {
+                folded = fold(target);
+                &folded
+            }
         };
-        if !self.primary.is_match(&target) {
+        if !self.primary.is_match(target) {
             return false;
         }
         if let Some(spec) = &self.specifier {
@@ -281,6 +302,8 @@ pub fn normalise_pattern(pattern: &str, root: &Path) -> String {
 /// deepest existing ancestor.
 #[must_use]
 pub fn normalise_path(target: &str, root: &Path) -> String {
+    #[cfg(test)]
+    tests::NORMALISED.with(|n| n.set(n.get() + 1));
     // Never resolved: resolving reaches the network (and sends the login
     // hash) before any rule is read. The engine refuses these anyway.
     if is_network_or_device(target) {
@@ -380,4 +403,39 @@ pub fn is_network_or_device(target: &str) -> bool {
 #[must_use]
 pub const fn is_path_aspect(aspect: Aspect) -> bool {
     matches!(aspect, Aspect::Read | Aspect::Write)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, OnceCell};
+
+    use orrery_proto::Layer;
+
+    use super::Compiled;
+    use crate::call::PendingCall;
+
+    thread_local! {
+        pub(super) static NORMALISED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn one_check_normalises_its_path_once() {
+        let root = std::env::temp_dir();
+        let text = "[permissions]\ndeny = [\"read(./secret/**)\"]\nask = [\"read(./ask/**)\"]\nallow = [\"read(./src/**)\", \"read(./docs/**)\", \"tool(*)\"]\n";
+        let rules: Vec<Compiled> = crate::parse::load_toml(text, "t.toml", Layer::Project, true)
+            .unwrap()
+            .rules
+            .into_iter()
+            .map(|r| Compiled::new(r, &root).unwrap())
+            .collect();
+        for target in ["./docs/a.md", "./elsewhere/b.md", "./secret/c"] {
+            let call = PendingCall::read(target);
+            let alone: Vec<bool> = rules.iter().map(|c| c.matches(&call)).collect();
+            NORMALISED.with(|n| n.set(0));
+            let path = OnceCell::new();
+            let shared: Vec<bool> = rules.iter().map(|c| c.matches_in(&call, &path)).collect();
+            assert_eq!(NORMALISED.with(Cell::get), 1, "{target}");
+            assert_eq!(alone, shared, "{target}");
+        }
+    }
 }

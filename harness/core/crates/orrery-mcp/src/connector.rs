@@ -8,6 +8,7 @@
 
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 use crate::client::{McpPrompt, McpResource, McpTool, ToolResult};
 use crate::error::McpError;
@@ -21,12 +22,14 @@ pub trait McpConnector: Send + Sync {
     async fn connect(&self, server: &str) -> Result<(), McpError>;
     /// Its tools. May answer from a cache without connecting.
     async fn tools(&self, server: &str) -> Result<Vec<McpTool>, McpError>;
-    /// Call one of its tools.
+    /// Call one of its tools. Cancelling `cancel` (the call's own token)
+    /// tells the server with `$/cancel`.
     async fn call(
         &self,
         server: &str,
         tool: &str,
         arguments: Value,
+        cancel: &CancellationToken,
     ) -> Result<ToolResult, McpError>;
     /// Its prompts.
     async fn prompts(&self, server: &str) -> Result<Vec<McpPrompt>, McpError>;
@@ -65,10 +68,11 @@ impl McpConnector for Servers {
         server: &str,
         tool: &str,
         arguments: Value,
+        cancel: &CancellationToken,
     ) -> Result<ToolResult, McpError> {
         Servers::connect(self, server)
             .await?
-            .call_tool(tool, arguments)
+            .call_tool_with(tool, arguments, cancel)
             .await
     }
 

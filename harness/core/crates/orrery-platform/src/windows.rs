@@ -313,12 +313,15 @@ mod here {
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-        PROCESS_TERMINATE, WaitForSingleObject,
+        PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE, WaitForSingleObject,
     };
 
     use super::Windows;
-    use crate::{Channels, Files, Lead, Limits, PrivateChannel, Processes, Stats, Terminal};
+    use crate::{
+        Channels, Console, Files, Lead, Limits, PrivateChannel, Processes, Stats, Terminal,
+    };
 
+    const CREATE_SUSPENDED: u32 = 0x0000_0004;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
@@ -370,22 +373,40 @@ mod here {
             Ok(job)
         }
 
+        /// Put a child started suspended in the job, then let it run.
         fn assign(&self, pid: u32) -> io::Result<()> {
-            // SAFETY: `pid` names a process we just started; a handle we fail to
-            // open is reported rather than used, and one we do open is closed.
+            // SAFETY: `pid` names a child the caller still holds a `Child` for,
+            // whose open process handle keeps the id from being reused. A handle
+            // we fail to open is reported rather than used, and one we open is
+            // closed exactly once.
             unsafe {
-                let handle = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+                let handle = OpenProcess(
+                    PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SUSPEND_RESUME,
+                    0,
+                    pid,
+                );
                 if handle.is_null() {
                     return Err(io::Error::last_os_error());
                 }
-                let ok = AssignProcessToJobObject(self.0, handle);
+                let result = if AssignProcessToJobObject(self.0, handle) == 0 {
+                    Err(io::Error::last_os_error())
+                } else if NtResumeProcess(handle) < 0 {
+                    Err(io::Error::other("the contained child could not be resumed"))
+                } else {
+                    Ok(())
+                };
                 CloseHandle(handle);
-                if ok == 0 {
-                    return Err(io::Error::last_os_error());
-                }
+                result
             }
-            Ok(())
         }
+    }
+
+    // Resumes every thread of a process: std keeps the main thread's handle to
+    // itself (`ChildExt::main_thread_handle` is unstable) and tokio hides std's child.
+    // SAFETY: the signature is ntdll's own (`NTSTATUS NtResumeProcess(HANDLE)`).
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn NtResumeProcess(process: HANDLE) -> i32;
     }
 
     impl Drop for Job {
@@ -430,6 +451,10 @@ mod here {
                 TerminateJobObject((self.0).0, 1);
             }
         }
+
+        /// The leader was reaped. Nothing to do: the job is a handle, never an
+        /// id that can be reused, and what is left in it dies when it closes.
+        pub fn reaped(&self) {}
     }
 
     /// The process-wide job, held until the process ends. Never dropped: dropping
@@ -448,7 +473,16 @@ mod here {
             cmd.creation_flags(0);
         }
 
-        fn isolate(_cmd: &mut Command, _lead: Lead, _limits: Limits) {}
+        fn isolate(cmd: &mut Command, _lead: Lead, limits: Limits) {
+            let console = match limits.console {
+                Console::Hidden => CREATE_NO_WINDOW,
+                Console::Detached => DETACHED_PROCESS,
+                Console::Shared => 0,
+            };
+            // Suspended until `Hold::attach` puts it in its job: a grandchild
+            // started before that would escape it.
+            cmd.creation_flags(CREATE_SUSPENDED | console);
+        }
 
         fn hold(limits: Limits) -> io::Result<Hold> {
             Job::new(limits).map(Hold)
@@ -494,8 +528,13 @@ mod here {
         fn is_executable(_path: &Path) -> bool {
             false
         }
+        /// A symlink, else a directory junction: a symlink needs Developer Mode
+        /// or an elevated shell (error 1314), a junction needs neither.
         fn symlink_dir(target: &Path, link: &Path) -> io::Result<()> {
-            std::os::windows::fs::symlink_dir(target, link)
+            match std::os::windows::fs::symlink_dir(target, link) {
+                Err(e) if e.raw_os_error() == Some(1314) => junction(target, link),
+                other => other,
+            }
         }
         fn remove_symlink(path: &Path) -> io::Result<()> {
             std::fs::remove_dir(path).or_else(|_| std::fs::remove_file(path))
@@ -503,6 +542,39 @@ mod here {
         fn link_or_note(target: &Path, link: &Path) -> io::Result<()> {
             std::fs::write(link, target.display().to_string())
         }
+    }
+
+    /// `link` as a junction to `target`, through `mklink /J` with no window.
+    /// shortcut: shells out because windows-sys here lacks the IO features for
+    /// `FSCTL_SET_REPARSE_POINT`; add them to drop `cmd`.
+    pub(super) fn junction(target: &Path, link: &Path) -> io::Result<()> {
+        // A junction's target must be absolute; a relative one points nowhere.
+        let target = std::path::absolute(target)?;
+        let (t, l) = (target.to_string_lossy(), link.to_string_lossy());
+        if t.contains(['%', '"']) || l.contains(['%', '"']) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "cannot link `{l}` to `{t}`: a path holding `%` or `\"` cannot be passed to `mklink`; move the folder, or turn on Developer Mode so a symlink is made instead"
+                ),
+            ));
+        }
+        let out = Command::new("cmd")
+            .raw_arg(format!("/C mklink /J \"{l}\" \"{t}\""))
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()?;
+        if out.status.success() {
+            return Ok(());
+        }
+        let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        Err(io::Error::other(format!(
+            "cannot link `{l}` to `{t}`: {}",
+            if why.is_empty() {
+                "mklink /J failed"
+            } else {
+                why.as_str()
+            }
+        )))
     }
 
     impl Stats for Windows {
@@ -690,6 +762,32 @@ mod tests {
             assert_eq!(Windows::plain(Path::new(r"\\?\C:\a")), Path::new(r"C:\a"));
         }
         assert_eq!(Windows::for_git(r"\\?\C:\a\b".into()), "C:/a/b");
+    }
+
+    /// `orrery install --link` without Developer Mode: a junction is read
+    /// through like the folder, and a path `cmd` would expand is refused.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_reads_through_without_privilege() {
+        let root = std::env::temp_dir().join(format!("orrery-junction-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let target = root.join("ext");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("orrery.toml"), "id").unwrap();
+        let link = root.join("linked");
+        here::junction(&target, &link).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(link.join("orrery.toml")).unwrap(),
+            "id"
+        );
+        std::fs::remove_dir(&link).unwrap();
+        assert!(
+            target.join("orrery.toml").exists(),
+            "removing the link keeps the folder"
+        );
+        let refused = here::junction(&target, &root.join("100%")).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

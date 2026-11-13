@@ -52,7 +52,7 @@ pub fn num(v: f64) -> String {
 }
 
 fn chars(s: &str) -> usize {
-    s.chars().count()
+    crate::chars(s)
 }
 
 // ── chart ───────────────────────────────────────────────────────────────────

@@ -56,7 +56,7 @@ async fn child_dies_with_us() {
     // A child that would happily outlive us.
     let mut command = tokio::process::Command::new("node");
     command.args(["-e", "setTimeout(() => {}, 600000)"]);
-    Containment::configure(&mut command);
+    Containment::configure(&mut command, orrery_host_rpc::contain::Console::Hidden);
     let mut child = command.spawn().expect("node starts");
     let containment = Containment::capture(&child).expect("the child is contained");
     let pid = child.id().expect("a live child has a pid");

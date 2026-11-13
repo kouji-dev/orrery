@@ -8,6 +8,28 @@ order: 3
 
 This page builds a small Node extension with one tool, tests it, and installs it. You need `orrery` and Node.js.
 
+## Or start from a scaffold
+
+`orrery ext new` writes a working extension in `./<name>`: its `orrery.toml` with a `[listing]`, one tool `hello` that greets, a test and a README.
+
+```bash
+orrery ext new word-count                 # Node: index.mjs, hello.mjs, test/hello.test.mjs
+orrery ext new word-count --lang python   # main.py speaking the protocol itself, test/test_hello.py
+orrery ext new word-count --lang rust     # a Cargo project on orrery-ext-sdk, its test in src/main.rs
+node --test word-count/test/hello.test.mjs
+orrery ext test ./word-count
+orrery install ./word-count --link
+```
+
+The report it prints, and the README, give the commands for the language chosen: Rust builds first (`cargo build --release --manifest-path word-count/Cargo.toml`, then the executable copied beside `orrery.toml`).
+
+**Limits**
+- **A folder that exists is refused**, never overwritten; pick another name or move it aside.
+- **The name is the extension id:** lowercase words joined by `-`, starting with a letter, 2 to 32 characters, never `orrery-…`. Anything else is refused with an example.
+- **Three languages:** `node` (the default), `rust` and `python`. Another language speaks the protocol itself ([Without an SDK](without-an-sdk.md)).
+- **The description is a placeholder** that passes the listing rules; replace it before you publish.
+- **Nothing is built or installed.** Rust needs `cargo` and the SDK from crates.io; Python needs `python` 3.8 or newer on PATH; Node needs Node 20 or newer.
+
 ## 1. Declare it
 
 Make a folder and write its manifest, `hello/orrery.toml`. The manifest is the contract: nothing outside it is available at runtime.
@@ -111,7 +133,7 @@ A linked install is always unpinned and marked `Development` in the ledger.
 | `ctx.fs.list(path, { recursive, limit })` | What is under a folder. A path this call may not read is not named. |
 | `ctx.fs.read(path, { limit, offset })` | At most `limit` bytes. |
 | `ctx.fs.write(path, text, { atomic })` | All or nothing by default; reverted if the call is cancelled. |
-| `ctx.proc.run(program, args, { cwd, timeoutMs })` | Run a program, contained and time-limited. |
+| `ctx.proc.run(program, args, { cwd, timeoutMs, own })` | Run a program, contained and time-limited. A command an agent asked for is asked by default. Pass `own: true` (Rust: `SpawnRequest::own()`) only for your extension's own machinery, such as the CLI it wraps: with `spawn` declared and accepted at install, that start is not asked. |
 | `ctx.net.fetch(url, { method, headers, body })` | One HTTP request, policy-checked. |
 | `ctx.creds.get(name)` | A named credential. |
 | `ctx.ui.table` · `.text` · `.markdown` | Describe a surface. There is no `.chart`, `.raster` or `.image`: write those as objects ([surface kinds](placements.md#surface-kinds)). |
@@ -155,7 +177,7 @@ export default defineExtension({
 });
 ```
 
-A `contextBuilder` may answer the top of the prompt, and a `compactor` the top after a compaction: [`node-review-mode`](context-and-memory.md#replace-the-top) shows both. Seeing or changing calls needs `[requires] intercept = ["tool.before:builtin.bash"]`. The other hooks — `driver`, `contextBuilder`, `memory`, `compactor`, `toolSelector`, `mcpConnector`, `subscribes` with `onEvent` — follow the same shape; the SDK's README lists what each is given and answers. The worked example is `harness/extensions/examples/node-every-call`.
+A `contextBuilder` may answer the top of the prompt, and a `compactor` the top after a compaction: [`node-review-mode`](context-and-memory.md#replace-the-top) shows both. Seeing or changing calls needs `[requires] intercept = ["tool.before:builtin.bash"]`. The other hooks — `driver`, `contextBuilder`, `memory`, `compactor`, `toolSelector`, `mcpConnector`, `subscribes` with `onEvent` — follow the same shape; the SDK's README lists what each is given and answers. The worked example is `harness/extensions/examples/node-every-call`; a `driver` with a gate and a context section that change the flow is [`node-plan-act-verify`](the-loop.md#change-the-flow-plan-act-verify).
 
 ## Other languages
 

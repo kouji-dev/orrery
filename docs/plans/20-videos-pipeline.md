@@ -345,7 +345,7 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `processes` · use/tui.md · See the processes your extensions run
 - [x] `theme` · use/tui.md · Pick a theme with a live preview
 - [x] `providers-cli` · use/providers.md · List the providers and their keys
-- [x] `providers-tui` · use/providers.md · Set up a provider in the TUI
+- [ ] `providers-tui` · use/providers.md · Set up a provider in the TUI · to render: the provider list now shows Orrery's providers that are not installed (plan 52 B2)
 - [x] `model-switch` · use/providers.md · Pick a model in the TUI
 - [x] `consent-a-write` · use/permissions.md · Answer a consent prompt
 - [x] `permissions-explain` · use/permissions.md · Ask why a call is allowed or asked
@@ -359,6 +359,10 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `instructions` · use/instructions.md · Make the model follow AGENTS.md
 - [x] `append-system-prompt` · use/instructions.md · Add to the system prompt for one run
 - [x] `multiline-input` · use/tui.md · Write a message over two lines
+- [ ] `caret-keys` · use/tui.md · Move the caret in the input by character and by word · to render
+- [ ] `resume-command` · use/sessions.md · Switch to another session of this workspace with `/resume` · to render
+- [ ] `consent-shell` · use/permissions.md · Answer a consent prompt for a shell command · to render
+- [ ] `code-highlight` · use/tui.md · Read a highlighted code block in an answer · to render
 
 **Extend**
 
@@ -376,6 +380,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `declared-pane` · extend/components.md · Show a file in a pane, and watch it update
 - [x] `ui-placements` · extend/placements.md · Move a surface with slash ui
 - [x] `client-new` · extend/your-own-client.md · Scaffold your own client
+- [ ] `ext-new` · extend/first-extension.md · Scaffold an extension with `orrery ext new` · to render
+- [ ] `plan-act-verify` · extend/the-loop.md · Run a plan, act, verify flow with a driver · to render
 
 **Automate and work safely**
 

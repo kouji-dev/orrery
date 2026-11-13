@@ -333,6 +333,8 @@ export interface Ctx {
         outputBytes?: number;
         /** `args` are a shell's flag and one line the shell parses itself, passed unquoted. */
         shellLine?: boolean;
+        /** The extension's own machinery (its CLI, a helper), not a command an agent asked for; honoured only when the manifest declares `spawn` and it was granted. */
+        own?: boolean;
       },
     ): Promise<SpawnOutput>;
   };

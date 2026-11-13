@@ -1,0 +1,22 @@
+[package]
+publish = false
+name = "orrery-ext-web"
+version = "0.1.0"
+description = "Fetch a web page as text for the agent to read."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Dependencies on core name BOTH halves: `version` makes this crate
+# publishable, `path` makes it build in-tree. See harness/extensions/README.md.
+# No HTTP client on purpose: every request goes through the broker's `fetch`.
+[dependencies]
+orrery-ext-sdk = { workspace = true }
+orrery-ext-api = { version = "0.4.0", path = "../../../core/crates/orrery-ext-api" }
+orrery-proto = { version = "0.4.0", path = "../../../core/crates/orrery-proto" }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

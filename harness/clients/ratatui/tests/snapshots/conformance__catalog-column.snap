@@ -15,5 +15,5 @@ preview-deploy failed after 1:12; e2e is still running.
 │ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode
+default  ? keys · / commands
 — tok                                               no model

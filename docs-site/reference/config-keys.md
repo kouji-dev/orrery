@@ -26,6 +26,15 @@ Secrets are written `"$VAR"` (the file holds only the variable's name) or, in th
 | `instructions.share` | Their part of the window, from 0 to 1. Default `0.10`. Past it the farthest are cut. |
 | `skills.indexShare` | The skill index's part of the window, from 0 to 1. Default `0.01`. Past it, descriptions go first ([Skills](../extend/skills.md)). |
 | `memory` | The memory an extension registered, by name. Unset, no memory tools are offered. |
+| `maxOutputTokens` | The most tokens one model pass may write. Unset: the model's own limit when its provider's listing gives one, else `16384`. A larger value is capped by the model's limit and the provider's. Also under `[profile.<name>]`. |
+| `contextReserveTokens` | Tokens kept free for the answer. Unset: the model's output limit (see `maxOutputTokens`), capped at a quarter of the model's window. A value you write replaces that default, and is capped at a quarter of the window too. |
+
+**Limits of `maxOutputTokens`:**
+
+- An answer cut at the limit ends the run with exit 6, "the answer was cut off at the model's output limit": raise the key, or ask for less at once.
+- A model's own limit is known only from its provider's listing: Anthropic's `max_tokens` and Gemini's `outputTokenLimit`. OpenAI, OpenAI-compatible servers, Ollama and vLLM list none, so `16384` applies, capped by what the provider declares (Ollama at most 4096).
+- A model whose limit is below `16384` and is not listed (an older model on an OpenAI-compatible server) refuses the request: set the key to its limit.
+- A larger limit costs nothing until it is used, but a long answer is billed at the output rate.
 
 ## `[tools]`
 
@@ -120,11 +129,11 @@ summariser = "summariser"
 
 ## `[budget]`
 
-Limits for one run of the main agent. Unset means no limit.
+Limits for one run of the main agent. Unset means no limit, except `maxTurns` under `orrery run -p`.
 
 | Key | Meaning |
 |---|---|
-| `budget.maxTurns` | Model passes. |
+| `budget.maxTurns` | Model passes. Unset: no limit in an interactive session, `200` under `orrery run -p`, where nobody is there to press Esc on a loop. `0` written in a layer is no limit there too. `--max-turns <n>` beats both. |
 | `budget.maxUsd` | Dollars. `maxMicroUsd` is the exact form. |
 | `budget.maxTokens` | Tokens. |
 | `budget.wallClockMs` | Wall clock. Stops a model pass that is still streaming too. |
@@ -275,6 +284,8 @@ Usually in the managed layer.
 | `ui.refuse_grants` | Client grants no client may hold, such as `["consent"]`. |
 | `ui.placements."<id>".placement` | Moves the surface with that id to a placement: `inline`, `footer`, `band`, `pane.left`, `pane.right` or `hidden`. Default: where the surface's owner put it. |
 | `ui.<element>.show` | `false` hides a Tier 1 element (for example `ui.toast.show = false`); `true` shows it. Default `true`. |
+| `ui.motion` | `"full"` (default) or `"reduced"`: no animated mark, spinner, banner intro or blinking; the elapsed count still updates once a second. Wins over `ORRERY_REDUCED_MOTION`. See [Motion and screen readers](../use/tui.md#motion-and-screen-readers). |
+| `ui.screenReader` | `true`: the terminal clients draw inline (scrollback, no fullscreen redraw), in mono, with reduced motion, and say each state change as one new line (`thinking`, `done · 4s`). Default `false`. Wins over `ORRERY_SCREEN_READER`. |
 
 **Limits of the chrome keys:**
 

@@ -1392,14 +1392,14 @@ fn node(n: &Node, path: &str, cx: &Cx, w: usize) -> Vec<Line> {
             }
             let lw = items
                 .iter()
-                .map(|i| i.label.chars().count())
+                .map(|i| crate::chars(&i.label))
                 .max()
                 .unwrap_or(0)
                 .min(w / 3)
                 .max(1);
             // At 40 columns a value that would wrap under a narrow label column
             // goes under its label instead, for every pair alike.
-            let stacked = w < 52 && items.iter().any(|i| lw + 2 + i.value.chars().count() > w);
+            let stacked = w < 52 && items.iter().any(|i| lw + 2 + crate::chars(&i.value) > w);
             let mut o = Vec::new();
             for it in items {
                 if stacked {
@@ -2177,8 +2177,8 @@ fn table(
             label: c.title().to_owned(),
             width: rows
                 .iter()
-                .map(|r| r.cells().get(j).map_or(0, |x| x.text().chars().count()))
-                .chain(std::iter::once(c.title().chars().count()))
+                .map(|r| r.cells().get(j).map_or(0, |x| crate::chars(x.text())))
+                .chain(std::iter::once(crate::chars(c.title())))
                 .max()
                 .unwrap_or(1)
                 .min(40),
@@ -2425,7 +2425,7 @@ fn list(
             _ if on => "❯ ".to_owned(),
             _ => "  ".to_owned(),
         };
-        let lw = lead.chars().count();
+        let lw = crate::chars(&lead);
         let detail = match (&it.detail, it.disabled && cx.m) {
             (Some(d), true) => format!("{d} · disabled"),
             (None, true) => "disabled".to_owned(),
@@ -2636,7 +2636,7 @@ fn tab_strip(tabs: &[&str], s: usize, w: usize, focus: bool) -> [Line; 2] {
     }
     let s = s.min(n - 1);
     let lab: Vec<String> = tabs.iter().map(|x| format!(" {x} ")).collect();
-    let sum = |a: usize, b: usize| lab[a..=b].iter().map(|x| x.chars().count()).sum::<usize>();
+    let sum = |a: usize, b: usize| lab[a..=b].iter().map(|x| crate::chars(x)).sum::<usize>();
     let room = |a: usize, b: usize| {
         w.saturating_sub(if a > 0 { 5 } else { 0 } + if b < n - 1 { 5 } else { 0 })
     };
@@ -2668,7 +2668,7 @@ fn tab_strip(tabs: &[&str], s: usize, w: usize, focus: bool) -> [Line; 2] {
                 "d"
             },
         ));
-        let k = l.chars().count();
+        let k = crate::chars(l);
         bot.push(if on {
             t("━".repeat(k), if focus { "ac" } else { "i" })
         } else {

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use arc_swap::ArcSwap;
 use orrery_audit::{Audit, AuditEvent};
 use orrery_proto::{
-    AgentScope, Aspect, CallId, Capability, ConsentAnswerKind, ConsentPrompt, Layer, Placement,
-    PromptId, RuleId, Subject,
+    AgentScope, Aspect, CallId, Capability, ConsentAnswerKind, ConsentPrompt, ExtId, Layer,
+    Placement, PromptId, RuleId, Subject,
 };
 
 use crate::call::PendingCall;
@@ -277,9 +277,10 @@ impl ResolvedRules {
     /// can never carve an exception out of a deny, because the deny list has
     /// already been walked.
     fn first_match(&self, call: &PendingCall, subject: &Subject) -> Option<&Compiled> {
+        let path = std::cell::OnceCell::new();
         self.rules
             .iter()
-            .find(|c| c.rule.subject == *subject && c.matches(call))
+            .find(|c| c.rule.subject == *subject && c.matches_in(call, &path))
     }
 
     /// Whether this subject has any rules written about it at all.
@@ -296,10 +297,11 @@ impl ResolvedRules {
 
     /// Every rule that was looked at for this subject, matched or not.
     fn considered(&self, call: &PendingCall, subject: &Subject) -> Vec<RuleMatch> {
+        let path = std::cell::OnceCell::new();
         self.rules
             .iter()
             .filter(|c| c.rule.subject == *subject && c.rule.aspect == call.aspect)
-            .map(|c| RuleMatch::of(&c.rule, c.matches(call)))
+            .map(|c| RuleMatch::of(&c.rule, c.matches_in(call, &path)))
             .collect()
     }
 }
@@ -439,6 +441,19 @@ pub struct PolicyEngine {
     /// `allow always` / `deny always`, per rule, for this session (decision
     /// 0041 open question: the config write is a follow-up).
     remembered: std::sync::Mutex<std::collections::HashMap<RuleId, ConsentAnswerKind>>,
+    /// The extensions whose manifest declares `spawn` and whose load granted it
+    /// (decision 0132 §8): what [`PolicyEngine::check_own_spawn`] lets past the floor's ask.
+    starts_own: std::sync::RwLock<std::collections::HashSet<ExtId>>,
+}
+
+/// What the built-in floor's rules name as their file (`orrery_config` re-exports it).
+pub const FLOOR_SOURCE: &str = "<built-in default>";
+
+/// Whether `rule` is the floor's `ask = ["spawn(*)"]` (decision 0132 §1).
+fn floor_spawn_ask(rule: &Rule) -> bool {
+    rule.aspect == Aspect::Spawn
+        && rule.list == RuleList::Ask
+        && rule.source.file.as_path() == Path::new(FLOOR_SOURCE)
 }
 
 impl PolicyEngine {
@@ -456,7 +471,49 @@ impl PolicyEngine {
             consent: std::sync::atomic::AtomicU8::new(ConsentMode::default().byte()),
             prompter: std::sync::RwLock::new(None),
             remembered: std::sync::Mutex::new(std::collections::HashMap::new()),
+            starts_own: std::sync::RwLock::new(std::collections::HashSet::new()),
         }
+    }
+
+    /// Record whether `ext` declared `spawn` and was granted it at load.
+    pub fn set_starts_own(&self, ext: &ExtId, granted: bool) {
+        let mut set = self.starts_own.write().expect("starts_own");
+        if granted {
+            set.insert(ext.clone());
+        } else {
+            set.remove(ext);
+        }
+    }
+
+    /// Whether `ext` declared `spawn` and was granted it at load.
+    #[must_use]
+    pub fn starts_own(&self, ext: &ExtId) -> bool {
+        self.starts_own.read().expect("starts_own").contains(ext)
+    }
+
+    /// [`PolicyEngine::check`] for a command extension `ext` starts for itself,
+    /// outside any tool call (decision 0132 §8). Checked as `subject`, or as
+    /// `ext:<id>` once a rule written for it names `spawn`, so its own rules
+    /// narrow too. When `ext` declared `spawn` and was granted it at load, the
+    /// floor's `ask` alone allows it; any rule a person wrote still decides.
+    #[must_use]
+    pub fn check_own_spawn(
+        &self,
+        call: &PendingCall,
+        ext: &ExtId,
+        subject: &Subject,
+        scope: &AgentScope,
+    ) -> Decision {
+        let own = Subject::Ext(ext.clone());
+        // A rule for `ext:<id>` about something else must not refuse its commands.
+        let names_spawn = self
+            .rules
+            .load()
+            .rules
+            .iter()
+            .any(|c| c.rule.subject == own && c.rule.aspect == Aspect::Spawn);
+        let subject = if names_spawn { &own } else { subject };
+        self.decide(call, subject, Some(scope), self.starts_own(ext))
     }
 
     /// Record every decision in an audit stream.
@@ -530,7 +587,7 @@ impl PolicyEngine {
     /// permission system whose default is "yes" is a permission system in name.
     #[must_use]
     pub fn check(&self, call: &PendingCall, subject: &Subject, scope: &AgentScope) -> Decision {
-        self.decide(call, subject, Some(scope))
+        self.decide(call, subject, Some(scope), false)
     }
 
     /// Whether `subject` may put a surface on `placement` (`ui(<placement>)`,
@@ -547,19 +604,27 @@ impl PolicyEngine {
             &PendingCall::new(Aspect::Ui, placement.as_str()),
             subject,
             None,
+            false,
         )
     }
 
-    /// The decision behind [`check`](Self::check) and
-    /// [`check_placement`](Self::check_placement).
+    /// The decision behind [`check`](Self::check),
+    /// [`check_placement`](Self::check_placement) and
+    /// [`check_own_spawn`](Self::check_own_spawn).
     fn decide(
         &self,
         call: &PendingCall,
         subject: &Subject,
         scope: Option<&AgentScope>,
+        own_spawn: bool,
     ) -> Decision {
         let rules = self.rules.load();
-        let mut decision = self.dress(&rules, call, &outcome(&rules, call, subject, scope));
+        let mut out = outcome(&rules, call, subject, scope);
+        // The floor asks before the agent's commands, not before an extension's own.
+        if own_spawn && out.rule.is_some_and(floor_spawn_ask) {
+            out.verdict = Verdict::Allow;
+        }
+        let mut decision = self.dress(&rules, call, &out);
 
         if matches!(decision, Decision::Ask { .. }) {
             match self.consent_mode() {
@@ -840,7 +905,19 @@ impl PolicyEngine {
         let rules = self.rules.load();
         let outcome = outcome(&rules, call, subject, scope);
         let inherited = outcome.subject != *subject;
+        // Decision 0132 §8: the floor's ask, for an extension's start it marks as its own.
+        let floor_for_ext = match subject {
+            Subject::Ext(ext) if outcome.rule.is_some_and(floor_spawn_ask) => Some(ext),
+            _ => None,
+        };
+        let own_spawn = floor_for_ext.is_some_and(|ext| self.starts_own(ext));
         let reason = match (outcome.rule, &outcome.refusal) {
+            (Some(rule), None) if floor_for_ext.is_some() => format!(
+                "`{}` in the ask list of the built-in default asks before every command; a start `{subject}` marks as its own machinery is {} without asking, because its orrery.toml {} `[requires] spawn` granted at load",
+                rule.text,
+                if own_spawn { "allowed" } else { "not allowed" },
+                if own_spawn { "has" } else { "does not have" },
+            ),
             (_, Some(why)) => why.clone(),
             (Some(rule), None) if inherited => format!(
                 "`{}` in the {} list, inherited from `{}`",
@@ -859,7 +936,11 @@ impl PolicyEngine {
         Explanation {
             subject: subject.clone(),
             request: call.match_text(),
-            verdict: outcome.verdict,
+            verdict: if own_spawn {
+                Verdict::Allow
+            } else {
+                outcome.verdict
+            },
             rule: outcome.rule.map(|rule| RuleMatch::of(rule, true)),
             considered: subjects_for(&rules, subject)
                 .iter()
@@ -917,7 +998,7 @@ impl PolicyEngine {
                 rule,
                 fallback: Box::new(Decision::Deny {
                     rule,
-                    reason: "nobody answered, and an unanswered ask refuses".to_owned(),
+                    reason: unanswered(call),
                 }),
                 call: call.call,
                 aspect: call.aspect,
@@ -986,6 +1067,39 @@ fn subjects_for(rules: &ResolvedRules, subject: &Subject) -> Vec<Subject> {
     }
 }
 
+/// Why an ask nobody answered was refused, and the rule that allows it next
+/// time. A command's line can hold a secret, so a `spawn` names its program only.
+pub(crate) fn unanswered(call: &PendingCall) -> String {
+    format!(
+        "nobody answered, and an unanswered ask refuses: {}, or pass `--consent always`",
+        allow_hint(call)
+    )
+}
+
+/// The rule that would allow this call, as a sentence a person can follow.
+/// A `spawn` names its program; a line the matcher splits into parts can only
+/// be allowed by `spawn(*)`, and the sentence says why.
+fn allow_hint(call: &PendingCall) -> String {
+    let (rule, why) = match call.aspect {
+        Aspect::Spawn if crate::r#match::chained(&call.target).is_some() => (
+            "spawn(*)".to_owned(),
+            " (the line chains, groups or redirects commands, and only `spawn(*)` allows such a line)",
+        ),
+        Aspect::Spawn => (
+            format!(
+                "spawn({} *)",
+                call.target.split_whitespace().next().unwrap_or("*")
+            ),
+            "",
+        ),
+        aspect => (
+            format!("{}({})", crate::parse::aspect_word(aspect), call.target),
+            "",
+        ),
+    };
+    format!("add `[permissions] allow = [\"{rule}\"]` to your config.toml{why}")
+}
+
 /// The answer to one call: the narrowest verdict across the subject chain,
 /// then the scope's own grant, which no rule can widen.
 ///
@@ -1028,10 +1142,15 @@ fn outcome<'r>(
                 refusal: None,
             },
             None => Outcome {
-                refusal: Some(format!(
-                    "no rule allows `{}` for `{subject}`",
-                    call.match_text()
-                )),
+                refusal: Some(if call.aspect == Aspect::Spawn {
+                    format!(
+                        "no rule allows `{}` for `{subject}`: {}",
+                        call.match_text(),
+                        allow_hint(call)
+                    )
+                } else {
+                    format!("no rule allows `{}` for `{subject}`", call.match_text())
+                }),
                 subject,
                 rule: None,
                 verdict: Verdict::Deny,

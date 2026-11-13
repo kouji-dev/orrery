@@ -69,6 +69,12 @@ impl Guard {
     pub fn kill_tree(&mut self) {
         self.tree.kill();
     }
+
+    /// The process was reaped: on Unix what is left of its group dies now and
+    /// its id is never signalled again, since it may be reused.
+    pub fn reaped(&mut self) {
+        self.tree.reaped();
+    }
 }
 
 /// Put this process in a job that kills everything it ever starts when it
@@ -103,6 +109,7 @@ pub fn contain(
     let limits = Limits {
         memory_bytes: limits.memory_bytes,
         allow_breakaway: limits.allow_breakaway,
+        ..Limits::default()
     };
     Os::isolate(command.as_std_mut(), Lead::Session, limits);
     let hold = Os::hold(limits)
@@ -123,7 +130,8 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// Take hold of the child that was just started.
+    /// Take hold of the child that was just started, and let it run: on Windows
+    /// it waits, suspended, for this. Kill the child when it fails.
     ///
     /// # Errors
     ///

@@ -113,6 +113,26 @@ fn two_profiles_differ_measurably() {
     );
 }
 
+/// The floor asks before a process starts; a profile's `spawn = true` must
+/// replace that ask, which is walked before any allow.
+#[test]
+fn a_profile_spawn_true_is_not_shadowed_by_the_floor_ask() {
+    let fx = Fixture::new();
+    fx.write(
+        "home/.orrery/config.toml",
+        "[profile.dev]\npermissions = { spawn = true }\n",
+    );
+    let spawn = PendingCall::spawn("cargo test");
+    let check = |profile: &str| {
+        assembled(&fx, profile)
+            .engine
+            .check(&spawn, &Subject::Agent, &scope())
+            .verdict()
+    };
+    assert_eq!(check("dev"), Verdict::Allow, "the profile allows it");
+    assert_eq!(check("default"), Verdict::Ask, "the floor asks");
+}
+
 #[test]
 fn consent_never_denies_instead_of_prompting() {
     let fx = fixture();

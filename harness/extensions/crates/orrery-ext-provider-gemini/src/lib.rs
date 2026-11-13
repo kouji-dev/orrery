@@ -536,6 +536,10 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             context_window: None,
+            max_output: m
+                .get("outputTokenLimit")
+                .and_then(Value::as_u64)
+                .filter(|t| *t > 0),
         });
     }
     Ok(out)

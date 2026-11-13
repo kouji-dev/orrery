@@ -290,12 +290,15 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       await step('tests', async () => {
         const meta = JSON.parse(out('cargo', ['metadata', '--no-deps', '--format-version', '1']));
         const root = meta.workspace_root.replaceAll('\\', '/');
-        const pkgs = meta.packages.filter((p) => p.manifest_path.replaceAll('\\', '/').startsWith(`${root}/harness/`)).flatMap((p) => ['-p', p.name]);
-        await run('pnpm', ['-C', 'harness/clients/sdk-ts', 'test']);
+        const names = meta.packages.filter((p) => p.manifest_path.replaceAll('\\', '/').startsWith(`${root}/harness/`)).map((p) => p.name);
+        const pkgs = names.flatMap((n) => ['-p', n]);
+        // Every client with a test script; sdk-ts first, as it always ran.
+        for (const dir of ['harness/clients/sdk-ts', 'harness/clients/ink', 'harness/clients/cells-ts', 'harness/clients/chat-angular', 'harness/clients/bind-ts', 'harness/clients/anim-ts']) {
+          if (JSON.parse(readFileSync(join(WORKTREE, dir, 'package.json'), 'utf8')).scripts?.test) await run('pnpm', ['-C', dir, 'test']);
+        }
         // One package at a time: cargo fmt lists every file, past Windows' command-line limit.
         for (let i = 0; i < pkgs.length; i += 2) await run('cargo', ['fmt', pkgs[i], pkgs[i + 1], '--', '--check']);
         await run('cargo', ['clippy', ...pkgs, '--', '-D', 'warnings']);
-        await run('cargo', ['test', '-p', 'orrery-proto']);
         await run('cargo', ['xtask', 'dev-extensions', '--shipped', '--no-install']);
         await run('cargo', ['xtask', 'dev-extensions', '--no-install', '--only', 'example-workspace-census,example-patch-review,example-release-train']);
         // The scripted agent the CLI's acp tests install, beside the binary under test.
@@ -303,12 +306,14 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         // As on CI, the CLI's tests copy the examples with no node_modules in them; parity installs them below.
         const examples = join(WORKTREE, 'harness/extensions/examples');
         for (const d of readdirSync(examples)) rmSync(join(examples, d, 'node_modules'), { recursive: true, force: true });
-        await run('cargo', ['test', '--no-fail-fast', '-p', 'orrery-cli', '-p', 'xtask', '-p', 'orrery-agui', '-p', 'orrery-transport', '-p', 'orrery-client', '-p', 'orrery-client-json']);
+        // Every harness package but orrery-harness: its parity test needs the example node_modules, installed below.
+        // orrery-host-rpc waits too: its SDK test runs the node-hello example, which needs its packages.
+        await run('cargo', ['test', '--no-fail-fast', ...names.filter((n) => n !== 'orrery-harness' && n !== 'orrery-host-rpc').flatMap((n) => ['-p', n])]);
         await run('cargo', ['xtask', 'deps-check']);
         await run('cargo', ['xtask', 'platform-check']);
         await run('cargo', ['xtask', 'publish-check']);
         await run('pnpm', ['install', '--frozen-lockfile']);
-        await run('cargo', ['test', '-p', 'orrery-harness', '--test', 'parity']);
+        await run('cargo', ['test', '--no-fail-fast', '-p', 'orrery-harness', '-p', 'orrery-host-rpc']);
         await run('cargo', ['xtask', 'agui-drift', '--fetch']);
       });
       writeFileSync(passed, new Date().toISOString());

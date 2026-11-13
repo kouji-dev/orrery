@@ -1,0 +1,80 @@
+[package]
+name = "orrery-cli-core"
+version = "0.4.0"
+description = "The orrery command tree but its node and Cloud commands, as a library for orrery-node and the orrery binary."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# `cloud` (harness decision 0059): what `attach`, `/handoff` and a moving
+# session do with Orrery Cloud. `orrery-cli`'s `cloud` turns it on.
+cloud = []
+
+[dependencies]
+orrery-platform = { workspace = true, features = ["signals"] }
+async-trait = { workspace = true }
+clap = { workspace = true }
+crossterm = { workspace = true }
+futures-util = { workspace = true }
+interprocess = { workspace = true }
+orrery-audit = { workspace = true }
+orrery-provider = { workspace = true }
+orrery-proto = { workspace = true }
+orrery-session = { workspace = true }
+orrery-config = { path = "../orrery-config" }
+# Comparing an installed extension with this build, to update only an older one.
+semver = { workspace = true }
+orrery-broker = { workspace = true }
+orrery-eval = { path = "../orrery-eval" }
+orrery-mcp = { path = "../orrery-mcp" }
+orrery-skills = { path = "../orrery-skills" }
+orrery-policy = { workspace = true }
+orrery-kernel = { path = "../orrery-kernel" }
+orrery-agents = { path = "../orrery-agents" }
+# `orrery workflow` reaches the workflow machine through the facade: it is an
+# extension now (decision 0009), and only the facade may name an extension.
+orrery-harness = { path = "../orrery-harness" }
+orrery-host = { path = "../orrery-host" }
+orrery-jsonrpc = { path = "../orrery-jsonrpc" }
+orrery-tools = { path = "../orrery-tools" }
+orrery-transport = { path = "../orrery-transport" }
+# The relay link, and Orrery Cloud's API (platform plans 02 and 03).
+orrery-relay = { path = "../orrery-relay" }
+sha2 = { workspace = true }
+base64 = { workspace = true }
+orrery-agui = { version = "0.4.0", path = "../orrery-agui" }
+# `orrery ui preview` (plan 42): the binder the host and every client use.
+orrery-bind = { path = "../orrery-bind" }
+orrery-ext-api = { workspace = true }
+orrery-client-host = { workspace = true }
+orrery-registry = { path = "../orrery-registry" }
+# `ext pack` writes a zip.
+flate2 = "1"
+orrery-client = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Whether the node a pidfile names is still running, and what it is.
+sysinfo = { workspace = true }
+thiserror = { workspace = true }
+# `signal`: a quit by the terminal closing or `serve` being stopped ends the
+# run `closed`, not killed (decision 0028).
+# `io-std`: `orrery acp` speaks ACP on stdin and stdout.
+tokio = { workspace = true, features = ["signal", "net", "io-std"] }
+# `[skills.<name>]` settings are read back out of the resolved layers as TOML
+# values and deserialised into `SkillSettings`. One dependency, one direction.
+toml = { workspace = true }
+tokio-util = { workspace = true, features = ["compat"] }
+agent-client-protocol = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+ring = { workspace = true }
+serde_json = { workspace = true }
+sysinfo = { workspace = true }
+toml = { workspace = true }
+tempfile = { workspace = true }

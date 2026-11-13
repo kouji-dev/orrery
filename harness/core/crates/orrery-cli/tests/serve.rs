@@ -811,10 +811,9 @@ fn an_agents_view_follows_it_live_and_typing_steers_it() {
     // drawing has the typed line in its thread and a header saying `done`
     // (it may have been done once before, when the line started it again).
     let drawn_done = |p: &str| {
-        p.rfind(r#""el":"agentview""#).is_some_and(|at| {
-            let last = p[at..].lines().next().unwrap_or_default();
-            last.contains("only count src") && last.contains(r#""state":"done""#)
-        })
+        common::agent_views(&common::jsonl(p.as_bytes()))
+            .last()
+            .is_some_and(|v| v.to_string().contains("only count src") && v["state"] == "done")
     };
     let started = Instant::now();
     while !drawn_done(&printed.lock().unwrap()) {
@@ -835,13 +834,7 @@ fn an_agents_view_follows_it_live_and_typing_steers_it() {
 
     let frames = common::jsonl(seen.as_bytes());
     // Every drawing of the view, in order, as its props.
-    let views: Vec<serde_json::Value> = frames
-        .iter()
-        .filter(|f| f["type"] == "STATE_DELTA")
-        .flat_map(|f| f["delta"].as_array().cloned().unwrap_or_default())
-        .filter(|op| op["path"] == "/ui/nodes/agent-view" && op["value"]["el"] == "agentview")
-        .map(|op| op["value"]["props"].clone())
-        .collect();
+    let views = common::agent_views(&frames);
     assert!(!views.is_empty(), "the view was drawn: {seen}");
     assert_eq!(views[0]["name"], "finder-1");
     // Its first frame may come before its first row is written.

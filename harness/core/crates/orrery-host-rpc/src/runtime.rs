@@ -155,6 +155,18 @@ impl GuestCalls for Door {
             None => Err(RpcError::internal("the extension is not loaded")),
         }
     }
+
+    async fn call_serialized(
+        &self,
+        method: &str,
+        params: Vec<u8>,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        match self.to.get().and_then(Weak::upgrade) {
+            Some(to) => to.call_serialized(method, params, cancel).await,
+            None => Err(RpcError::internal("the extension is not loaded")),
+        }
+    }
 }
 
 /// The name an interceptor rule is registered and unregistered by, on both

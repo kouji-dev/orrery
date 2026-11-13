@@ -1,0 +1,6 @@
+{"t":"started","id":"msg_fixture_greet"}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-0000000000a1","name":"python-hello-raw.greet"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-0000000000a1","json_fragment":"{\"name\":\"Ada\"}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-0000000000a1"}
+{"t":"usage","usage":{"input_tokens":120,"output_tokens":12,"cache_hits":0}}
+{"t":"done","stop":"tool-use"}

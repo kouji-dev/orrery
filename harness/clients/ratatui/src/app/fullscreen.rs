@@ -128,8 +128,11 @@ impl App {
 
     /// Whether the banner's mark is still tracing itself.
     pub(super) fn opening(&self) -> bool {
-        self.ui_at
-            .is_some_and(|at| self.now_ms.saturating_sub(at) < widgets::banner::INTRO_MS + 100)
+        // Reduced motion has no intro: the banner is drawn settled from the first frame.
+        !self.reduced_motion
+            && self
+                .ui_at
+                .is_some_and(|at| self.now_ms.saturating_sub(at) < widgets::banner::INTRO_MS + 100)
     }
 
     /// The input node: what it is for and what it says.

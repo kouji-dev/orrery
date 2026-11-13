@@ -83,7 +83,7 @@ impl HostFacades {
         let effort = params.effort.as_deref();
         let max = params
             .max_output_tokens
-            .unwrap_or(self.deps.kernel.config().max_output_tokens);
+            .unwrap_or_else(|| self.deps.kernel.output_limit(&asked));
         let segment = Segment::open(
             &self.ports,
             &id,

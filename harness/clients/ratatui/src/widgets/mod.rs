@@ -150,7 +150,8 @@ pub(crate) fn wrap(text: &str, width: u16) -> Vec<String> {
         let mut line = String::new();
         let mut count = 0usize;
         for word in raw.split_inclusive(' ') {
-            let len = word.chars().count();
+            // Cells, not characters: a wide character takes two.
+            let len = orrery_cells::chars(word);
             if count + len > width && count > 0 {
                 out.push(std::mem::take(&mut line).trim_end().to_owned());
                 count = 0;

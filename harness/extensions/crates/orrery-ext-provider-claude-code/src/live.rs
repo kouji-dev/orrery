@@ -419,6 +419,7 @@ fn model_info(entry: &Value) -> Option<ModelInfo> {
         id: id.to_owned(),
         label,
         context_window: None,
+        max_output: None,
     })
 }
 

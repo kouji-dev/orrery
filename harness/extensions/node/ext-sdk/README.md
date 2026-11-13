@@ -84,7 +84,7 @@ brokered. Nothing in it is a handle — there is no `open`, no `Child`, no socke
 
 | | |
 |---|---|
-| `ctx.fs.list(path, { recursive, limit })` | What is under a directory. A path this call may not read is **not named**. |
+| `ctx.fs.list(path, { recursive, limit })` | What is under a directory. A path this call may not read is **not named**. A recursive list skips `.git` and what `.gitignore` names (root and nested); a one-folder list shows everything. |
 | `ctx.fs.read(path, { limit, offset })` | At most `limit` bytes. There is no "read the whole file". |
 | `ctx.fs.write(path, text, { atomic })` | All-or-nothing by default; reverted if the call is cancelled. |
 | `ctx.proc.run(program, args, { cwd, timeoutMs })` | Contained, under the call's wall clock, output capped. |

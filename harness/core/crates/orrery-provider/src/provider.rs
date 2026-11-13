@@ -72,6 +72,11 @@ pub struct ModelInfo {
     /// `max_input_tokens`): the live window of decision 0070.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
+    /// The most tokens one answer may hold, when the listing says
+    /// (Anthropic's `max_tokens`, Gemini's `outputTokenLimit`), beside its
+    /// window. `None`: unknown, and `maxOutputTokens` or its default applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output: Option<u64>,
 }
 
 impl ModelInfo {
@@ -82,6 +87,7 @@ impl ModelInfo {
             id: id.into(),
             label: None,
             context_window: None,
+            max_output: None,
         }
     }
 }

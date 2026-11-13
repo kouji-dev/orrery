@@ -15,5 +15,5 @@ $ pnpm deploy:preview                              ✗ exit 1
 │ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode
+default  ? keys · / commands
 — tok                                               no model

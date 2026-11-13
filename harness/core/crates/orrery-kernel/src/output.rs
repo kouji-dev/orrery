@@ -78,9 +78,11 @@ pub(crate) fn cut(text: &str, tokens: u64, cap: u64, path: Option<&str>) -> Stri
     let room = usize::try_from(cap.saturating_mul(4)).unwrap_or(usize::MAX);
     let head = room / 10 * 7;
     let tail = room / 10 * 2;
-    let chars: Vec<char> = text.chars().collect();
-    let first: String = chars.iter().take(head).collect();
-    let last: String = chars[chars.len().saturating_sub(tail)..].iter().collect();
+    // Slice by byte offsets: no Vec<char> copy of a long output.
+    let total = text.chars().count();
+    let at = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
+    let first = &text[..at(head)];
+    let last = &text[at(total.saturating_sub(tail))..];
     let where_ = path.map_or_else(
         || "No copy could be kept.".to_owned(),
         |p| format!("The whole output is in {p}: read parts of it with your tools."),
@@ -259,6 +261,22 @@ mod tests {
     fn a_cut_does_not_split_a_character() {
         let out = cut(&"é".repeat(1_000), 500, 10, None);
         assert!(out.contains('é'));
+    }
+
+    #[test]
+    fn a_cut_of_multibyte_text_matches_a_char_count() {
+        let text = "héllo日本世界".repeat(50);
+        let out = cut(&text, 10, 4, None);
+        // The room is 16 characters: 16 / 10 * 7 = 7 from the head, 2 from the tail.
+        let chars: Vec<char> = text.chars().collect();
+        let head: String = chars[..7].iter().collect();
+        let tail: String = chars[chars.len() - 2..].iter().collect();
+        assert_eq!(
+            out,
+            format!(
+                "{head}\n\n[cut: this output is 10 tokens and the limit is 4. No copy could be kept.]\n\n{tail}"
+            )
+        );
     }
 
     #[test]

@@ -37,4 +37,4 @@ pub use error::ProviderError;
 pub use event::{AgentCommand, ModelEvent, StopReason};
 pub use orrery_proto::{AuthVar, ToolDescriptor};
 pub use provider::{Capabilities, ContextOps, ModelInfo, ModelList, Provider};
-pub use request::{ClearResults, ModelRequest};
+pub use request::{ClearResults, ModelRequest, reclaim_messages};

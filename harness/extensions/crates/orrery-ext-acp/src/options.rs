@@ -75,6 +75,7 @@ impl Offers {
                 id: o.value.to_string(),
                 label: Some(o.name.clone()),
                 context_window: None,
+                max_output: None,
             })
             .collect();
         (models, Some(select.current_value.to_string()))

@@ -153,7 +153,14 @@ pub(crate) async fn edit(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
             limit = ctx.budget.output_bytes
         )));
     }
-    let before = String::from_utf8_lossy(&chunk.bytes).into_owned();
+    // Lossy decoding would write U+FFFD over every byte it could not read.
+    let Ok(before) = String::from_utf8(chunk.bytes) else {
+        return Err(bad_input(format!(
+            "`{path}` is not UTF-8 text, so `edit` left it untouched; \
+             use `bash` to change it, or `write` to replace it whole",
+            path = path.display()
+        )));
+    };
     let hits = before.matches(&old).count();
     if hits == 0 {
         return Err(bad_input(format!(

@@ -60,6 +60,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["test/setup.ts"],
     include: ["test/**/*.spec.ts"],
-    testTimeout: 15_000,
+    // The first test of each file pays for Angular's JIT and the component library's import. On a slow or busy
+    // machine that passes 15 s: on Linux, 2 runs of 5 timed out there.
+    testTimeout: 60_000,
   },
 });

@@ -14,7 +14,8 @@
  * - A `column`'s `wrap` is ignored; `maxRows` counts rows, not children.
  * - A focused `link` sends `open` with its href; the host opens it.
  * - Typing (a `textfield`, a free `question`) is an inner mode: Esc leaves it
- *   first, then is the host's. The caret is always at the end.
+ *   first, then is the host's. A `textfield`'s caret is always at the end; the
+ *   prompt input's moves (`caret.ts`).
  * - An input (`textfield`, `checkbox`, `choicepicker`) writes what is typed or
  *   chosen into `view.values` under `$<path>` (decision 0122 §4): it is laid
  *   over the data model before binding ({@link overlay}), and a press reads it

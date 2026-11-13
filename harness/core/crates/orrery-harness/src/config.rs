@@ -126,12 +126,44 @@ impl<'a> Keys<'a> {
     }
 }
 
+/// The output a pass may ask for when neither `maxOutputTokens` nor the
+/// model's listing says (performance audit item 74: 4,096 cut real answers).
+pub const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 16_384;
+
+/// How many passes `orrery run -p` makes when no layer sets `[budget]
+/// maxTurns`: nobody is watching to press Esc on a loop.
+pub const UNATTENDED_MAX_TURNS: u32 = 200;
+
+/// The output one pass asks for: `maxOutputTokens` capped by the model's
+/// limit, else the model's limit, else [`DEFAULT_MAX_OUTPUT_TOKENS`]. A zero
+/// on either side counts as unset.
+#[must_use]
+pub fn output_limit(configured: Option<u64>, model: Option<u64>) -> u64 {
+    let (configured, model) = (configured.filter(|n| *n > 0), model.filter(|n| *n > 0));
+    match (configured, model) {
+        (Some(c), Some(m)) => c.min(m),
+        (Some(n), None) | (None, Some(n)) => n,
+        (None, None) => DEFAULT_MAX_OUTPUT_TOKENS,
+    }
+}
+
+/// `[budget] maxTurns` for `orrery run -p`: [`UNATTENDED_MAX_TURNS`] when no
+/// layer sets it, `None` (the layers' own) when one does, `0` included.
+#[must_use]
+pub fn unattended_max_turns(values: &Provenanced, profile: &str) -> Option<u32> {
+    Keys::new(values, profile)
+        .int("budget.maxTurns")
+        .is_none()
+        .then_some(UNATTENDED_MAX_TURNS)
+}
+
 /// Fold a resolved configuration into the shape the kernel runs on.
 ///
 /// `base` is what a build already decided — the model id the provider actually
 /// answers to, most of all — and every field a file does not mention is left
 /// exactly as it was. A config that says nothing changes nothing, which is what
-/// makes turning this on safe for a workspace with no `.orrery` at all.
+/// makes turning this on safe for a workspace with no `.orrery` at all. The
+/// one exception: `max_output_tokens` is always [`output_limit`]'s.
 #[must_use]
 pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) -> KernelConfig {
     let keys = Keys::new(values, profile);
@@ -169,11 +201,9 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
         jitter: keys.bool("retry.jitter").unwrap_or(out.retry.jitter),
     };
 
-    if let Some(n) = keys.u64("maxOutputTokens") {
-        out.max_output_tokens = n;
-    }
+    out.max_output_tokens = output_limit(keys.u64("maxOutputTokens"), None);
     if let Some(n) = keys.u64("contextReserveTokens") {
-        out.context_reserve_tokens = n;
+        out.context_reserve_tokens = Some(n);
     }
     if let Some(n) = keys.share("compaction.at") {
         out.compaction_at = n;
@@ -770,8 +800,60 @@ mod tests {
         assert_eq!(out.model, base.model);
         assert_eq!(out.budget, base.budget);
         assert_eq!(out.retry, base.retry);
-        assert_eq!(out.max_output_tokens, base.max_output_tokens);
+        assert_eq!(out.max_output_tokens, DEFAULT_MAX_OUTPUT_TOKENS);
         assert!(out.prices.is_empty(), "and nothing is priced");
+    }
+
+    #[test]
+    fn the_output_limit_is_the_models_unless_the_file_asks_for_less() {
+        assert_eq!(output_limit(None, None), DEFAULT_MAX_OUTPUT_TOKENS);
+        assert_eq!(
+            output_limit(None, Some(64_000)),
+            64_000,
+            "the model's limit"
+        );
+        assert_eq!(
+            output_limit(Some(8_000), Some(64_000)),
+            8_000,
+            "the file wins"
+        );
+        assert_eq!(
+            output_limit(Some(100_000), Some(64_000)),
+            64_000,
+            "capped by the model"
+        );
+        assert_eq!(output_limit(Some(2_000), None), 2_000);
+        assert_eq!(
+            output_limit(Some(0), Some(0)),
+            DEFAULT_MAX_OUTPUT_TOKENS,
+            "zero is unset"
+        );
+        let out = kernel_config(
+            &values("maxOutputTokens = 32000\n"),
+            "",
+            KernelConfig::default(),
+        );
+        assert_eq!(out.max_output_tokens, 32_000);
+    }
+
+    #[test]
+    fn run_p_stops_at_200_passes_unless_a_layer_says() {
+        assert_eq!(
+            unattended_max_turns(&values(""), ""),
+            Some(UNATTENDED_MAX_TURNS)
+        );
+        assert_eq!(
+            unattended_max_turns(&values("[budget]\nmaxTurns = 5\n"), ""),
+            None
+        );
+        assert_eq!(
+            unattended_max_turns(&values("[budget]\nmaxTurns = 0\n"), ""),
+            None,
+            "0 written is unlimited on purpose"
+        );
+        let vals = values("[profile.long.budget]\nmaxTurns = 900\n");
+        assert_eq!(unattended_max_turns(&vals, "long"), None);
+        assert_eq!(unattended_max_turns(&vals, ""), Some(UNATTENDED_MAX_TURNS));
     }
 
     #[test]

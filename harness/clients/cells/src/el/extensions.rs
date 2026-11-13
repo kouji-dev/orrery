@@ -230,7 +230,7 @@ fn fit_totals(totals: &str, room: usize) -> String {
         } else {
             format!("{kept} · {part}")
         };
-        if next.chars().count() > room {
+        if crate::chars(&next) > room {
             break;
         }
         kept = next;
@@ -710,7 +710,7 @@ fn grid(
         .iter()
         .map(|&c| {
             rows.iter()
-                .map(|r| r[c].chars().count())
+                .map(|r| crate::chars(&r[c]))
                 .chain([head[c].len()])
                 .max()
                 .unwrap_or(0)

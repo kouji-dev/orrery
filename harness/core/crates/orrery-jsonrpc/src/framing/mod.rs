@@ -26,6 +26,9 @@ use tokio::io::{
 /// two honest.
 pub const MAX_BODY: usize = 64 * 1024 * 1024;
 
+/// The longest header line read before it is refused, newline included.
+pub const MAX_HEADER_LINE: usize = 8 * 1024;
+
 /// How messages are separated on a byte stream.
 ///
 /// Both halves of the protocol are the same JSON; only the separator differs.
@@ -70,7 +73,17 @@ where
     let mut any = false;
     loop {
         line.clear();
-        let n = reader.read_line(&mut line).await?;
+        // Capped while read: a header with no newline must not fill memory first.
+        let n = (&mut *reader)
+            .take(MAX_HEADER_LINE as u64)
+            .read_line(&mut line)
+            .await?;
+        if n == MAX_HEADER_LINE && !line.ends_with('\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("a header line longer than {MAX_HEADER_LINE} bytes"),
+            ));
+        }
         if n == 0 {
             if any {
                 return Err(io::Error::new(
@@ -120,7 +133,12 @@ where
     let mut line = Vec::new();
     loop {
         line.clear();
-        let n = reader.read_until(b'\n', &mut line).await?;
+        // Capped while read, one byte past the most a message and its `\r\n`
+        // take, so a line with no newline is refused below without growing.
+        let n = (&mut *reader)
+            .take(MAX_BODY as u64 + 3)
+            .read_until(b'\n', &mut line)
+            .await?;
         if n == 0 {
             return Ok(None);
         }
@@ -271,6 +289,17 @@ mod tests {
             .unwrap();
         assert_eq!(body.unwrap(), b"hello world, this is a body");
         writer.await.unwrap();
+    }
+
+    /// An endless line is refused at the cap; before, it was read until memory ran out.
+    #[tokio::test]
+    async fn a_line_with_no_newline_is_refused_at_the_cap() {
+        for framing in [Framing::ContentLength, Framing::LineDelimited] {
+            let mut endless = tokio::io::BufReader::new(tokio::io::repeat(b'x'));
+            let read = read_frame(&mut endless, framing).await;
+            let err = read.expect_err("an endless line is not a message");
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "{framing:?}");
+        }
     }
 
     #[test]

@@ -33,7 +33,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/kouji-dev/orrery",
-    "directory": "harness/extensions/node/ext-sdk"
+    "url": "https://github.com/kouji-dev/orrery-releases"
   }
 }

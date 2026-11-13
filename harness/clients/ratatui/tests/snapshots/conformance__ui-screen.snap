@@ -15,5 +15,5 @@ expression: screen
 │ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode
+default  ? keys · / commands
 — tok                                               qwen3:4b

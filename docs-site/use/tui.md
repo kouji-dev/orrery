@@ -39,6 +39,7 @@ Type `/` to list them. Tab completes.
 | `/profile [new \| edit <name> \| use <name>]` | The profiles, and writing one. |
 | `/ui [move <id> <placement> \| hide <id> \| save <id>]` | What is placed on screen (id, placement, owner, state), and moving, hiding or keeping one as config ([CLI reference](../reference/cli.md#slash-commands)). |
 | `/new` | A fresh conversation: same model, no history. |
+| `/resume [id]` | Carry on another session of this workspace: pick one, or name its id or a prefix ([Sessions](sessions.md#from-inside-a-session-resume)). |
 | `/cost` | Tokens and cost, per turn. |
 | `/handoff [machine]` | Move this session to another machine on your Orrery Cloud account. |
 | `!<command>` | Run a shell command; its output goes with your next message. |
@@ -62,6 +63,11 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | Key | Does |
 |---|---|
 | `enter` · `shift+enter` (or `alt+enter`) | Send · new line, in the input and in an answer that spans lines. While a turn runs, `enter` steers it. |
+| `←` · `→` | Move the caret in the input. |
+| `ctrl+←` · `ctrl+→` | Move the caret by word. |
+| `home` · `end` · `ctrl+a` · `ctrl+e` | Go to the start or the end of the input. |
+| `delete` | Delete the character after the caret. |
+| `ctrl+w` | Delete the word before the caret. |
 | `space` | Tick a choice when a question takes several; `enter` sends the ticked ones. |
 | `/` | Commands, with a popup: `↑↓` move, `tab` complete, `enter` run. |
 | `?` on an empty input | Every key, filtered as you type. |
@@ -81,6 +87,19 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 
 ![Search what you sent](../media/history-retry.mp4)
 
+### Input history
+
+`↑` and `ctrl+r` reach what you sent in earlier sessions too, in both the ratatui and the Ink TUI. Each workspace has its own history file, `history/<workspace>.jsonl` under `$ORRERY_HOME` (else `~/.orrery`), named from the workspace the banner shows: one JSON string per line, so a message over several lines comes back whole. Delete the file to forget it.
+
+**Limits**
+- **500 entries per folder.** Older ones are dropped when the next session starts.
+- **A line that starts with a space is not kept**, in the file or in `↑`, as a shell's `ignorespace`. Answers to questions and what a secret field takes are never kept.
+- **Keyed by the session's workspace** as the host names it, whatever folder the client runs in. The path is written as a file name (lowercase, other characters `-`, its last 150), so two workspaces whose paths differ only there share one.
+- **Loaded once the screen is declared:** until the banner names the workspace, what you send is kept in memory and written when it arrives. A session switched to another workspace keeps the first one's file.
+- **Two sessions in one folder** both append; the newer one's cut to 500 at start can drop a line the other added at that moment.
+- **A file that cannot be read or written is ignored**: history then lasts the session only, and nothing says so.
+- **On this machine only:** `orrery attach` to another machine keeps the history where the client runs.
+
 ![Write a message over two lines](../media/multiline-input.mp4)
 
 ## What you see while it works
@@ -96,6 +115,38 @@ Reasoning is streamed and folded by default.
 - A cleared note adds one row to a folded call.
 - The notes are not kept: a resumed session draws its calls without them.
 - Inline mode with no screen document draws no notes.
+
+## Code in an answer
+
+A fenced code block is drawn under a `│` gutter with its language, and coloured when the fence names a
+language it knows: keywords, strings, numbers and comments, nothing else. Both terminal clients colour
+the same runs, line by line, while the answer is still streaming.
+
+| Language | Fence tags |
+|---|---|
+| Rust | `rust`, `rs` |
+| TypeScript, JavaScript | `typescript`, `ts`, `tsx`, `javascript`, `js`, `jsx`, `mjs`, `cjs` |
+| Python | `python`, `py` |
+| Go | `go`, `golang` |
+| JSON, TOML, YAML | `json`, `toml`, `yaml`, `yml` |
+| Shell | `bash`, `sh`, `shell`, `zsh` |
+| HTML, XML | `html`, `htm`, `xml`, `svg` |
+| CSS | `css` |
+| Diff | `diff`, `patch`: added, removed and `@@` lines in the diff view's colours |
+
+Only the tag's first word counts: `rust,ignore` and `ts title=app.ts` are Rust and TypeScript.
+
+**Limits**
+
+- A tokenizer, not a parser: an unusual form (a JavaScript regex, a nested Rust comment, a shell
+  heredoc, a TOML literal string ending in `\`) can colour the rest of its line wrong.
+- `#` starts a comment only at the start of a line or after a space, so `a#b` and `$#` stay plain;
+  `x=1#note` in Python is not seen as a comment.
+- An unknown tag, or none, draws the block in one colour, as before.
+- In `mono` and under `NO_COLOR`, keywords are bold and comments faint; strings and numbers look like
+  the rest. In `ansi-16` the colours are your terminal's own. Colour never carries meaning here: the
+  code reads the same without it.
+- Width and wrapping do not change: a coloured line takes the cells it took before.
 
 ## Placed surfaces
 
@@ -147,6 +198,31 @@ move the cursor or redraw the permission prompt. Both terminal clients, ratatui 
 - The banner's squares scale by a whole number: a cell size that is not a multiple leaves a small margin round the mark.
 - The fine frames add about 90 KB to what a host sends once at attach. An older host sends none: the banner uses coarser squares.
 - Attached to an older host, you see that host's mark: the host sends it.
+
+## Motion and screen readers
+
+Both are keys in `config.toml`, or variables for a shell that cannot edit config:
+
+```toml
+[ui]
+motion = "reduced"     # or "full", the default
+screenReader = true    # default false
+```
+
+- `ui.motion = "reduced"` (or `ORRERY_REDUCED_MOTION=1`): the mark holds one still frame per state, the spinner is one `✻`, the banner has no intro and nothing blinks. A state change still shows at once; a turn's elapsed seconds update once a second; toasts appear and leave without moving.
+- `ui.screenReader = true` (or `ORRERY_SCREEN_READER=1`): reduced motion, the `mono` palette (words for marks, never colour alone), and the inline screen: settled turns go to the terminal's scrollback, nothing is redrawn fullscreen. The status row is not drawn; each state change is printed once as a new line: `thinking`, `executing`, `needs approval`, `done · 4s`.
+- The key wins over the variable when both are set: `motion = "full"` turns off a shell's `ORRERY_REDUCED_MOTION=1`.
+
+### Limits
+
+- Text still streams into the live turn as it arrives, and the input box is redrawn as you type. That is the content, not animation.
+- A redraw writes cells above the input; the cursor is hidden while it does and put back on the input line after every frame. A screen reader that follows writes rather than the cursor may still read a changed line of the live turn.
+- Under reduced motion Ink draws the mark as still half-block pixels on Kitty, iTerm2 and Sixel, where ratatui shows its still frame as an image.
+- In screen-reader mode a turn reaches scrollback in order: its prompt as soon as it starts, then each state, the answer, then `done · Ns`. A state that begins and ends between two screen updates (a turn faster than one frame) is not said.
+- Screen-reader mode has no fullscreen layout: no side panes, no placed bands, no scrollbar or mouse.
+- Not verified with every screen reader and terminal pair. One that reads the whole screen on every change still hears the live region.
+- Ink keeps the terminal's named colours on tool rows in screen-reader mode; set `NO_COLOR` too to drop them. The status glyphs (`✓`, `✗`) carry the meaning without colour.
+- `@getorrery/chat`, Cloud web and the ADE follow the system's reduced-motion setting (`prefers-reduced-motion`) and their own accessibility, not these keys.
 
 ## Down a pipe
 

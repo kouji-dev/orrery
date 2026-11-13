@@ -253,6 +253,7 @@ impl Provider for AgentProvider {
                 id: "default".to_owned(),
                 label: Some("the agent's own choice".to_owned()),
                 context_window: None,
+                max_output: None,
             }];
             all.extend(client::models(&spec).await?);
             Ok(Some(all))

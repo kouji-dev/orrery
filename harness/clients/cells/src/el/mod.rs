@@ -23,6 +23,7 @@ pub mod content;
 pub mod context;
 pub mod extensions;
 pub mod feedback;
+pub mod highlight;
 pub mod input;
 pub mod markdown;
 pub mod sessions;

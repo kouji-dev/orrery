@@ -377,7 +377,7 @@ impl Provider for AnthropicProvider {
     }
 }
 
-/// `{"data": [{"id": …, "display_name": …, "max_input_tokens": …}]}` into
+/// `{"data": [{"id": …, "display_name": …, "max_input_tokens": …, "max_tokens": …}]}` into
 /// models, in the order the API gave them — newest first, which is the order a
 /// picker wants. `max_input_tokens` is the model's live window (decision 0070),
 /// never above the window [`windows`] lists for it: that sheet is the window
@@ -412,6 +412,10 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
                     .and_then(serde_json::Value::as_u64)
                     .filter(|t| *t > 0)
                     .map(|t| sheet.window(id).map_or(t, |listed| t.min(listed))),
+                max_output: m
+                    .get("max_tokens")
+                    .and_then(serde_json::Value::as_u64)
+                    .filter(|t| *t > 0),
             })
         })
         .collect())

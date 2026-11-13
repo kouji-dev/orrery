@@ -116,13 +116,14 @@ fn group(ops: &[Op], a: &[&str], b: &[&str]) -> Vec<Hunk> {
     }
     ranges.push((start, end));
 
+    // Hunks come in order, so the counters carry on from the last hunk.
+    let (mut old_at, mut new_at, mut done) = (0usize, 0usize, 0usize);
     ranges
         .into_iter()
         .map(|(lo, hi)| {
             // Where this hunk starts in each file: the lines every earlier op
             // consumed.
-            let (mut old_at, mut new_at) = (0usize, 0usize);
-            for op in &ops[..lo] {
+            for op in &ops[done..lo] {
                 match op {
                     Op::Same(..) => {
                         old_at += 1;
@@ -132,6 +133,7 @@ fn group(ops: &[Op], a: &[&str], b: &[&str]) -> Vec<Hunk> {
                     Op::Add(_) => new_at += 1,
                 }
             }
+            done = lo;
             let mut lines = Vec::with_capacity(hi - lo);
             let (mut old_lines, mut new_lines) = (0u64, 0u64);
             for op in &ops[lo..hi] {
@@ -233,6 +235,23 @@ mod tests {
         let h = hunks(&old, &new);
         assert_eq!(h.len(), 2, "{:?}", render(&h));
         assert_eq!((h[1].old_start, h[1].new_start), (16, 16));
+    }
+
+    #[test]
+    fn two_hundred_hunks_start_at_their_counted_lines() {
+        // 200 one-line changes, ten lines apart: each its own hunk.
+        let old: String = (0..2_010).map(|n| format!("{n}\n")).collect();
+        let mut new = old.clone();
+        for k in 0..200 {
+            new = new.replacen(&format!("\n{}\n", 10 * k + 5), &format!("\nX{k}\n"), 1);
+        }
+        let h = hunks(&old, &new);
+        assert_eq!(h.len(), 200);
+        // Change k is 0-based line 10k+5, so its hunk starts 3 lines earlier: 1-based 10k+3.
+        for k in [0usize, 99, 199] {
+            assert_eq!(h[k].old_start, (10 * k + 3) as u64, "hunk {k}");
+            assert_eq!(h[k].new_start, (10 * k + 3) as u64, "hunk {k}");
+        }
     }
 
     #[test]

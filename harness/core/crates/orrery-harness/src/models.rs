@@ -169,18 +169,31 @@ static LIVE: std::sync::LazyLock<parking_lot::RwLock<std::collections::HashMap<S
 /// Keep the windows a listing reported; a model it listed without one keeps
 /// what an earlier listing said.
 pub fn remember(models: &[ModelInfo]) {
-    let mut live = LIVE.write();
+    let (mut live, mut outputs) = (LIVE.write(), OUTPUTS.write());
     for m in models {
         if let Some(tokens) = m.context_window.filter(|t| *t > 0) {
             live.insert(m.id.clone(), tokens);
         }
+        if let Some(tokens) = m.max_output.filter(|t| *t > 0) {
+            outputs.insert(m.id.clone(), tokens);
+        }
     }
 }
+
+/// The output limits the latest listings reported, by model id (audit item 74).
+static OUTPUTS: std::sync::LazyLock<parking_lot::RwLock<std::collections::HashMap<String, u64>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// The window the latest listing reported for `model`, if one did.
 #[must_use]
 pub fn listed_window(model: &str) -> Option<u64> {
     LIVE.read().get(model).copied()
+}
+
+/// The output limit the latest listing reported for `model`, if one did.
+#[must_use]
+pub fn listed_output(model: &str) -> Option<u64> {
+    OUTPUTS.read().get(model).copied()
 }
 
 /// Ask every configured provider at once. Rows come back in the order given.

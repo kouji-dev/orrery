@@ -25,4 +25,4 @@ lint: ok
 │ ›  Say something                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode                                  — tok · $ —  no model
+default  ? keys · / commands                                                   — tok · $ —  no model

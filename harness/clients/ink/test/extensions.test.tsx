@@ -169,7 +169,10 @@ function snap(name: string): string {
 describe("every state of the list matches ratatui", () => {
   for (const name of Object.keys(fixture.states)) {
     it(name, () => {
-      expect(three(state(name))).toBe(snap(`extensions-${name.replace(/ /g, "-")}`));
+      // The empty list names two folders with the system's separator: the snapshot holds the Windows one.
+      const drawn = three(state(name));
+      const same = process.platform === "win32" ? drawn : drawn.replaceAll("~/.orrery/extensions", "~\\.orrery\\extensions").replaceAll(".orrery/extensions", ".orrery\\extensions");
+      expect(same).toBe(snap(`extensions-${name.replace(/ /g, "-")}`));
     });
   }
 });

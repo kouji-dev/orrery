@@ -73,7 +73,7 @@ Limits:
   the web shell): no lookaround or backreferences. One that does not compile shows its fix
   under the field and the form is not sent.
 - A `stream`'s times are the local zone (`TZ`).
-- The caret is always at the end of what is typed: no cursor movement inside the text.
+- The input has a caret: `←` `→` move it, `ctrl+←` `ctrl+→` move by word, `home` `end` or `ctrl+a` `ctrl+e` go to the ends, `delete` removes the character after it, and `ctrl+w` deletes the word before it.
 - `/data` is folded by this client ([`src/data.ts`](src/data.ts)), not by `@getorrery/client`:
   `add`, `replace` and `remove` only.
 - Keys reach a component only in a pane (the first component of the focused pane); one in the

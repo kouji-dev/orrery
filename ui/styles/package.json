@@ -29,8 +29,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kouji-dev/orrery",
-    "directory": "ui/styles"
+    "url": "https://github.com/kouji-dev/orrery-releases"
   },
   "scripts": {
     "build": "node ../../scripts/release/build-lib.mjs index.ts tokens.ts syntax.ts",

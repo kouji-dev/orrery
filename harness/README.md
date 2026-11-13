@@ -5,7 +5,7 @@ the loop is assembled from declared parts, extensions run out of process in any 
 permissions are enforced in the core rather than configured around it, and benchmarks are a
 built-in capability rather than a throwaway script.
 
-It is a **separate product from Orrery ADE** (the Tauri + Angular app in `ade/`).
+It is a **separate product from Orrery ADE** (the Tauri + Angular app in the repo `kouji-dev/orrery-ade`).
 
 ## Layout
 

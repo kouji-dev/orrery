@@ -3,8 +3,8 @@ source: harness/clients/ratatui/tests/requester.rs
 expression: s
 ---
      ▄▄▄▄▄
-  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
- ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+  ▄▀▀▀▀▀▀▀ ▄▄    orrery  orrery
+ ▄▀▀▀▀     ▀▀    harness v0.1.0 · ratatui
  ▀▀▀        ▄▀▀
  ▀▀▀        ▀▀▀  ~/w
  ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace

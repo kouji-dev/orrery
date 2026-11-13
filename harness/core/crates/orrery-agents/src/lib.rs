@@ -482,6 +482,9 @@ struct RunState {
     spawning: HashMap<String, String>,
 }
 
+/// How many events [`Agents::log`] keeps: a day-long session must not keep every one.
+pub const LOG_CAP: usize = 1024;
+
 /// The agent tree of the session's run in flight.
 pub struct Agents {
     kernel: Arc<Kernel>,
@@ -491,7 +494,8 @@ pub struct Agents {
     router: RwLock<Arc<dyn Router>>,
     run: Mutex<Option<RunState>>,
     changed: watch::Sender<u64>,
-    log: Mutex<Vec<AgentEvent>>,
+    /// The newest [`LOG_CAP`] events, `Spawned` kept longest.
+    log: Mutex<VecDeque<AgentEvent>>,
     events: tokio::sync::broadcast::Sender<AgentEvent>,
     /// Told of every event, in order, synchronously: what the session log is
     /// written from.
@@ -590,7 +594,7 @@ impl Agents {
             router: RwLock::new(Arc::new(DefaultRouter)),
             run: Mutex::new(None),
             changed,
-            log: Mutex::new(Vec::new()),
+            log: Mutex::new(VecDeque::new()),
             events,
             sink: RwLock::new(None),
             tasks: std::sync::OnceLock::new(),
@@ -668,10 +672,12 @@ impl Agents {
         self.events.subscribe()
     }
 
-    /// Everything that happened in the tree since the process began.
+    /// The newest [`LOG_CAP`] events of the tree, oldest first, except
+    /// [`AgentEvent::Changed`]: subscribe for those. A `Spawned` is dropped
+    /// only when every older event left is one.
     #[must_use]
     pub fn log(&self) -> Vec<AgentEvent> {
-        self.log.lock().clone()
+        self.log.lock().iter().cloned().collect()
     }
 
     /// The main agent's run began: it is the root of a new tree — or, when
@@ -1004,8 +1010,12 @@ impl Agents {
             return;
         };
         run.tree.cancel();
-        for node in run.nodes.values() {
+        for (id, node) in &run.nodes {
             node.cancel.cancel();
+            // Main's branch goes on in its next run; a sub-agent's is over.
+            if id != MAIN {
+                self.kernel.forget_branch(node.scope.branch);
+            }
         }
         self.changed.send_modify(|g| *g += 1);
         self.record(AgentEvent::RunEnded);
@@ -2888,7 +2898,19 @@ impl Agents {
     }
 
     fn record(&self, event: AgentEvent) {
-        self.log.lock().push(event.clone());
+        // A change is a snapshot of state `get` already answers; kept, it grows with the session.
+        if !matches!(event, AgentEvent::Changed { .. }) {
+            let mut log = self.log.lock();
+            log.push_back(event.clone());
+            if log.len() > LOG_CAP {
+                // A sub-agent's model is read from its `Spawned`: other events go first.
+                let at = log
+                    .iter()
+                    .position(|e| !matches!(e, AgentEvent::Spawned { .. }))
+                    .unwrap_or(0);
+                log.remove(at);
+            }
+        }
         let sink = self.sink.read().clone();
         if let Some(sink) = sink {
             sink(&event);

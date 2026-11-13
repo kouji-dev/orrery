@@ -34,7 +34,7 @@ default-members = [
 edition = "2024"
 rust-version = "1.86"
 license = "MIT"
-repository = "https://github.com/kouji-dev/orrery"
+repository = "https://github.com/kouji-dev/orrery-releases"
 homepage = "https://getorrery.dev"
 
 # Shared version pins. Every member takes these with `{ workspace = true }` so
@@ -57,7 +57,8 @@ semver = "1"
 clap = { version = "4.5", features = ["derive"] }
 toml_edit = "0.22"
 sha2 = "0.10"
-sysinfo = "0.33"
+# Processes only, and no thread pool: its default `multithread` starts one worker per core for a few pids.
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 windows-sys = "0.59"
 libc = "0.2"
 miniz_oxide = "0.8"

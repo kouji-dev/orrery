@@ -98,17 +98,79 @@ pub fn retain(config_file: &Path, keep: impl Fn(&Entry) -> bool) {
     if !path.exists() {
         return;
     }
-    let mut journal = read(config_file);
-    let before = journal.entries.len();
-    journal.entries.retain(|e| keep(e));
-    if journal.entries.len() != before {
-        write(&path, &journal);
+    // The same lock `note` takes: a note in between would be lost.
+    let held = crate::atomic::locked(&path, || {
+        let Some(mut journal) = load_for_write(&path) else {
+            return;
+        };
+        let before = journal.entries.len();
+        journal.entries.retain(|e| keep(e));
+        if journal.entries.len() != before {
+            write(&path, &journal);
+        }
+    });
+    if let Err(e) = held {
+        warn_unwritten(&path, &e);
     }
 }
 
+/// The journal a write starts from. `None`: it could not be read, so it must
+/// not be written over. One that does not parse is moved aside first, so a
+/// write never destroys it.
+fn load_for_write(path: &Path) -> Option<Journal> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Journal::default()),
+        Err(e) => {
+            warn_unwritten(path, &e);
+            return None;
+        }
+    };
+    match serde_json::from_str(&text) {
+        Ok(journal) => Some(journal),
+        Err(why) => {
+            let kept = set_aside_name(path);
+            match std::fs::rename(path, &kept) {
+                Ok(()) => {
+                    eprintln!(
+                        "warning: {} could not be read ({why}); it is kept as {} and a new one is started. Fix it and put it back, or delete it.",
+                        path.display(),
+                        kept.display()
+                    );
+                    Some(Journal::default())
+                }
+                Err(e) => {
+                    warn_unwritten(path, &e);
+                    None
+                }
+            }
+        }
+    }
+}
+
+/// `config-writes.unreadable-<unix seconds>.json` beside the journal.
+fn set_aside_name(path: &Path) -> PathBuf {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    path.with_file_name(format!("config-writes.unreadable-{secs}.json"))
+}
+
+fn warn_unwritten(path: &Path, e: &std::io::Error) {
+    eprintln!(
+        "warning: the config journal {} was not updated ({e}); check that its folder is writable.",
+        path.display()
+    );
+}
+
 fn write(path: &Path, journal: &Journal) {
-    if let Ok(text) = serde_json::to_string_pretty(journal) {
-        let _ = crate::atomic::write(path, text);
+    match serde_json::to_string_pretty(journal) {
+        Ok(text) => {
+            if let Err(e) = crate::atomic::write(path, text) {
+                warn_unwritten(path, &e);
+            }
+        }
+        Err(e) => warn_unwritten(path, &std::io::Error::other(e)),
     }
 }
 
@@ -121,7 +183,9 @@ pub(crate) fn note(config_file: &Path, by: &str, before: &Table, after: &Table) 
     }
     // Read, changed and written under one lock: two writers at once would
     // each drop the other's entry.
-    let _ = crate::atomic::locked(&path, || note_locked(config_file, by, before, after));
+    if let Err(e) = crate::atomic::locked(&path, || note_locked(config_file, by, before, after)) {
+        warn_unwritten(&path, &e);
+    }
 }
 
 fn note_locked(config_file: &Path, by: &str, before: &Table, after: &Table) {
@@ -133,7 +197,9 @@ fn note_locked(config_file: &Path, by: &str, before: &Table, after: &Table) {
         was.into_iter().map(|(p, v)| (p, value_hash(&v))).collect();
     let now: BTreeMap<Vec<String>, String> =
         now.into_iter().map(|(p, v)| (p, value_hash(&v))).collect();
-    let mut journal = read(config_file);
+    let Some(mut journal) = load_for_write(&path) else {
+        return;
+    };
     let mut touched = |p: &Vec<String>, hash: Option<String>| {
         journal.entries.retain(|e| &e.path != p);
         journal.entries.push(Entry {
@@ -249,5 +315,34 @@ mod tests {
         cfg.set_key("ui.theme", "\"light\"").unwrap();
         cfg.save().unwrap();
         assert_eq!(read(&file).entries.len(), 2);
+    }
+
+    #[test]
+    fn a_journal_that_does_not_parse_is_kept_aside_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
+        std::fs::write(&file, "").unwrap();
+        std::fs::write(file_for(&file), "{ not json").unwrap();
+        let mut cfg = crate::UserConfig::open(&file).unwrap().tagged("flow");
+        cfg.set_key("ui.theme", "\"dark\"").unwrap();
+        cfg.save().unwrap();
+        let aside: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("config-writes.unreadable-")
+            })
+            .collect();
+        assert_eq!(aside.len(), 1, "the unreadable journal is kept");
+        assert_eq!(
+            std::fs::read_to_string(aside[0].path()).unwrap(),
+            "{ not json"
+        );
+        assert_eq!(read(&file).entries.len(), 1, "a new journal is started");
+
+        retain(&file, |_| false);
+        assert!(read(&file).entries.is_empty());
     }
 }

@@ -46,9 +46,13 @@ const ASSUMED: Capabilities = Capabilities {
 /// Where a stream's credentials resolve on the host: its instance's store.
 type Secrets = Option<Arc<dyn orrery_ext_api::creds::CredStore>>;
 
+/// How many model events wait for their reader before the guest's
+/// notifications wait too: backpressure through the pipe onto the guest.
+pub const EVENTS_ROOM: usize = 256;
+
 /// One open stream: its owner, where its events go, where it signs, and its
 /// setup.
-type OpenStreams = HashMap<u64, (ExtId, mpsc::UnboundedSender<ModelEvent>, Secrets, Setup)>;
+type OpenStreams = HashMap<u64, (ExtId, mpsc::Sender<ModelEvent>, Secrets, Setup)>;
 
 /// What a stream's configured setup grants its requests (decision 0003:
 /// config is the setup; plan 39 P7, provisional).
@@ -119,9 +123,9 @@ impl ProviderStreams {
         ext: ExtId,
         secrets: Secrets,
         setup: Setup,
-    ) -> (Open, mpsc::UnboundedReceiver<ModelEvent>) {
+    ) -> (Open, mpsc::Receiver<ModelEvent>) {
         let stream = self.next.fetch_add(1, Ordering::SeqCst) + 1;
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(EVENTS_ROOM);
         self.open.lock().insert(stream, (ext, tx, secrets, setup));
         (
             Open {
@@ -151,18 +155,29 @@ impl ProviderStreams {
             .map(|(_, _, _, setup)| setup.clone())
     }
 
-    /// `provider/event` from `ext`: one event for the stream it names. An event
-    /// for a stream that has ended, or that another extension owns, is dropped.
-    pub(crate) fn event(&self, ext: &ExtId, params: Value) {
+    /// `provider/event` from `ext`: one event for the stream it names, once
+    /// its reader has room. An event for a stream that has ended, or that
+    /// another extension owns, is dropped.
+    pub(crate) async fn event(&self, ext: &ExtId, params: Value) {
         let Ok(p) = serde_json::from_value::<protocol::ProviderEventParams>(params) else {
             tracing::debug!(target: "orrery.host.rpc", ext = %ext, "an unusable provider/event");
             return;
         };
-        if let Some((owner, tx, _, _)) = self.open.lock().get(&p.stream)
-            && owner == ext
-        {
-            let _ = tx.send(p.event);
+        let tx = self
+            .open
+            .lock()
+            .get(&p.stream)
+            .filter(|(owner, _, _, _)| owner == ext)
+            .map(|(_, tx, _, _)| tx.clone());
+        if let Some(tx) = tx {
+            let _ = tx.send(p.event).await;
         }
+    }
+
+    /// Nothing more can come from `ext`'s process: its streams' readers end
+    /// once they have what already arrived.
+    pub(crate) fn end(&self, ext: &ExtId) {
+        self.open.lock().retain(|_, (owner, _, _, _)| owner != ext);
     }
 }
 
@@ -179,6 +194,9 @@ pub struct RpcProvider {
     secrets: Secrets,
     grant: Option<String>,
     extra: Arc<Extra>,
+    /// Its guest declared `request_delta`: a request continuing the last one
+    /// carries only the messages after it.
+    request_delta: bool,
 }
 
 impl std::fmt::Debug for RpcProvider {
@@ -212,7 +230,15 @@ impl RpcProvider {
             secrets: None,
             grant: None,
             extra: Arc::default(),
+            request_delta: false,
         }
+    }
+
+    /// Its guest takes requests in parts (`request_delta` in its `ext/load`).
+    #[must_use]
+    pub fn with_request_delta(mut self, delta: bool) -> Self {
+        self.request_delta = delta;
+        self
     }
 
     /// What it can carry out for the context, per model prefix. A setup with
@@ -258,10 +284,101 @@ impl RpcProvider {
     }
 }
 
+/// [`protocol::ProviderStreamParams`] by reference, field for field and in
+/// its order: the request is serialised from the kernel's copy, not cloned
+/// into a `RequestWire` first.
+#[derive(serde::Serialize)]
+struct StreamParamsRef<'a> {
+    stream: u64,
+    provider: &'a str,
+    settings: &'a ProviderSettings,
+    request: RequestRef<'a>,
+}
+
+/// [`protocol::RequestWire`] by reference; its `skip_serializing_if`s kept.
+#[derive(serde::Serialize)]
+struct RequestRef<'a> {
+    model: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system: Option<&'a str>,
+    messages: &'a [orrery_proto::Message],
+    tools: &'a [orrery_proto::ToolDescriptor],
+    max_output_tokens: u64,
+    /// Widened as a `Value` widened it, so the digits on the wire stay the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f64>,
+    stop: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_breakpoint: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effort: Option<&'a str>,
+    #[serde(skip_serializing_if = "<[usize]>::is_empty")]
+    one_turn: &'a [usize],
+    #[serde(skip_serializing_if = "<[orrery_proto::ToolDescriptor]>::is_empty")]
+    deferred_tools: &'a [orrery_proto::ToolDescriptor],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clear_results: Option<(u64, u32, u64, &'a [String])>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    prefix_edited: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conversation: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    messages_base: Option<usize>,
+}
+
+/// `provider/stream`'s params for `req` as compact JSON: one serialisation,
+/// with no copy of its messages and no `Value` of them. With `chain`, the
+/// conversation's key and, when it continues the last request, how many
+/// messages that one had: only the messages after them are written.
+fn stream_params(
+    stream: u64,
+    provider: &str,
+    settings: &ProviderSettings,
+    req: &ModelRequest,
+    chain: Option<(&str, Option<usize>)>,
+) -> Vec<u8> {
+    let base = chain
+        .and_then(|(_, base)| base)
+        .filter(|base| *base <= req.messages.len());
+    let request = RequestRef {
+        model: &req.model,
+        system: req.system.as_deref(),
+        messages: &req.messages[base.unwrap_or(0)..],
+        tools: &req.tools,
+        max_output_tokens: req.max_output_tokens,
+        temperature: req.temperature.map(f64::from),
+        stop: &req.stop,
+        cache_breakpoint: req.cache_breakpoint,
+        effort: req.effort.as_deref(),
+        one_turn: &req.one_turn,
+        deferred_tools: &req.deferred_tools,
+        clear_results: req.clear_results.as_ref().map(|c| {
+            (
+                c.trigger_tokens,
+                c.keep,
+                c.at_least_tokens,
+                c.exclude.as_slice(),
+            )
+        }),
+        prefix_edited: req.prefix_edited,
+        conversation: chain.map(|(key, _)| key),
+        messages_base: base,
+    };
+    serde_json::to_vec(&StreamParamsRef {
+        stream,
+        provider,
+        settings,
+        request,
+    })
+    .expect("a request always serialises")
+}
+
 /// Where a stream is: the call still out, then the events it promised.
 struct Run {
     call: Option<futures_util::future::BoxFuture<'static, Result<Value, RpcError>>>,
-    rx: mpsc::UnboundedReceiver<ModelEvent>,
+    rx: mpsc::Receiver<ModelEvent>,
+    /// The guest's process is gone and its events are all read.
+    ended: bool,
     got: u64,
     want: Option<u64>,
     tail: Option<ProviderError>,
@@ -300,18 +417,46 @@ impl Provider for RpcProvider {
         let (open, rx) =
             self.streams
                 .open(self.ext.clone(), self.secrets.clone(), self.setup(true));
-        let params = serde_json::json!(protocol::ProviderStreamParams {
-            stream: open.stream,
-            provider: self.id.clone(),
-            settings: self.settings.clone(),
-            request: (&req).into(),
+        // In parts only for a guest that said it takes them, on a chain the kernel named.
+        let chain = self
+            .request_delta
+            .then(orrery_session::Continuation::current)
+            .flatten();
+        let chain_ref = chain.as_ref().map(|c| (c.key.as_str(), c.base));
+        let params = stream_params(open.stream, &self.id, &self.settings, &req, chain_ref);
+        // A guest that does not hold the base is sent the request whole, once, unseen.
+        let resend = chain.filter(|c| c.base.is_some()).map(|c| {
+            (
+                c.key,
+                req,
+                self.settings.clone(),
+                open.stream,
+                self.id.clone(),
+            )
         });
         let (guest, token, id) = (self.guest.clone(), cancel.clone(), self.id.clone());
-        let call =
-            Box::pin(async move { guest.call(protocol::PROVIDER_STREAM, params, &token).await });
+        let call = Box::pin(async move {
+            let answer = guest
+                .call_serialized(protocol::PROVIDER_STREAM, params, &token)
+                .await;
+            match (answer, resend) {
+                (Err(RpcError::Rpc { code, .. }), Some((key, req, settings, stream, provider)))
+                    if code == protocol::NEED_FULL =>
+                {
+                    let whole =
+                        stream_params(stream, &provider, &settings, &req, Some((&key, None)));
+                    drop(req);
+                    guest
+                        .call_serialized(protocol::PROVIDER_STREAM, whole, &token)
+                        .await
+                }
+                (answer, _) => answer,
+            }
+        });
         let run = Run {
             call: Some(call),
             rx,
+            ended: false,
             got: 0,
             want: None,
             tail: None,
@@ -338,21 +483,25 @@ impl Provider for RpcProvider {
                     }
                     let next = {
                         let Run {
-                            call, rx, cancel, ..
+                            call,
+                            rx,
+                            ended,
+                            cancel,
+                            ..
                         } = &mut run;
                         let call = call
                             .as_mut()
                             .expect("a stream without its answer has its call");
                         tokio::select! {
                             biased;
-                            event = rx.recv() => Next::Event(event),
+                            event = rx.recv(), if !*ended => Next::Event(event),
                             answer = call => Next::Answer(answer),
                             () = cancel.cancelled() => Next::Cancelled,
                         }
                     };
                     match next {
-                        // The sender lives in the open entry, so `None` cannot happen here.
-                        Next::Event(None) => {}
+                        // Its process is gone (`ProviderStreams::end`): the call fails next.
+                        Next::Event(None) => run.ended = true,
                         Next::Event(Some(event)) => {
                             run.got += 1;
                             return Some((Ok(event), run));
@@ -626,6 +775,7 @@ pub fn provider_defs(
             let grant = wire.grant.clone();
             let capabilities = wire.capabilities.unwrap_or(ASSUMED);
             let context = wire.context.clone();
+            let request_delta = wire.request_delta;
             let mut def = ProviderDef::new(
                 wire.id.clone(),
                 wire.label.clone(),
@@ -645,7 +795,8 @@ pub fn provider_defs(
                         .with_secrets(ctx.creds())
                         .with_grant(grant.clone())
                         .with_extra(extra)
-                        .with_context(context.clone()),
+                        .with_context(context.clone())
+                        .with_request_delta(request_delta),
                     ) as Arc<dyn Provider>)
                 }),
             )
@@ -716,4 +867,400 @@ pub fn provider_defs(
             def
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn text(stream: u64) -> Value {
+        serde_json::json!({ "stream": stream, "event": { "t": "text-delta", "text": "x" } })
+    }
+
+    /// A reader that falls behind holds the guest's events back at the bound,
+    /// and one that frees room lets the next through.
+    #[tokio::test]
+    async fn events_wait_for_room_past_the_bound() {
+        let (streams, ext): (ProviderStreams, ExtId) =
+            (ProviderStreams::new(), "g".parse().unwrap());
+        let (open, mut rx) = streams.open(ext.clone(), None, Setup::default());
+        for _ in 0..EVENTS_ROOM {
+            streams.event(&ext, text(open.stream)).await;
+        }
+        let full = tokio::time::timeout(
+            Duration::from_millis(100),
+            streams.event(&ext, text(open.stream)),
+        );
+        assert!(full.await.is_err(), "an event went past the bound");
+        rx.recv().await.expect("one waiting");
+        let roomy = tokio::time::timeout(
+            Duration::from_secs(5),
+            streams.event(&ext, text(open.stream)),
+        );
+        assert!(roomy.await.is_ok(), "room freed, the event still waited");
+    }
+
+    /// The serialised params, framed, are the bytes the old path wrote: the
+    /// `ProviderStreamParams` made into a `Value`, in a request envelope.
+    /// Every optional field set and unset, and a temperature an `f32` cannot
+    /// hold exactly.
+    #[test]
+    fn stream_params_match_the_wire_type_byte_for_byte() {
+        use orrery_proto::{Message, MessageRole, ToolDescriptor};
+        let tool = ToolDescriptor {
+            name: "read".into(),
+            description: "Read a file.".into(),
+            input_schema: serde_json::json!({ "type": "object" }),
+            atomic: false,
+        };
+        let mut full = ModelRequest::new(
+            "m",
+            vec![Message::text(MessageRole::User, "hi \"there\"")].into(),
+            512,
+        );
+        full.system = Some("sys".into());
+        full.tools = vec![tool.clone()].into();
+        full.temperature = Some(0.7);
+        full.stop = vec!["END".into()];
+        full.cache_breakpoint = Some(1);
+        full.effort = Some("high".into());
+        full.one_turn = vec![0];
+        full.deferred_tools = vec![tool].into();
+        full.clear_results = Some(orrery_provider::ClearResults {
+            trigger_tokens: 10,
+            keep: 2,
+            at_least_tokens: 3,
+            exclude: vec!["read".into()],
+        });
+        full.prefix_edited = true;
+        let bare = ModelRequest::new("m", Vec::<Message>::new().into(), 1);
+        let settings: ProviderSettings = [("model", "m")].into_iter().collect();
+        for req in [full, bare] {
+            let old = serde_json::json!(protocol::ProviderStreamParams {
+                stream: 7,
+                provider: "p".to_owned(),
+                settings: settings.clone(),
+                request: (&req).into(),
+            });
+            let id = orrery_jsonrpc::Id::Num(3);
+            let was = serde_json::to_vec(&orrery_jsonrpc::Envelope::request(
+                id.clone(),
+                protocol::PROVIDER_STREAM,
+                old,
+            ))
+            .expect("serialises");
+            let params = stream_params(7, "p", &settings, &req, None);
+            let now = orrery_jsonrpc::client::request_body(&id, protocol::PROVIDER_STREAM, &params);
+            assert_eq!(String::from_utf8(now), String::from_utf8(was));
+        }
+    }
+
+    /// Once its process is gone, a stream's reader gets what arrived, then ends.
+    #[tokio::test]
+    async fn ending_an_extension_ends_its_readers() {
+        let (streams, ext): (ProviderStreams, ExtId) =
+            (ProviderStreams::new(), "g".parse().unwrap());
+        let (open, mut rx) = streams.open(ext.clone(), None, Setup::default());
+        streams.event(&ext, text(open.stream)).await;
+        streams.end(&ext);
+        assert!(rx.recv().await.is_some(), "what arrived is still read");
+        let ended = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+        assert!(matches!(ended, Ok(None)), "the reader waits forever");
+    }
+
+    /// Five passes of a conversation, a tool call each: what each request
+    /// carries, the one before plus the call and its result.
+    fn five_passes() -> Vec<ModelRequest> {
+        use orrery_proto::{CallId, ContentBlock, Message, MessageRole, Outcome};
+        let mut said = vec![Message::text(MessageRole::User, "find it")];
+        let mut requests = Vec::new();
+        for pass in 0..5 {
+            let mut req = ModelRequest::new("m", said.clone().into(), 64);
+            req.system = Some("sys".into());
+            req.cache_breakpoint = Some(said.len().saturating_sub(1));
+            requests.push(req);
+            let call = CallId::new();
+            said.push(Message {
+                role: MessageRole::Assistant,
+                content: vec![ContentBlock::ToolUse {
+                    call,
+                    name: "read".into(),
+                    input: serde_json::json!({ "path": format!("f{pass}") }),
+                }],
+            });
+            said.push(Message {
+                role: MessageRole::User,
+                content: vec![ContentBlock::ToolResult {
+                    call,
+                    outcome: Outcome::Ok {
+                        surface: None,
+                        value: Some(serde_json::json!({ "text": format!("body {pass}") })),
+                    },
+                }],
+            });
+        }
+        requests
+    }
+
+    /// The guest's provider, recording each request its code is handed.
+    struct Capture(Arc<parking_lot::Mutex<Vec<ModelRequest>>>);
+
+    impl Provider for Capture {
+        fn id(&self) -> &str {
+            "capture"
+        }
+        fn capabilities(&self) -> &Capabilities {
+            &ASSUMED
+        }
+        fn stream(
+            &self,
+            req: ModelRequest,
+            _: CancellationToken,
+        ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+            self.0.lock().push(req);
+            Box::pin(futures_util::stream::empty())
+        }
+        fn counter(&self) -> Arc<dyn TokenCounter> {
+            Arc::new(HeuristicCounter::default())
+        }
+        fn auth(&self) -> Arc<dyn ProviderAuth> {
+            Arc::new(NotOverTheWire)
+        }
+        fn models(&self) -> ModelList {
+            Box::pin(async { Ok(None) })
+        }
+    }
+
+    struct CaptureGuest(Arc<parking_lot::Mutex<Vec<ModelRequest>>>);
+
+    #[async_trait]
+    impl orrery_ext_api::NativeExtension for CaptureGuest {
+        fn manifest(&self) -> &str {
+            r#"
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "capture"
+version = "0.1.0"
+
+[provides]
+providers = ["capture"]
+"#
+        }
+        fn tools(&self) -> Vec<orrery_ext_api::ToolDef> {
+            Vec::new()
+        }
+        fn providers(&self) -> Vec<ProviderDef> {
+            let seen = Arc::clone(&self.0);
+            vec![ProviderDef::new(
+                "capture",
+                "Records what it is sent",
+                Arc::new(move |_: &ProviderSettings, _: &ProviderCtx| {
+                    Ok(Arc::new(Capture(Arc::clone(&seen))) as Arc<dyn Provider>)
+                }),
+            )]
+        }
+        async fn call(
+            &self,
+            tool: &str,
+            _: Value,
+            _: &orrery_ext_api::CallCtx,
+        ) -> Result<orrery_proto::Outcome, orrery_ext_api::HostError> {
+            Err(orrery_ext_api::HostError::NoSuchTool {
+                ext: ExtId::new("capture").expect("an id"),
+                tool: tool.to_owned(),
+            })
+        }
+    }
+
+    /// A provider served by the Rust SDK on the other end of a pipe, as the
+    /// host builds it, and what its code was handed.
+    async fn served() -> (
+        Arc<dyn Provider>,
+        Arc<parking_lot::Mutex<Vec<ModelRequest>>>,
+    ) {
+        let seen = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let ext = ExtId::new("capture").expect("an id");
+        let broker = Arc::new(orrery_ext_api::testing::MockBroker::new(Vec::new()));
+        let streams = ProviderStreams::new();
+        let bridge =
+            crate::BrokerBridge::new(ext.clone(), broker).with_provider_streams(streams.clone());
+        let (a, b) = tokio::io::duplex(64 * 1024);
+        let (ar, aw) = tokio::io::split(a);
+        let (br, bw) = tokio::io::split(b);
+        let host = orrery_jsonrpc::Peer::spawn(
+            ar,
+            aw,
+            orrery_jsonrpc::Framing::ContentLength,
+            Arc::new(bridge),
+        );
+        tokio::spawn(orrery_ext_sdk::serve_on(
+            Arc::new(CaptureGuest(Arc::clone(&seen))),
+            br,
+            bw,
+            None,
+        ));
+        let loaded = host
+            .call(
+                protocol::LOAD,
+                serde_json::json!({ "config": {} }),
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("it loads");
+        let loaded: protocol::LoadReply = serde_json::from_value(loaded).expect("a load reply");
+        assert!(
+            loaded.providers[0].request_delta,
+            "the Rust SDK takes requests in parts"
+        );
+        let defs = provider_defs(&ext, Arc::new(host), streams, &loaded.providers);
+        let ctx = ProviderCtx::new(Arc::new(orrery_ext_api::MemoryCredStore::default()));
+        let provider = (defs[0].build)(&ProviderSettings::new(), &ctx).expect("it builds");
+        (provider, seen)
+    }
+
+    async fn stream_in(
+        provider: &Arc<dyn Provider>,
+        req: ModelRequest,
+        chain: Option<orrery_session::Continuation>,
+    ) {
+        use futures_util::StreamExt as _;
+        let run = async {
+            let events: Vec<_> = provider
+                .stream(req, CancellationToken::new())
+                .collect()
+                .await;
+            assert!(events.iter().all(Result::is_ok), "{events:?}");
+        };
+        match chain {
+            Some(chain) => orrery_session::CONTINUATION.scope(chain, run).await,
+            None => run.await,
+        }
+    }
+
+    /// Sent in parts, each request reaches the provider's code exactly as the
+    /// same request sent whole does, field for field; a key the guest never
+    /// held is sent whole after its `need_full`, unseen by anyone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_request_in_parts_reaches_the_provider_as_the_whole_one() {
+        let requests = five_passes();
+        let (whole, seen_whole) = served().await;
+        for req in &requests {
+            stream_in(&whole, req.clone(), None).await;
+        }
+        let (parts, seen_parts) = served().await;
+        let mut base = None;
+        for req in &requests {
+            let chain = orrery_session::Continuation {
+                key: "branch.1".into(),
+                base,
+            };
+            stream_in(&parts, req.clone(), Some(chain)).await;
+            base = Some(req.messages.len());
+        }
+        assert_eq!(*seen_whole.lock(), requests, "sent whole");
+        assert_eq!(*seen_parts.lock(), requests, "sent in parts");
+
+        // A conversation this guest never held: `need_full`, then whole.
+        let last = requests.last().expect("five").clone();
+        let chain = orrery_session::Continuation {
+            key: "branch.2".into(),
+            base: Some(3),
+        };
+        stream_in(&parts, last.clone(), Some(chain)).await;
+        assert_eq!(
+            seen_parts.lock().last(),
+            Some(&last),
+            "sent whole after need_full"
+        );
+    }
+
+    /// What one `provider/stream` was sent, as bytes, and an answer.
+    struct Wire(parking_lot::Mutex<Vec<String>>, bool);
+
+    #[async_trait]
+    impl GuestCalls for Wire {
+        async fn call(&self, _: &str, _: Value, _: &CancellationToken) -> Result<Value, RpcError> {
+            unreachable!("a stream is sent serialised")
+        }
+        async fn call_serialized(
+            &self,
+            _: &str,
+            params: Vec<u8>,
+            _: &CancellationToken,
+        ) -> Result<Value, RpcError> {
+            let text = String::from_utf8(params).expect("UTF-8");
+            let first = self.0.lock().is_empty();
+            self.0.lock().push(text);
+            if self.1 && first {
+                return Err(RpcError::Rpc {
+                    code: protocol::NEED_FULL,
+                    message: "not held".into(),
+                    data: None,
+                });
+            }
+            Ok(serde_json::json!({ "events": 0 }))
+        }
+    }
+
+    /// A guest that did not declare `request_delta` is sent every request
+    /// whole, with no key; one that did is sent the part, then the whole
+    /// after a `need_full`.
+    #[tokio::test]
+    async fn only_a_guest_that_declared_is_sent_parts() {
+        use futures_util::StreamExt as _;
+        let req = five_passes().pop().expect("five");
+        let chain = orrery_session::Continuation {
+            key: "k".into(),
+            base: Some(7),
+        };
+        let provider = |delta: bool, need_full: bool| {
+            let wire = Arc::new(Wire(parking_lot::Mutex::default(), need_full));
+            let p = RpcProvider::new(
+                "p",
+                ExtId::new("g").expect("an id"),
+                ProviderSettings::default(),
+                ASSUMED,
+                Arc::clone(&wire) as Arc<dyn GuestCalls>,
+                ProviderStreams::new(),
+            )
+            .with_request_delta(delta);
+            (p, wire)
+        };
+        for (delta, need_full) in [(false, false), (true, true)] {
+            let (p, wire) = provider(delta, need_full);
+            orrery_session::CONTINUATION
+                .scope(chain.clone(), async {
+                    let _: Vec<_> = p
+                        .stream(req.clone(), CancellationToken::new())
+                        .collect()
+                        .await;
+                })
+                .await;
+            let sent = wire.0.lock().clone();
+            if delta {
+                assert_eq!(sent.len(), 2, "the part, then the whole");
+                assert!(
+                    sent[0].contains(r#""conversation":"k","messages_base":7"#),
+                    "{}",
+                    sent[0]
+                );
+                let part: protocol::ProviderStreamParams =
+                    serde_json::from_str(&sent[0]).expect("params");
+                assert_eq!(part.request.messages.len(), req.messages.len() - 7);
+                assert!(
+                    sent[1].contains(r#""conversation":"k""#) && !sent[1].contains("messages_base")
+                );
+                let whole: protocol::ProviderStreamParams =
+                    serde_json::from_str(&sent[1]).expect("params");
+                assert_eq!(whole.request.messages.len(), req.messages.len());
+            } else {
+                assert_eq!(sent.len(), 1);
+                assert!(!sent[0].contains("conversation") && !sent[0].contains("messages_base"));
+            }
+        }
+    }
 }

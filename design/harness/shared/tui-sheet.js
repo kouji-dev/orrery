@@ -221,11 +221,11 @@ vs:'Claude Code uses a numbered vertical list. Orrery uses single-letter keys on
 node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "resolving" | "blocked"'}],
 base:{v:'ask',sel:0},
 fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;
- const t=M?[['[permission]','b'],[' Allow Bash?','b']]:[['Allow Bash?','b '+c]];
+ const tn=p.sh?'Allow spawn?':'Allow Bash?';const t=M?[['[permission]','b'],[' '+tn,'b']]:[[tn,'b '+c]];
  const r=p.q?[['+'+p.q+' queued','d']]:wide?[['esc deny & stop','d']]:null;
- const cmd=[[p.v==='block'?'rm -rf dist/ node_modules/':'npm test -- webhooks','i']];
- const why=[[p.v==='block'?'blocked by .orrery/policy.toml:4 (deny "rm -rf")':'runs the webhook suite · ~/northwind/payments','d']];
- const ch=[['y','allow once'],['a','always "npm test"'],['n','deny'],['e','explain']];
+ const cmd=[[p.v==='block'?'rm -rf dist/ node_modules/':p.sh?'git push origin fix/stripe-retry':'npm test -- webhooks','i']];
+ const why=[[p.v==='block'?'blocked by .orrery/policy.toml:4 (deny "rm -rf")':p.sh?'starts a process · ~/northwind/payments':'runs the webhook suite · ~/northwind/payments','d']];
+ const ch=[['y','allow once'],['a',p.sh?'always "spawn(git *)"':'always "npm test"'],['n','deny'],['e','explain']];
  const off=p.v==='noallow';
  const item=(k,l,i)=>{const on=i===p.sel,dis=off&&i<2;const s=[[k,dis?'dd':'b'],[' '+l,dis?'dd':'i']];return on&&!dis?sel([['❯ ','ac'],...s]):[sp(2),...s]};
  let body=[cmd,why,[]];
@@ -241,7 +241,8 @@ st:[['default',{},'y allow once|a always|n deny|e explain|esc deny & stop'],
 ['empty',null,'','Never empty: the host only mints a bar with a real request.'],
 ['error',{v:'block'},'esc dismiss'],
 ['disabled',{v:'noallow',sel:2},'n deny|esc deny & stop'],
-['queued',{q:2},'y allow|n deny|esc deny all & stop','Parallel tool calls queue; the count sits on the border and the next request replaces this one in place.']]});
+['queued',{q:2},'y allow|n deny|esc deny all & stop','Parallel tool calls queue; the count sits on the border and the next request replaces this one in place.'],
+['shell command',{sh:1},'y allow once|a always|n deny|e explain|esc deny & stop','Every process a tool starts (git, a task, a hook) is asked by default, as a spawn call. a always writes spawn(git *): the program, never the whole line, which can hold a secret. [permissions] shell = "allow" allows them all. Under orrery run -p nobody answers, so the call is refused (board 2.13, refused · run -p).']]});
 
 /* 8 Input */
 def({id:'input',list:1,no:'8',name:'Input',grp:G,
@@ -251,8 +252,11 @@ node:['input',{mode:'"prompt" | "secret" | "answer" | "disabled"',label:'string?
 base:{focus:1,ph:'Ask anything · / commands · @ files · ! shell',hint:'enter send|shift+enter newline|↑ history'},
 fn:(p,W,M)=>{const f=p.focus&&!p.dis;const c=p.err?'er':f?(M?'i':'ac'):'dd';
  const pre=[[p.label?p.label+' ›':'›',p.dis?'dd':f?(p.label?'b ac':'ac'):'d'],sp(1)];const iw=W-4-len(pre);const cur=f?[[' ','cur']]:[];let body;
+ // p.at: the caret inside the text, drawn on the character it sits on (p.atLine: on that row of p.lines)
+ const mid=t=>[[t.slice(0,p.at),'i'],[t[p.at],'cur'],[t.slice(p.at+1),'i']];
  if(p.dis)body=[[...pre,[p.ph,'dd']]];
- else if(p.lines)body=p.lines.map((t,i)=>[...(i?[sp(len(pre))]:pre),[t,'i'],...(i===p.lines.length-1?cur:[])]);
+ else if(p.lines)body=p.lines.map((t,i)=>[...(i?[sp(len(pre))]:pre),...(p.at!=null?(i===p.atLine?mid(t):[[t,'i']]):[[t,'i'],...(i===p.lines.length-1?cur:[])])]);
+ else if(p.at!=null)body=[[...pre,...mid(p.text)]];
  else if(p.text!=null){const t=p.secret?'•'.repeat(Math.max(0,p.text.length-4))+p.text.slice(-4):p.text;body=[[...pre,[trL(t,iw-1),'i'],...cur]]}
  else body=[[...pre,...cur,[p.ph,'d']]];
  if(p.chip)body.unshift([[' '+p.chip+' ','chip'],sp(1),['ctrl+o view','d']]);
@@ -268,6 +272,8 @@ st:[['default',{focus:0},'tab focus input|pgup scroll thread','Focus is in the t
 ['secret',{label:'Gemini API key',secret:1,text:'AIzaSyD8x2kPq7mN0vR4tW9cfa3f9a',hint:'enter save|ctrl+v paste|esc cancel'},'enter save|esc cancel','Dots, last four visible. Never echoed to history or the thread.'],
 ['answer',{label:'Project ID',text:'northwind-prod',hint:'enter answer|esc skip'},'enter answer|esc skip'],
 ['multi-line',{lines:['refactor withRetry so that:','- the base delay is configurable','- it logs each attempt']},'enter send|shift+enter newline|ctrl+g editor'],
+['caret mid-text',{text:'add retries to the stripe webhook',at:12},'←→ move|ctrl+←→ word|home end line|enter send','The caret sits anywhere: ←→ a character, ctrl+←→ a word, home and end the line. Typing inserts at the caret; backspace and delete act on either side of it.'],
+['caret on line 2',{lines:['refactor withRetry so that','the base delay is configurable'],atLine:1,at:4},'↑↓ line|←→ move|home end line|shift+enter newline','In a two-line input ↑↓ move the caret between rows, keeping its column; ↑ on the first row and ↓ on the last reach history.'],
 ['paste',{chip:'[pasted 214 lines]',text:'why does this fail?',hint:'enter send|backspace drop paste'},'ctrl+o view paste|backspace drop','Bracketed paste over 20 lines collapses to a chip; the text is sent in full.']]});
 
 /* 9 Slash completion */
@@ -328,9 +334,9 @@ def({id:'footer',list:1,no:'11',name:'Footer',grp:G,
 desc:'Permission mode on the left, contextual key hints in the middle (ctrl+c changes meaning mid-turn, ctrl+o appears only when reasoning exists), tokens and cost ("—" when unknown), model on the right. One row at ≥64 cols, two fixed rows below.',
 vs:'Codex and Claude Code show hints OR status. Orrery keeps both on one row and drops hints first, never the model or cost. At 40 cols the footer is always two rows, so a hint change never pushes the input up.',
 node:['footer',{mode:'"default" | "accept" | "plan" | "bypass"',hints:'KeyHint[] (from focused element)',tokens:'number | null',cost:'number | null',model:'string | null',slots:'StatusSlot[]? (L2·34)'}],
-base:{mode:'accept',hints:'? keys|/ commands|shift+tab mode',tok:'41.2k',cost:'$0.46',model:'claude-opus-4.1'},
+base:{mode:'accept',hints:'? keys|/ commands',tok:'41.2k',cost:'$0.46',model:'claude-opus-4.1'},
 fn:foot,
-st:[['default',{},'? keys|/ commands|shift+tab mode'],
+st:[['default',{},'? keys|/ commands'],
 ['focused',null,'','Not focusable. Its hints always describe whatever element holds focus.'],
 ['loading',{hints:'esc stop|ctrl+c interrupt|ctrl+o thinking'},'esc stop|ctrl+c interrupt|ctrl+o thinking','Mid-turn: ctrl+c interrupts instead of clearing; ctrl+o appears because reasoning exists.'],
 ['empty',{tok:null,model:null,mode:'default',hints:'/providers sign in|? keys'},'/providers sign in'],
@@ -357,12 +363,12 @@ st:[['default',{},'—'],['focused',null,'','Not focusable.'],['loading',{v:'str
 
 /* 13 markdown */
 def({id:'markdown',list:1,no:'13',name:'markdown',grp:G,
-desc:'Streaming markdown. Headings bold with a dim #, lists with •, inline code tinted, fenced code under a │ gutter with its language. A half-open fence renders as code immediately, so closing it later changes nothing above.',
+desc:'Streaming markdown. Headings bold with a dim #, lists with •, inline code tinted, fenced code under a │ gutter with its language, keywords, strings, numbers and comments coloured when the language is known. A half-open fence renders as code immediately, so closing it later changes nothing above.',
 vs:'Several CLIs re-render the whole message when a fence closes, which makes code blocks flash. Orrery commits each line once: a line is final when its newline arrives.',
 node:['markdown',{source:'string',streaming:'boolean',links:'"inline" | "footnote"'}],
 base:{},
-fn:(p,W,M)=>{const cd=M?'i':'code';const l=[[['# ','dd'],['Retry policy','b']],[['Webhooks now retry ','i'],['5 times','b'],[' with backoff.','i']],[['  • ','d'],['withRetry()',cd],[' in src/webhooks/retry.ts','i']],[['  • ','d'],['full jitter, base 200 ms','i']],[['  ┌ ','dd'],['ts','d']],[['  │ ','dd'],['await withRetry(() => dispatch(e), 5)','i']]];
- if(p.v==='stream')return[...l.map(x=>fit(x,W)),[['  │ ','dd'],['// rethrows on','i'],[' ','cur']]];
+fn:(p,W,M)=>{const cd=M?'i':'code';const l=[[['# ','dd'],['Retry policy','b']],[['Webhooks now retry ','i'],['5 times','b'],[' with backoff.','i']],[['  • ','d'],['withRetry()',cd],[' in src/webhooks/retry.ts','i']],[['  • ','d'],['full jitter, base 200 ms','i']],[['  ┌ ','dd'],['ts','d']],[['  │ ','dd'],...(M?[['await','b'],[' withRetry(() => dispatch(e), 5)','i']]:[['await','ck'],[' withRetry(() => dispatch(e), ','i'],['5','cn'],[')','i']])]];
+ if(p.v==='stream')return[...l.map(x=>fit(x,W)),[['  │ ','dd'],['// rethrows on',M?'d it':'cc'],[' ','cur']]];
  if(p.v==='err')return[[['# ','dd'],['Files','b']],[['| file | + | - |','i']],[['| retry.ts | 24 |','i']],fit([g(M,'▲','warn','at'),[' table has uneven rows; shown as text','d']],W)];
  const link=[['See ','i'],['Stripe webhook retries',p.v==='sel'?'u b sel':'u ac'],[W>=60?' (stripe.com/docs/webhooks)':'','d']];
  const out=[...l,[['  └','dd']],link].map(x=>fit(x,W));if(p.v==='sel')out.push(keys('enter open|c copy url',W,2));return p.v==='dis'?out.map(dim):out},
@@ -583,7 +589,7 @@ const inp=(segs,W,M)=>box([segs],W,{c:M?'i':'ac',k:M?'h':'r'});
 const chip=(t,M)=>M?['['+t+']','i']:[' '+t+' ','chip'];
 /* L2·1 @-mention */
 def({id:'mention',list:2,no:'1',name:'@-mention file picker',grp:GI,
-desc:'Typing @ opens fuzzy file and symbol search over the workspace index. Picks become chips in the input: a tinted cell in colour, [brackets] in mono, identical width.',
+desc:'Not built: @ does nothing yet, and the key sheet does not list it. Typing @ opens fuzzy file and symbol search over the workspace index. Picks become chips in the input: a tinted cell in colour, [brackets] in mono, identical width.',
 vs:'Claude Code inserts the path as plain text. Orrery uses an atomic chip (backspace removes it whole) and mixes symbols (ƒ) with files, like OpenCode.',
 node:['mention',{query:'string',items:'{ kind: "file" | "dir" | "symbol", path, line?, score }[]',selected:'number',chips:'{ path, kind }[]',state:'"ready" | "indexing" | "error"'}],
 base:{q:'stri',s:0},
@@ -644,7 +650,7 @@ fn:(p,W,M)=>{const H=M?'inv':'hl';
 st:[['default',{v:'hist'},'ctrl+r older|enter use|esc cancel'],['focused',{},'n next|N prev|enter jump|esc close'],['loading',{v:'load'},'esc cancel'],['empty',{v:'empty'},'ctrl+e regex|esc close'],['error',{v:'err'},'ctrl+e plain text|esc close'],['disabled',null,'','Never disabled: search works during turns; matches in streaming blocks update as text arrives.']]});
 
 /* L2·5 help */
-const HK=[['enter','send'],['shift+enter','newline'],['↑ / ↓','history'],['ctrl+r','search history'],['/','commands'],['@','files'],['!','shell'],['esc','stop turn'],['esc esc','rewind'],['shift+tab','mode'],['ctrl+o','reasoning'],['ctrl+k','palette'],['pgup/pgdn','scroll'],['ctrl+c','interrupt · quit']];
+const HK=[['enter','send'],['shift+enter','newline'],['↑ / ↓','history'],['← →','move'],['ctrl+r','search history'],['/','commands'],['!','shell'],['esc','stop turn'],['ctrl+o','reasoning'],['ctrl+k','palette'],['ctrl+p','panes'],['pgup/pgdn','scroll'],['ctrl+c','interrupt · quit']];
 def({id:'help',list:2,no:'5',name:'Help & key sheet',grp:GI,
 desc:'? on an empty input opens every key, in two columns at ≥64 cols and one below. Typing filters. Keys the current state disables are listed dim with the reason.',
 vs:'Codex and Claude Code print /help as text into the transcript. Orrery opens an overlay so the list can filter and does not pollute history.',
@@ -683,7 +689,7 @@ st:[['default',{},'c copy|r retry|e edit|f fork|esc'],['focused',{v:'sel'},'←�
 
 /* L2·8 rewind */
 def({id:'rewind',list:2,no:'8',name:'Rewind / checkpoint picker',grp:GI,
-desc:'esc esc on an empty input. Lists turns newest first with the files each changed. Enter restores code and chat; c restores chat only.',
+desc:'Not built: esc esc does nothing yet, and the key sheet does not list it. esc esc on an empty input. Lists turns newest first with the files each changed. Enter restores code and chat; c restores chat only.',
 vs:'Matches Claude Code\'s /rewind but shows the diffstat per turn inline, so you pick by what changed, not by prompt text.',
 node:['rewind',{turns:'{ id, n, prompt, at, files: { path, add, del }[], checkpoint: boolean }[]',selected:'id',state:'"ready" | "restoring" | "error"'}],
 base:{s:1},
@@ -699,7 +705,7 @@ st:[['default',{s:1},'↑↓ move|enter restore code+chat|c chat only|esc'],['fo
 /* L2·9 permission mode */
 const MD=[['default','ask before edits','d','default'],['⏵⏵ accept edits','edits apply, commands ask','ac','accept-edits'],['⏸ plan','read-only; proposes a plan','ch','plan'],['⚠ bypass','nothing asks','er','bypass']];
 def({id:'mode',list:2,no:'9',name:'Permission-mode switcher',grp:GA,
-desc:'shift+tab cycles default → accept edits → plan → bypass. The badge sits at the footer\'s left edge and is always present. On change, a one-row notice names the new mode and the next one for 2 s.',
+desc:'Not built: the harness has only the default mode, and shift+tab says so in a toast; the key sheet and footer do not list it. shift+tab cycles default → accept edits → plan → bypass. The badge sits at the footer\'s left edge and is always present. On change, a one-row notice names the new mode and the next one for 2 s.',
 vs:'Same cycle as Claude Code. Orrery adds the transient "next:" line so you can see where the next shift+tab lands, and bypass must be enabled per session before it enters the cycle.',
 node:['mode',{value:'"default" | "accept" | "plan" | "bypass"',cycle:'mode[]',locked:'boolean',reason:'string?'}],
 base:{m:0},
@@ -772,8 +778,12 @@ fn:(p,W,M)=>{const o={st:p.st||'ok',dur:p.dur||'2.4s',sel:p.v==='sel'};const h=t
  if(p.v==='empty')return[...h,...res('(no output)',W)];
  if(p.st==='err')return[...h,...res('Tests 1 failed | 19 passed',W,'er'),...res('× gives up after 5 attempts',W,'er',false),[sp(4),['+31 lines · ctrl+o','d']]];
  if(p.st==='deny')return[...tool('Bash','rm -rf dist/',W,M,{st:'deny'}),...res('denied by you · the agent was told',W)];
+ if(p.v==='unans')return[...tool('Bash','git push origin fix/stripe-retry',W,M,{st:'deny'}),...res('nobody answered, and an unanswered ask refuses: add `[permissions] allow = ["spawn(git *)"]` to your config.toml, or pass `--consent always`',W,'er')];
+ if(p.v==='utf8')return[...tool('Edit','assets/logo.png',W,M,{st:'err',dur:'0.1s'}),...res('`assets/logo.png` is not UTF-8 text, so `edit` left it untouched; use `bash` to change it, or `write` to replace it whole',W,'er')];
  return[...h,...res('Tests 20 passed (20)',W,'i'),[sp(4),['+34 lines · ctrl+o','d']],...(p.v==='sel'?[keys('ctrl+o expand|c copy output|r rerun',W,4)]:[])]},
-st:[['default',{},'ctrl+o expand'],['focused',{v:'sel'},'ctrl+o expand|c copy|r rerun'],['loading',{st:'run',dur:'1.2s'},'esc stop|ctrl+b background'],['empty',{v:'empty'},'—'],['error',{st:'err'},'ctrl+o full output'],['disabled',{st:'deny'},'—']]});
+st:[['default',{},'ctrl+o expand'],['focused',{v:'sel'},'ctrl+o expand|c copy|r rerun'],['loading',{st:'run',dur:'1.2s'},'esc stop|ctrl+b background'],['empty',{v:'empty'},'—'],['error',{st:'err'},'ctrl+o full output'],['disabled',{st:'deny'},'—'],
+['refused · run -p',{v:'unans'},'—','A shell command under orrery run -p: the ask has nobody to answer it, so it refuses, and the row names the rule that allows it next time. The rule names the program only (spawn(git *)), never the whole line. At a terminal the same call opens the consent bar (board 1.7, shell command).'],
+['refused · not UTF-8',{v:'utf8'},'—','Built-in edit on a file that is not UTF-8 text: nothing is written, and the row says which tool can change it.']]});
 
 /* L2·14 subagents */
 const AG=[['explore','run','Reading src/lib/http.ts','4.2k','12s'],['tests','run','Running vitest','1.1k','8s'],['docs','ok','done · 2 files','2.0k','31s']];
@@ -998,7 +1008,7 @@ base:{},
 fn:(p,W,M)=>{const S=['Explain how webhooks are handled in src/webhooks','Finish PAY-412 on fix/stripe-retry','Why does test/retry.test.ts fail?'];const out=[fit([['Try','b']],W)];
  if(p.v==='load')out.push([sp(2),spin('d'),[' reading the repo for suggestions…','d']]);else if(p.v==='empty')out.push([sp(2),['This folder is empty. Ask for a new project, or /help.','d']]);
  else S.forEach((s,i)=>{const on=p.v==='sel'&&i===1;const l=fit([sp(2),[(i+1)+' ','b'],[s,on?'b':'i']],W);out.push(on?sel(l):l)});
- out.push([],fit([['Tips','b']],W),...para([['  · ','dd']],'/ commands · @ files · ! shell · ? keys',W,'d'),...para([['  · ','dd']],'shift+tab changes how much Orrery asks first',W,'d'));
+ out.push([],fit([['Tips','b']],W),...para([['  · ','dd']],'/ commands · ! shell · ? keys',W,'d'),...para([['  · ','dd']],'shift+tab changes how much Orrery asks first',W,'d'));
  if(p.v==='err')out.push([],...para([g(M,'▲','warn','at'),sp(1)],'No provider yet. /providers to sign in before your first prompt.',W,'at'));return out},
 st:[['default',{},'1-3 use suggestion|/ commands|? keys'],['focused',{v:'sel'},'↑↓ move|enter use|tab edit first'],['loading',{v:'load'},'type anytime'],['empty',{v:'empty'},'/help'],['error',{v:'err'},'/providers'],['disabled',null,'','—']]});
 
@@ -1112,7 +1122,7 @@ function compose(W,H,M,o){const cw=W-1;const below=[...(o.dock||[]),...(o.consen
  const rows=view.map((l,i)=>{const t=trk?(i>=trk[0]&&i<trk[0]+trk[1]?['┃',M?'i':'ac']:['│','dd']):[' ',''];if(l&&(l.blk||l.skip))return l;return[...pad(l||[],cw),t]});
  return[...rows,...below]}
 const inp=(p,W,M)=>T.r('input',p,W,M);
-const foot=(p,W,M)=>T.foot({mode:'accept',hints:'? keys|/ commands|shift+tab mode',tok:'41.2k',cost:'$0.46',model:'claude-opus-4.1',ctx:38,...p},W,M);
+const foot=(p,W,M)=>T.foot({mode:'accept',hints:'? keys|/ commands',tok:'41.2k',cost:'$0.46',model:'claude-opus-4.1',ctx:38,...p},W,M);
 const pin=(p,W,M)=>T.r('status',p,W,M);
 const P='PAY-412: stripe webhooks drop events when our handler 5xxs. Add retries with backoff and jitter, cap at 5.';
 const turnA=(W,M)=>[...user(P,W),[],...T.r('fold',{st:'done',s:4},W,M),...prose("I'll read the issue and the handler, then wrap dispatch in a retry.",W),[],...tool('linear.get_issue','PAY-412',W,M,{dur:'0.6s'}),...res('"Stripe webhooks drop events on handler 5xx" · In Progress',W),[],...tool('Read','src/webhooks/stripe.ts',W,M,{dur:'0.2s'}),...res('Read 142 lines',W),[]];

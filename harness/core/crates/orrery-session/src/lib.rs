@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod algebra;
+pub mod chain;
 pub mod conformance;
 pub mod entry;
 pub mod error;
@@ -33,7 +34,10 @@ pub mod lease;
 pub mod store;
 pub mod turn;
 
-pub use algebra::{CharsOverFour, Materialised, TokenCounter, in_pairs, materialise};
+pub use algebra::{
+    Appended, CharsOverFour, Fitted, Materialised, TokenCounter, View, in_pairs, materialise,
+};
+pub use chain::{CONTINUATION, Continuation};
 pub use entry::{Entry, EntryKind, Holder};
 pub use error::SessionError;
 pub use lease::{BranchLease, BranchState, BranchStatus, LeaseRegistry};

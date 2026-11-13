@@ -92,7 +92,7 @@ impl InertMinter {
                 rule: *rule,
                 fallback: Box::new(Decision::Deny {
                     rule: *rule,
-                    reason: "nobody answered, and an unanswered ask refuses".to_owned(),
+                    reason: crate::engine::unanswered(call),
                 }),
                 call: *c,
                 aspect: *aspect,

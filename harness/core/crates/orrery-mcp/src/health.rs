@@ -410,7 +410,36 @@ impl ToolHost for McpHost {
             });
         };
 
-        match self.connector.connect(server).await {
+        // Held to the call's wall clock: a server that never answers would
+        // otherwise hold the turn until Esc, and `run -p` forever. Starting it
+        // (spawn and `initialize`) counts too.
+        let limit = std::time::Duration::from_millis(ctx.budget().wall_clock_ms);
+        let timed_out = || {
+            Ok(Outcome::Failed {
+                code: "mcp-timeout".to_owned(),
+                message: format!(
+                    "`{server}` did not answer within {} s; try again, or check the server",
+                    limit.as_secs()
+                ),
+            })
+        };
+        let cancelled = || {
+            Ok(Outcome::Cancelled {
+                reason: orrery_proto::CancelReason::User,
+            })
+        };
+        let connected = tokio::select! {
+            connected = tokio::time::timeout(limit, self.connector.connect(server)) => connected,
+            () = ctx.cancel().cancelled() => return cancelled(),
+        };
+        let Ok(connected) = connected else {
+            self.connector.degraded(
+                server,
+                &format!("did not start within {} s", limit.as_secs()),
+            );
+            return timed_out();
+        };
+        match connected {
             Ok(()) => {}
             // Signing in is the person's to do; say how rather than hide it.
             Err(e @ McpError::Login { .. }) => {
@@ -429,25 +458,13 @@ impl ToolHost for McpHost {
             }
         }
 
-        // Held to the call's wall clock: a server that never answers would
-        // otherwise hold the turn until Esc, and `run -p` forever.
-        let limit = std::time::Duration::from_millis(ctx.budget().wall_clock_ms);
-        let called = match tokio::time::timeout(
-            limit,
-            self.connector.call(server, &r#ref.name, input),
-        )
-        .await
-        {
-            Ok(called) => called,
-            Err(_) => {
-                return Ok(Outcome::Failed {
-                    code: "mcp-timeout".to_owned(),
-                    message: format!(
-                        "`{server}` did not answer within {} s; try again, or check the server",
-                        limit.as_secs()
-                    ),
-                });
-            }
+        // Dropping the call on Esc tells the server with `$/cancel`.
+        let called = tokio::select! {
+            called = tokio::time::timeout(limit, self.connector.call(server, &r#ref.name, input, ctx.cancel())) => called,
+            () = ctx.cancel().cancelled() => return cancelled(),
+        };
+        let Ok(called) = called else {
+            return timed_out();
         };
         match called {
             Ok(result) if result.is_error => Ok(Outcome::Failed {
@@ -487,5 +504,92 @@ mod tests {
 
         let local: ToolRef = "ripgrep.search".parse().unwrap();
         assert_eq!(server_of(&local), None);
+    }
+
+    /// A server that never finishes starting.
+    struct Hangs;
+
+    #[async_trait::async_trait]
+    impl crate::McpConnector for Hangs {
+        async fn connect(&self, _: &str) -> Result<(), crate::McpError> {
+            std::future::pending().await
+        }
+        async fn tools(&self, _: &str) -> Result<Vec<crate::client::McpTool>, crate::McpError> {
+            Ok(Vec::new())
+        }
+        async fn call(
+            &self,
+            _: &str,
+            _: &str,
+            _: serde_json::Value,
+            _: &tokio_util::sync::CancellationToken,
+        ) -> Result<crate::client::ToolResult, crate::McpError> {
+            std::future::pending().await
+        }
+        async fn prompts(&self, _: &str) -> Result<Vec<crate::client::McpPrompt>, crate::McpError> {
+            Ok(Vec::new())
+        }
+        async fn prompt(
+            &self,
+            _: &str,
+            _: &str,
+            _: serde_json::Value,
+        ) -> Result<serde_json::Value, crate::McpError> {
+            Ok(serde_json::Value::Null)
+        }
+        async fn resources(
+            &self,
+            _: &str,
+        ) -> Result<Vec<crate::client::McpResource>, crate::McpError> {
+            Ok(Vec::new())
+        }
+        async fn read(&self, _: &str, _: &str) -> Result<serde_json::Value, crate::McpError> {
+            Ok(serde_json::Value::Null)
+        }
+        async fn disconnect(&self, _: &str) {}
+    }
+
+    fn ctx(ms: u64) -> orrery_tools::CallCtx {
+        orrery_tools::CallCtx::new(
+            orrery_proto::CallId::new(),
+            orrery_proto::Subject::Agent,
+            orrery_proto::AgentScope {
+                agent: "main".to_owned(),
+                branch: orrery_proto::BranchId::new(),
+                tools: vec!["*".to_owned()],
+                grant: orrery_proto::Grant::nothing(),
+            },
+            orrery_tools::ToolBudget::new(ms, 1 << 20),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_starts_is_held_to_the_calls_limit() {
+        use orrery_tools::ToolHost;
+        let host = super::McpHost::over(std::sync::Arc::new(Hangs));
+        let r#ref: ToolRef = "mcp.slow.go".parse().unwrap();
+        let outcome = host
+            .call(&r#ref, serde_json::json!({}), &ctx(50))
+            .await
+            .unwrap();
+        assert!(
+            matches!(&outcome, orrery_proto::Outcome::Failed { code, .. } if code == "mcp-timeout"),
+            "{outcome:?}"
+        );
+
+        let cancel = tokio_util::sync::CancellationToken::new();
+        cancel.cancel();
+        let outcome = host
+            .call(
+                &r#ref,
+                serde_json::json!({}),
+                &ctx(60_000).with_cancel(cancel),
+            )
+            .await
+            .unwrap();
+        assert!(
+            matches!(outcome, orrery_proto::Outcome::Cancelled { .. }),
+            "{outcome:?}"
+        );
     }
 }

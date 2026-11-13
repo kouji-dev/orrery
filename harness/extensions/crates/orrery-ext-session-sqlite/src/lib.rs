@@ -34,7 +34,7 @@ use async_trait::async_trait;
 use dashmap::DashMap;
 use orrery_platform::{Os, Paths};
 use orrery_proto::{BranchId, Seq, SessionId, TokenBudget, TurnId};
-use orrery_session::algebra::{self, Materialised, TokenCounter};
+use orrery_session::algebra::{Fitted, Materialised, TokenCounter};
 use orrery_session::lease::{BranchLease, BranchStatus, LeaseRegistry};
 use orrery_session::turn::{
     BranchOutcome, CompactResult, NewTurn, SessionHandle, SessionSummary, StoredEvent, TurnRow,
@@ -134,6 +134,22 @@ impl SqliteSessionStore {
             .clone())
     }
 
+    /// [`SessionStore::materialise`] with the messages shared with the cached
+    /// view rather than copied out of it.
+    ///
+    /// # Errors
+    ///
+    /// What reading the branch's ancestry fails with.
+    pub async fn materialise_shared(
+        &self,
+        branch: BranchId,
+        budget: TokenBudget,
+        counter: &dyn TokenCounter,
+    ) -> Result<Fitted, SessionError> {
+        let ancestry = self.reader.ancestry(branch).await?;
+        self.reader.fit(branch, &ancestry, budget, counter)
+    }
+
     /// Which session a branch belongs to, from the cache or from the database.
     async fn session_of(&self, branch: BranchId) -> Result<SessionId, SessionError> {
         if let Some(s) = self.branch_session.get(&branch) {
@@ -214,6 +230,7 @@ impl SessionStore for SqliteSessionStore {
         for branch in branches {
             self.leases.forget(branch);
             self.branch_session.remove(&branch);
+            self.reader.forget(branch);
         }
         self.writers.remove(&session);
         Ok(())
@@ -303,6 +320,7 @@ impl SessionStore for SqliteSessionStore {
         wait(rx).await?;
 
         lease.mark_closed();
+        self.reader.forget(branch);
         // Dropping the lease releases the CHILD's branch, and only the child's.
         // Nothing here reaches for the parent: the parent is mid-turn holding
         // its own lease, and waiting on it would deadlock every sub-agent call.
@@ -316,8 +334,10 @@ impl SessionStore for SqliteSessionStore {
         budget: TokenBudget,
         counter: &dyn TokenCounter,
     ) -> Result<Materialised, SessionError> {
-        let (rows, watermark) = self.reader.ancestry(branch).await?;
-        Ok(algebra::materialise(&rows, watermark, budget, counter))
+        Ok(self
+            .materialise_shared(branch, budget, counter)
+            .await?
+            .into())
     }
 
     async fn compact(
@@ -354,6 +374,22 @@ impl SessionStore for SqliteSessionStore {
 
     async fn turns(&self, branch: BranchId) -> Result<Vec<TurnRow>, SessionError> {
         self.reader.turns_on(branch).await
+    }
+
+    async fn turns_shared(
+        &self,
+        branch: BranchId,
+    ) -> Result<std::sync::Arc<Vec<TurnRow>>, SessionError> {
+        self.reader.turns_shared(branch).await
+    }
+
+    /// Straight from the database, uncached: a long turn reads its new rows without the cache growing with it.
+    async fn turns_after(
+        &self,
+        branch: BranchId,
+        after: Option<orrery_proto::Seq>,
+    ) -> Result<Vec<TurnRow>, SessionError> {
+        self.reader.turns_after(branch, after).await
     }
 
     async fn events_since(
@@ -431,7 +467,12 @@ impl SessionStore for SqliteSessionStore {
             pid: std::process::id(),
             reply,
         })?;
-        writer::wait(rx).await
+        writer::wait(rx).await?;
+        // Its thread and connection end once the last handle goes (the heartbeat's
+        // within one tick); a later write spawns a new one, which SQLite serialises
+        // with any op the old one still finishes.
+        self.writers.remove(&session);
+        Ok(())
     }
 }
 

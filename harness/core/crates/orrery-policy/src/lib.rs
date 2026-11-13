@@ -59,8 +59,8 @@ pub mod token;
 
 pub use call::PendingCall;
 pub use engine::{
-    Asked, CONSENT_DEADLINE_MS, ConsentAnswer, ConsentMode, Decision, PolicyBuilder, PolicyEngine,
-    Prompter, ResolvedRules, Verdict, no_rule,
+    Asked, CONSENT_DEADLINE_MS, ConsentAnswer, ConsentMode, Decision, FLOOR_SOURCE, PolicyBuilder,
+    PolicyEngine, Prompter, ResolvedRules, Verdict, no_rule,
 };
 pub use error::{HandlerError, ParseError, PolicyError, TokenError, Warning};
 pub use explain::{Explanation, RuleMatch};

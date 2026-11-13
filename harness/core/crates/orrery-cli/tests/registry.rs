@@ -2,7 +2,7 @@
 //!
 //! Section 8 phase 8 is "an admin pins a version set and unpinned extensions
 //! refuse to load". The refusing half was real and driven. The pinning half was
-//! not: `orrery-cli/src/cmd/install.rs` states that fetching a remote index is
+//! not: `orrery-cli-core/src/cmd/install.rs` states that fetching a remote index is
 //! not implemented, and no command in the binary could **create, sign or
 //! publish** one. An admin could only pin a version set if somebody handed them
 //! a file made by a tool that does not exist here.
@@ -71,6 +71,10 @@ fn say(out: &std::process::Output) -> String {
 /// PHASE 8, end to end: an admin **makes** a pin set, and then only what it
 /// pins may be installed.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn an_admin_can_produce_the_pin_set_they_are_meant_to_pin() {
     let home = tempfile::tempdir().expect("a sandboxed home");
     let work = tempfile::tempdir().expect("a workspace");
@@ -183,16 +187,13 @@ fn an_admin_can_produce_the_pin_set_they_are_meant_to_pin() {
     );
 
     // 6. The admin distributes the index and the key through the managed layer.
-    let managed = home.path().join("ProgramData").join("Orrery");
-    std::fs::create_dir_all(&managed).expect("the managed directory");
-    std::fs::write(
-        managed.join("managed.toml"),
-        format!(
+    let _managed = common::managed(
+        home.path(),
+        &format!(
             "[registry]\nindex = \"{}\"\nkey = \"{public}\"\nunpinned = \"refuse\"\n",
             index.display().to_string().replace('\\', "\\\\")
         ),
-    )
-    .expect("managed.toml");
+    );
 
     // 7. Now the pin bites: a local path is not in the index and is refused.
     let out = orrery(

@@ -213,6 +213,10 @@ pub struct SpawnRequest {
     /// written, not escaped for the C runtime, so `echo "hi"` prints `"hi"`
     /// and a `powershell -Command "…"` gets its quotes.
     pub shell_line: bool,
+    /// The extension's own machinery (its CLI, a helper), not a command an
+    /// agent asked for; honoured only when its manifest declares `spawn` and
+    /// it was granted (decision 0132 §8).
+    pub own: bool,
 }
 
 impl SpawnRequest {
@@ -229,7 +233,15 @@ impl SpawnRequest {
             timeout_ms: None,
             output_bytes: None,
             shell_line: false,
+            own: false,
         }
+    }
+
+    /// Mark it the extension's own machinery: see the `own` field.
+    #[must_use]
+    pub fn own(mut self) -> Self {
+        self.own = true;
+        self
     }
 
     /// One command line for the platform's shell: `cmd /C <line>` on

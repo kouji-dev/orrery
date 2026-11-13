@@ -333,6 +333,10 @@ pub fn load_toml(
                     "ask" => own.ask.push(rule.to_owned()),
                     _ => own.deny.push(rule.to_owned()),
                 }
+                // `shell = "allow"` allows the commands too, not only the tool.
+                if let Some(extra) = crate::actions::also(key, list) {
+                    own.allow.push(extra.to_owned());
+                }
             }
             other => {
                 let lists: RuleLists = other.clone().try_into().map_err(|e: toml::de::Error| {

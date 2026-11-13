@@ -78,7 +78,9 @@ impl Client {
             );
             return ExitCode::from(2);
         }
+        // Two, as the extension SDK, not one per core: keys have a thread of their own.
         let runtime = match tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
             .enable_all()
             .build()
         {

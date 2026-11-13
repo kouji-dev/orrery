@@ -77,6 +77,18 @@ fn max_input_tokens_is_the_models_window() {
     assert_eq!(models[1].context_window, None, "zero is not a window");
 }
 
+/// The listing's `max_tokens` is the model's output limit; absent or zero is unknown.
+#[test]
+fn max_tokens_is_the_models_output_limit() {
+    let models = parse_models(
+        r#"{"data":[{"id":"a","max_tokens":64000},{"id":"b","max_tokens":0},{"id":"c"}]}"#,
+    )
+    .expect("parsed");
+    assert_eq!(models[0].max_output, Some(64_000));
+    assert_eq!(models[1].max_output, None);
+    assert_eq!(models[2].max_output, None);
+}
+
 /// A model with a 200K and a 1M version (Sonnet 4.5: 1M only behind a beta
 /// this provider never sends) stays at the window its requests get, whatever
 /// the listing says it can reach; a model the sheet does not list keeps the

@@ -1,0 +1,4 @@
+{"t":"started","id":"msg_fixture_greet_done"}
+{"t":"text-delta","text":"Greeted Ada."}
+{"t":"usage","usage":{"input_tokens":140,"output_tokens":4,"cache_hits":0}}
+{"t":"done","stop":"end-turn"}

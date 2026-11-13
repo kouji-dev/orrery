@@ -524,7 +524,7 @@ export function makeCtx(peer, { call, tool, budget, caller = null, at = null, si
     },
     proc: {
       /** Run a program under the call's ceiling and containment. */
-      async run(program, args = [], { cwd, timeoutMs, outputBytes, shellLine = false } = {}) {
+      async run(program, args = [], { cwd, timeoutMs, outputBytes, shellLine = false, own = false } = {}) {
         guard();
         return req(METHOD.spawn, {
           program,
@@ -533,6 +533,8 @@ export function makeCtx(peer, { call, tool, budget, caller = null, at = null, si
           timeout_ms: timeoutMs ?? null,
           output_bytes: outputBytes ?? null,
           shell_line: shellLine,
+          // Left out when false, so the message is the one an older host knows.
+          ...(own ? { own: true } : {}),
         });
       },
     },

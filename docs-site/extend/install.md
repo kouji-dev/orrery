@@ -21,7 +21,7 @@ One argument, in four forms:
 | `buildgraph` · `buildgraph@1.2.0` | Orrery's extension list, which names one of the sources below; or your organisation's signed index. One of Orrery's own (`ratatui`, `builtin`, `git`, `relay`, ...) comes from its release on `kouji-dev/orrery-releases`, at this Orrery's version only. | Only from a signed index |
 | `github:owner/repo` · `…#id` · `…@1.2.0` · `https://github.com/owner/repo` | A GitHub repository's release zips ([below](#from-a-github-repository)). | No (the zip is hash-checked) |
 | `npm:@scope/orrery-ext-x` | npm. | No |
-| `./path` · `C:\path` · `/abs/path` · `file:path` · `./path --link` | A local extension folder, a release zip (`git-0.2.2-…-rust.zip`), or a folder of extensions with `#id` (`./extensions#git`); checked like a release install ([Local extensions](#local-extensions)); `--link` symlinks a folder for development. | A zip, against a `SHA256SUMS` beside it |
+| `./path` · `C:\path` · `/abs/path` · `file:path` · `./path --link` | A local extension folder, a release zip (`git-0.2.2-…-rust.zip`), or a folder of extensions with `#id` (`./extensions#git`); checked like a release install ([Local extensions](#local-extensions)); `--link` links a folder for development. | A zip, against a `SHA256SUMS` beside it |
 
 Any other git URL (`https://host/repo.git`, `…#tag`, `…#sha`) still clones the repository; only a `sha` is reproducible. `crate:` and `crates-io:` are no longer sources: a crate is source, and nothing builds a runnable extension on install. The error says to use the extension's release zip.
 
@@ -65,7 +65,7 @@ A URL is fetched by `orrery install` itself over HTTPS, cached by ETag under `<s
 |---|---|
 | `--to user\|workspace` | Which layer. `user` (`~/.orrery/extensions/`) by default. |
 | `--user` | Same as `--to user`. |
-| `--link` | Symlink a local folder instead of copying it. |
+| `--link` | Link a local folder instead of copying it: a symlink, or on Windows without Developer Mode a directory junction. |
 | `--yes` | Grant everything the extension asks for, without asking. |
 | `--force` | Replace an existing install. |
 | `--index <path>` | An index file to resolve bare names against: an `extensions.json` list or a signed `index.toml`. |
@@ -276,6 +276,7 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 - **GitHub only.** Another host needs `npm:`, a git URL or a path.
 - **A folder is not hash-checked.** It has no `SHA256SUMS`; install the release zip to have the hash checked.
 - **Linked folders are not copied.** `orrery install <folder>` fails with `Access is denied` on a folder holding a link to a directory, such as a `node_modules` made by pnpm on Windows. Install from the release zip or `npm:`, or use `npm install --install-links` in the folder first.
+- **`--link` on Windows is a junction when symlinks need rights.** Without Developer Mode a symlink fails (`os error 1314`), so the link is a directory junction, which needs none. A junction takes a local folder only: one on a network share fails, with what Windows said. `orrery remove` takes the junction away, never your folder.
 - **A path source must stay put.** `[extensions.<id>] source = "path:…"` is where an update looks again; a moved folder is reported missing.
 - **`extensionSources` serves Orrery's own ids only.** A third party's id still resolves through its list entry.
 - **Linux means musl.** Zips for Linux are the static musl builds; another libc is not matched.

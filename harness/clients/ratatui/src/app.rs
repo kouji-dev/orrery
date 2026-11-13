@@ -275,6 +275,14 @@ pub struct App {
     notice_seen: HashMap<String, u64>,
     /// Notices this client let expire.
     notice_gone: HashSet<String>,
+    /// `[ui] motion = "reduced"`: marks hold their settled frame, the clock redraws once a second.
+    reduced_motion: bool,
+    /// `[ui] screenReader`: inline, mono, and a state change is one new line of text.
+    screen_reader: bool,
+    /// The state line a screen reader was last given.
+    announced: Option<String>,
+    /// Screen reader: turns whose prompt is already in scrollback.
+    echoed: HashSet<String>,
 }
 
 /// The largest paste the input takes (element L1·8).
@@ -406,7 +414,39 @@ impl App {
             segment_of: HashMap::new(),
             notice_seen: HashMap::new(),
             notice_gone: HashSet::new(),
+            reduced_motion: false,
+            screen_reader: false,
+            announced: None,
+            echoed: HashSet::new(),
         }
+    }
+
+    /// Reduced motion (`[ui] motion = "reduced"`): no animation, the clock redraws once a second.
+    #[must_use]
+    pub fn with_reduced_motion(mut self, reduced: bool) -> Self {
+        self.reduced_motion |= reduced;
+        self
+    }
+
+    /// Screen-reader mode (`[ui] screenReader`): reduced motion, mono, inline, and each
+    /// state change said as one new line instead of a redrawn status row.
+    #[must_use]
+    pub fn with_screen_reader(self, on: bool) -> Self {
+        if !on {
+            return self;
+        }
+        let mut app = self
+            .with_reduced_motion(true)
+            .with_theme_kind(crate::paint::ThemeKind::Mono)
+            .inline_only();
+        app.screen_reader = true;
+        app
+    }
+
+    /// Whether settled turns go to the terminal's scrollback rather than a fullscreen thread.
+    #[must_use]
+    pub fn is_inline(&self) -> bool {
+        !self.may_fill
     }
 
     /// Say which connection this client is (the HelloAck's `conn`; `0`, the
@@ -531,10 +571,12 @@ impl App {
         self.now_ms = self.now_ms.saturating_add(ms);
         // A toast leaving, or ctrl+c disarming, is a change on screen.
         let now = self.now_ms;
+        // Reduced motion: nothing animates, so only a second's turn (an elapsed count) redraws.
+        let tick = !self.reduced_motion || now / 1000 != now.saturating_sub(ms) / 1000;
         let before = self.toasts.len();
         self.toasts
             .retain(|(_, _, at)| now.saturating_sub(*at) < 3100);
-        if before != self.toasts.len() || !self.toasts.is_empty() {
+        if before != self.toasts.len() || (tick && !self.toasts.is_empty()) {
             self.dirty = true;
         }
         if self
@@ -544,11 +586,19 @@ impl App {
             self.armed_at = None;
             self.dirty = true;
         }
-        if self.prompt().is_some()
-            || self.footer.in_turn
-            || self.intro.is_some()
-            || self.ended.is_some()
-            || self.setup_moving()
+        // Reduced, the tick that takes an ended turn down can be up to a second late.
+        let take_down = if self.reduced_motion { 1100 } else { 100 };
+        if tick
+            && (self.prompt().is_some()
+                || self.footer.in_turn
+                || self.intro.is_some()
+                // Only while its state plays, and one tick more to take it down:
+                // an ended turn that sat there redrew the screen 20 times a second.
+                || self
+                    .ended
+                    .as_ref()
+                    .is_some_and(|e| now.saturating_sub(e.at) < e.state.cycle_ms() + take_down)
+                || self.setup_moving())
         {
             self.dirty = true;
         }
@@ -560,7 +610,8 @@ impl App {
             let quiet = self.prompt().is_none() && self.ended.is_none() && self.intro.is_none();
             // The mark as an image moves at its state's fps, and only while
             // its box is on screen (nothing is placed once it scrolled away).
-            if moving || self.opening() || crate::marks::due(self.now_ms) {
+            let due = !self.reduced_motion && crate::marks::due(self.now_ms);
+            if (tick && moving) || self.opening() || due {
                 self.dirty = true;
             } else if quiet && self.scroll > 0 && !self.pin_visible {
                 self.dirty = false;
@@ -1039,6 +1090,17 @@ impl App {
         if rebind {
             self.rebind_data();
         }
+        // History is keyed by the session's workspace, which the banner names.
+        if self.composer.wants_workspace()
+            && let Some(ws) = self.store.ui().and_then(|doc| {
+                doc.nodes.values().find_map(|n| match &n.kind {
+                    orrery_proto::NodeKind::Banner { workspace, .. } => Some(workspace.clone()),
+                    _ => None,
+                })
+            })
+        {
+            self.composer.workspace_known(&ws);
+        }
         self.take_staged();
         self.sync_asking();
         self.dirty = true;
@@ -1180,8 +1242,20 @@ impl App {
                 )
             })
             .find_map(|view| {
-                let surface = crate::testing::as_surface(view);
-                asked_in(&surface).map(|inner| (view.id.clone(), inner.clone()))
+                // Only what can ask is copied: the streaming answer was cloned whole per frame.
+                let inner = match &view.kind {
+                    orrery_proto::SurfaceKind::Question { .. }
+                    | orrery_proto::SurfaceKind::Form { .. } => {
+                        Some(crate::testing::as_surface(view))
+                    }
+                    orrery_proto::SurfaceKind::Stack {
+                        children,
+                        collapsed: false,
+                        ..
+                    } => children.iter().find_map(asked_in).cloned(),
+                    _ => None,
+                };
+                inner.map(|inner| (view.id.clone(), inner))
             })
     }
 
@@ -1288,6 +1362,7 @@ impl App {
         let spinning = self
             .intro
             .as_ref()
+            .filter(|_| !self.reduced_motion)
             .filter(|(_, _, start)| self.now_ms.saturating_sub(*start) < widgets::banner::INTRO_MS)
             .map(|(turn, _, _)| turn.clone());
         if spinning.is_none() {
@@ -1302,15 +1377,18 @@ impl App {
             // keeps its order.
             .take_while(|id| spinning.as_ref() != Some(id))
             // A turn stays live while its `done` or `error` plays, and so
-            // does everything after it.
-            .take_while(|id| self.holding() != Some(id.as_str()))
+            // does everything after it; a screen reader's goes out at once, so its `done` follows it.
+            .take_while(|id| self.screen_reader || self.holding() != Some(id.as_str()))
             .collect();
         for id in pending {
             let Some(turn) = self.store.turn(&id).cloned() else {
                 continue;
             };
             let turn = self.segmented(&turn).unwrap_or(turn);
-            let prompt = self.prompts.remove(&id);
+            let prompt = self
+                .prompts
+                .remove(&id)
+                .filter(|_| !self.echoed.contains(&id));
             // Scrollback is written once: the reasoning goes in folded.
             let thought = self.thought(&turn).map(|t| Thought { open: None, ..t });
             let head = Head {
@@ -1324,7 +1402,71 @@ impl App {
             })?;
             self.printed.push(id);
         }
+        if self.screen_reader {
+            self.echo_live(sink, width)?;
+            self.announce(sink)?;
+        }
         Ok(())
+    }
+
+    /// Screen-reader mode: the running turn's prompt goes to scrollback as soon as the turn
+    /// starts, so what is said about it (`thinking`) comes after its question, not before.
+    fn echo_live(&mut self, sink: &mut dyn Scrollback, width: u16) -> std::io::Result<()> {
+        let Some(live) = self.store.live().cloned() else {
+            return Ok(());
+        };
+        if self.echoed.contains(&live.id) {
+            return Ok(());
+        }
+        let Some(prompt) = self.prompts.get(&live.id).cloned() else {
+            return Ok(());
+        };
+        // The turn's own head, drawn as the turn draws it, with nothing under it yet.
+        let mut head_only = live;
+        head_only.surfaces.clear();
+        head_only.prompts.clear();
+        head_only.reasoning = None;
+        head_only.error = None;
+        let head = Head {
+            echo: Some(prompt.as_str()),
+            thought: None,
+        };
+        let height = Self::turn_height_with(&head_only, head, width);
+        let theme = self.theme;
+        sink.insert_before(height, &mut |buf: &mut Buffer| {
+            Self::draw_turn_with(&head_only, head, buf, &theme);
+        })?;
+        self.echoed.insert(head_only.id);
+        Ok(())
+    }
+
+    /// Screen-reader mode: a changed state goes into scrollback as one plain line
+    /// (`thinking`, `done · 4s`), which a reader says once, in place of the status row.
+    fn announce(&mut self, sink: &mut dyn Scrollback) -> std::io::Result<()> {
+        let Some(status) = self.status(self.asking().is_some()) else {
+            self.announced = None;
+            return Ok(());
+        };
+        // The running states' titles carry a ticking count: only their name is said.
+        let line = match status.state {
+            AgentState::Waiting | AgentState::Done | AgentState::Error => status.title,
+            state => state.name().to_owned(),
+        };
+        if self.announced.as_deref() == Some(line.as_str()) {
+            return Ok(());
+        }
+        let text = orrery_cells::printable_str(&line);
+        self.announced = Some(line);
+        sink.insert_before(1, &mut |buf: &mut Buffer| {
+            let area = buf.area;
+            buf.set_stringn(
+                area.x,
+                area.y,
+                &text,
+                usize::from(area.width),
+                ratatui::style::Style::default(),
+            );
+        })
     }
 
     /// The whole live area: surfaces, consent bar, composer, footer.
@@ -1416,9 +1558,14 @@ impl App {
             .store
             .live()
             .or_else(|| self.holding().and_then(|id| self.store.turn(id)))
+            // A screen reader's turn already in scrollback is not drawn again.
+            .filter(|t| !self.printed.contains(&t.id))
             .cloned()
             .map(|t| self.segmented(&t).unwrap_or(t));
-        let echo = live.as_ref().and_then(|t| self.prompts.get(&t.id).cloned());
+        let echo = live
+            .as_ref()
+            .filter(|t| !self.echoed.contains(&t.id))
+            .and_then(|t| self.prompts.get(&t.id).cloned());
         let thought = live.as_ref().and_then(|t| self.thought(t));
         let live_area = Rect {
             x: area.x,
@@ -1426,8 +1573,10 @@ impl App {
             width: area.width,
             height: live_h.saturating_sub(live_top - area.y),
         };
+        // A screen reader is told the state as a new line (`announce`), never a redrawn row.
         let pin = self
             .status(asking.is_some())
+            .filter(|_| !self.screen_reader)
             .map(|status| self.pin(status, live_area));
         self.live.render_pinned(
             live.as_ref(),
@@ -1757,12 +1906,26 @@ impl App {
         let title = if marked {
             status.title
         } else {
-            let glyph = SPINNER[usize::try_from(self.now_ms / 120).unwrap_or(0) % SPINNER.len()];
+            let glyph = match status.state {
+                _ if !self.reduced_motion => {
+                    SPINNER[usize::try_from(self.now_ms / 120).unwrap_or(0) % SPINNER.len()]
+                }
+                AgentState::Waiting => "!",
+                AgentState::Done => "✓",
+                AgentState::Error => "✗",
+                _ => "✻",
+            };
             format!("{glyph} {}", status.title)
+        };
+        // Reduced motion: a running state's first frame, `done` and `error` their last.
+        let ms = match status.state {
+            _ if !self.reduced_motion => self.now_ms.saturating_sub(status.since),
+            AgentState::Done | AgentState::Error => status.state.cycle_ms(),
+            _ => 0,
         };
         Pin {
             state: status.state,
-            ms: self.now_ms.saturating_sub(status.since),
+            ms,
             title,
             detail: status.detail,
             style,
@@ -2001,6 +2164,13 @@ impl App {
             }];
         }
         let before = self.composer.text().to_owned();
+        let secret = self.answering_secret()
+            || (self.asking().is_none()
+                && matches!(
+                    self.input_node(),
+                    Some((orrery_proto::InputMode::Secret, _))
+                ));
+        self.composer.set_secret(secret);
         let action = self.composer.key(key, busy);
         if self.composer.text().trim().is_empty() {
             self.kept = None;
@@ -2058,9 +2228,13 @@ impl App {
                 {
                     return vec![out];
                 }
-                // `/tasks` is host chrome, not a run (decision 0027): it goes
-                // at once, busy or not, and echoes nothing.
-                if matches!(&out, Outgoing::Command { name, .. } if name == "tasks" || name.starts_with("tasks "))
+                // `/tasks`, `/ps` and a bare `/extensions` are host chrome, not a run
+                // (decision 0027): they go at once, busy or not, and echo nothing. Kept
+                // as an echo, the line waited for a run that never came: "Turn running".
+                if matches!(&out, Outgoing::Command { name, args } if name == "tasks"
+                    || name.starts_with("tasks ")
+                    || name == "ps"
+                    || (name == "extensions" && args.is_none()))
                 {
                     return vec![out];
                 }
@@ -2477,5 +2651,190 @@ pub(crate) fn holds_agent_result(kind: &orrery_proto::SurfaceKind) -> bool {
             children.iter().any(|c| holds_agent_result(&c.kind))
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn typed(app: &mut App, line: &str) -> Vec<Outgoing> {
+        for c in line.chars() {
+            let _ = app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+    }
+
+    /// Audit item 111: `/extensions` and `/ps` open a screen and start no run, so nothing
+    /// waits for one and the input never says "Turn running".
+    #[test]
+    fn a_screen_command_leaves_the_input_idle() {
+        for line in ["/extensions", "/ps"] {
+            let mut app = App::new(60);
+            let out = typed(&mut app, line);
+            assert!(
+                matches!(out.as_slice(), [Outgoing::Command { .. }]),
+                "{line} is sent: {out:?}"
+            );
+            assert!(!app.busy(), "{line} leaves the input idle");
+        }
+        let mut app = App::new(60);
+        let _ = typed(&mut app, "/extensions reload");
+        assert!(app.busy(), "a flow is a run: its line waits as its echo");
+    }
+
+    /// A declared screen with a turn running and its state `thinking`.
+    fn running(mut app: App) -> App {
+        let frame = |seq: u64, mut v: serde_json::Value| {
+            v["seq"] = seq.into();
+            serde_json::from_value::<Frame>(v).expect("a frame")
+        };
+        let ui = serde_json::json!({
+            "root": "root",
+            "nodes": {
+                "root": { "type": "layout", "mode": "fullscreen",
+                          "children": ["banner", "thread", "input", "footer"] },
+                "banner": { "type": "banner", "name": "Orrery", "version": "0.1.0",
+                            "workspace": "~/w", "trusted": true, "model": "local · m" },
+                "thread": { "type": "thread" },
+                "input": { "type": "input", "placeholder": "Say something", "mode": "prompt" },
+                "footer": { "type": "footer", "children": ["status"] },
+                "status": { "type": "status", "state": "thinking", "title": "thinking" }
+            }
+        });
+        app.apply(&frame(
+            1,
+            serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": ui } }),
+        ));
+        app.apply(&frame(
+            2,
+            serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r1" }),
+        ));
+        app
+    }
+
+    /// How many times ten seconds of 50 ms ticks redraw the screen.
+    fn redraws_in_ten_seconds(app: &mut App) -> usize {
+        // Drawing places marks in the process-wide mark state the `marks` tests configure.
+        let _t = crate::marks::TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::marks::reset();
+        let mut buf = Buffer::empty(Rect::new(0, 0, 60, 20));
+        app.draw(&mut buf);
+        (0..200)
+            .filter(|_| {
+                let _ = app.advance(50);
+                app.draw_if_dirty(&mut buf)
+            })
+            .count()
+    }
+
+    /// Audit item 105: with reduced motion a running turn redraws once a second, for its
+    /// elapsed count, and the banner has no intro; full motion still plays every tick.
+    #[test]
+    fn reduced_motion_redraws_a_running_turn_at_most_once_a_second() {
+        let mut reduced = running(App::new(60).with_reduced_motion(true));
+        let n = redraws_in_ten_seconds(&mut reduced);
+        assert!((1..=10).contains(&n), "{n} redraws in 10 s");
+        assert!(!reduced.opening());
+        let mut full = running(App::new(60));
+        assert!(
+            redraws_in_ten_seconds(&mut full) > 100,
+            "the default is unchanged"
+        );
+    }
+
+    /// Audit item 105: the screen-reader key is mono, inline and reduced motion.
+    #[test]
+    fn the_screen_reader_is_mono_and_inline() {
+        let app = running(App::new(60).with_screen_reader(true));
+        assert_eq!(app.theme_kind(), crate::paint::ThemeKind::Mono);
+        assert!(app.is_inline() && !app.fullscreen());
+        assert!(app.reduced_motion);
+        assert!(!App::new(60).is_inline(), "the default may take the screen");
+    }
+
+    /// Audit item 105: a screen reader is told a state change once, as one new line.
+    #[test]
+    fn the_screen_reader_hears_a_state_change_once() {
+        let mut app = running(App::new(60).with_screen_reader(true));
+        let mut sink = crate::scrollback::HeadlessScrollback::new(60);
+        app.flush_scrollback(&mut sink).expect("flushes");
+        let _ = app.advance(3000);
+        app.flush_scrollback(&mut sink).expect("flushes");
+        let said: Vec<&String> = sink
+            .lines
+            .iter()
+            .filter(|l| l.trim() == "thinking")
+            .collect();
+        assert_eq!(said.len(), 1, "{:?}", sink.lines);
+    }
+
+    /// Audit item 105: a screen reader hears a turn in order: its prompt, `thinking`,
+    /// the answer, then `done`, never the state before what it is about.
+    #[test]
+    fn the_screen_reader_hears_the_prompt_the_answer_then_done() {
+        let frame = |seq: u64, mut v: serde_json::Value| {
+            v["seq"] = seq.into();
+            serde_json::from_value::<Frame>(v).expect("a frame")
+        };
+        let mut app = App::new(60).with_screen_reader(true);
+        let mut sink = crate::scrollback::HeadlessScrollback::new(60);
+        let _ = typed(&mut app, "hello there");
+        app.apply(&frame(
+            1,
+            serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r1" }),
+        ));
+        app.flush_scrollback(&mut sink).expect("flushes");
+        let _ = app.advance(1200);
+        for (seq, v) in (2u64..).zip([
+            serde_json::json!({ "type": "TEXT_MESSAGE_START", "messageId": "m", "role": "assistant" }),
+            serde_json::json!({ "type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "three crates" }),
+            serde_json::json!({ "type": "TEXT_MESSAGE_END", "messageId": "m" }),
+            serde_json::json!({ "type": "RUN_FINISHED", "threadId": "s", "runId": "r1" }),
+        ]) {
+            app.apply(&frame(seq, v));
+        }
+        app.flush_scrollback(&mut sink).expect("flushes");
+        let at = |what: &str| {
+            sink.lines
+                .iter()
+                .position(|l| l.contains(what))
+                .unwrap_or_else(|| panic!("{what} in {:?}", sink.lines))
+        };
+        let (prompt, thinking, answer, done) = (
+            at("hello there"),
+            at("thinking"),
+            at("three crates"),
+            at("done ·"),
+        );
+        assert!(
+            prompt < thinking && thinking < answer && answer < done,
+            "{:?}",
+            sink.lines
+        );
+        assert_eq!(
+            sink.lines
+                .iter()
+                .filter(|l| l.contains("hello there"))
+                .count(),
+            1,
+            "the prompt is said once: {:?}",
+            sink.lines
+        );
+    }
+
+    /// Audit item 95: a resize marks the screen for a redraw at the new width.
+    #[test]
+    fn a_resize_redraws() {
+        let mut app = App::new(60);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 60, 10));
+        app.draw(&mut buf);
+        assert!(!app.is_dirty());
+        app.resize(40);
+        assert!(app.is_dirty());
+        assert_eq!(app.width(), 40);
     }
 }

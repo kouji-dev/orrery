@@ -79,7 +79,47 @@ export interface AppProps {
   theme?: ThemeKind;
   /** Called on the way out of fullscreen with the exit summary to print. */
   onLeave?: (summary: string) => void;
+  /**
+   * Screen-reader mode (`[ui] screenReader`): inline whatever layout the host declares,
+   * mono, and each state change printed as one new line instead of a redrawn row.
+   */
+  screenReader?: boolean;
 }
+
+/** What a screen reader was last told, and when the run it is about began. */
+export interface Said {
+  key: string | null;
+  running: boolean;
+  since: number;
+}
+
+/**
+ * What a screen reader is told when the agent's state changes: one plain line
+ * (`thinking`, `done · 4s`), or `null` when nothing changed. `idle` says nothing.
+ */
+export function sayState(status: { state: string; title?: string | null } | null, said: Said, now: number): string | null {
+  const state = status?.state ?? "idle";
+  const title = status?.title ?? "";
+  const running = state === "loading" || state === "thinking" || state === "executing";
+  if (state === "idle") {
+    said.key = null;
+    said.running = false;
+    return null;
+  }
+  // A running state's title carries a ticking count: only its name is said.
+  const key = running ? state : `${state}:${title}`;
+  if (key === said.key) return null;
+  if (running && !said.running) said.since = now;
+  said.key = key;
+  said.running = running;
+  if (running) return state;
+  if (state === "done") return `done · ${Math.max(0, Math.round((now - said.since) / 1000))}s`;
+  if (state === "error") return title ? `error · ${title}` : "error";
+  return title || state;
+}
+
+/** One entry of the screen reader's scrollback: a settled turn or a said state. */
+type Logged = { k: "turn"; id: string } | { k: "say"; id: string; text: string };
 
 /** The whole client. */
 export function App({
@@ -90,6 +130,7 @@ export function App({
   theme,
   onLeave,
   onDrained,
+  screenReader = false,
 }: AppProps): ReactElement {
   const { stdout } = useStdout();
   const columns = width ?? stdout?.columns ?? 80;
@@ -194,11 +235,21 @@ export function App({
     [connection],
   );
 
+  // Screen reader: what reached scrollback, in order, and the prompts sent but not yet echoed.
+  const logRef = useRef<{ items: Logged[]; turns: Set<string>; echoed: Set<string>; prompts: string[]; said: Said }>({
+    items: [],
+    turns: new Set(),
+    echoed: new Set(),
+    prompts: [],
+    said: { key: null, running: false, since: 0 },
+  });
+
   const onSubmit = useCallback(
     (text: string) => {
+      if (screenReader) logRef.current.prompts.push(text);
       void connection.submit(text);
     },
-    [connection],
+    [connection, screenReader],
   );
 
   // Esc stops whatever runs (decision 0005): every turn not yet settled, and
@@ -222,7 +273,8 @@ export function App({
     leaving.current = true;
     exit();
   }, [exit]);
-  const fullscreen = declaresFullscreen(state);
+  // A screen reader stays inline whatever the host declares.
+  const fullscreen = !screenReader && declaresFullscreen(state);
   // Fullscreen, the screen has every key, ^D included.
   useInput((input, key) => {
     if (fullscreen || !(key.ctrl && input === "d")) return;
@@ -235,7 +287,7 @@ export function App({
     (input, key) => {
       if (key.ctrl && input === "o") setOpenLive((o) => !o);
     },
-    { isActive: !declaresFullscreen(store.state()) },
+    { isActive: !fullscreen },
   );
 
   const onCommand = useCallback(
@@ -281,8 +333,29 @@ export function App({
   const focus: Focus = focusOf(prompt, live, conn);
   // The session's own rows: its setup while it comes up, its live changes
   // once it streams them (decision 0046 §3, §6).
-  const kind = theme ?? detectTheme();
+  const kind = screenReader ? "mono" : (theme ?? detectTheme());
   const mono = kind === "mono";
+  // Screen reader: settled turns and each state change, in the order they came, printed once.
+  const log = logRef.current;
+  if (screenReader) {
+    // A turn's prompt goes out when the turn is first seen, so what is said about it comes after.
+    const echo = (id: string): void => {
+      if (id === DETACHED_TURN || log.echoed.has(id)) return;
+      log.echoed.add(id);
+      const sent = state.ui?.turns?.[id]?.echo ?? log.prompts.shift();
+      if (sent) log.items.push({ k: "say", id: `echo-${id}`, text: `> ${printable(sent)}` });
+    };
+    for (const t of settled) {
+      if (log.turns.has(t.id)) continue;
+      echo(t.id);
+      log.turns.add(t.id);
+      log.items.push({ k: "turn", id: t.id });
+    }
+    if (live) echo(live.id);
+    const status = state.ui ? (Object.values(state.ui.nodes).find((n) => n.type === "status") ?? null) : null;
+    const line = sayState(status as unknown as { state: string; title?: string | null } | null, log.said, Date.now());
+    if (line !== null) log.items.push({ k: "say", id: `say-${log.items.length}`, text: printable(line) });
+  }
   const sessionRows = [
     ...sessionCells.setupLines(setupRef.current, columns, mono),
     ...(state.changes ? sessionCells.changesLines({ changes: state.changes, machine: null, git: sessionCells.gitOutcome(state.turns) }, columns, mono) : []),
@@ -290,9 +363,20 @@ export function App({
 
   return (
     <Box flexDirection="column">
-      <Static items={settled}>
-        {(turn) => <Turn key={turn.id} turn={withSegments(turn, store)} width={columns} />}
-      </Static>
+      {screenReader ? (
+        // A new array each render: `<Static>` memoises on the array's identity, so a mutated one never prints.
+        <Static items={[...log.items]}>
+          {(item) => {
+            const turn = item.k === "turn" ? store.turn(item.id) : undefined;
+            if (turn) return <Turn key={item.id} turn={withSegments(turn, store)} width={columns} />;
+            return <Text key={item.id}>{item.k === "say" ? item.text : ""}</Text>;
+          }}
+        </Static>
+      ) : (
+        <Static items={settled}>
+          {(turn) => <Turn key={turn.id} turn={withSegments(turn, store)} width={columns} />}
+        </Static>
+      )}
       {live ? (
         <Turn
           turn={withSegments(live, store)}

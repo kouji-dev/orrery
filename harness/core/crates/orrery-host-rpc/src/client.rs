@@ -23,7 +23,6 @@
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
-use std::time::Duration;
 
 use orrery_ext_api::ExtensionManifest;
 use orrery_ext_api::manifest::RuntimeKind;
@@ -31,11 +30,10 @@ use orrery_ext_api::runtime::{LaunchCtx, RuntimeDef};
 use orrery_jsonrpc::StderrRing;
 use orrery_jsonrpc::framing::pump_stderr;
 use orrery_platform::{Os, Processes, Terminal};
-use parking_lot::Mutex;
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout, Command};
 
-use crate::contain::Containment;
-use crate::spawn::STDERR_RING_BYTES;
+use crate::contain::{Console, Containment};
+use crate::spawn::{Reaper, STDERR_RING_BYTES};
 
 /// The command that starts one client of a package.
 ///
@@ -97,8 +95,9 @@ pub fn client_command(
 
 /// A running client, contained. Dropping it kills it and what it spawned.
 pub struct ClientProcess {
-    child: Mutex<Child>,
-    containment: Option<Containment>,
+    child: Reaper,
+    pid: Option<u32>,
+    containment: Option<Arc<Containment>>,
     stdio: Option<(ChildStdout, ChildStdin)>,
     stderr: Option<Arc<StderrRing>>,
 }
@@ -141,12 +140,19 @@ impl ClientProcess {
         // touch of the terminal (see Limits); `kill_on_drop` ends it instead.
         let contain = !(tty && <Os as Terminal>::CLIENT_SHARES_GROUP);
         if contain {
-            Containment::configure(&mut command);
+            // Hidden, not detached: a client's runtime may start console programs.
+            let console = if tty {
+                Console::Shared
+            } else {
+                Console::Hidden
+            };
+            Containment::configure(&mut command, console);
         }
         let mut child = command.spawn()?;
+        let pid = child.id();
         let containment = if contain {
             match Containment::capture(&child) {
-                Ok(c) => Some(c),
+                Ok(c) => Some(Arc::new(c)),
                 Err(e) => {
                     let _ = child.start_kill();
                     return Err(e);
@@ -166,7 +172,8 @@ impl ClientProcess {
             (Some((stdout, stdin)), Some(ring))
         };
         Ok(Self {
-            child: Mutex::new(child),
+            child: Reaper::watch(child, containment.clone()),
+            pid,
             containment,
             stdio,
             stderr,
@@ -181,16 +188,13 @@ impl ClientProcess {
     /// Whether it is still running.
     #[must_use]
     pub fn is_alive(&self) -> bool {
-        matches!(self.child.lock().try_wait(), Ok(None))
+        self.child.status().is_none()
     }
 
-    /// Its process id.
+    /// Its process id, while it runs.
     #[must_use]
     pub fn pid(&self) -> Option<u32> {
-        self.containment
-            .as_ref()
-            .map(Containment::pid)
-            .or_else(|| self.child.lock().id())
+        self.pid.filter(|_| self.is_alive())
     }
 
     /// The last of what it wrote to stderr (empty for a `tty` client, whose
@@ -206,12 +210,7 @@ impl ClientProcess {
     ///
     /// The OS would not say.
     pub async fn wait(&self) -> std::io::Result<ExitStatus> {
-        loop {
-            if let Some(status) = self.child.lock().try_wait()? {
-                return Ok(status);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        self.child.exited().await.map_err(std::io::Error::other)
     }
 
     /// Kill it and its whole tree.
@@ -219,6 +218,6 @@ impl ClientProcess {
         if let Some(c) = self.containment.take() {
             c.kill_tree();
         }
-        let _ = self.child.lock().start_kill();
+        self.child.kill();
     }
 }

@@ -15,6 +15,8 @@ import type { ComponentProps } from "../src/index.js";
 // Colours on for this file (truecolor), so a component's styles reach its
 // rows and the frame. Set before Ink (and its colour detection) loads.
 process.env.FORCE_COLOR = "3";
+// Off Windows the client reads truecolor from this, not from Ink's level.
+process.env.COLORTERM = "truecolor";
 const { Text } = await import("ink");
 const { render } = await import("ink-testing-library");
 const { draw, plainRows } = await import("../src/catalog.js");

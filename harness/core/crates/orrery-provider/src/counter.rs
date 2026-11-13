@@ -15,6 +15,17 @@ pub trait TokenCounter: Send + Sync {
     fn is_exact(&self) -> bool {
         false
     }
+    /// True when `count_messages` of a slice is the sum of its messages
+    /// counted one by one; eliding then subtracts instead of recounting.
+    fn is_additive(&self) -> bool {
+        false
+    }
+    /// For an additive counter, a key two counters share only when they count
+    /// every message alike, so a store may keep each message's count between
+    /// passes. `None`, the default, keeps nothing.
+    fn cache_key(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// Characters over four, plus a fixed per-block overhead.
@@ -72,8 +83,22 @@ impl HeuristicCounter {
     }
 }
 
+/// Counts bytes written, so a length needs no `String`.
+struct ByteCount(u64);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len() as u64;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn json_len(v: &serde_json::Value) -> u64 {
-    serde_json::to_string(v).map_or(0, |s| s.len() as u64)
+    let mut n = ByteCount(0);
+    serde_json::to_writer(&mut n, v).map_or(0, |()| n.0)
 }
 
 impl TokenCounter for HeuristicCounter {
@@ -94,6 +119,20 @@ impl TokenCounter for HeuristicCounter {
 
     fn is_exact(&self) -> bool {
         false
+    }
+
+    fn is_additive(&self) -> bool {
+        true
+    }
+
+    /// Its three numbers, under a tag of its own: the same numbers count alike.
+    fn cache_key(&self) -> Option<u64> {
+        Some(
+            0x4845_5552_0000_0000
+                ^ (self.chars_per_token << 32)
+                ^ (self.per_block_overhead << 16)
+                ^ self.per_message_overhead,
+        )
     }
 }
 
@@ -122,5 +161,49 @@ mod tests {
         };
         let tokens = HeuristicCounter::new().block(&block);
         assert!((7_500..7_600).contains(&tokens), "{tokens}");
+    }
+
+    /// The byte counter gives the length `to_string` gave, escapes and non-ASCII included.
+    #[test]
+    fn counted_lengths_match_serialised_lengths() {
+        let value = serde_json::json!({
+            "path": "C:\\dir\\é.rs", "n": [1, 2.5, null, true], "q": "\"quoted\"\n\u{1F600}",
+        });
+        assert_eq!(
+            json_len(&value),
+            serde_json::to_string(&value).unwrap().len() as u64
+        );
+        let outcomes = [
+            Outcome::Ok {
+                surface: None,
+                value: Some(value),
+            },
+            Outcome::surface(orrery_proto::Surface::new(
+                orrery_proto::SurfaceKind::Text {
+                    value: "line\tone\u{e9}".into(),
+                    style: None,
+                },
+            )),
+            Outcome::Failed {
+                code: "io".into(),
+                message: "no \"such\" file".into(),
+            },
+            Outcome::ok(),
+        ];
+        for outcome in outcomes {
+            let expected = match &outcome {
+                Outcome::Ok { value: Some(v), .. } => serde_json::to_string(v),
+                Outcome::Ok {
+                    value: None,
+                    surface: Some(s),
+                } => serde_json::to_string(s),
+                other => serde_json::to_string(other),
+            };
+            assert_eq!(
+                outcome.model_len(),
+                expected.unwrap().len() as u64,
+                "{outcome:?}"
+            );
+        }
     }
 }

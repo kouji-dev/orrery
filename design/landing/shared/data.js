@@ -924,7 +924,7 @@
                 "c": [
                   {
                     "m": "",
-                    "t": "One static binary"
+                    "t": "One small binary"
                   },
                   {
                     "m": "",
@@ -1052,7 +1052,7 @@
                 "c": [
                   {
                     "m": "y",
-                    "t": "Rust, any Wasm language, Node, Python, or a plain process"
+                    "t": "Rust, TypeScript, or any plain process"
                   },
                   {
                     "m": "p",

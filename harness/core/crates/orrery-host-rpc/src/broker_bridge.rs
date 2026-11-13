@@ -683,11 +683,16 @@ impl BrokerBridge {
                     () = peer.closed() => break None,
                 };
                 match next {
-                    Some(Ok(bytes)) => peer.notify(
-                        protocol::NET_CHUNK,
-                        serde_json::to_value(protocol::NetChunkParams::new(stream, &bytes))
-                            .expect("a chunk always serialises"),
-                    ),
+                    // Room first: the next chunk is read only once the guest keeps up.
+                    Some(Ok(bytes)) => {
+                        let chunk =
+                            serde_json::to_value(protocol::NetChunkParams::new(stream, &bytes))
+                                .expect("a chunk always serialises");
+                        tokio::select! {
+                            () = peer.notify_paced(protocol::NET_CHUNK, chunk) => {}
+                            () = stop.cancelled() => break Some("cancelled".to_owned()),
+                        }
+                    }
                     Some(Err(e)) => break Some(e.to_string()),
                     None => break None,
                 }
@@ -1017,6 +1022,7 @@ impl Handler for BrokerBridge {
                 request.timeout_ms = p.timeout_ms;
                 request.output_bytes = p.output_bytes;
                 request.shell_line = p.shell_line;
+                request.own = p.own;
                 let out = self.broker.spawn(request).await.map_err(to_rpc)?;
                 Ok(serde_json::to_value(protocol::SpawnReply {
                     status: out.status,
@@ -1113,7 +1119,7 @@ impl Handler for BrokerBridge {
         }
         if method == protocol::PROVIDER_EVENT {
             if let Some(streams) = &self.provider_streams {
-                streams.event(&self.ext, params);
+                streams.event(&self.ext, params).await;
             }
             return;
         }

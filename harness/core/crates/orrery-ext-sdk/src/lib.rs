@@ -64,6 +64,7 @@ mod agents;
 mod broker;
 mod calls;
 pub mod catalog;
+mod conversations;
 mod grader;
 mod guest;
 mod hooks;

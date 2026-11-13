@@ -46,7 +46,7 @@ Each objective answers a failure that exists today.
 | Extension isolation | None | None | None | Per-extension host |
 | Tool namespacing | Flat, conflicts fatal | Flat per source | Flat per source | `ext.tool`, conflicts survivable |
 | Permissions | None built in | allow/deny rules + hooks | Sandbox modes + approval policy | Capability grants in core |
-| OS sandbox | User's problem | Sandbox setting | Seatbelt / Landlock / restricted-token | Core-enforced, per grant |
+| OS sandbox | User's problem | Sandbox setting | Seatbelt / Landlock / restricted-token | None yet: rules decide whether a process starts, not what it touches; the broker bounds its time, output and process tree (audit 2026-11-12, item 69) |
 | Sub-agents | Not shipped | Yes, file-defined | Yes, TOML-defined | Core primitive |
 | Hooks / lifecycle | Event handlers | \~14 lifecycle events | Hooks (beta) | Typed interceptors |
 | Skills | `SKILL.md`, agentskills.io | `SKILL.md` via Skill tool | `SKILL.md` | Same spec, policy-scoped |

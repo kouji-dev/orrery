@@ -74,6 +74,13 @@ A frame always has `metadata.orrery.seq` and never `t`; a reply has `t` and neve
 
 `seq` is the whole resumption story. A client that sees a gap, or reconnects, attaches again with `since` set to the last `seq` it has, and the kernel replays from there. A coalesced frame stands for several: `metadata.orrery.merged_from` is the first `seq` it covers. A `STATE_SNAPSHOT` sent outside the session's order has `seq` 0.
 
+What the kernel replays from is bounded (decision 0131):
+
+- It keeps the latest frames of a live session: at most 8192, and at most 4 MiB as held in memory (a frame counts for its text plus 16 bytes for each JSON value in it), whichever is reached first.
+- A client further behind than that is refused, with the earliest `seq` still held, and reads the session's history from the store.
+- A replayed `STATE_DELTA` whose ops are all `replace` may stand for several, with `merged_from` set, as a coalesced one does. A client that already saw part of that range applies the frame again: every op in it sets a value, so the result is the same.
+- `orrery replay` is not bounded this way: it re-emits every frame of the stored session.
+
 ## How a run ends
 
 Once: `RUN_FINISHED`, or — when the turn failed — `RUN_ERROR` alone, never followed by a `RUN_FINISHED`.
@@ -85,7 +92,7 @@ Once: `RUN_FINISHED`, or — when the turn failed — `RUN_ERROR` alone, never f
 
 ## Shared state
 
-`STATE_SNAPSHOT` and `STATE_DELTA` carry the UI document under `/ui` and each turn's surfaces under `/surfaces/<id>`. Every `STATE_DELTA` op is RFC 6902 (`add`, `replace`, `remove`), so a stock JSON Patch library applies it. Text streamed onto a surface (a command's output) arrives as `add …/kind/chunks` (the first piece, as an array) and `add …/kind/chunks/-` (each next one): the surface's text is `kind.value` followed by its chunks.
+`STATE_SNAPSHOT` and `STATE_DELTA` carry the UI document under `/ui` and each turn's surfaces under `/surfaces/<id>`. Every `STATE_DELTA` op is RFC 6902 (`add`, `replace`, `remove`), so a stock JSON Patch library applies it. A node that is already on screen changes field by field (`replace /ui/nodes/<id>/props/<field>`), and one that is the same again sends nothing, so a client applies an op at any depth and never waits for a whole node. Text streamed onto a surface (a command's output) arrives as `add …/kind/chunks` (the first piece, as an array) and `add …/kind/chunks/-` (each next one): the surface's text is `kind.value` followed by its chunks.
 
 A2UI surfaces (decision 0122) use the same state:
 

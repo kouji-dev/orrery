@@ -40,6 +40,25 @@ export function getGraphics(): Graphics {
   return graphics;
 }
 
+let reduced = false;
+
+/** Reduced motion (`[ui] motion`, `ORRERY_REDUCED_MOTION`): every mark holds its settled frame. Set once at startup. */
+export function setReduced(on: boolean): void {
+  reduced = on;
+}
+
+/** Whether marks, spinners and blinking hold still. */
+export function isReduced(): boolean {
+  return reduced;
+}
+
+/** The time a mark is drawn at: `now`, or under reduced motion a loop's first frame and a one-shot's (`done`, `error`) last. */
+export function shownAt(def: AnimDef, state: string, now: number, still = reduced): number {
+  if (!still) return now;
+  // An hour is past the end of any one-shot, which then holds its last frame.
+  return def.states[state]?.loop === false ? 3_600_000 : 0;
+}
+
 /** The definitions the host sent, by id. */
 export type Anims = Readonly<Record<string, AnimDef>> | undefined;
 
@@ -79,17 +98,18 @@ export function markCells(anims: Anims, kind: ThemeKind, anim: string, state: st
   const blank = (): Cell[] => Array.from({ length: w }, () => ({ ch: " " }));
   const def = anims?.[anim];
   if (!def) return blank();
+  const at = shownAt(def, state, now);
   const m = modeFor(kind);
   if (m.mode === "image") return blank();
   // Two cells cannot hold the logo; a definition with no glyphs keeps its braille.
   const dot = h === 1 && w === 2 && Object.keys(def.glyphs ?? {}).length > 0;
   if (m.mode === "glyphs" || dot) {
     const out = blank();
-    if (row === Math.floor((h - 1) / 2)) out[Math.floor((w - 1) / 2)] = { ch: glyphAt(def, state, now) || " " };
+    if (row === Math.floor((h - 1) / 2)) out[Math.floor((w - 1) / 2)] = { ch: glyphAt(def, state, at) || " " };
     return out;
   }
-  const key = `${anim}|${themeName(kind)}|${state}|${now}|${w}x${h}`;
-  if (memo?.key !== key) memo = { key, rows: pixelCells(def, themeName(kind), state, now, w, h) };
+  const key = `${anim}|${themeName(kind)}|${state}|${at}|${w}x${h}`;
+  if (memo?.key !== key) memo = { key, rows: pixelCells(def, themeName(kind), state, at, w, h) };
   return memo.rows[row] ?? blank();
 }
 

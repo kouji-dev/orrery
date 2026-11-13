@@ -23,6 +23,12 @@ jobs:
       # Two implementations, one contract; a green Rust run means nothing on its
       # own.
       - run: pnpm -C harness/clients/sdk-ts test
+      # The same TypeScript suites local-harness.mjs runs, in its order.
+      - run: pnpm -C harness/clients/ink test
+      - run: pnpm -C harness/clients/cells-ts test
+      - run: pnpm -C harness/clients/chat-angular test
+      - run: pnpm -C harness/clients/bind-ts test
+      - run: pnpm -C harness/clients/anim-ts test
 
   # The harness is a separate product from the ADE, so it gets its own job and
   # neither waits on the other. Deliberately NOT `cargo test --workspace`: the
@@ -54,15 +60,42 @@ jobs:
       # The harness crates only: --workspace also compiled what is not the harness.
       - name: cargo clippy (harness crates)
         run: cargo clippy $HARNESS_PKGS -- -D warnings
-      - run: cargo test -p orrery-proto
       # Plan 39 P5: the tool extensions load as processes from the shipped
       # folder beside `orrery`; stage it before the CLI tests run the binary.
       - run: cargo xtask dev-extensions --shipped --no-install
       - run: cargo xtask dev-extensions --no-install --only example-workspace-census,example-patch-review,example-release-train
       # The scripted agent the CLI's acp tests install, beside the binary under test.
       - run: cargo build -p orrery-ext-acp --example fixture_agent
-      # One cargo run: one build of the test binaries, not six.
-      - run: cargo test -p orrery-cli -p xtask -p orrery-agui -p orrery-transport -p orrery-client -p orrery-client-json
+      # Every harness package but orrery-harness, in one cargo run (as local-harness.mjs does).
+      # orrery-harness runs after the node examples are installed, below.
+      - name: cargo test (harness crates but orrery-harness)
+        run: |
+          pkgs=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.workspace_root as $r
+                     | .packages[]
+                     | select(.manifest_path | startswith($r + "/harness/"))
+                     | select(.name != "orrery-harness" and .name != "orrery-host-rpc")
+                     | "-p " + .name' \
+            | tr '\n' ' ')
+          cargo test --no-fail-fast $pkgs
+      # Off Windows the managed layer is one system file (/etc/orrery/managed.toml), so the tests
+      # that place one are ignored above and run here: alone, in order, each removing its file.
+      # A test added with `common::managed` is added to this list.
+      - name: cargo test (the managed layer)
+        run: |
+          sudo mkdir -p /etc/orrery && sudo chown "$USER" /etc/orrery
+          cargo test --no-fail-fast -p orrery-cli -- --ignored --exact --test-threads=1 \
+            a_managed_deny_beats_a_user_allow_in_both_halves \
+            a_managed_never_is_a_ceiling_a_flag_cannot_lift \
+            a_refused_install_is_in_the_ledger \
+            a_refused_load_is_in_the_ledger \
+            a_refused_load_is_recorded_by_the_run_that_refused_it \
+            a_remote_index_that_cannot_be_fetched_says_so_rather_than_that_it_looked \
+            a_shipped_extension_is_listed_and_loaded_under_managed_refuse \
+            an_admin_can_produce_the_pin_set_they_are_meant_to_pin \
+            an_unpinned_extension_refuses_to_load_once_the_pin_is_set \
+            config_names_the_winning_layer \
+            the_managed_layer_can_refuse_the_consent_grant
       - run: cargo xtask deps-check
       - run: cargo xtask platform-check
       # Plan 18. The offline half: the manifest preconditions `cargo publish`
@@ -79,7 +112,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter "./harness/extensions/examples/node-*..."
-      - run: cargo test -p orrery-harness --test parity --features wasm-extensions
+      - run: cargo test --no-fail-fast -p orrery-harness --features wasm-extensions
+      # Its SDK test runs the node-hello example, so it waits for the install above too.
+      - run: cargo test --no-fail-fast -p orrery-host-rpc
       # One of the two steps in this repo allowed a network read (the other is
       # the publish dry run below): the vendored AG-UI enum is checked against what
       # upstream actually publishes. `--fetch` is passed here and nowhere else,

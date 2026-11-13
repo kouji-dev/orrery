@@ -325,6 +325,7 @@ impl McpConnector for ExtConnector {
         server: &str,
         tool: &str,
         arguments: serde_json::Value,
+        _cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<orrery_mcp::ToolResult, orrery_mcp::McpError> {
         let link = self.link(server).await?;
         let agent = orrery_kernel::current_agent().unwrap_or_else(|| "main".to_owned());

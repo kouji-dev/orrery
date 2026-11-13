@@ -108,6 +108,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0036](decisions/0036-videos-from-scripts.md) | Videos (docs clips, daily showcases, launches) are made from one `video.yaml` each in `videos/`, apart from the tests: HyperFrames, VHS, Kokoro, playwright-recast; timing is computed before recording | accepted |
 | [0037](decisions/0037-video-takes-run-a-real-model.md) | Video takes run a real model (Claude Haiku 5.5 by default) on the render shell's key, a turn shown live for a fixed time; authored replies stay for a take with no model (amends 0036 §5) | accepted |
 | [0038](decisions/0038-docs-clips-speak-and-every-demoable-feature-has-one.md) | Docs clips speak (a line for every caption), share one voice and one derived sound, start muted with a Sound button, and every demoable feature has one, embedded in its page in the same change; amends 0036 §6 |
+| [0039](decisions/0039-the-release-gate-runs-every-test.md) | The release gate tests every harness package it lints and every TypeScript client's suite; the gate stays local; a test that fails or does not compile is fixed in the change that finds it |
 
 ## 6 · Open questions
 

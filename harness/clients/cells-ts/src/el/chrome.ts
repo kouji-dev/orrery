@@ -86,7 +86,7 @@ export function banner(p: BannerView, w: number, m: boolean): Item[] {
   if (w >= 64 && !m) {
     const rw = w - 17;
     // A long path gives way from the left before the branch does.
-    const room = br != null ? Math.max(rw - (Array.from(br).length + 4), 0) : rw;
+    const room = br != null ? Math.max(rw - (chars(br) + 4), 0) : rw;
     const where: Line = [t(trL(p.path, room), "d2")];
     if (br != null) where.push(t(`  ⎇ ${br}`, "d"));
     const last: Line = p.error != null ? [t(`✗ ${p.error}`, "er")] : [t("/help · /model · /providers · ? keys", "d")];
@@ -542,7 +542,7 @@ export function slash(p: SlashView, w: number, m: boolean): Item[] {
     const top = Math.min(Math.max(selected - (SLASH_ROWS - 1), 0), Math.max(it.length - SLASH_ROWS, 0));
     it.slice(top, top + SLASH_ROWS).forEach((c, j) => {
       const on = top + j === selected;
-      const nl = Array.from(c.name).length;
+      const nl = chars(c.name);
       const l: Line = [t(on ? "❯ " : "  ", on ? "ac" : "")];
       if (c.disabled) l.push(t(c.name, "dd"));
       else l.push(...name(c.name));

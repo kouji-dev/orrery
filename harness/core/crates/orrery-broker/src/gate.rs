@@ -210,7 +210,13 @@ const BASELINE: &[Aspect] = &[Aspect::Tool, Aspect::Read, Aspect::Write, Aspect:
 ///
 /// An [`Decision::Ask`] counts as refused here for the same reason: there is
 /// nobody to answer a question at load time, and the engine the harness builds
-/// runs [`ConsentMode::Never`](orrery_policy::ConsentMode) anyway.
+/// runs [`ConsentMode::Never`](orrery_policy::ConsentMode) anyway. Except on
+/// `spawn`, since 2026-11-12: the floor asks before every process start, and a
+/// person may allow only some commands, so refusing either at load would take
+/// the shell away. `spawn` is granted unless a deny covers it whole or no rule
+/// allows or asks about it; each start is still checked when it is made.
+/// `net` likewise (audit item 81): granted unless a deny covers it whole, each
+/// request checked per host when made.
 #[must_use]
 pub fn grant_for(
     engine: &PolicyEngine,
@@ -270,6 +276,13 @@ fn grant_with(
                 } else {
                     engine.check(&call, &subject, scope)
                 };
+            if aspect == Aspect::Spawn {
+                return spawn_can_start(engine, &call, &subject, scope);
+            }
+            // Each request is checked per host when made; only a whole deny refuses here.
+            if aspect == Aspect::Net {
+                return !denied_whole(engine, &call, &subject, scope);
+            }
             matches!(decision, Decision::Allow { .. })
         });
         if granted {
@@ -281,10 +294,49 @@ fn grant_with(
             capabilities.push(Capability::all(aspect));
         }
     }
+    // Decision 0132 §8: a declared, granted `spawn` starts the extension's own commands.
+    engine.set_starts_own(
+        ext,
+        wants.iter().any(|w| w.aspect == Aspect::Spawn)
+            && capabilities.iter().any(|c| c.aspect == Aspect::Spawn),
+    );
     Grant {
         capabilities,
         consent,
     }
+}
+
+/// Whether `spawn` is granted at load: unless a deny covers the whole target,
+/// some `allow` or `ask` about `spawn` is enough, because a narrowed allow
+/// (`spawn(curl *)`) or an ask still lets some command start, and every start
+/// is checked again, and asked, when it is made.
+fn spawn_can_start(
+    engine: &PolicyEngine,
+    call: &PendingCall,
+    subject: &Subject,
+    scope: &AgentScope,
+) -> bool {
+    !denied_whole(engine, call, subject, scope)
+        && engine
+            .explain_in(call, subject, scope)
+            .considered
+            .iter()
+            .any(|r| r.list != orrery_policy::RuleList::Deny)
+}
+
+/// Whether a `deny` rule covers the whole of `call`'s target.
+fn denied_whole(
+    engine: &PolicyEngine,
+    call: &PendingCall,
+    subject: &Subject,
+    scope: &AgentScope,
+) -> bool {
+    let explained = engine.explain_in(call, subject, scope);
+    explained.verdict == orrery_policy::Verdict::Deny
+        && explained
+            .rule
+            .as_ref()
+            .is_some_and(|r| r.list == orrery_policy::RuleList::Deny)
 }
 
 /// What the manifest asked for under one aspect, or `*` when it asked for the

@@ -1,0 +1,192 @@
+{
+ "about": "Fenced-code highlighting: each case runs its lines in order from an empty state, carrying the state line to line, and wants these [text, class] runs. Read by cells/src/el/highlight.rs and cells-ts/test/highlight.test.ts.",
+ "cases": [
+  {
+   "name": "rust",
+   "lang": "rs",
+   "lines": [
+    "fn main() { let x = 42; }",
+    "let s = \"a \\\"q\\\" b\"; // note",
+    "/* open",
+    "still */ let c = 'x';",
+    "let r = r#\"raw \"q\"\"#;",
+    "fn f<'a>(x: &'a str) -> u8 { 0x1F }"
+   ],
+   "want": [
+    [["fn", "ck"], [" main() { ", "i"], ["let", "ck"], [" x = ", "i"], ["42", "cn"], ["; }", "i"]],
+    [["let", "ck"], [" s = ", "i"], ["\"a \\\"q\\\" b\"", "cs"], ["; ", "i"], ["// note", "cc"]],
+    [["/* open", "cc"]],
+    [["still */", "cc"], [" ", "i"], ["let", "ck"], [" c = ", "i"], ["'x'", "cs"], [";", "i"]],
+    [["let", "ck"], [" r = ", "i"], ["r#\"raw \"q\"\"#", "cs"], [";", "i"]],
+    [["fn", "ck"], [" f<'a>(x: &'a str) -> u8 { ", "i"], ["0x1F", "cn"], [" }", "i"]]
+   ]
+  },
+  {
+   "name": "rust: a string left open at a line's end runs on into the next",
+   "lang": "rust",
+   "lines": ["let s = \"multi", "line\" + 1;"],
+   "want": [
+    [["let", "ck"], [" s = ", "i"], ["\"multi", "cs"]],
+    [["line\"", "cs"], [" + ", "i"], ["1", "cn"], [";", "i"]]
+   ]
+  },
+  {
+   "name": "rust in mono: weight and faintness, no hue",
+   "lang": "rust",
+   "mono": true,
+   "lines": ["let n = 1; // c"],
+   "want": [[["let", "b"], [" n = 1; ", "i"], ["// c", "d it"]]]
+  },
+  {
+   "name": "typescript",
+   "lang": "ts",
+   "lines": [
+    "const n = 3.14; // pi",
+    "const s = 'it\\'s';",
+    "const t = `a ${b}",
+    "c`; /* x",
+    "",
+    "*/ return null;"
+   ],
+   "want": [
+    [["const", "ck"], [" n = ", "i"], ["3.14", "cn"], ["; ", "i"], ["// pi", "cc"]],
+    [["const", "ck"], [" s = ", "i"], ["'it\\'s'", "cs"], [";", "i"]],
+    [["const", "ck"], [" t = ", "i"], ["`a ${b}", "cs"]],
+    [["c`", "cs"], ["; ", "i"], ["/* x", "cc"]],
+    [["", "i"]],
+    [["*/", "cc"], [" ", "i"], ["return", "ck"], [" ", "i"], ["null", "ck"], [";", "i"]]
+   ]
+  },
+  {
+   "name": "python",
+   "lang": "py",
+   "lines": [
+    "def f(x):  # doc",
+    "    s = \"say \\\"hi\\\"\"",
+    "    t = \"\"\"open",
+    "still\"\"\"; return 10"
+   ],
+   "want": [
+    [["def", "ck"], [" f(x):  ", "i"], ["# doc", "cc"]],
+    [["    s = ", "i"], ["\"say \\\"hi\\\"\"", "cs"]],
+    [["    t = ", "i"], ["\"\"\"open", "cs"]],
+    [["still\"\"\"", "cs"], ["; ", "i"], ["return", "ck"], [" ", "i"], ["10", "cn"]]
+   ]
+  },
+  {
+   "name": "go",
+   "lang": "go",
+   "lines": [
+    "func main() { // start",
+    "\ts := \"a\\\"b\"",
+    "\tr := `raw",
+    "line` /* c */ + 7 }",
+    "/* a",
+    "b */ return nil"
+   ],
+   "want": [
+    [["func", "ck"], [" main() { ", "i"], ["// start", "cc"]],
+    [["\ts := ", "i"], ["\"a\\\"b\"", "cs"]],
+    [["\tr := ", "i"], ["`raw", "cs"]],
+    [["line`", "cs"], [" ", "i"], ["/* c */", "cc"], [" + ", "i"], ["7", "cn"], [" }", "i"]],
+    [["/* a", "cc"]],
+    [["b */", "cc"], [" ", "i"], ["return", "ck"], [" ", "i"], ["nil", "ck"]]
+   ]
+  },
+  {
+   "name": "json",
+   "lang": "json",
+   "lines": ["{\"a\": \"q\\\"x\", \"n\": -12.5, \"ok\": true, \"z\": null}"],
+   "want": [
+    [["{", "i"], ["\"a\"", "cs"], [": ", "i"], ["\"q\\\"x\"", "cs"], [", ", "i"], ["\"n\"", "cs"], [": -", "i"], ["12.5", "cn"], [", ", "i"], ["\"ok\"", "cs"], [": ", "i"], ["true", "ck"], [", ", "i"], ["\"z\"", "cs"], [": ", "i"], ["null", "ck"], ["}", "i"]]
+   ]
+  },
+  {
+   "name": "toml",
+   "lang": "toml",
+   "lines": [
+    "name = \"orrery\" # the id",
+    "path = 'C:\\dir'",
+    "on = true",
+    "n = 1_000",
+    "text = \"\"\"a \\\"b\\\"",
+    "c\"\"\""
+   ],
+   "want": [
+    [["name = ", "i"], ["\"orrery\"", "cs"], [" ", "i"], ["# the id", "cc"]],
+    [["path = ", "i"], ["'C:\\dir'", "cs"]],
+    [["on = ", "i"], ["true", "ck"]],
+    [["n = ", "i"], ["1_000", "cn"]],
+    [["text = ", "i"], ["\"\"\"a \\\"b\\\"", "cs"]],
+    [["c\"\"\"", "cs"]]
+   ]
+  },
+  {
+   "name": "yaml",
+   "lang": "yml",
+   "lines": ["key: \"v \\\"q\\\"\" # c", "url: a#b", "on: yes", "n: 3"],
+   "want": [
+    [["key: ", "i"], ["\"v \\\"q\\\"\"", "cs"], [" ", "i"], ["# c", "cc"]],
+    [["url: a#b", "i"]],
+    [["on: ", "i"], ["yes", "ck"]],
+    [["n: ", "i"], ["3", "cn"]]
+   ]
+  },
+  {
+   "name": "bash",
+   "lang": "sh",
+   "lines": [
+    "#!/bin/sh",
+    "if [ \"$1\" = \"a\\\"b\" ]; then echo $# 2; fi",
+    "ls # list"
+   ],
+   "want": [
+    [["#!/bin/sh", "cc"]],
+    [["if", "ck"], [" [ ", "i"], ["\"$1\"", "cs"], [" = ", "i"], ["\"a\\\"b\"", "cs"], [" ]; ", "i"], ["then", "ck"], [" echo $# ", "i"], ["2", "cn"], ["; ", "i"], ["fi", "ck"]],
+    [["ls ", "i"], ["# list", "cc"]]
+   ]
+  },
+  {
+   "name": "html",
+   "lang": "html",
+   "lines": ["<a href=\"x\">10 items</a>", "<!-- open", "close --> <p>"],
+   "want": [
+    [["<a href=", "i"], ["\"x\"", "cs"], [">", "i"], ["10", "cn"], [" items</a>", "i"]],
+    [["<!-- open", "cc"]],
+    [["close -->", "cc"], [" <p>", "i"]]
+   ]
+  },
+  {
+   "name": "css",
+   "lang": "css",
+   "lines": ["a { color: \"x\\\"y\"; width: 10px; } /* c", "d */"],
+   "want": [
+    [["a { color: ", "i"], ["\"x\\\"y\"", "cs"], ["; width: ", "i"], ["10px", "cn"], ["; } ", "i"], ["/* c", "cc"]],
+    [["d */", "cc"]]
+   ]
+  },
+  {
+   "name": "diff: the diff element's classes, the sign kept",
+   "lang": "diff",
+   "lines": ["@@ -1 +1 @@", "-old", "+new", " same"],
+   "want": [
+    [["@@ -1 +1 @@", "ch"]],
+    [["-old", "delb"]],
+    [["+new", "addb"]],
+    [[" same", "i"]]
+   ]
+  },
+  {
+   "name": "an unknown tag is one plain run, as before",
+   "lang": "brainfuck",
+   "lines": ["let x = \"1\"; // y"],
+   "want": [[["let x = \"1\"; // y", "i"]]]
+  },
+  {
+   "name": "no tag is one plain run, as before",
+   "lang": "",
+   "lines": ["let x = \"1\"; // y"],
+   "want": [[["let x = \"1\"; // y", "i"]]]
+  }
+ ]
+}

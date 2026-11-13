@@ -89,20 +89,59 @@ impl ContextDraft {
     /// with the tail right after this turn's first input.
     #[must_use]
     pub fn messages(&self) -> Vec<Message> {
-        let mut out =
-            Vec::with_capacity(self.recalled.len() + self.history.len() + self.tail.len() + 1);
-        out.extend(self.recalled.iter().cloned());
-        match self.tail_at.filter(|at| *at <= self.history.len()) {
-            Some(at) => {
-                out.extend(self.history[..at].iter().cloned());
-                out.extend(self.tail.iter().cloned());
-                out.extend(self.history[at..].iter().cloned());
-                out.push(self.input.clone());
+        self.message_refs().cloned().collect()
+    }
+
+    /// [`messages`](Self::messages) by reference, in the same order: what a
+    /// count needs, without cloning the conversation.
+    pub fn message_refs(&self) -> impl Iterator<Item = &Message> {
+        let at = self.tail_at.filter(|at| *at <= self.history.len());
+        let (before, after) = self.history.split_at(at.unwrap_or(self.history.len()));
+        let none: &[Message] = &[];
+        let (early, late) = if at.is_some() {
+            (self.tail.as_slice(), none)
+        } else {
+            (none, self.tail.as_slice())
+        };
+        self.recalled
+            .iter()
+            .chain(before)
+            .chain(early)
+            .chain(after)
+            .chain(std::iter::once(&self.input))
+            .chain(late)
+    }
+
+    /// [`messages`](Self::messages), moved out rather than cloned: what a
+    /// request is built from once the draft is done with.
+    #[must_use]
+    pub fn into_messages(self) -> Vec<Message> {
+        let at = self.tail_at.filter(|at| *at <= self.history.len());
+        let mut history = self.history;
+        // The history's own buffer when nothing goes before it: no move of every message.
+        let mut out = if self.recalled.is_empty() {
+            Vec::new()
+        } else {
+            self.recalled
+        };
+        let after = match at {
+            Some(at) => history.split_off(at),
+            None => Vec::new(),
+        };
+        if out.is_empty() {
+            out = history;
+        } else {
+            out.append(&mut history);
+        }
+        match at {
+            Some(_) => {
+                out.extend(self.tail);
+                out.extend(after);
+                out.push(self.input);
             }
             None => {
-                out.extend(self.history.iter().cloned());
-                out.push(self.input.clone());
-                out.extend(self.tail.iter().cloned());
+                out.push(self.input);
+                out.extend(self.tail);
             }
         }
         out
@@ -649,5 +688,46 @@ Drop the logs."
 
         let bare = summary_request("small", "You summarise.", 512, &plan(None, None));
         assert_eq!(bare.system.as_deref(), Some("You summarise."));
+    }
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    fn text_ptr(m: &Message) -> *const u8 {
+        match &m.content[0] {
+            orrery_proto::ContentBlock::Text { text } => text.as_ptr(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn draft(tail_at: Option<usize>) -> ContextDraft {
+        let m = |t: &str| Message::text(MessageRole::User, t);
+        ContextDraft {
+            system: Vec::new(),
+            cache_breakpoint: 0,
+            recalled: vec![m("recalled")],
+            history: vec![m("h1"), m("h2"), m("h3")],
+            input: m("input"),
+            tools: Vec::new(),
+            tail: vec![m("tail")],
+            tail_at,
+        }
+    }
+
+    /// A pass's request takes the draft's messages in `messages()`'s order,
+    /// moved: the history's text is the same allocation, not a copy.
+    #[test]
+    fn building_the_request_clones_no_message() {
+        for tail_at in [None, Some(0), Some(2), Some(3), Some(9)] {
+            let draft = draft(tail_at);
+            let expected = draft.messages();
+            let before: Vec<*const u8> = draft.message_refs().map(text_ptr).collect();
+            let moved = draft.into_messages();
+            assert_eq!(moved, expected, "tail_at {tail_at:?}");
+            let after: Vec<*const u8> = moved.iter().map(text_ptr).collect();
+            assert_eq!(after, before, "tail_at {tail_at:?}: a message was copied");
+        }
     }
 }

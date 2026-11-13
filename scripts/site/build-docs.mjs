@@ -138,6 +138,14 @@ function render(page, byRel) {
         return `<div class="tbl"><table class="o-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>\n`;
       },
       code({ text, lang }) {
+        // ```python file=<path from the repo root>: the block is that file, read now, so a page never shows a stale copy
+        // and never links into the private repository for it.
+        const file = /(?:^|\s)file=(\S+)/.exec(lang ?? '')?.[1];
+        if (file) {
+          const at = path.resolve(repo, file);
+          if (!at.startsWith(repo + path.sep) || !fs.existsSync(at)) throw new Error(`${page.rel}: \`file=${file}\` is not a file in this repository`);
+          text = fs.readFileSync(at, 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
+        }
         const cls = lang ? ` class="language-${esc(lang.split(/\s/)[0])}"` : '';
         return `<div class="o-code"><pre><code${cls}>${esc(text)}</code></pre></div>\n`;
       },

@@ -1,0 +1,5 @@
+# Pass 3, act: step 2.
+{"t":"started","id":"pav_step2"}
+{"delay_ms":5,"t":"text-delta","text":"Step 2 done: greet() now says hello."}
+{"t":"usage","usage":{"input_tokens":480,"output_tokens":11,"cache_hits":0}}
+{"t":"done","stop":"end-turn"}

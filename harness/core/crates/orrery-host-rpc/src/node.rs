@@ -32,6 +32,7 @@ use tokio::process::Command;
 use tokio::sync::broadcast;
 
 use crate::broker_bridge::BrokerBridge;
+use crate::contain::Console;
 use crate::protocol;
 use crate::spawn::Guest;
 use crate::supervisor::{
@@ -546,15 +547,22 @@ impl RpcHost {
                     .with_calls(calls)
                     .with_workflow_runs(runs)
                     .with_gradings(gradings)
-                    .with_provider_streams(streams)
+                    .with_provider_streams(streams.clone())
                     .with_shipped(shipped)
                     .with_runtime(door, registrations.clone()),
                 );
                 let handler = activity.wrap(bridge.clone());
+                // Ours start their children with no console, so need none
+                // themselves; anyone else's might open a window without one.
+                let console = if shipped && manifest.runtime == RuntimeKind::Process {
+                    Console::Detached
+                } else {
+                    Console::Hidden
+                };
                 let spawned = match channel {
-                    Channel::Stdio => Guest::start(command, framing, handler),
+                    Channel::Stdio => Guest::start(command, framing, handler, console),
                     Channel::Pipe => {
-                        Guest::start_pipe(command, framing, handler, LOAD_TIMEOUT).await
+                        Guest::start_pipe(command, framing, handler, LOAD_TIMEOUT, console).await
                     }
                 };
                 let guest = Arc::new(spawned.map_err(|e| StartFailed {
@@ -563,6 +571,13 @@ impl RpcHost {
                 })?);
                 activity.set_stderr(guest.stderr.clone());
                 bridge.set_peer(guest.peer.clone());
+                // Once nothing more can arrive from it, its model streams end
+                // instead of waiting for events that will never come.
+                let (drained, ending) = (guest.peer.drained(), ext.clone());
+                tokio::spawn(async move {
+                    drained.await;
+                    streams.end(&ending);
+                });
 
                 // The guest tells us what it actually has. The manifest said
                 // what it promised; the difference is the ledger's business.
@@ -858,20 +873,22 @@ impl ExtensionHost for RpcHost {
             message: e.to_string(),
         })?;
 
-        let repeatable = loaded.repeatable.iter().any(|t| t == tool);
         let entered = self.calls.enter(ext, &ctx);
+        // A copy only for a call that may be made twice: the input can be large.
+        let again = loaded
+            .repeatable
+            .iter()
+            .any(|t| t == tool)
+            .then(|| params.clone());
         let answered = tokio::time::timeout(deadline, async {
-            let first = loaded
-                .sup
-                .call(protocol::CALL, params.clone(), &ctx.cancel)
-                .await;
-            match first {
+            let first = loaded.sup.call(protocol::CALL, params, &ctx.cancel).await;
+            match (first, again) {
                 // Cut short by a crash, and safe to make again: once, on the
                 // restarted process (decision 0066 §2).
-                Err(CallError::Rpc(RpcError::Closed)) if repeatable => {
+                (Err(CallError::Rpc(RpcError::Closed)), Some(params)) => {
                     loaded.sup.call(protocol::CALL, params, &ctx.cancel).await
                 }
-                other => other,
+                (other, _) => other,
             }
         })
         .await;

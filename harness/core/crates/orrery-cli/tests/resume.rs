@@ -514,3 +514,52 @@ fn a_run_killed_while_its_agents_work_is_carried_on_by_continue() {
 
 /// What a continued main run is started with (`interactive::CONTINUE`).
 const CONTINUE_LINE: &str = "Continue where you left off.";
+
+/// Item 82a: `/resume <id>` in a running session switches to that session in
+/// place, and says which; the model gets its history from the next message.
+#[test]
+fn slash_resume_switches_to_a_named_session() {
+    let dir = common::workspace();
+    let run = base(dir.path(), &["text-turn.jsonl"]);
+    let first = orrery(&args(&run, &["run", "-p", "the first prompt"]));
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let listed = sessions(dir.path());
+    let id = listed
+        .lines()
+        .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .and_then(|s| s["session"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| panic!("one session: {listed}"));
+
+    let out = common::orrery_with_stdin(&args(&run, &["--json"]), &format!("/resume {id}\n"));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains("resumed") && said.contains("the first prompt"),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let none = common::orrery_with_stdin(&args(&run, &["--json"]), "/resume zzzz\n");
+    let said = String::from_utf8_lossy(&none.stdout);
+    assert!(
+        said.contains("no session starts with `zzzz`"),
+        "a prefix that names nothing says what to do: {said}"
+    );
+}
+
+/// Item 82a: with no other session in the workspace, one line says so.
+#[test]
+fn slash_resume_with_no_other_session_says_so() {
+    let dir = common::workspace();
+    let run = base(dir.path(), &["text-turn.jsonl"]);
+    let out = common::orrery_with_stdin(&args(&run, &["--json"]), "/resume\n");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains("No other session in this workspace"),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

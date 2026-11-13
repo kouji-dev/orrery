@@ -90,21 +90,79 @@ fn tree_node(n: &TreeNode) -> TreeNodeV {
 /// streams.
 #[must_use]
 pub fn prose_md(src: &str, streaming: bool, w: usize, m: bool) -> Vec<Line> {
-    let body = crate::el::markdown::render(
-        src.trim_end_matches('\n'),
-        w.saturating_sub(2),
-        m,
-        streaming,
-        None,
-    );
-    body.into_iter()
-        .enumerate()
-        .flat_map(|(i, l)| {
-            let mut row = vec![if i == 0 { t("● ", "i") } else { sp(2) }];
-            row.extend(l);
-            flow(row, w)
-        })
-        .collect()
+    use crate::el::markdown::{Mark, render_from};
+    let src = src.trim_end_matches('\n');
+    let gutter = |i: usize, l: Line| {
+        let mut row = vec![if i == 0 { t("● ", "i") } else { sp(2) }];
+        row.extend(l);
+        flow(row, w)
+    };
+    if !streaming {
+        let body = crate::el::markdown::render(src, w.saturating_sub(2), m, false, None);
+        return body
+            .into_iter()
+            .enumerate()
+            .flat_map(|(i, l)| gutter(i, l))
+            .collect();
+    }
+    // A live answer is drawn every frame: its finished lines are laid out once, only the
+    // lines from the last open group on are parsed again.
+    let soft = crate::is_soft();
+    LIVE.with(|live| {
+        let mut live = live.borrow_mut();
+        let memo = live
+            .take()
+            .filter(|c| c.w == w && c.m == m && c.soft == soft && src.starts_with(&c.done))
+            .unwrap_or_else(|| LiveMd {
+                w,
+                m,
+                soft,
+                done: String::new(),
+                mark: Mark::default(),
+                rows: Vec::new(),
+            });
+        let (body, next) = render_from(src, &memo.mark, w.saturating_sub(2), m, true, None);
+        let settled = next.rows - memo.mark.rows;
+        let mut out = memo.rows.clone();
+        let mut done_rows = Vec::new();
+        for (j, l) in body.into_iter().enumerate() {
+            let rows = gutter(memo.mark.rows + j, l);
+            if j < settled {
+                done_rows.extend(rows.iter().cloned());
+            }
+            out.extend(rows);
+        }
+        let LiveMd {
+            mut done, mut rows, ..
+        } = memo;
+        done.push_str(&src[done.len()..next.byte]);
+        rows.extend(done_rows);
+        *live = Some(LiveMd {
+            w,
+            m,
+            soft,
+            done,
+            mark: next,
+            rows,
+        });
+        out
+    })
+}
+
+/// The finished lines of the answer streaming now, laid out ([`prose_md`]).
+struct LiveMd {
+    w: usize,
+    m: bool,
+    soft: bool,
+    /// The source those lines came from: a new frame of the same answer starts with it.
+    done: String,
+    mark: crate::el::markdown::Mark,
+    rows: Vec<Line>,
+}
+
+thread_local! {
+    // shortcut: one answer at a time; two streaming at once take turns re-parsing in full.
+    static LIVE: std::cell::RefCell<Option<LiveMd>> = const { std::cell::RefCell::new(None) };
 }
 
 /// A tool call's argument summary: the first string argument (a path, a
@@ -355,11 +413,33 @@ fn agent_result(payload: &serde_json::Value, expanded: bool, w: usize) -> Vec<Li
 /// A surface as the element that draws its kind.
 #[must_use]
 pub fn surface_lines(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Line> {
-    crate::soft(|| lines_of(crate::flow_items(surface_items(s, local, w, m), w)))
+    kind_lines(&s.kind, s.status, local, w, m)
 }
 
-fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
-    match &s.kind {
+// By reference: a turn's streaming answer is drawn every frame and was cloned whole for it.
+fn kind_lines(
+    kind: &SurfaceKind,
+    status: Option<Status>,
+    local: &Local,
+    w: usize,
+    m: bool,
+) -> Vec<Line> {
+    crate::soft(|| {
+        lines_of(crate::flow_items(
+            surface_items(kind, status, local, w, m),
+            w,
+        ))
+    })
+}
+
+fn surface_items(
+    kind: &SurfaceKind,
+    status: Option<Status>,
+    local: &Local,
+    w: usize,
+    m: bool,
+) -> Vec<Item> {
+    match kind {
         SurfaceKind::Text { value, style } => content::text(
             &TextView {
                 items: vec![TextItem {
@@ -377,8 +457,8 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             let widths: Vec<usize> = (0..n)
                 .map(|j| {
                     rows.iter()
-                        .map(|r| r.get(j).map_or(0, |c| c.text.chars().count()))
-                        .chain(std::iter::once(columns[j].chars().count()))
+                        .map(|r| r.get(j).map_or(0, |c| crate::chars(&c.text)))
+                        .chain(std::iter::once(crate::chars(&columns[j])))
                         .max()
                         .unwrap_or(1)
                         .min(40)
@@ -483,7 +563,7 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
                     del,
                     state: if hs.is_empty() {
                         "empty".into()
-                    } else if s.status == Some(Status::Running) {
+                    } else if status == Some(Status::Running) {
                         "streaming".into()
                     } else {
                         "ready".into()
@@ -502,7 +582,7 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
                 label: label.clone(),
                 done: done.unwrap_or(0),
                 total: *total,
-                state: match s.status {
+                state: match status {
                     Some(Status::Failed) => "error".into(),
                     _ => "running".into(),
                 },
@@ -516,7 +596,7 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             &StreamView {
                 name: id.clone(),
                 channel: "stdout".into(),
-                state: match s.status {
+                state: match status {
                     Some(Status::Running | Status::Pending) | None => "empty".into(),
                     Some(Status::Failed) => "error".into(),
                     _ => "closed".into(),
@@ -728,11 +808,16 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             m,
         ),
         // A kind newer than this build: its text form (decision 0086).
-        _ => items(
-            orrery_proto::surface::text_form(s)
-                .lines()
-                .map(|l| vec![t(l, "i")])
-                .collect(),
+        other => items(
+            orrery_proto::surface::text_form(&Surface {
+                id: None,
+                status,
+                kind: other.clone(),
+                requester: None,
+            })
+            .lines()
+            .map(|l| vec![t(l, "i")])
+            .collect(),
         ),
     }
 }
@@ -978,23 +1063,9 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
                 }
             }
             SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND => {
-                let surface = Surface {
-                    id: None,
-                    status: s.status,
-                    kind: s.kind.clone(),
-                    requester: None,
-                };
-                out.extend(marked(surface_lines(&surface, &local, w, m), &s.id));
+                out.extend(marked(kind_lines(&s.kind, s.status, &local, w, m), &s.id));
             }
-            _ => {
-                let surface = Surface {
-                    id: None,
-                    status: s.status,
-                    kind: s.kind.clone(),
-                    requester: None,
-                };
-                out.extend(surface_lines(&surface, &local, w, m));
-            }
+            _ => out.extend(kind_lines(&s.kind, s.status, &local, w, m)),
         }
     }
     // Under a finished answer: the mods attached to it, filled from its `/site`.
@@ -1427,6 +1498,49 @@ mod pre_filled {
         assert_eq!(
             form_view(fields, "Run", &focused("coach")).fields[0].value,
             "coach"
+        );
+    }
+}
+
+#[cfg(test)]
+mod live_answer {
+    use super::*;
+
+    /// Streamed a piece at a time, the remembered rows equal a fresh layout at every step:
+    /// fences, tables and headings that the next piece can still change included.
+    #[test]
+    fn a_streaming_answer_lays_out_as_a_fresh_one_at_every_step() {
+        let src = "# Title\nsome **bold** text\n```rs\nlet a = 1;\n```\n| a | b |\n|---|---|\n| 1 | 2 |\nend 日本語 and more words to wrap";
+        for w in [80, 20] {
+            for end in (0..=src.len()).filter(|i| src.is_char_boundary(*i)) {
+                let part = &src[..end];
+                let fresh = crate::soft(|| {
+                    LIVE.with(|l| l.borrow_mut().take());
+                    prose_md(part, true, w, false)
+                });
+                let kept = crate::soft(|| {
+                    LIVE.with(|l| l.borrow_mut().take());
+                    for k in (0..=end).filter(|i| src.is_char_boundary(*i)) {
+                        let _ = prose_md(&src[..k], true, w, false);
+                    }
+                    prose_md(part, true, w, false)
+                });
+                assert_eq!(kept, fresh, "at byte {end}, {w} columns");
+            }
+        }
+    }
+
+    /// A long line costs a slice per character, not a copy of the rest of it.
+    #[test]
+    fn one_long_line_is_parsed_in_linear_time() {
+        let line = "word ".repeat(40_000);
+        let at = std::time::Instant::now();
+        let rows = crate::soft(|| prose_md(&line, true, 80, false));
+        assert!(rows.len() > 2000);
+        assert!(
+            at.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            at.elapsed()
         );
     }
 }

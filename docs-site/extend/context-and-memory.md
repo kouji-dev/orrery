@@ -85,7 +85,10 @@ Rust: implement `answers_top`, `every_turn` and `top` on `ContextBuilderHandler`
 - **Deadline:** `limits.interceptorMs."context.top"`, 2000 ms by default. With no answer the last top stays, or the default at the start, and a notice names the builder and the key.
 - **Recorded:** each change is a `context.top` entry. `orrery session show <id>` lists them, and `--json` gives the words sent. `orrery replay` re-emits the thread, not the top.
 
-A builder writes text. It cannot add a tool or widen a grant, and every call is still checked. The example is [`node-review-mode`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/node-review-mode).
+A builder writes text. It cannot add a tool or widen a grant, and every call is still checked. The example is `node-review-mode`:
+
+```js file=harness/extensions/examples/node-review-mode/index.mjs
+```
 
 ## Edit the log
 

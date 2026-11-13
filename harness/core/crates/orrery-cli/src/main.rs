@@ -22,29 +22,15 @@
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
-// The node's reporting to Cloud is only called from the `cloud` feature's code.
-#![cfg_attr(not(feature = "cloud"), allow(dead_code))]
-
-mod agent_view;
-mod args;
-mod ask;
-mod cmd;
-mod control;
-mod exit;
-mod ext_view;
-mod flows;
-mod logging;
-mod render;
-mod session;
-mod style;
-mod ui;
-mod view;
 
 use clap::Parser;
 
-use args::{Cli, Command};
+use orrery_cli_core::args::{self, Cli, Command};
+use orrery_cli_core::{cmd, exit, logging, style};
 
 fn main() {
+    // The command tree reaches the node and Cloud commands through these.
+    cmd::cluster::set(orrery_node::hooks());
     // `orrery --version --json`: clap answers `--version` before `--json` is
     // read, so it is looked for first. One JSON object on stdout.
     {
@@ -107,16 +93,21 @@ fn main() {
     }
     // The first run sets up `~/.orrery/` and installs the defaults (decision
     // 0103); a client only for bare `orrery` drawing for a person.
-    if matches!(cli.command, None | Some(Command::Run { .. })) {
+    // It resolves the layers once, and that resolution is handed down.
+    let first_run = || {
         let client = cli.command.is_none() && !cmd::layers::wants_json(&cli);
-        cmd::first_run::ensure(&cli, client);
-    }
+        cmd::first_run::ensure(&cli, client)
+    };
     match &cli.command {
         // Bare `orrery` starts an interactive session: the kernel in-process,
         // with a renderer attached over the in-process transport.
-        None => cmd::interactive::dispatch(&cli),
-        Some(Command::Run { prompt, attach }) => cmd::run::dispatch(&cli, prompt, attach),
-        Some(Command::Serve { listen }) => cmd::serve::dispatch(&cli, listen.as_deref()),
+        None => cmd::interactive::dispatch(&cli, &first_run()),
+        Some(Command::Run { prompt, attach }) => {
+            cmd::run::dispatch(&cli, prompt, attach, &first_run())
+        }
+        Some(Command::Serve { listen }) => {
+            orrery_node::cmd::serve::dispatch(&cli, listen.as_deref())
+        }
         Some(Command::Acp) => cmd::acp::dispatch(&cli),
         Some(Command::Attach {
             endpoint,
@@ -130,17 +121,17 @@ fn main() {
             *since,
             submit.as_deref(),
         ),
-        Some(Command::Node { command }) => cmd::node::dispatch(&cli, command),
+        Some(Command::Node { command }) => orrery_node::cmd::node::dispatch(&cli, command),
         #[cfg(feature = "cloud")]
         Some(Command::Login { relay, cloud, name }) => {
-            cmd::cloud::login(&cli, relay, cloud.as_deref(), name.as_deref())
+            orrery_node::cmd::cloud::login(&cli, relay, cloud.as_deref(), name.as_deref())
         }
         #[cfg(feature = "cloud")]
-        Some(Command::Logout) => cmd::cloud::logout(),
+        Some(Command::Logout) => orrery_node::cmd::cloud::logout(),
         #[cfg(feature = "cloud")]
-        Some(Command::Machines) => cmd::cloud::machines(&cli),
+        Some(Command::Machines) => orrery_node::cmd::cloud::machines(&cli),
         #[cfg(feature = "cloud")]
-        Some(Command::Sessions) => cmd::cloud::sessions(&cli),
+        Some(Command::Sessions) => orrery_node::cmd::cloud::sessions(&cli),
         #[cfg(not(feature = "cloud"))]
         Some(Command::Login { .. }) => cmd::no_cloud("orrery login"),
         #[cfg(not(feature = "cloud"))]
@@ -156,13 +147,13 @@ fn main() {
             include_untracked,
             skip_untracked,
         }) => {
-            use cmd::handoff::Untracked;
+            use orrery_node::cmd::handoff::Untracked;
             let untracked = match (*include_untracked, *skip_untracked) {
                 (true, _) => Some(Untracked::Include),
                 (_, true) => Some(Untracked::Skip),
                 _ => None,
             };
-            cmd::handoff::command(&cli, session, to, untracked)
+            orrery_node::cmd::handoff::command(&cli, session, to, untracked)
         }
         #[cfg(not(feature = "cloud"))]
         Some(Command::Handoff { .. }) => cmd::no_cloud("orrery handoff"),

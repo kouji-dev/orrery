@@ -18,6 +18,7 @@
 
 use std::io;
 
+pub use orrery_platform::Console;
 use orrery_platform::{Lead, Limits, Os, Processes, Tree};
 use tokio::process::{Child, Command};
 
@@ -33,12 +34,18 @@ pub struct Containment {
 
 impl Containment {
     /// Set up the command *before* it is spawned: on Unix this gives the child
-    /// its own process group; on Windows nothing is needed until the child exists.
-    pub fn configure(command: &mut Command) {
-        Os::isolate(command.as_std_mut(), Lead::Group, Limits::default());
+    /// its own process group; on Windows it starts suspended, with `console`,
+    /// until [`Self::capture`] has put it in its job. Always follow the spawn
+    /// with [`Self::capture`], or kill the child.
+    pub fn configure(command: &mut Command, console: Console) {
+        let limits = Limits {
+            console,
+            ..Limits::default()
+        };
+        Os::isolate(command.as_std_mut(), Lead::Group, limits);
     }
 
-    /// Take ownership of a spawned child's tree.
+    /// Take ownership of a spawned child's tree, and let it run.
     ///
     /// # Errors
     ///
@@ -63,10 +70,17 @@ impl Containment {
     pub fn kill_tree(&self) {
         self.tree.kill();
     }
+
+    /// The child was reaped: see [`Tree::reaped`].
+    pub fn reaped(&self) {
+        self.tree.reaped();
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::Containment;
 
     /// A process that would outlive us, contained, and then not outliving us.
@@ -84,7 +98,7 @@ mod tests {
         };
         command.stdout(std::process::Stdio::null());
         command.stderr(std::process::Stdio::null());
-        Containment::configure(&mut command);
+        Containment::configure(&mut command, super::Console::Hidden);
 
         let mut child = command.spawn().expect("a shell starts");
         let containment = Containment::capture(&child).expect("it is contained");
@@ -100,5 +114,43 @@ mod tests {
         })
         .await;
         assert!(exited.is_ok(), "the child outlived its containment");
+    }
+
+    /// The child runs once captured, and a grandchild it starts dies with it:
+    /// both hold the stdout pipe, so it ends only when both are gone.
+    #[tokio::test]
+    async fn a_grandchild_dies_with_its_containment() {
+        use tokio::io::AsyncReadExt as _;
+        let mut command = if cfg!(windows) {
+            let mut c = orrery_ext_api::proc::tokio_command("cmd");
+            c.args([
+                "/C",
+                "start /B ping -n 600 127.0.0.1 & ping -n 600 127.0.0.1",
+            ]);
+            c
+        } else {
+            let mut c = orrery_ext_api::proc::tokio_command("sh");
+            c.args(["-c", "(echo up; sleep 600) & sleep 600"]);
+            c
+        };
+        command.stdout(std::process::Stdio::piped());
+        command.stderr(std::process::Stdio::null());
+        // Hidden: `cmd` starts `ping` itself, so a detached `cmd` would open a window.
+        Containment::configure(&mut command, super::Console::Hidden);
+
+        let mut child = command.spawn().expect("a shell starts");
+        let containment = Containment::capture(&child).expect("it is contained");
+        let mut out = child.stdout.take().expect("piped");
+        let mut first = [0u8; 1];
+        let said = tokio::time::timeout(Duration::from_secs(10), out.read(&mut first)).await;
+        assert!(
+            matches!(said, Ok(Ok(1))),
+            "the contained child never ran: {said:?}"
+        );
+
+        drop(containment);
+        let mut rest = Vec::new();
+        let ended = tokio::time::timeout(Duration::from_secs(10), out.read_to_end(&mut rest)).await;
+        assert!(ended.is_ok(), "a grandchild outlived the containment");
     }
 }

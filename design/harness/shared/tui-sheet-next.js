@@ -132,7 +132,7 @@ const avatars={blk:{w:22,h:2,html:'<div style="display:flex;gap:16px;height:100%
    o: { thread: w => lines, band, dock, input: w => rows, pane: { w, left, focus, rows: iw => lines }, H } ---- */
 const SEG=[['ci-watch · ','d'],['CI 2/4','i']];
 // the footer (L1·11) with ci-watch's segment after the model: one row from 64 cols, two below; hints drop first
-function footer(W,M,hint){const badge=M?['[accept-edits]','b']:['⏵⏵ accept edits','ac'],tok=['41.2k · $0.46','d'],m=['claude-opus-4.1','d2'],H=hint||'? keys|/ commands|shift+tab mode';
+function footer(W,M,hint){const badge=M?['[accept-edits]','b']:['⏵⏵ accept edits','ac'],tok=['41.2k · $0.46','d'],m=['claude-opus-4.1','d2'],H=hint||'? keys|/ commands';
  if(W>=64){const right=[tok,sp(2),m,sp(2),...SEG];return[lr([badge,sp(2),...keys(H,W-len([badge])-2-len(right)-2)],right,W,true)]}
  return[fit([badge,sp(2),...keys(H,W-len([badge])-2)],W),W>=49?lr([tok],[...SEG,sp(2),m],W,true):lr(SEG,[m],W,true)]}
 function frame(W,M,o){const P=o.pane?o.pane.w:0,tw=P?W-P-1:W,iw=P-2;
@@ -1088,12 +1088,15 @@ const fsLine=(M,st,id,i,n,step,s,W,c,up)=>W<60
  :[fsMark(M,st),sp(1),[up?'Updating · ':'Installing defaults · ','d'],[id,'b'],[' '+i+' of '+n,'i'],[' · ','d'],[step,c||'d'],[' · '+s+'s','d']];
 const fsCmds=ids=>ids.map(i=>[sp(2),['orrery install '+i,'ac b']]);
 const fsFail=(M,head,ids,why,W)=>[...para([fsMark(M,'error'),sp(1)],head,W,'b'),...para([],'Run orrery again once connected, or install them yourself:',W,'i'),...fsCmds(ids),...para([],why,W,'d'),...sh('echo $?',W),[['6','i']]];
-const fsTui=(W,M)=>{const B=T.get('banner');
+// The provider list: the kinds, then Orrery's own providers that are not installed (flows/setup.rs install_choice). o.at: the row picked; o.inst: installing it
+const FSP=[['openai-compat',' · not set up'],...'anthropic claude-code gemini ollama openai vllm'.split(' ').map(i=>[i,' · not installed'])];
+const fsTui=(W,M,o={})=>{const B=T.get('banner'),at=o.at||0;
  // The high-quality pixel mark, as board 2.1 draws it: the bake turns a large orrery-mark into the coarse 20-square one.
  const banner=B.fn({...B.base,name:'default',ver:'0.3.2',path:'~/projects/shop',br:'main',model:null},W,M).map(l=>l.blk?{...l,blk:{...l.blk,html:'<div style="width:15ch;height:128px;display:flex;align-items:center;justify-content:center"><ds-logo type="pixel" grid="40" size="160" style="margin:-16px"></ds-logo></div>'}}:l);
  return[...banner,[],[['Try','b']],...para([sp(2)],'This folder is empty. Ask for a new project, or /help.',W,'d'),[],
   ...para([g(M,'▲','warn','at'),sp(1)],'No provider yet. /providers to sign in before your first prompt.',W,'at'),[],
-  [['── Providers ','ac'],['─'.repeat(Math.max(0,W-13)),'ac']],[],[['  ❯ ','ac'],['openai-compat','b'],[' · not set up','d']],[['    done','d']],[],[['  ↑↓ choose · enter · esc cancel','d']]]};
+  [['── Providers ','ac'],['─'.repeat(Math.max(0,W-13)),'ac']],[],...FSP.map(([id,st],i)=>i===at?[['  ❯ ','ac'],[id,'b'],[st,'d']]:[['    '+id,'i'],[st,'d']]),[['    done','d']],[],
+  o.inst?[sp(2),spin('lv'),[' installing '+FSP[at][0]+'…','d']]:[['  ↑↓ choose · enter · esc cancel','d']]]};
 def({id:'required-roles',list:2,no:'41',name:'First start · installing the defaults',grp:'Sessions & setup',
 desc:'Decisions 0103 and 0105: the orrery download is the binary alone, so the first run fetches ratatui (the terminal client), openai-compat (a provider) and builtin (the tools), without asking. Progress is one line that changes in place: a ring of braille dots for the agent\'s loading state, the extension, how many of how many, the step and the time. It ends on ✓ or ✗, on the same line. Never a stack of lines, and never a silent wait. The marks are text at this stage: the CLI links no renderer, and no client is installed yet.',
 vs:'npm, cargo and the Claude Code installer scroll a line per step or draw a bar. Orrery keeps it to one line that says what, how far and how long, so the first thing a person sees reads as Orrery: loading, then done or error.',
@@ -1106,6 +1109,7 @@ fn:(p,W,M)=>{const v=p.v||'dl',cur=[[' ','cur']],O=sh('orrery',W);
  if(v==='slow')return[...O,W<60?[fsMark(M,'loading'),sp(1),...(M?[]:[['Installing ','d']]),['ratatui','b'],[' 1/3','i'],[' · slow','at'],[' · 14s','d']]:fsLine(M,'loading','ratatui',1,3,'slow connection',14,W,'at')];
  if(v==='ok')return[...O,W<60?[fsMark(M,'done'),sp(1),['Installed 3 defaults','i'],[' · 7s','d']]:[fsMark(M,'done'),sp(1),['Installed ratatui, openai-compat, builtin','i'],[' · 7s','d']],cur];
  if(v==='tui')return fsTui(W,M);
+ if(v==='tuiin')return fsTui(W,M,{at:4,inst:1});
  if(v==='off')return[...O,...fsFail(M,'Could not install the defaults: no network','ratatui openai-compat builtin'.split(' '),'Could not reach api.github.com for harness-v0.3.2.',W)];
  if(v==='one')return[...O,...fsFail(M,'Installed ratatui and builtin. Could not install openai-compat.',['openai-compat'],'Could not reach api.github.com for harness-v0.3.2.',W)];
  if(v==='stop')return[...O,...para([fsMark(M,'error'),sp(1)],'Stopped. Kept ratatui; run orrery to install the rest.',W,'i'),...sh('',W).map(l=>[l[0],...cur])];
@@ -1120,6 +1124,7 @@ st:[['default',{v:'dl'},'ctrl+c stop','Bare orrery on a new install: nothing to 
  ['slow',{v:'slow'},'ctrl+c stop','After 10 seconds on one download the step turns amber. A request gives up at 20 seconds, which leads to the error state.',{tag:'variant',figs:F3}],
  ['done',{v:'ok'},'—','The same line ends on ✓, naming what was installed. It stays half a second, then the TUI opens.',{figs:F3}],
  ['opens',{v:'tui'},'↑↓ choose|enter|esc cancel','The next screen, with the real banner and its mark at rest: the provider list over the welcome, because openai-compat has no base URL yet (board 2.28).',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['installing a provider',{v:'tuiin'},'—','Enter on one of Orrery\'s own providers that is not installed, here ollama: it is installed from the same release, after the install consent, then its setup continues as for any provider. A failed install says why and sets nothing up: orrery install ollama, then /providers ollama.',{tag:'variant',figs:[[80,0],[40,0]]}],
  ['error',{v:'off'},'—','Offline: the same line ends on ✗. One command per extension, and the reason once. Nothing opens; exit 6. A refused zip gives its own reason and does not mention the network.',{figs:F3}],
  ['one failed',{v:'one'},'—','What finished stays. The next orrery names and fetches only what is still missing.',{tag:'variant',figs:F3}],
  ['ctrl+c',{v:'stop'},'—','Stopped by the person, exit 130: what finished stays, nothing is half placed, and the line says how to carry on.',{tag:'variant',figs:[[80,0],[40,0]]}],
@@ -1167,7 +1172,7 @@ function consent(c,W,M,o={}){const via=c.external?c.who+' · ACP':'';
 function band(rows,W){const ow=Math.max(...rows.map(r=>r.owner.length)),iw=W-ow-2-2-7;
  return rows.map(r=>[[ps(r.owner,ow),'d'],sp(2),...cut(r.body(iw),iw),sp(2),[pr(r.life,7),'d']])}
 // the footer with a mod's segment (place footer) after the model; o.fold names the folded panes below 64 cols
-function footer(W,M,o={}){const badge=M?['[default]','b']:['default','d'],H=o.hint||'? keys|/ commands|shift+tab mode',seg=o.seg||[];
+function footer(W,M,o={}){const badge=M?['[default]','b']:['default','d'],H=o.hint||'? keys|/ commands',seg=o.seg||[];
  const right=[[o.tok||'— tok · $ —','d'],sp(2),[o.model||'no model','d2'],...(seg.length?[sp(2),...seg]:[])];
  if(W>=64)return[lr([badge,sp(2),...keys(H,W-len([badge])-2-len(right)-2)],right,W,true)];
  const f=o.fold?[[o.fold,'d2']]:[];

@@ -418,17 +418,14 @@ fn installing_a_node_package_keeps_what_it_offers() {
 }
 
 /// A managed layer that names a **remote** index and refuses everything else.
-fn managed_remote(home: &Path) {
-    let dir = home.join("ProgramData").join("Orrery");
-    std::fs::create_dir_all(&dir).expect("the managed directory");
-    std::fs::write(
-        dir.join("managed.toml"),
-        format!(
+fn managed_remote(home: &Path) -> common::Managed {
+    common::managed(
+        home,
+        &format!(
             "[registry]\nindex = \"https://127.0.0.1:1/orrery/index.toml\"\nkey = \"{SOME_KEY}\"\n\
              unpinned = \"refuse\"\n"
         ),
     )
-    .expect("managed.toml");
 }
 
 /// DEFECT: a refused install recorded nothing.
@@ -439,10 +436,14 @@ fn managed_remote(home: &Path) {
 /// nothing recorded. Section 8 phase 3 is "every decision is logged", and a
 /// refusal to install is a decision.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn a_refused_install_is_in_the_ledger() {
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
-    managed_remote(home.path());
+    let _managed = managed_remote(home.path());
     package(work.path(), "buildgraph", "1.0.0", "read = [\"./**\"]");
     let state = work.path().join(".orrery");
 
@@ -498,10 +499,14 @@ fn a_refused_install_is_in_the_ledger() {
 /// stated a fact it had not checked. The index is fetched now (decision 0065);
 /// when the fetch fails it says that, never that it looked.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn a_remote_index_that_cannot_be_fetched_says_so_rather_than_that_it_looked() {
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
-    managed_remote(home.path());
+    let _managed = managed_remote(home.path());
 
     let out = run(
         home.path(),

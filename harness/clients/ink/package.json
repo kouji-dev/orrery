@@ -9,8 +9,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kouji-dev/orrery",
-    "directory": "harness/clients/ink"
+    "url": "https://github.com/kouji-dev/orrery-releases"
   },
   "engines": {
     "node": ">=20.19"

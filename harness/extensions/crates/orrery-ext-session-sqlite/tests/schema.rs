@@ -126,12 +126,19 @@ fn every_table_the_plan_names_exists() {
             .expect("query");
         assert_eq!(n, 1, "missing table {table}");
     }
-    let n: i64 = c
-        .query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='turns_branch_seq'",
-            [],
+    // `turns_branch_seq` repeated the index `UNIQUE(branch, seq)` already makes: it is gone.
+    let index = |name: &str| -> i64 {
+        c.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name=?1",
+            [name],
             |r| r.get(0),
         )
-        .expect("query");
-    assert_eq!(n, 1, "missing index turns_branch_seq");
+        .expect("query")
+    };
+    assert_eq!(
+        index("branches_session"),
+        1,
+        "missing index branches_session"
+    );
+    assert_eq!(index("turns_branch_seq"), 0, "the duplicate index is back");
 }

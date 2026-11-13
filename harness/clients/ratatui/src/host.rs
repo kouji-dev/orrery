@@ -60,6 +60,11 @@ pub struct Factory;
 
 impl RendererFactory for Factory {
     fn open(&self, ctx: RenderCtx) -> Result<Box<dyn Renderer>, RenderError> {
+        let access = Access::from_env(|k| std::env::var(k).ok());
+        // Only ever turned on: a renderer opened in a test never writes the process-wide flag.
+        if access.reduced_motion {
+            crate::marks::set_reduced(true);
+        }
         if ctx.tty {
             // `setup` installs the panic hook, so a widget that panics cannot
             // leave somebody's shell in raw mode. A terminal that refuses is
@@ -67,8 +72,9 @@ impl RendererFactory for Factory {
             // is what a piped session has always done.
             // A person at the keyboard gets the whole screen, the layout the
             // host declares (decision 0002); somebody watching keeps the
-            // primary screen and its scrollback.
-            let opened = if ctx.interactive {
+            // primary screen and its scrollback, and so does a screen reader:
+            // what settled stays in scrollback to be read.
+            let opened = if ctx.interactive && !access.screen_reader {
                 terminal::setup_fullscreen()
             } else {
                 terminal::setup()
@@ -89,6 +95,13 @@ impl RendererFactory for Factory {
                 } else {
                     App::new(width).inline_only()
                 };
+                let mut app = app
+                    .with_reduced_motion(access.reduced_motion)
+                    .with_screen_reader(access.screen_reader);
+                if ctx.interactive {
+                    app.composer_mut()
+                        .keep_history_in(crate::composer::history_dir());
+                }
                 return Ok(Box::new(Tui {
                     terminal,
                     app,
@@ -102,6 +115,36 @@ impl RendererFactory for Factory {
             app: App::new(HEADLESS_WIDTH).inline_only(),
             sink: HeadlessScrollback::new(HEADLESS_WIDTH),
         }))
+    }
+}
+
+/// Motion and screen-reader settings. The host writes `[ui] motion` and `[ui] screenReader`
+/// into these variables (decision 0003), so the key wins over the shell's value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Access {
+    /// `ORRERY_REDUCED_MOTION=1`, or implied by the screen reader.
+    pub reduced_motion: bool,
+    /// `ORRERY_SCREEN_READER=1`.
+    pub screen_reader: bool,
+}
+
+impl Access {
+    /// Read from the environment `var` looks in: `1`, `true`, `yes` or `on` turn one on.
+    #[must_use]
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let on = |k: &str| {
+            var(k).is_some_and(|v| {
+                matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+        };
+        let screen_reader = on("ORRERY_SCREEN_READER");
+        Self {
+            reduced_motion: screen_reader || on("ORRERY_REDUCED_MOTION"),
+            screen_reader,
+        }
     }
 }
 
@@ -276,6 +319,12 @@ impl Tui {
                         self.app.focus(on);
                         Vec::new()
                     }
+                    // An idle screen is redrawn at the new size, not at the next frame.
+                    Input::Resize(width) => {
+                        self.width = width;
+                        self.app.resize(width);
+                        Vec::new()
+                    }
                     Input::Key(key) => {
                         if rows != 0 {
                             self.app.scroll_by(std::mem::take(&mut rows));
@@ -442,6 +491,8 @@ enum Input {
     Release,
     /// The window gained (`true`) or lost focus.
     Focus(bool),
+    /// The terminal is now this many columns wide.
+    Resize(u16),
 }
 
 /// Do what the app asked of the terminal: the clipboard (OSC 52), the
@@ -516,6 +567,7 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
                 crossterm::event::Event::Paste(text) => Input::Paste(text),
                 crossterm::event::Event::FocusGained => Input::Focus(true),
                 crossterm::event::Event::FocusLost => Input::Focus(false),
+                crossterm::event::Event::Resize(width, _) => Input::Resize(width),
                 crossterm::event::Event::Mouse(mouse) => match mouse.kind {
                     crossterm::event::MouseEventKind::ScrollUp => Input::Scroll(3),
                     crossterm::event::MouseEventKind::ScrollDown => Input::Scroll(-3),
@@ -596,6 +648,27 @@ mod tests {
             !ansi.contains("\x1b[2J") && !ansi.contains('\x07') && ansi.contains("b\u{FFFD}c"),
             "{ansi:?}"
         );
+    }
+
+    /// Audit item 105: the variables the host writes from `[ui] motion` and `[ui] screenReader`.
+    #[test]
+    fn the_screen_reader_implies_reduced_motion_and_unset_is_full_motion() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            Access::from_env(move |k| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        assert_eq!(env(&[]), Access::default());
+        assert_eq!(env(&[("ORRERY_REDUCED_MOTION", "0")]), Access::default());
+        assert!(env(&[("ORRERY_REDUCED_MOTION", "1")]).reduced_motion);
+        let reader = env(&[
+            ("ORRERY_SCREEN_READER", "true"),
+            ("ORRERY_REDUCED_MOTION", "0"),
+        ]);
+        assert!(reader.screen_reader && reader.reduced_motion);
     }
 
     #[test]

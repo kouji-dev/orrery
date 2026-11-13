@@ -21,4 +21,4 @@ expression: text(&buf)
 │ ›  Say something                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode                                         — tok · $ —  m
+default  ? keys · / commands                                                          — tok · $ —  m

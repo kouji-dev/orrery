@@ -90,27 +90,27 @@ struct Allowed {
 /// **This list only shrinks.** Each entry names the plan task that removes it.
 const ALLOWED: &[Allowed] = &[
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/acp.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/acp.rs",
         vendor: "anthropic",
         reason: "PERMANENT. An install hint in the editor's `/providers` (plan 51): it names provider extensions a person can install. Text only, nothing here calls one.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/acp.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/acp.rs",
         vendor: "openai",
         reason: "PERMANENT. The same install hint as `anthropic` in this file. Text only.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/acp.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/acp.rs",
         vendor: "ollama",
         reason: "PERMANENT. The same install hint as `anthropic` in this file. Text only.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/acp_commands.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/acp_commands.rs",
         vendor: "anthropic",
         reason: "PERMANENT. The `/providers` and `/extensions` forms' tests use a listed extension as their fixture; the forms themselves list whatever is installed.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/acp_commands.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/acp_commands.rs",
         vendor: "claude",
         reason: "PERMANENT. An example model id in the `/providers` form's hint, and its tests. Text only.",
     },
@@ -120,64 +120,19 @@ const ALLOWED: &[Allowed] = &[
         reason: "PERMANENT. `CLAUDE.md` is a file name people already have in their repositories, read when no `AGENTS.md` is there (decision 0116). Nothing branches on a vendor.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/install.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/install.rs",
         vendor: "claude",
         reason: "PERMANENT. Decision 0121: `claude-code` installs by name at this Orrery's version, as one of its own, without joining OURS.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/first_run.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/first_run.rs",
         vendor: "openai",
         reason: "PERMANENT. Decision 0103 §3: `openai-compat` is the one default provider the first run installs, by id.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
-        vendor: "anthropic",
-        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
-        vendor: "gemini",
-        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/providers.rs",
         vendor: "openai",
         reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
-        vendor: "ollama",
-        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
-        vendor: "vllm",
-        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
-        vendor: "anthropic",
-        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
-        vendor: "gemini",
-        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
-        vendor: "openai",
-        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
-        vendor: "ollama",
-        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
-        vendor: "vllm",
-        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
     },
     Allowed {
         file: "harness/core/crates/orrery-ext-api/src/endpoint.rs",
@@ -250,12 +205,12 @@ const ALLOWED: &[Allowed] = &[
         reason: "known_adapter's hardcoded argv - plan 19 Task G-adapter",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/flows.rs",
+        file: "harness/core/crates/orrery-cli-core/src/flows.rs",
         vendor: "claude",
         reason: "PERMANENT. The first-run hint (decision 0114, plan 48 step 12): one static line naming an opt-in install, as `orrery install anthropic` is named in the setup text. Prose a person reads, not a lookup: nothing here looks for the program or branches on the name.",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/init.rs",
+        file: "harness/core/crates/orrery-cli-core/src/cmd/init.rs",
         vendor: "claude",
         reason: "PERMANENT. The scaffold template's sample `model =` line. Example prose a person edits, not a lookup core performs: a starter config with no model in it teaches nothing.",
     },

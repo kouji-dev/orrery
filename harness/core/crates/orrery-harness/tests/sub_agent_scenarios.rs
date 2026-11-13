@@ -982,7 +982,8 @@ fn a_process_left_running_is_in_the_report() {
             Who::Child(_) if a.after_tool => text("Done."),
             Who::Child(_) => call("tasks.start", json!({ "command": ticking() })),
         },
-        |_| {},
+        // The default floor asks before a process starts, and nobody answers here.
+        |c| c.consent = orrery_policy::ConsentMode::Always,
     );
     completed(&run(&s.h, "Start the watcher in a sub-agent."));
     settle(&mut s);

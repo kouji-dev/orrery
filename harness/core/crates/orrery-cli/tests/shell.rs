@@ -7,7 +7,17 @@ mod common;
 
 use std::path::Path;
 
-use common::{args, base, orrery};
+use common::{args, base};
+
+/// The floor asks before a process starts and `run -p` refuses an ask, so
+/// these runs allow it in a user layer.
+const ALLOW_SPAWN: &str = "[permissions]\nallow = [\"spawn(*)\"]\n";
+
+/// Run the binary with a home whose user layer allows every process start.
+fn orrery(args: &[String]) -> std::process::Output {
+    let home = common::home_with(ALLOW_SPAWN);
+    common::orrery_in(home.path(), args)
+}
 
 /// A pass that calls `tool` with `input`, written into `dir`.
 fn calling(dir: &Path, n: u32, tool: &str, input: &serde_json::Value) -> String {
@@ -154,7 +164,7 @@ fn a_bash_timeout_says_so_with_the_output_so_far() {
 /// `orrery_harness::config`; a real 5-minute wait has no place in a test.)
 #[test]
 fn tool_timeout_comes_from_config_and_timeout_ms_may_lengthen_it() {
-    let home = common::home_with("[budget]\ntoolTimeoutMs = 1500\n");
+    let home = common::home_with(&format!("[budget]\ntoolTimeoutMs = 1500\n\n{ALLOW_SPAWN}"));
 
     // The configured wall clock, when the call names none.
     let dir = common::workspace();
@@ -330,9 +340,10 @@ fn a_persons_bang_line_reaches_the_shell_as_typed() {
         .filter_map(|op| op["value"]["kind"]["value"].as_str().map(str::to_owned))
         .collect();
     let printed: Vec<&str> = shown.lines().collect();
+    let echoed = if cfg!(windows) { "\"hi\"" } else { "hi" };
     assert_eq!(
         printed.get(1).copied(),
-        Some("\"hi\""),
+        Some(echoed),
         "the line ran as typed: {shown}"
     );
 }

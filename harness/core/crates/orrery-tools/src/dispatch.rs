@@ -430,14 +430,46 @@ fn validate(
     input: &serde_json::Value,
     r#ref: &ToolRef,
 ) -> Result<Result<(), String>, ToolError> {
-    let validator = jsonschema::validator_for(schema).map_err(|e| ToolError::InvalidSchema {
-        name: r#ref.to_string(),
-        message: e.to_string(),
-    })?;
+    let validator = compiled(schema, r#ref)?;
     match validator.validate(input) {
         Ok(()) => Ok(Ok(())),
         Err(e) => Ok(Err(e.to_string())),
     }
+}
+
+/// The tool's compiled validator, compiled once per tool and schema: a
+/// changed schema (the registry's entry replaced) is compiled again in its place.
+#[cfg(feature = "schema-validation")]
+fn compiled(
+    schema: &serde_json::Value,
+    r#ref: &ToolRef,
+) -> Result<std::sync::Arc<jsonschema::Validator>, ToolError> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Cache = Mutex<HashMap<String, (serde_json::Value, Arc<jsonschema::Validator>)>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let cache = CACHE.get_or_init(Cache::default);
+    let key = r#ref.to_string();
+    if let Some((seen, validator)) = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&key)
+        && seen == schema
+    {
+        return Ok(Arc::clone(validator));
+    }
+    let validator =
+        Arc::new(
+            jsonschema::validator_for(schema).map_err(|e| ToolError::InvalidSchema {
+                name: key.clone(),
+                message: e.to_string(),
+            })?,
+        );
+    cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key, (schema.clone(), Arc::clone(&validator)));
+    Ok(validator)
 }
 
 #[cfg(not(feature = "schema-validation"))]
@@ -447,4 +479,37 @@ fn validate(
     _ref: &ToolRef,
 ) -> Result<Result<(), String>, ToolError> {
     Ok(Ok(()))
+}
+
+#[cfg(all(test, feature = "schema-validation"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tools_validator_is_compiled_once_and_again_when_its_schema_changes() {
+        let r#ref = ToolRef {
+            ext: orrery_proto::ExtId::new("validator-cache").unwrap(),
+            name: "probe".to_owned(),
+        };
+        let one = serde_json::json!({"type": "object", "required": ["a"]});
+        let first = compiled(&one, &r#ref).unwrap();
+        let again = compiled(&one, &r#ref).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &again), "compiled once");
+        let two = serde_json::json!({"type": "object", "required": ["b"]});
+        let changed = compiled(&two, &r#ref).unwrap();
+        assert!(
+            !std::sync::Arc::ptr_eq(&first, &changed),
+            "a new schema is compiled"
+        );
+        assert!(
+            validate(&two, &serde_json::json!({"b": 1}), &r#ref)
+                .unwrap()
+                .is_ok()
+        );
+        assert!(
+            validate(&two, &serde_json::json!({"a": 1}), &r#ref)
+                .unwrap()
+                .is_err()
+        );
+    }
 }

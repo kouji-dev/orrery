@@ -4,8 +4,8 @@
  *
  * Every element is a pure function from a view model and a width to
  * {@link Item}s — rows of {@link Seg}ments, each a run of text and the classes
- * that say how it is meant. Widths are counted in code points, as the Rust
- * counts `chars()`.
+ * that say how it is meant. Widths are counted in terminal cells ({@link cw}),
+ * as the Rust counts them with `unicode-width`.
  *
  * Soft and hard fitting: an element is drawn in *soft* mode, where {@link fit}
  * keeps an overflowing line whole for {@link flow} to wrap. Outside an element
@@ -52,11 +52,37 @@ export function cps(s: string): string[] {
   return Array.from(s);
 }
 
-/** Cells in a string: its code points. */
+// The Rust crate's `unicode-width`, in ranges: combining marks take none, East Asian wide and emoji two.
+const ZERO = /[\p{Mn}\p{Me}\p{Default_Ignorable_Code_Point}\u1160-\u11FF]/u;
+const WIDE =
+  /[\p{Emoji_Presentation}\u1100-\u115F\u2329\u232A\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{16FE4}\u{17000}-\u{18CFF}\u{1B000}-\u{1B2FF}\u{1F200}-\u{1F2FF}\u{20000}-\u{3FFFD}]/u;
+
+/** Cells one code point takes on a terminal: 2 for CJK and emoji, 0 for a combining mark, else 1. */
+export function cw(ch: string): number {
+  const c = ch.codePointAt(0) ?? 0;
+  // ASCII, Latin-1 and a control (drawn as `�`) are one cell.
+  if (c < 0x300) return 1;
+  if (ZERO.test(ch)) return 0;
+  return WIDE.test(ch) ? 2 : 1;
+}
+
+/** Cells in a string: the sum of {@link cw}. */
 export function chars(s: string): number {
   let n = 0;
-  for (const _ of s) n++;
+  for (const ch of s) n += cw(ch);
   return n;
+}
+
+/** The longest start of `s` that fits in `n` cells. */
+function takeW(s: string, n: number): string {
+  let used = 0;
+  let i = 0;
+  for (const ch of s) {
+    used += cw(ch);
+    if (used > n) break;
+    i += ch.length;
+  }
+  return s.slice(0, i);
 }
 
 function rep(s: string, n: number): string {
@@ -166,7 +192,7 @@ export function hfit(l: Line, w: number): Line {
     let cls: string;
     if (s.k === "t") {
       const r = w - 1 - n;
-      if (r > 0) o.push(t(cps(s.text).slice(0, r).join(""), s.cls));
+      if (r > 0) o.push(t(takeW(s.text, r), s.cls));
       cls = s.cls;
     } else {
       cls = "d";
@@ -210,16 +236,18 @@ export function center(l: Line, w: number): Line {
 
 /** Cut text to `n` cells from the right, ending in `…`. */
 export function tr(s: string, n: number): string {
-  const c = cps(s);
-  if (c.length <= n) return s;
-  return c.slice(0, Math.max(n - 1, 0)).join("") + "…";
+  if (chars(s) <= n) return s;
+  return takeW(s, Math.max(n - 1, 0)) + "…";
 }
 
 /** Cut text to `n` cells from the left, starting with `…`. */
 export function trL(s: string, n: number): string {
+  if (chars(s) <= n) return s;
   const c = cps(s);
-  if (c.length <= n) return s;
-  const from = Math.min(Math.max(c.length + 1 - n, 0), c.length);
+  const room = Math.max(n - 1, 0);
+  let used = 0;
+  let from = c.length;
+  while (from > 0 && used + cw(c[from - 1]) <= room) used += cw(c[--from]);
   return "…" + c.slice(from).join("");
 }
 
@@ -241,19 +269,36 @@ export function wrap(text: string, n0: number): string[] {
   const out: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
+    let lw = 0;
     for (const w of para.split(" ")) {
+      const ww = chars(w);
       if (line === "") {
         line = w;
-      } else if (chars(line) + 1 + chars(w) <= n) {
+        lw = ww;
+      } else if (lw + 1 + ww <= n) {
         line += " " + w;
+        lw += 1 + ww;
       } else {
         out.push(line);
         line = w;
+        lw = ww;
       }
-      while (chars(line) > n) {
-        const c = cps(line);
-        out.push(c.slice(0, n).join(""));
-        line = c.slice(n).join("");
+      if (lw > n) {
+        // One pass: re-splitting the rest per chunk was quadratic in a long word.
+        let row = "";
+        let rw = 0;
+        for (const ch of line) {
+          const k = cw(ch);
+          if (rw + k > n && rw > 0) {
+            out.push(row);
+            row = "";
+            rw = 0;
+          }
+          row += ch;
+          rw += k;
+        }
+        line = row;
+        lw = rw;
       }
     }
     out.push(line);
@@ -552,7 +597,7 @@ export function table(cols: Col[], rows: TRow[], w: number, o: TableOpts = {}): 
 type Unit = { ch: string; cls: string } | { obj: Seg };
 
 function uw(u: Unit): number {
-  return "ch" in u ? 1 : segWidth(u.obj);
+  return "ch" in u ? cw(u.ch) : segWidth(u.obj);
 }
 
 function isSpace(u: Unit | undefined): boolean {

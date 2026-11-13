@@ -6,11 +6,8 @@
  * not shown: headings lose their `#`, emphasis is styled, lists nest.
  */
 
-import { type Col, type Line, type TRow, fit, g, t, table } from "../cells";
-
-function chars(s: string): number {
-  return Array.from(s).length;
-}
+import { type Col, type Line, type TRow, chars, fit, g, t, table } from "../cells";
+import { type HlState, highlight } from "./highlight";
 
 function withCls(base: string, extra: string): string {
   return `${base} ${extra}`.trim();
@@ -47,11 +44,12 @@ function inline(text: string, base: string, code: string, link: number | null, l
       buf = "";
     }
   };
-  const cs = Array.from(text);
+  // A UTF-16 offset and a slice: joining the rest per character was quadratic in a line.
   let i = 0;
-  while (i < cs.length) {
-    const rest = cs.slice(i).join("");
-    const prevWord = i > 0 && alnum(cs[i - 1]);
+  while (i < text.length) {
+    const rest = text.slice(i);
+    const ch = String.fromCodePoint(text.codePointAt(i)!);
+    const prevWord = i > 0 && alnum(Array.from(text.slice(Math.max(i - 2, 0), i)).pop());
     // Emphasis, longest marker first; `_` only at a word's edge, so
     // snake_case stays as written.
     let found: [number, string, string] | null = null;
@@ -59,7 +57,8 @@ function inline(text: string, base: string, code: string, link: number | null, l
       if (mark.startsWith("_") && prevWord) continue;
       const inner = span(rest, mark);
       if (inner === null) continue;
-      const after = Array.from(rest.slice(mark.length * 2 + inner.length))[0];
+      const cp = rest.codePointAt(mark.length * 2 + inner.length);
+      const after = cp === undefined ? undefined : String.fromCodePoint(cp);
       if (mark.startsWith("_") && alnum(after)) continue;
       found = [mark.length, inner, extra];
       break;
@@ -68,20 +67,20 @@ function inline(text: string, base: string, code: string, link: number | null, l
       const [n, inner, extra] = found;
       flush();
       o.push(...inline(inner, withCls(base, extra), code, link, links, w));
-      i += n * 2 + chars(inner);
+      i += n * 2 + inner.length;
       continue;
     }
-    if (cs[i] === "`") {
+    if (ch === "`") {
       const end = rest.slice(1).indexOf("`");
       if (end >= 0) {
         flush();
         const inner = rest.slice(1, end + 1);
         o.push(t(inner, code));
-        i += 1 + chars(inner) + 1;
+        i += inner.length + 2;
         continue;
       }
     }
-    if (cs[i] === "[") {
+    if (ch === "[") {
       const close = rest.indexOf("](");
       if (close >= 0) {
         const end = rest.slice(close).indexOf(")");
@@ -94,13 +93,13 @@ function inline(text: string, base: string, code: string, link: number | null, l
           o.push(t(label, focused ? "u b sel" : "u ac"));
           const shown = trimStartAll(trimStartAll(url, "https://"), "http://");
           o.push(t(w >= 60 ? ` (${shown})` : "", "d"));
-          i += chars(rest.slice(0, close + end + 1));
+          i += close + end + 1;
           continue;
         }
       }
     }
-    buf += cs[i];
-    i += 1;
+    buf += ch;
+    i += ch.length;
   }
   flush();
   return o;
@@ -135,6 +134,7 @@ export function render(src: string, w: number, m: boolean, streaming: boolean, l
   const lines = src.split("\n");
   let i = 0;
   let fence: string | null = null;
+  let hs: HlState = null;
   while (i < lines.length) {
     const raw = lines[i];
     const last = i + 1 === lines.length;
@@ -142,8 +142,11 @@ export function render(src: string, w: number, m: boolean, streaming: boolean, l
       if (raw.trimStart().startsWith("```")) {
         o.push([t("└", "dd")]);
         fence = null;
+        hs = null;
       } else {
-        o.push([t("│ ", "dd"), t(raw, "i")]);
+        const [coloured, next] = highlight(fence, raw, hs, m);
+        hs = next;
+        o.push([t("│ ", "dd"), ...coloured]);
       }
       i += 1;
       continue;

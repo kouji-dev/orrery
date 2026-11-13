@@ -312,11 +312,17 @@ impl Handler for Counted {
     }
 }
 
+/// A call's params: a value, or compact JSON serialised already.
+enum Params {
+    Value(Value),
+    Json(Vec<u8>),
+}
+
 enum Msg {
     Start(oneshot::Sender<Result<Value, StartFailed>>),
     Call {
         method: String,
-        params: Value,
+        params: Params,
         cancel: CancellationToken,
         reply: oneshot::Sender<Result<Value, CallError>>,
     },
@@ -476,6 +482,31 @@ impl Supervisor {
         &self,
         method: &str,
         params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, CallError> {
+        self.call_params(method, Params::Value(params), cancel)
+            .await
+    }
+
+    /// [`Supervisor::call`] with `params` serialised already (compact JSON):
+    /// written into the frame as they are.
+    ///
+    /// # Errors
+    ///
+    /// As [`Supervisor::call`].
+    pub async fn call_serialized(
+        &self,
+        method: &str,
+        params: Vec<u8>,
+        cancel: &CancellationToken,
+    ) -> Result<Value, CallError> {
+        self.call_params(method, Params::Json(params), cancel).await
+    }
+
+    async fn call_params(
+        &self,
+        method: &str,
+        params: Params,
         cancel: &CancellationToken,
     ) -> Result<Value, CallError> {
         let cap = self.max_in_flight.load(Ordering::SeqCst);
@@ -691,7 +722,14 @@ impl Actor {
                     // A caller that stops waiting drops the call, which sends
                     // `$/cancel` to the guest.
                     let answered = tokio::select! {
-                        answered = conn.call(&method, params, &cancel) => Some(answered),
+                        answered = async {
+                            match params {
+                                Params::Value(params) => conn.call(&method, params, &cancel).await,
+                                Params::Json(json) => {
+                                    conn.call_serialized(&method, &json, &cancel).await
+                                }
+                            }
+                        } => Some(answered),
                         () = reply.closed() => None,
                     };
                     in_flight.fetch_sub(1, Ordering::SeqCst);

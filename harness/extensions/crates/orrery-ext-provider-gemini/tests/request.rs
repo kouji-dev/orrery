@@ -372,6 +372,7 @@ async fn the_model_list_is_a_signed_get_of_generating_models() {
         "no embedding model"
     );
     assert_eq!(models[0].label.as_deref(), Some("Gemini 2.5 Flash"));
+    assert_eq!(models[0].max_output, Some(65_536), "its outputTokenLimit");
 
     let asked = seen.asked();
     let [("GET", r)] = asked.as_slice() else {

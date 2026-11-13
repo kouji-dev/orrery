@@ -181,25 +181,36 @@ impl NativeExtension for BuiltinTools {
                 }))
                 .requiring([Aspect::Spawn]),
             ToolDef::new("grep")
-                .described("Search a tree for a pattern, line by line, bounded per file.")
+                .described(
+                    "Search the files under a directory, line by line, bounded per file. \
+                     Skips `.git` and whatever `.gitignore` files inside the walk ignore. \
+                     Paths come back relative to the workspace (to `path` when it is absolute).",
+                )
                 .with_schema(serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "pattern": { "type": "string" },
-                        "path": { "type": "string" },
-                        "max_matches": { "type": "integer" }
+                        "pattern": {
+                            "type": "string",
+                            "description": "A Rust regex matched against each line (`wor.d` matches `world`); one that does not compile is searched as literal text."
+                        },
+                        "path": { "type": "string", "description": "The directory to search (default: the workspace)." },
+                        "max_matches": { "type": "integer", "description": "How many matching lines to report (default 200, at most 1000)." }
                     },
                     "required": ["pattern"]
                 }))
                 .requiring([Aspect::Read]),
             ToolDef::new("glob")
-                .described("List the files under a directory matching a glob.")
+                .described(
+                    "List the files under a directory matching a glob. \
+                     Skips `.git` and whatever `.gitignore` files inside the walk ignore. \
+                     Paths come back relative to the workspace (to `path` when it is absolute).",
+                )
                 .with_schema(serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "pattern": { "type": "string" },
-                        "max_results": { "type": "integer", "description": "How many paths to list (default 200); the rest are counted" },
-                        "path": { "type": "string" }
+                        "pattern": { "type": "string", "description": "A glob matched against each path relative to `path`: `*.rs`, `src/**/*.ts`." },
+                        "max_results": { "type": "integer", "description": "How many paths to list (default 200, at most 1000); the rest are counted" },
+                        "path": { "type": "string", "description": "The directory to search (default: the workspace)." }
                     },
                     "required": ["pattern"]
                 }))

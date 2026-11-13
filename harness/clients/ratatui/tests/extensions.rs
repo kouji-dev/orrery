@@ -116,6 +116,11 @@ fn three(props: &Value) -> String {
             }
         }
     }
+    if cfg!(not(windows)) {
+        out = out
+            .replace("~/.orrery/extensions", "~\\.orrery\\extensions")
+            .replace(".orrery/extensions", ".orrery\\extensions");
+    }
     out
 }
 

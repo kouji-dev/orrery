@@ -19,6 +19,12 @@ use crate::hash::{HashTree, hash_tree};
 use crate::validate::{Warning, validate};
 use crate::{SurfaceError, diff::diff_with_hashes};
 
+/// How many surfaces an open turn keeps to diff against, the oldest out first.
+pub const OPEN_TURN_SURFACES: usize = 256;
+
+/// How many validation warnings are kept, the oldest out first.
+const WARNINGS_KEPT: usize = 256;
+
 /// What one turn holds.
 #[derive(Debug, Default)]
 struct TurnSurfaces {
@@ -68,6 +74,10 @@ impl SurfaceStore {
             );
         }
         self.warnings.extend(warnings);
+        if self.warnings.len() > WARNINGS_KEPT {
+            let over = self.warnings.len() - WARNINGS_KEPT;
+            self.warnings.drain(..over);
+        }
 
         let entry = self.turns.entry(turn).or_default();
         if entry.sealed {
@@ -86,6 +96,11 @@ impl SurfaceStore {
             }
         }
         entry.surfaces.insert(id, (next, next_hash));
+        // One long turn draws a surface per call: the oldest leaves, and a later
+        // emit for it goes out whole, as a `Replace` (decision 0131).
+        if entry.surfaces.len() > OPEN_TURN_SURFACES {
+            entry.surfaces.shift_remove_index(0);
+        }
         Ok(out)
     }
 
@@ -109,9 +124,13 @@ impl SurfaceStore {
         }
     }
 
-    /// Close a turn. Everything it holds is now history.
+    /// Close a turn. Everything it holds is now history: the session's store
+    /// and each client keep it, and nothing here diffs against it again.
     pub fn seal(&mut self, turn: TurnId) {
-        self.turns.entry(turn).or_default().sealed = true;
+        let entry = self.turns.entry(turn).or_default();
+        entry.sealed = true;
+        // A session of many turns would hold every surface it ever drew (decision 0131).
+        entry.surfaces = IndexMap::new();
     }
 
     /// Whether this turn is closed.
@@ -135,7 +154,7 @@ impl SurfaceStore {
             .unwrap_or_default()
     }
 
-    /// Everything validation nudged about, in emission order.
+    /// What validation nudged about, in emission order: the latest 256.
     #[must_use]
     pub fn warnings(&self) -> &[Warning] {
         &self.warnings

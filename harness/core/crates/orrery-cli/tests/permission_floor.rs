@@ -242,8 +242,8 @@ push = \"deny\"
         explain("tool(git.push)")
     );
     assert!(
-        explain("spawn(git status)").contains("Allow"),
-        "{}",
+        explain("spawn(git status)").contains("Ask"),
+        "the floor asks before a process starts: {}",
         explain("spawn(git status)")
     );
     let line = context_line(home.path(), ws.path());

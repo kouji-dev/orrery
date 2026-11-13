@@ -122,7 +122,7 @@ path = "./pr_board.json"
 
 ## What `orrery-ext/2` removed
 
-`orrery-ext/2` replaced the `orrery/1` components with A2UI ([decision 0122](https://github.com/kouji-dev/orrery/blob/main/harness/docs/decisions/0122-a2ui-is-the-ui-format.md)).
+`orrery-ext/2` replaced the `orrery/1` components with A2UI.
 A manifest that uses any of these is refused at load, naming the key, what replaces it and this page:
 
 | Removed | Use instead |
@@ -142,7 +142,7 @@ What the extension asks for, by aspect. Each key takes `true` (the whole aspect)
 | Key | Asks for |
 |---|---|
 | `read` · `write` | Paths, such as `"$WORKSPACE/**"`. |
-| `spawn` | Programs it may start, such as `"git"`. `claude-code` asks for `["claude"]` and nothing else: no `net`, no `creds`. A rule narrower than `spawn(*)` sees the program's full path, not the name. |
+| `spawn` | Programs it may start, such as `"git"`. `claude-code` asks for `["claude"]` and nothing else: no `net`, no `creds`. A rule narrower than `spawn(*)` sees the program's full path, not the name. Declaring it is also what lets a start the extension marks as its own (`own`) run without the default ask; a start it does not mark is asked like the agent's. |
 | `net` | Hosts it may reach. |
 | `creds` | Named credentials. |
 | `mem.read` · `mem.write` | Memory scopes. |
@@ -212,6 +212,7 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 - `[surface.<id>]` is checked at load (the id, the path); the file itself when the session starts, not by `orrery ext test`: use `orrery ui preview`. A refused file is drawn as its refusal, in its place.
 - A mod file is read once, at session start. A change to it shows in the next session.
 - An `orrery-ext/1` key that `/2` removed is refused before unknown keys are dropped, so it never loads silently with nothing shown.
+- On Windows, Orrery's own `process` extensions start with no console, and a program they start through the broker gets no window. An extension that starts a console program itself, outside the broker, would open one.
 
 - **A `[lang.<name>]` key is not empty and has no `-`**: it ends the zip name. Write `[lang.nodejs]`, not `[lang.node-js]`.
 - **An unknown field is ignored, so a typo is only a warning.** Read the warnings of `orrery ext test`. An unknown key inside a nested value (not a table of its own) still fails the load.

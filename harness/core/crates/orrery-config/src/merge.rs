@@ -150,15 +150,26 @@ pub fn policy(root: impl AsRef<Path>, files: &[LayerFile]) -> Result<ResolvedRul
 /// `<workspace>/orrery.toml` it named a file that is not there — sending anyone
 /// who went to look for the rule to a file that does not exist. The line number
 /// stays true: it is the line within this text.
-pub const DEFAULT_PERMISSIONS_SOURCE: &str = "<built-in default>";
+pub const DEFAULT_PERMISSIONS_SOURCE: &str = orrery_policy::FLOOR_SOURCE;
 
 /// The permission **floor**: what the agent may do that no layer has spoken
 /// about.
 ///
-/// Read, write and spawn **inside the workspace**, and every tool that is
-/// registered. Deliberately not "everything": a path outside the root does not
-/// match `./**`, so the first thing a misbehaving tool tries is the first thing
-/// that is refused.
+/// Read and write **inside the workspace**, every tool that is registered, and
+/// every process start **asked**. Deliberately not "everything": a path outside
+/// the root does not match `./**`, so the first thing a misbehaving tool tries
+/// is the first thing that is refused.
+///
+/// # Why a process start is asked — decided 2026-11-12
+///
+/// Until then the floor allowed `spawn(*)`. A rule decides whether a process
+/// starts, not what it touches: nothing sandboxes it, so an allowed
+/// `curl https://example.com` reached the network while `net(...)` answered
+/// Deny, and `echo x > <outside>` wrote past `write(./**)` (audit 2026-11-12,
+/// item 69). So `spawn(*)` is an `ask`: the person is asked at a terminal,
+/// `run -p` (consent `never`) refuses, and a layer that names `spawn` in its
+/// `allow` or `ask` replaces it like any other aspect's floor;
+/// `allow = ["spawn(*)"]` is the old behaviour back.
 ///
 /// It lives here, beside the layering, rather than in the harness, because the
 /// default has to be the *same* default on both sides: the rules a run
@@ -200,7 +211,8 @@ pub const DEFAULT_PERMISSIONS_SOURCE: &str = "<built-in default>";
 /// See `harness/docs/plans/10-config-layers.md` and
 /// `harness/docs/plans/07-policy-broker-audit.md`.
 pub const DEFAULT_PERMISSIONS: &str = "[permissions]
-allow = [\"tool(*)\", \"read(./**)\", \"write(./**)\", \"spawn(*)\"]
+allow = [\"tool(*)\", \"read(./**)\", \"write(./**)\"]
+ask = [\"spawn(*)\"]
 ";
 
 /// A builder loaded with every layer's rules **and the floor under them**.
@@ -218,11 +230,25 @@ allow = [\"tool(*)\", \"read(./**)\", \"write(./**)\", \"spawn(*)\"]
 ///
 /// When a rule does not parse or a pattern does not compile.
 pub fn builder(root: impl AsRef<Path>, files: &[LayerFile]) -> Result<PolicyBuilder, ConfigError> {
+    builder_permitting(root, files, &[])
+}
+
+/// [`builder`], with `also` counted as spoken for by a layer: a profile's
+/// `spawn = true` must replace the floor's ask, which is walked before any allow.
+///
+/// # Errors
+///
+/// When a rule does not parse or a pattern does not compile.
+pub fn builder_permitting(
+    root: impl AsRef<Path>,
+    files: &[LayerFile],
+    also: &[Aspect],
+) -> Result<PolicyBuilder, ConfigError> {
     let mut builder = PolicyBuilder::new(root.as_ref());
     for file in files {
         builder = builder.layer_toml(&file.text, &file.path, file.layer, false)?;
     }
-    if let Some(text) = floor_for(files)? {
+    if let Some(text) = floor_for(files, also)? {
         builder = builder.layer_toml(&text, DEFAULT_PERMISSIONS_SOURCE, Layer::Project, true)?;
     }
     Ok(builder)
@@ -241,22 +267,30 @@ pub fn builder(root: impl AsRef<Path>, files: &[LayerFile]) -> Result<PolicyBuil
 ///
 /// When a layer's rules do not parse. The floor itself is this crate's own
 /// text; a failure to parse it is a bug here.
-fn floor_for(files: &[LayerFile]) -> Result<Option<String>, ConfigError> {
-    let permitted = permitted_aspects(files)?;
+fn floor_for(files: &[LayerFile], also: &[Aspect]) -> Result<Option<String>, ConfigError> {
+    let mut permitted = permitted_aspects(files)?;
+    permitted.extend(also.iter().copied());
     let mut kept = Vec::new();
+    let mut asks = Vec::new();
     for rule in parse_default()? {
         if !permitted.contains(&rule.aspect) {
-            kept.push(format!("\"{}\"", rule.text));
+            let list = if rule.list == RuleList::Ask {
+                &mut asks
+            } else {
+                &mut kept
+            };
+            list.push(format!("\"{}\"", rule.text));
         }
     }
     // The git write tools are asked unless a layer names them (platform
     // decision 0008 §4): the floor `tool(*)` must never allow a push. Written
     // as text for the same reason as the rest of the floor, so `permissions
     // explain` attributes the ask to the built-in default.
-    let asks: Vec<String> = unnamed_git_actions(files)
-        .into_iter()
-        .map(|a| format!("\"tool({})\"", a.tool()))
-        .collect();
+    asks.extend(
+        unnamed_git_actions(files)
+            .into_iter()
+            .map(|a| format!("\"tool({})\"", a.tool())),
+    );
     if kept.is_empty() && asks.is_empty() {
         return Ok(None);
     }
@@ -347,7 +381,9 @@ fn permitted_aspects(files: &[LayerFile]) -> Result<BTreeSet<Aspect>, ConfigErro
         for rule in loaded.rules {
             // A per-action key (`shell = "ask"`) is an exception over the
             // floor: it does not speak for its aspect, so `tool(*)` stays.
-            if from_actions.contains(&rule.text) {
+            // Except the `spawn(*)` of `shell = "allow"`, which must replace
+            // the floor's spawn ask or it is never reached.
+            if from_actions.contains(&rule.text) && rule.aspect != Aspect::Spawn {
                 continue;
             }
             if rule.subject == Subject::Agent && rule.list != RuleList::Deny {

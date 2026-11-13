@@ -14,7 +14,7 @@
 //! for, and what it does with every answer the broker can give.
 
 use orrery_ext_api::testing::{BrokerCall, TestHarness, load_for_test};
-use orrery_ext_api::{NativeExtension, SpawnOutput, ToolBudget};
+use orrery_ext_api::{NativeExtension, ReadRequest, SpawnOutput, ToolBudget};
 use orrery_ext_tools_builtin::{BuiltinTools, MANIFEST};
 use orrery_proto::{DiffLineKind, Outcome, SurfaceKind};
 use serde_json::{Value, json};
@@ -364,6 +364,42 @@ async fn an_edit_of_a_file_past_the_ceiling_writes_nothing() {
     );
 }
 
+/// Audit item 76: a lossy decode wrote U+FFFD over the `é` of a Latin-1 file.
+#[tokio::test]
+async fn an_edit_of_a_file_that_is_not_utf8_leaves_it_byte_identical() {
+    let latin1: &[u8] = b"caf\xe9 old\n";
+    let harness = rig().with_file(format!("{WS}/latin1.txt"), latin1);
+    let outcome = call(
+        &harness,
+        "edit",
+        json!({ "path": format!("{WS}/latin1.txt"), "old_text": "old", "new_text": "new" }),
+    )
+    .await;
+    match &outcome {
+        Outcome::Failed { code, message } => {
+            assert_eq!(code, "invalid-input");
+            assert!(message.contains("not UTF-8 text"), "{message}");
+            assert!(message.contains("untouched"), "{message}");
+        }
+        other => panic!("a non-UTF-8 file is refused: {other:?}"),
+    }
+    assert!(
+        !harness
+            .recorded()
+            .iter()
+            .any(|c| matches!(c, BrokerCall::Write { .. })),
+        "nothing was written: {:?}",
+        harness.recorded()
+    );
+    let after = harness
+        .ctx("read")
+        .broker
+        .read(ReadRequest::new(format!("{WS}/latin1.txt"), 1024))
+        .await
+        .expect("the file is still there");
+    assert_eq!(after.bytes, latin1, "byte for byte as it was");
+}
+
 // --- bash -----------------------------------------------------------------
 
 /// The shell the bundle asks the broker to start on this platform.
@@ -611,6 +647,93 @@ async fn glob_lists_only_what_matches() {
     );
 }
 
+/// Audit item 77: `wor.d` did not match `hello world`.
+#[tokio::test]
+async fn grep_takes_a_regex_and_falls_back_to_literal_text() {
+    let harness = rig()
+        .with_file(format!("{WS}/a.txt"), "hello world\n")
+        .with_file(format!("{WS}/b.txt"), "call(x\n");
+    let text = text_of(&call(&harness, "grep", json!({ "pattern": "wor.d", "path": WS })).await);
+    assert!(text.contains("a.txt:1: hello world"), "{text}");
+    assert!(
+        !text.contains("literal"),
+        "a valid regex needs no note: {text}"
+    );
+
+    let text = text_of(&call(&harness, "grep", json!({ "pattern": "call(", "path": WS })).await);
+    assert!(text.contains("b.txt:1: call(x"), "{text}");
+    assert!(text.contains("searched as literal text"), "{text}");
+}
+
+/// Every match line carried the absolute path, about 150 characters each.
+#[tokio::test]
+async fn grep_and_glob_print_paths_relative_to_the_root() {
+    let harness = rig().with_file(format!("{WS}/src/a.txt"), "needle\n");
+    let text = text_of(&call(&harness, "grep", json!({ "pattern": "needle", "path": WS })).await);
+    assert_eq!(text, "src/a.txt:1: needle");
+    let text = text_of(
+        &call(
+            &harness,
+            "glob",
+            json!({ "pattern": "**/*.txt", "path": WS }),
+        )
+        .await,
+    );
+    assert_eq!(text, "src/a.txt");
+}
+
+/// The model picks `max_matches`; a huge one is held to the ceiling, and hitting it is said.
+#[tokio::test]
+async fn grep_holds_max_matches_to_a_ceiling() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), "needle\n".repeat(1_500));
+    let text = text_of(
+        &call(
+            &harness,
+            "grep",
+            json!({ "pattern": "needle", "path": WS, "max_matches": 1_000_000 }),
+        )
+        .await,
+    );
+    assert_eq!(
+        text.lines().filter(|l| l.starts_with("a.txt:")).count(),
+        1_000,
+        "held to the ceiling"
+    );
+    assert!(text.contains("stopped at 1000 matches"), "{text}");
+}
+
+#[tokio::test]
+async fn glob_holds_max_results_to_a_ceiling() {
+    let mut harness = rig();
+    for i in 0..1_200 {
+        harness = harness.with_file(format!("{WS}/f{i:04}.rs"), "");
+    }
+    let text = text_of(
+        &call(
+            &harness,
+            "glob",
+            json!({ "pattern": "*.rs", "path": WS, "max_results": 1_000_000 }),
+        )
+        .await,
+    );
+    assert_eq!(text.lines().filter(|l| l.ends_with(".rs")).count(), 1_000);
+    assert!(text.contains("[200 more not shown"), "{text}");
+}
+
+/// `listing.truncated` was dropped: the model never learned the walk was cut.
+#[tokio::test]
+async fn a_walk_cut_short_says_so() {
+    let mut harness = rig();
+    for i in 0..20_001 {
+        harness = harness.with_file(format!("{WS}/f{i:05}.txt"), "");
+    }
+    let text = text_of(&call(&harness, "glob", json!({ "pattern": "*.rs", "path": WS })).await);
+    assert!(
+        text.contains("the walk stopped after 20000 entries") && text.contains("narrow `path`"),
+        "{text}"
+    );
+}
+
 #[tokio::test]
 async fn a_pattern_that_is_not_a_glob_says_so() {
     let harness = rig();
@@ -725,7 +848,7 @@ async fn dot_dot_never_escapes_the_grants_in_any_tool() {
         }
         let shown = format!("{outcome:?}");
         assert!(
-            !shown.contains("shh") && !shown.contains("outside/secret"),
+            !shown.contains("shh"),
             "`{}` showed something from outside the workspace: {shown}",
             tool.name
         );

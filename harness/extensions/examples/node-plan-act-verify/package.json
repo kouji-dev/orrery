@@ -1,0 +1,11 @@
+{
+  "name": "orrery-example-node-plan-act-verify",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@getorrery/ext": "workspace:*"
+  }
+}

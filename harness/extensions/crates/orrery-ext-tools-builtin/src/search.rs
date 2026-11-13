@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use orrery_ext_api::{CallCtx, ListRequest, ReadRequest};
 use orrery_proto::Outcome;
+use regex::Regex;
 use serde_json::Value;
 
 use crate::path::normalise;
@@ -32,6 +33,9 @@ const DEFAULT_MAX_MATCHES: usize = 200;
 /// there were and to narrow the pattern, rather than filling a context.
 const DEFAULT_MAX_PATHS: usize = 200;
 
+/// The most `max_matches` or `max_results` may ask for: the model picks the number, so it gets a ceiling.
+const MAX_ASKED: u64 = 1_000;
+
 /// Where to start walking: the `path` argument, or the process's directory.
 ///
 /// Normalised, so a root of `$WORKSPACE/..` is *asked about* as what it
@@ -44,40 +48,108 @@ fn root(input: &Value) -> PathBuf {
         .map_or_else(|| PathBuf::from("."), normalise)
 }
 
+/// A count the model asked for, between 1 and [`MAX_ASKED`].
+fn asked(input: &Value, name: &str, default: usize) -> usize {
+    input
+        .get(name)
+        .and_then(Value::as_u64)
+        .map_or(default, |n| n.clamp(1, MAX_ASKED) as usize)
+}
+
+/// What a walk found.
+struct Walk {
+    /// Each file, and its path relative to the walk's root with forward slashes.
+    files: Vec<(PathBuf, String)>,
+    /// What turns a root-relative path into a workspace-relative one: the root itself when it was given relative.
+    prefix: String,
+    /// Whether the broker stopped before the end of the tree.
+    truncated: bool,
+}
+
+impl Walk {
+    /// A path as the model will hand it back to `read`.
+    fn shown(&self, rel: &str) -> String {
+        format!("{}{rel}", self.prefix)
+    }
+}
+
 /// Every file under `root`, through the broker, capped.
 ///
 /// The `Err` half is the broker's own refusal, already in the shape a client
 /// renders: a broker that does not offer discovery, or a root this call may not
 /// see, is reported rather than quietly walked around.
 #[allow(clippy::result_large_err)]
-async fn walk(root: &Path, ctx: &CallCtx) -> Result<Vec<PathBuf>, Outcome> {
+async fn walk(root: &Path, ctx: &CallCtx) -> Result<Walk, Outcome> {
     let listing = ctx
         .broker
         .list(ListRequest::new(root, MAX_ENTRIES as u64).recursive())
         .await
         .map_err(orrery_ext_api::BrokerError::into_outcome)?;
-    let mut out: Vec<PathBuf> = listing
+    // The broker answers in absolute paths; a relative root was resolved against the workspace, to the shallowest entry's parent.
+    // shortcut: wrong when every direct child of the root is hidden by the grants; upgrade when a listing names its resolved root.
+    let as_asked = listing.entries.iter().all(|e| e.path.starts_with(root));
+    let (base, prefix) = if as_asked {
+        (root.to_path_buf(), String::new())
+    } else {
+        let base = listing
+            .entries
+            .iter()
+            .min_by_key(|e| e.path.components().count())
+            .and_then(|e| e.path.parent())
+            .map_or_else(|| root.to_path_buf(), Path::to_path_buf);
+        let prefix = if root == Path::new(".") {
+            String::new()
+        } else {
+            format!("{}/", slashes(root))
+        };
+        (base, prefix)
+    };
+    let mut files: Vec<(PathBuf, String)> = listing
         .entries
         .into_iter()
         .filter(|e| !e.is_dir)
-        .map(|e| e.path)
+        .map(|e| {
+            let rel = slashes(e.path.strip_prefix(&base).unwrap_or(e.path.as_path()));
+            (e.path, rel)
+        })
         .collect();
-    out.sort();
-    Ok(out)
+    files.sort();
+    Ok(Walk {
+        files,
+        prefix,
+        truncated: listing.truncated,
+    })
+}
+
+/// The line that tells the model a walk did not reach the whole tree.
+fn cut_short(what: &str) -> String {
+    format!(
+        "\n[the walk stopped after {MAX_ENTRIES} entries, so some files were not {what}: narrow `path`]"
+    )
 }
 
 /// Search a tree, bounded per file.
 pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome> {
     let pattern = string_arg(&input, "pattern")?;
     let root = root(&input);
-    let max = input
-        .get("max_matches")
-        .and_then(Value::as_u64)
-        .map_or(DEFAULT_MAX_MATCHES, |n| n as usize);
+    let max = asked(&input, "max_matches", DEFAULT_MAX_MATCHES);
+    // A pattern that is not a regex is still worth looking for, as the literal text it is.
+    let (matcher, literal) = match Regex::new(&pattern) {
+        Ok(re) => (re, false),
+        Err(_) => (
+            Regex::new(&regex::escape(&pattern)).map_err(|e| {
+                bad_input(format!(
+                    "`pattern` is too long to search for; shorten it: {e}"
+                ))
+            })?,
+            true,
+        ),
+    };
 
+    let walked = walk(&root, ctx).await?;
     let mut lines: Vec<String> = Vec::new();
     let mut truncated_files: Vec<String> = Vec::new();
-    for file in walk(&root, ctx).await? {
+    for (file, rel) in &walked.files {
         if lines.len() >= max {
             break;
         }
@@ -89,7 +161,7 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
         }
         let Ok(chunk) = ctx
             .broker
-            .read(ReadRequest::new(&file, ctx.budget.output_bytes))
+            .read(ReadRequest::new(file, ctx.budget.output_bytes))
             .await
         else {
             // A file this call may not read is a file this call does not
@@ -101,18 +173,14 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
         if chunk.bytes.contains(&0) {
             continue;
         }
+        let shown = walked.shown(rel);
         if !chunk.eof {
-            truncated_files.push(display(&file, &root));
+            truncated_files.push(shown.clone());
         }
         let text = String::from_utf8_lossy(&chunk.bytes);
         for (n, line) in text.lines().enumerate() {
-            if line.contains(&pattern) {
-                lines.push(format!(
-                    "{}:{}: {}",
-                    display(&file, &root),
-                    n + 1,
-                    line.trim_end()
-                ));
+            if matcher.is_match(line) {
+                lines.push(format!("{shown}:{}: {}", n + 1, line.trim_end()));
                 if lines.len() >= max {
                     break;
                 }
@@ -125,6 +193,16 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
     } else {
         lines.join("\n")
     };
+    if literal {
+        report.push_str(&format!(
+            "\n[`{pattern}` is not a valid regex, so it was searched as literal text]"
+        ));
+    }
+    if lines.len() >= max {
+        report.push_str(&format!(
+            "\n[stopped at {max} matches: narrow the pattern or `path`, or raise max_matches (at most {MAX_ASKED})]"
+        ));
+    }
     if !truncated_files.is_empty() {
         report.push_str(&format!(
             "\n[only the first {} bytes of {} file(s) were searched: {}]",
@@ -132,6 +210,9 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
             truncated_files.len(),
             truncated_files.join(", ")
         ));
+    }
+    if walked.truncated {
+        report.push_str(&cut_short("searched"));
     }
     Ok(text_outcome(ctx, report))
 }
@@ -144,19 +225,20 @@ pub(crate) async fn glob(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
         .map_err(|e| bad_input(format!("`{pattern}` is not a glob: {e}")))?
         .compile_matcher();
 
-    let max = input
-        .get("max_results")
-        .and_then(Value::as_u64)
-        .map_or(DEFAULT_MAX_PATHS, |n| n as usize);
-    let mut hits: Vec<String> = walk(&root, ctx)
-        .await?
-        .into_iter()
-        .map(|p| display(&p, &root))
-        .filter(|rel| matcher.is_match(rel))
+    let max = asked(&input, "max_results", DEFAULT_MAX_PATHS);
+    let walked = walk(&root, ctx).await?;
+    let hits: Vec<String> = walked
+        .files
+        .iter()
+        .filter(|(_, rel)| matcher.is_match(rel))
+        .map(|(_, rel)| walked.shown(rel))
         .collect();
-    hits.sort();
 
-    Ok(text_outcome(ctx, glob_report(&pattern, &hits, max)))
+    let mut report = glob_report(&pattern, &hits, max);
+    if walked.truncated {
+        report.push_str(&cut_short("listed"));
+    }
+    Ok(text_outcome(ctx, report))
 }
 
 /// What `glob` says: the first `max` paths, then how many more there were.
@@ -172,21 +254,16 @@ fn glob_report(pattern: &str, hits: &[String], max: usize) -> String {
         .join("\n");
     if hits.len() > max {
         report.push_str(&format!(
-            "\n[{} more not shown: narrow the pattern, or raise max_results]",
+            "\n[{} more not shown: narrow the pattern, or raise max_results (at most {MAX_ASKED})]",
             hits.len() - max
         ));
     }
     report
 }
 
-/// A path as the caller will recognise it: relative to the root it asked
-/// about, with forward slashes so a glob means the same thing on every
-/// platform.
-fn display(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
+/// A path with forward slashes, so a glob means the same thing on every platform.
+fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 #[cfg(test)]
@@ -203,7 +280,9 @@ mod tests {
             "200 paths and one line saying the rest"
         );
         assert!(
-            report.ends_with("[250 more not shown: narrow the pattern, or raise max_results]"),
+            report.ends_with(
+                "[250 more not shown: narrow the pattern, or raise max_results (at most 1000)]"
+            ),
             "{report}"
         );
         assert_eq!(

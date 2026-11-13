@@ -36,7 +36,8 @@ fn repo() -> tempfile::TempDir {
 
 /// Collect batches until `done` holds for the latest change set, or time out.
 fn until(rx: &mpsc::Receiver<Batch>, done: impl Fn(&Batch) -> bool) -> Batch {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // Generous: it returns as soon as the batch comes, and a busy machine delivered one after 10 s.
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let b = rx

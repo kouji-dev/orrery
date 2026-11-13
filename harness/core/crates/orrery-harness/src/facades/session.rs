@@ -37,12 +37,18 @@ impl SessionFacade for HostFacades {
             .and_then(|of| of(&bare))
             .or_else(|| self.deps.provider.context_window(&bare))
             .unwrap_or_else(|| self.deps.provider.capabilities().max_context);
-        let used = self.deps.store.turns(branch).await.ok().and_then(|rows| {
-            rows.into_iter().rev().find_map(|r| match r.kind {
-                TurnKind::Assistant { usage, .. } => Some(usage.total_tokens()),
-                _ => None,
-            })
-        });
+        let used = self
+            .deps
+            .store
+            .turns_shared(branch)
+            .await
+            .ok()
+            .and_then(|rows| {
+                rows.iter().rev().find_map(|r| match &r.kind {
+                    TurnKind::Assistant { usage, .. } => Some(usage.total_tokens()),
+                    _ => None,
+                })
+            });
         // shortcut: `SessionInfo` is non-exhaustive with no constructor, so it is
         // built through serde; replace once orrery-ext-api gives it a `new`.
         serde_json::from_value(serde_json::json!({

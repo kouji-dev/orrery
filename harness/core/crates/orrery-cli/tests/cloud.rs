@@ -922,7 +922,8 @@ async fn attach_runs_a_turn_through_the_relay() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let started = Instant::now();
-    while shared.lock().unwrap().heartbeats == 0 {
+    // Its body, not the count: another route counts a beat too and keeps no body, and may answer first.
+    while shared.lock().unwrap().last_heartbeat.is_none() {
         assert!(
             started.elapsed() < Duration::from_secs(30),
             "it never heartbeat"

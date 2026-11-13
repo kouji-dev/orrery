@@ -290,10 +290,7 @@ fn run_client(draws: &[&str], grants: &[&str], managed: &str, declare: Option<&[
     let pkg = package(&home.path().join(".orrery/extensions"), draws, grants);
     assert!(pkg.is_dir());
     let program_data = home.path().join("ProgramData");
-    if !managed.is_empty() {
-        std::fs::create_dir_all(program_data.join("Orrery")).unwrap();
-        std::fs::write(program_data.join("Orrery/managed.toml"), managed).unwrap();
-    }
+    let _managed = (!managed.is_empty()).then(|| common::managed(home.path(), managed));
     std::fs::create_dir_all(&program_data).unwrap();
     let out_file = dir.path().join("client-out.json");
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"));
@@ -401,6 +398,10 @@ fn a_client_without_the_consent_grant_has_its_asks_denied_naming_the_grant() {
 }
 
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn the_managed_layer_can_refuse_the_consent_grant() {
     if !node_or_skip() {
         return;

@@ -28,7 +28,7 @@ A rule names an aspect and a scope:
 | `read(./src/**)` | Reading paths under `src/` in the workspace. |
 | `write(./docs/**)` | Writing paths under `docs/`. |
 | `spawn(git *)` or `spawn(cmd: git *)` | Starting `git` with any arguments. For `bash`, the line it runs. |
-| `net(domain: docs.rs)` | Network requests to `docs.rs`. |
+| `net(domain: docs.rs)` | Network requests to `docs.rs`. With no `net` rule, a tool's request is refused: `web.fetch` needs one ([Web](tools.md#web)). |
 | `creds(*)` | Reading any credential. |
 | `tool(builtin.bash)` | Calling one tool by name. |
 | `tool(builtin.bash: rm *)` | Calling a tool whose `command` input matches. |
@@ -38,7 +38,33 @@ A rule names an aspect and a scope:
 
 **Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), never the shell around it (`cmd /C`, `/bin/sh -c`). `spawn(cmd: git *)` is the same rule as `spawn(git *)`. A line that chains, groups, substitutes or redirects (`;`, `&`, `&&`, `||`, `|`, a newline, `>`, `( )`, `{ }`, a backtick, `$(`, `<(`) is checked part by part, what runs inside a group or a substitution being a part of its own: a `deny` or `ask` that matches the line or any part applies, and only `spawn(*)` can allow it, so `allow = ["spawn(git *)"]` does not cover `git add . && rm -rf x` and you are asked, and `deny = ["spawn(rm *)"]` catches `echo $(rm x)`. A `deny` or `ask` on a tool's command (`tool(builtin.bash: rm *)`) is read part by part the same way.
 
-**The floor.** With no rules at all, the agent may read, write and spawn inside the workspace and call every registered tool: `tool(*)`, `read(./**)`, `write(./**)`, `spawn(*)`. A path outside the workspace root does not match `./**`, so it is refused. The floor is kept per aspect: an `allow` or `ask` that names an aspect replaces that aspect's floor, so `ask = ["tool(builtin.write)"]` alone offers the agent that one tool and no other. Add `allow = ["tool(*)"]` to keep the rest. A `deny` only narrows the floor.
+**The floor.** With no rules at all, the agent may read and write inside the workspace and call every registered tool, and you are asked before any command starts:
+
+```toml
+[permissions]
+allow = ["tool(*)", "read(./**)", "write(./**)"]
+ask   = ["spawn(*)"]
+```
+
+A path outside the workspace root does not match `./**`, so it is refused. The floor is kept per aspect: an `allow` or `ask` that names an aspect replaces that aspect's floor, so `ask = ["tool(builtin.write)"]` alone offers the agent that one tool and no other. Add `allow = ["tool(*)"]` to keep the rest. A `deny` only narrows the floor. `orrery permissions explain "spawn(bash)"` names `<built-in default>` and says Ask.
+
+### Shell commands
+
+`builtin.bash`, a background task (`tasks.start`) and any tool that starts a process are asked about by default, because a command, once started, is not sandboxed (see Limits).
+
+- **At a terminal** the consent bar shows the command line. `y` allows this one; `a` allows every command for the rest of the session, because an answer is kept per rule and the floor is one rule.
+- **Under `orrery run -p`** nobody can answer, so the command is denied, and the message names the rule that allows it (`add [permissions] allow = ["spawn(git *)"] to your config.toml, or pass --consent always`).
+- **A `!command` you type yourself** runs without asking: you typed it, so it is already your answer.
+- **To allow a command**, name it. Naming `spawn` in an `allow` or `ask` replaces the floor's ask, so whatever you do not name is denied:
+
+```toml
+[permissions]
+allow = ["spawn(git *)", "spawn(cargo test *)"]
+```
+
+The shell tool stays offered while any `allow` or `ask` names `spawn`; a command none of them covers is refused when it runs, and the message names the rule that would allow it. Only `deny = ["spawn(*)"]`, or no `spawn` rule at all, takes the tool away.
+
+`allow = ["spawn(*)"]` allows every command without asking, which was the default before 2026-11-12.
 
 ### Per-action keys
 
@@ -46,7 +72,7 @@ For the common cases, one word each:
 
 ```toml
 [permissions]
-shell   = "ask"     # tool(builtin.bash)
+shell   = "ask"     # tool(builtin.bash); "allow" also allows its commands, spawn(*)
 network = "deny"    # net(domain: *)
 commit  = "allow"   # tool(git.commit)
 push    = "ask"     # tool(git.push)
@@ -134,8 +160,12 @@ A run whose last tool call was denied exits with code 4.
 
 - Quotes are not read when a shell line is split: `git commit -m "a; b"` counts as chained, so a narrow `allow` such as `spawn(git *)` does not cover it and you are asked.
 - A part is split on the characters alone, so `(`, `{` or `}` inside an argument (`git log --format={x}`) makes a line chained too: a narrow allow no longer covers it and you are asked. A variable expanded into a command (`$CMD x`) is not seen through.
-- A rule matches the text of a command, not what it does: `spawn(rm *)` does not stop `/bin/rm x`, `sh -c "rm x"` or a script that deletes files. What a process can touch is enforced by the broker and the token, not by the pattern.
+- **An allowed command is not sandboxed.** Rules decide whether a process starts, not what it touches: once started it can reach the network and write outside the workspace, whatever `net(...)` and `write(...)` say. `curl https://example.com` and `echo x > /elsewhere/file` both work once `spawn` allows them. The broker bounds its time, its output and its process tree, nothing else.
+- A rule matches the text of a command, not what it does: `spawn(rm *)` does not stop `/bin/rm x`, `sh -c "rm x"` or a script that deletes files.
+- The default asks before every command, so a long session asks often. Write the commands you trust as `allow` rules rather than answering `a`, which allows every command.
+- Under `run -p` and in CI a command nobody allowed is denied, so a script that ran on the old default needs `allow = ["spawn(...)"]` or `--consent always`.
 - `tool(<id>: <pattern>)` reads only a tool's `command` input. A tool without one never matches a rule with a pattern after the `:`.
 - An `ext:<id>` `allow` or `ask` does not change what that extension's tools may touch; only its `deny` does. The caller's own rules still apply on top.
+- The default ask is for commands an agent starts. An extension that starts its own program (the Claude Code provider starting `claude`) is not asked, when it declared `spawn` and you accepted that at install. To be asked there too, write the rule yourself: `ask = ["spawn(*)"]` in `[permissions]`, or a `deny` under `[permissions."ext:<id>"]`.
 - On Windows, a network or device path (`\\server\share\file`, `\\.\pipe\name`) is refused for `read` and `write` whatever the rules say, before it is looked up. Copy the file into the workspace first.
 - The record keeps a command's program and a digest of its whole line (`spawn(curl … blake3:…)`), never the line itself, which can hold a secret. `orrery permissions explain` shows the line you give it.

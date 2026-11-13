@@ -532,9 +532,12 @@ mod tests {
 
     #[test]
     fn done_settles_and_holds() {
-        let last = frame(AgentState::Done, false, 2_950);
-        assert_ne!(frame(AgentState::Done, false, 0), last);
-        assert_eq!(frame(AgentState::Done, false, 60_000), last);
+        // From the state's own cycle: the motion changed on 2026-11-10 and a
+        // hard-coded 2,950 ms no longer fell inside it.
+        let cycle = AgentState::Done.cycle_ms();
+        let settled = frame(AgentState::Done, false, cycle);
+        assert_ne!(frame(AgentState::Done, false, cycle / 2), settled);
+        assert_eq!(frame(AgentState::Done, false, 60_000), settled);
     }
 
     #[test]

@@ -18,9 +18,10 @@ import { App, type Connection } from "./app.js";
 import { probe } from "@getorrery/anim";
 import { ready as binderReady } from "@getorrery/bind";
 import { framed } from "./cursor.js";
-import { setGraphics } from "./mark.js";
+import { setGraphics, setReduced } from "./mark.js";
 import { showPictures } from "./picture.js";
-import { restoreColours } from "./paint.js";
+import { accessFrom, restoreColours } from "./paint.js";
+import { historyDir, keepHistoryIn } from "./screen.js";
 
 export { App, type AppProps, type Connection } from "./app.js";
 export { registerRenderer, rendererFor, registered, componentLines, type CustomProps, type CustomRenderer } from "./registry.js";
@@ -296,14 +297,21 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
   // The whole screen, the layout the host declares (decision 0002): the
   // alternate screen, given back on the way out, whatever the way out is.
   await binder;
-  const fullscreen = process.stdout.isTTY === true;
+  // `[ui] motion` and `[ui] screenReader`, as the host wrote them (decision 0003).
+  const access = accessFrom(env);
+  setReduced(access.reducedMotion);
+  const tty = process.stdout.isTTY === true;
+  // A screen reader keeps the primary screen: what settled stays in scrollback to be read.
+  const fullscreen = tty && !access.screenReader;
   // What the terminal can show (decision 0043): asked once, 200 ms at most,
   // before Ink takes the keyboard; ORRERY_GRAPHICS=none skips it.
-  if (fullscreen && process.stdin.isTTY === true) {
+  if (tty && process.stdin.isTTY === true) {
     const caps = await probe({ input: process.stdin, write: (s) => process.stdout.write(s) });
-    setGraphics({ protocol: caps.protocol, cell: { w: caps.cellPx[0], h: caps.cellPx[1] } });
+    // The mark's image plays on its own clock: reduced motion draws the still pixel mark instead.
+    setGraphics({ protocol: access.reducedMotion ? null : caps.protocol, cell: { w: caps.cellPx[0], h: caps.cellPx[1] } });
     // A catalog `image` as a picture where the terminal shows its type (as ratatui).
     showPictures(caps.protocol);
+    keepHistoryIn(historyDir());
   }
   // The cursor hidden through every frame, each frame one synchronized update
   // (decision 0033 §3); given back, shown, on the way out.
@@ -326,6 +334,7 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
     <App
       connection={connection}
       session={id}
+      screenReader={access.screenReader}
       onLeave={(text) => {
         summary = text;
       }}

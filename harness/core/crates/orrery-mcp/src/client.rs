@@ -325,10 +325,27 @@ impl McpClient {
     /// [`McpError::Rpc`] when the server refuses, [`McpError::Malformed`] when
     /// it answers with something the spec does not describe.
     pub async fn call_tool(&self, name: &str, arguments: Value) -> Result<ToolResult, McpError> {
+        self.call_tool_with(name, arguments, &CancellationToken::new())
+            .await
+    }
+
+    /// [`Self::call_tool`] under the call's own token: cancelling it sends
+    /// the server `$/cancel` (a stdio server; an HTTP one stops when dropped).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::call_tool`].
+    pub async fn call_tool_with(
+        &self,
+        name: &str,
+        arguments: Value,
+        cancel: &CancellationToken,
+    ) -> Result<ToolResult, McpError> {
         let raw = self
-            .call(
+            .call_with(
                 TOOLS_CALL,
                 serde_json::json!({ "name": name, "arguments": arguments }),
+                cancel,
             )
             .await?;
         Ok(ToolResult {
@@ -420,9 +437,19 @@ impl McpClient {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, McpError> {
+        self.call_with(method, params, &CancellationToken::new())
+            .await
+    }
+
+    async fn call_with(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, McpError> {
         match &self.channel {
             Channel::Peer(peer) => peer
-                .call(method, params, &CancellationToken::new())
+                .call(method, params, cancel)
                 .await
                 .map_err(|e: RpcError| McpError::rpc(&self.server, e)),
             Channel::Http(http) => http.call(method, params).await,

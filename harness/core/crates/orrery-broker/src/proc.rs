@@ -254,11 +254,13 @@ impl Child {
     ///
     /// When the wait itself fails.
     pub async fn wait_exit(&mut self) -> Result<Option<i32>, BrokerError> {
-        self.inner
+        let status = self
+            .inner
             .wait()
             .await
-            .map(|s| s.code())
-            .map_err(|e| BrokerError::io("<child>", e))
+            .map_err(|e| BrokerError::io("<child>", e))?;
+        self.guard.reaped();
+        Ok(status.code())
     }
 
     /// Wait for it, bounded on both axes.
@@ -288,6 +290,8 @@ impl Child {
         // the child printed before is still here to report.
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
+        // One wall clock for the output and the exit together, not one each.
+        let deadline = tokio::time::Instant::now() + self.wall_clock;
         let pumped = {
             let pump = async {
                 let (out, err) = tokio::join!(
@@ -296,7 +300,7 @@ impl Child {
                 );
                 Ok::<_, BrokerError>(out? || err?)
             };
-            tokio::time::timeout(self.wall_clock, pump).await
+            tokio::time::timeout_at(deadline, pump).await
         };
 
         let truncated = match pumped {
@@ -318,9 +322,12 @@ impl Child {
 
         // Ask it to stop, then insist. A child that ignores the ask is killed
         // once the grace window is up, with its whole tree.
-        let waited = tokio::time::timeout(self.wall_clock, self.inner.wait()).await;
+        let waited = tokio::time::timeout_at(deadline, self.inner.wait()).await;
         let (code, timed_out) = match waited {
-            Ok(Ok(status)) => (status.code(), false),
+            Ok(Ok(status)) => {
+                self.guard.reaped();
+                (status.code(), false)
+            }
             Ok(Err(e)) => return Err(BrokerError::io("<child>", e)),
             Err(_) => {
                 let _ = self.inner.start_kill();

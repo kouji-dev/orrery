@@ -637,9 +637,10 @@ impl Handler {
         Ok(WriteTextFileResponse::new())
     }
 
-    /// Start the command through the broker, under this extension's `spawn`
-    /// grant and Orrery's rules. A command with no arguments that holds a
-    /// space is a shell line, as agents often send one.
+    /// Start the command through the broker. It is the agent's command, not
+    /// this extension's own, so it is checked and asked as the agent's are
+    /// (decision 0132): never marked `own`. A command with no arguments that
+    /// holds a space is a shell line, as agents often send one.
     fn create_terminal(
         &self,
         req: CreateTerminalRequest,
@@ -929,9 +930,9 @@ async fn workspace(broker: Option<&Arc<dyn BrokerFacade>>) -> Result<PathBuf, Pr
         return Ok(std::env::current_dir().unwrap_or_default());
     };
     let out = broker
-        .spawn(SpawnRequest::shell(
-            <orrery_platform::Os as orrery_platform::Shell>::PRINT_CWD,
-        ))
+        .spawn(
+            SpawnRequest::shell(<orrery_platform::Os as orrery_platform::Shell>::PRINT_CWD).own(),
+        )
         .await
         .map_err(|e| {
             ProviderError::Connection(format!(

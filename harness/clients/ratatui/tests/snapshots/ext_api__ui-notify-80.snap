@@ -5,8 +5,8 @@ expression: "replay(&s, width)"
 ━━ checkpoint 1 ━━
 ── live ──
      ▄▄▄▄▄
-  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
- ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+  ▄▀▀▀▀▀▀▀ ▄▄    orrery  orrery
+ ▄▀▀▀▀     ▀▀    harness v0.1.0 · ratatui
  ▀▀▀        ▄▀▀
  ▀▀▀        ▀▀▀  ~/projects/app
  ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
@@ -19,7 +19,7 @@ expression: "replay(&s, width)"
 │ ›  Ask anything · / commands                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode              — tok · $ —  no model
+default  ? keys · / commands                               — tok · $ —  no model
 ━━ checkpoint 2 ━━
 ── live ──
 
@@ -37,12 +37,12 @@ default  ? keys · / commands · shift+tab mode              — tok · $ —  n
 │ ›  Ask anything · / commands                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode              — tok · $ —  no model
+default  ? keys · / commands                               — tok · $ —  no model
 ━━ checkpoint 3 ━━
 ── live ──
      ▄▄▄▄▄
-  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
- ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+  ▄▀▀▀▀▀▀▀ ▄▄    orrery  orrery
+ ▄▀▀▀▀     ▀▀    harness v0.1.0 · ratatui
  ▀▀▀        ▄▀▀
  ▀▀▀        ▀▀▀  ~/projects/app
  ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
@@ -55,12 +55,12 @@ default  ? keys · / commands · shift+tab mode              — tok · $ —  n
 │ ›  Ask anything · / commands                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode              — tok · $ —  no model
+default  ? keys · / commands                               — tok · $ —  no model
 ━━ checkpoint 4 ━━
 ── live ──
      ▄▄▄▄▄
-  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
- ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+  ▄▀▀▀▀▀▀▀ ▄▄    orrery  orrery
+ ▄▀▀▀▀     ▀▀    harness v0.1.0 · ratatui
  ▀▀▀        ▄▀▀
  ▀▀▀        ▀▀▀  ~/projects/app
  ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
@@ -73,12 +73,12 @@ default  ? keys · / commands · shift+tab mode              — tok · $ —  n
 │ ›  Ask anything · / commands                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode              — tok · $ —  no model
+default  ? keys · / commands                               — tok · $ —  no model
 ━━ checkpoint 5 ━━
 ── live ──
      ▄▄▄▄▄
-  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
- ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+  ▄▀▀▀▀▀▀▀ ▄▄    orrery  orrery
+ ▄▀▀▀▀     ▀▀    harness v0.1.0 · ratatui
  ▀▀▀        ▄▀▀
  ▀▀▀        ▀▀▀  ~/projects/app
  ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
@@ -91,4 +91,4 @@ default  ? keys · / commands · shift+tab mode              — tok · $ —  n
 │ ›  Ask anything · / commands                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode              — tok · $ —  no model
+default  ? keys · / commands                               — tok · $ —  no model

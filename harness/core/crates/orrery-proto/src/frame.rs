@@ -121,8 +121,20 @@ impl Outcome {
     /// look like 60 KB and stopped a turn at half of a 20k window.
     #[must_use]
     pub fn model_len(&self) -> u64 {
+        // Counts the bytes `to_string` would produce without allocating them.
+        struct Count(u64);
+        impl std::io::Write for Count {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0 += buf.len() as u64;
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
         fn json<T: Serialize>(v: &T) -> u64 {
-            serde_json::to_string(v).map_or(0, |s| s.len() as u64)
+            let mut n = Count(0);
+            serde_json::to_writer(&mut n, v).map_or(0, |()| n.0)
         }
         match self {
             Outcome::Ok {

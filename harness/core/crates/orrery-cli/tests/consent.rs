@@ -96,11 +96,13 @@ fn the_profiles_consent_key_is_the_flag() {
 }
 
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn a_managed_never_is_a_ceiling_a_flag_cannot_lift() {
     let (h, ws) = (home(""), workspace());
-    let dir = h.path().join("ProgramData/Orrery");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("managed.toml"), "consent = \"never\"\n").unwrap();
+    let _managed = common::managed(h.path(), "consent = \"never\"\n");
     let out = run(h.path(), ws.path(), &["--consent", "always"]);
     assert_eq!(out.status.code(), Some(4));
     assert!(!written(ws.path()));

@@ -84,6 +84,16 @@ function brokenSite(md, dirName = 'start') {
 }
 const page = (body, section = 'Start') => `---\ntitle: B\nsection: ${section}\norder: 2\n---\n\n# B\n\n${body}\n`;
 
+test('a `file=` code block is that file, and a file that is not there fails the build', () => {
+  const out = tmp('file-out');
+  build({ src: brokenSite(page('```js file=scripts/site/site-nav.mjs\n```')), out });
+  const body = fs.readFileSync(path.join(out, 'start', 'b', 'index.html'), 'utf8');
+  assert.match(body, /class="language-js"/);
+  assert.match(body, /export const SITE_NAV_HEAD/);
+  assert.throws(() => build({ src: brokenSite(page('```js file=scripts/site/gone.mjs\n```')), out: tmp('o') }), /`file=scripts\/site\/gone\.mjs` is not a file/);
+  assert.throws(() => build({ src: brokenSite(page('```js file=../outside.mjs\n```')), out: tmp('o') }), /is not a file in this repository/);
+});
+
 test('a broken link fails the build and writes nothing', () => {
   const out = tmp('broken-out');
   assert.throws(() => build({ src: brokenSite(page('[gone](missing.md)')), out }), /broken link `missing\.md`/);

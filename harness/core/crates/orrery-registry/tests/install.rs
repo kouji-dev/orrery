@@ -52,6 +52,41 @@ fn end_to_end() {
 }
 
 #[test]
+fn the_staging_copy_is_gone_once_the_install_lands_or_fails() {
+    let mut fixture = common::Fixture::new();
+    fixture.publish("buildgraph", "1.2.0", "read = [\"./**\"]", &["read(./**)"]);
+    let quarantine = fixture.tmp.path().join("quarantine");
+    let options = InstallOptions::to(Target::User).allowing_everything();
+    let record = fixture
+        .installer()
+        .install(&Source::from_str("buildgraph@1.2.0").unwrap(), &options)
+        .expect("installs");
+    assert!(
+        record.path.join("orrery.toml").exists(),
+        "the placed copy stays"
+    );
+    assert!(
+        !quarantine.join("buildgraph").exists(),
+        "the staged copy is gone"
+    );
+
+    // A failed install leaves nothing staged either, and the quarantine itself stays.
+    std::fs::create_dir_all(quarantine.join("keep")).unwrap();
+    let declined = fixture.installer().install_asking(
+        &Source::from_str("buildgraph@1.2.0").unwrap(),
+        &InstallOptions {
+            force: true,
+            ..options
+        },
+        &|_| {},
+        &|_, _, _| orrery_registry::Consent::Declined,
+    );
+    assert!(matches!(declined, Err(RegistryError::Declined { .. })));
+    assert!(!quarantine.join("buildgraph").exists());
+    assert!(quarantine.join("keep").exists(), "nothing else is removed");
+}
+
+#[test]
 fn offline_uses_the_cache() {
     let mut fixture = common::Fixture::new();
     fixture.publish("buildgraph", "1.2.0", "read = [\"./**\"]", &["read(./**)"]);
@@ -397,10 +432,10 @@ fn a_copy_goes_through_a_link_and_not_round_one() {
     if !install::symlinks_available(tmp.path()) {
         return;
     }
-    #[cfg(unix)]
-    use std::os::unix::fs::symlink as link;
-    #[cfg(windows)]
-    use std::os::windows::fs::symlink_dir as link;
+    // The installer's own link: a junction on Windows when symlinks need a privilege.
+    let link = |target: &std::path::Path, at: std::path::PathBuf| {
+        orrery_registry::install::symlink_dir(target, &at).map_err(|e| e.to_string())
+    };
     let dep = tmp.path().join("dep");
     let pkg = tmp.path().join("pkg");
     std::fs::create_dir_all(&dep).unwrap();

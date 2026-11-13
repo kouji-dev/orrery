@@ -39,12 +39,84 @@ import {
 import type { AgentState, ConsentAnswerKind, Surface, SurfaceKind, UiDoc } from "@getorrery/protocol";
 
 import { parseLine } from "./composer.js";
+import { edit, insert, onLastLine, placeCaret, vertical } from "./caret.js";
 import { extStatusRow } from "./theme.js";
 import { withSegments } from "./segments.js";
 import { PIXEL, PREVIEW, type ThemeKind, themeNamed } from "./paint.js";
 import * as catalog from "./catalog.js";
 import { dataAt } from "./data.js";
 import { componentLines } from "./registry.js";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+/** How many submitted lines the history file keeps, as ratatui's `HISTORY_CAP`. */
+export const HISTORY_CAP = 500;
+
+/**
+ * Where the history files live, as ratatui's `composer::history_dir`:
+ * `history/` under `$ORRERY_HOME`, else `~/.orrery`.
+ */
+export function historyDir(): string {
+  const env = process.env;
+  const home = env["ORRERY_HOME"] || join(env["HOME"] || env["USERPROFILE"] || homedir(), ".orrery");
+  return join(home, "history");
+}
+
+/**
+ * A workspace's history file in `dir`, as ratatui's `history_file_for`: one per
+ * workspace, whatever folder this client process runs in (an installed client
+ * runs in its own).
+ */
+export function historyFileFor(dir: string, workspace: string): string {
+  return join(dir, `${historyKey(workspace)}.jsonl`);
+}
+
+/** A workspace path as a file name: lowercase, every other character `-`, its last 150. */
+export function historyKey(workspace: string): string {
+  const key = Array.from(workspace.toLowerCase(), (c) => (/[a-z0-9]/.test(c) ? c : "-"));
+  return key.slice(-150).join("");
+}
+
+/** The folder each new screen keeps its history in; `null` (tests, a viewer) keeps it in memory only. */
+let historyAt: string | null = null;
+
+/**
+ * Keep the history of screens made from now on under `dir` (the client's entry
+ * calls it once). The file is named once the banner says the workspace.
+ */
+export function keepHistoryIn(dir: string | null): void {
+  historyAt = dir;
+}
+
+/** The file's entries, the last `HISTORY_CAP`; the file is cut to them when longer. Unreadable: none. */
+function loadHistory(file: string): string[] {
+  let lines: string[];
+  try {
+    lines = readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== "");
+  } catch {
+    return [];
+  }
+  const kept: string[] = [];
+  for (const l of lines) {
+    try {
+      const v: unknown = JSON.parse(l);
+      if (typeof v === "string") kept.push(v);
+    } catch {
+      // A torn line from a crash: skipped.
+    }
+  }
+  if (lines.length > HISTORY_CAP) {
+    const tail = kept.slice(-HISTORY_CAP);
+    try {
+      writeFileSync(file, tail.map((h) => JSON.stringify(h) + "\n").join(""));
+    } catch {
+      // History is a convenience: a file that cannot be written is ignored.
+    }
+    return tail;
+  }
+  return kept.slice(-HISTORY_CAP);
+}
 
 /** The `custom` kind a placed `component` node is carried under to `open.paneLines`, which draws surfaces: never sent. */
 const COMPONENT_KIND = "orrery.component";
@@ -122,11 +194,13 @@ export function keyMatches(spec: string, k: Key): boolean {
 
 /** A key, as the screen reads it. */
 export interface Key {
-  code: "char" | "up" | "down" | "left" | "right" | "enter" | "esc" | "tab" | "backspace" | "pgup" | "pgdn" | "home" | "end" | "f6" | "none";
+  code: "char" | "up" | "down" | "left" | "right" | "enter" | "esc" | "tab" | "backspace" | "delete" | "pgup" | "pgdn" | "home" | "end" | "f6" | "none";
   /** The character typed, for `char`. */
   ch?: string;
   ctrl?: boolean;
   shift?: boolean;
+  /** Alt (meta), read only on `char` and `backspace`: Ink sets meta on every escape sequence. */
+  alt?: boolean;
 }
 
 /** A client-side overlay: what this client opens over the thread itself. */
@@ -157,13 +231,11 @@ export const KEYS: [string, string][] = [
   ["enter", "send"],
   ["shift+enter", "newline"],
   ["↑ / ↓", "history"],
+  ["← →", "move"],
   ["ctrl+r", "search history"],
   ["/", "commands"],
-  ["@", "files"],
   ["!", "shell"],
   ["esc", "stop turn"],
-  ["esc esc", "rewind"],
-  ["shift+tab", "mode"],
   ["ctrl+o", "reasoning"],
   ["ctrl+k", "palette"],
   ["ctrl+p", "panes"],
@@ -256,9 +328,23 @@ interface FormState {
 export class Screen {
   /** The palette in use. */
   kind: ThemeKind;
+  private typedText = "";
+  /** Where typing goes in `text`: a UTF-16 index, never inside a surrogate pair. */
+  caret = 0;
   /** What is typed. */
-  text = "";
+  get text(): string {
+    return this.typedText;
+  }
+  /** Replacing what is typed puts the caret at its end, as ratatui's `set_text`. */
+  set text(v: string) {
+    this.typedText = v;
+    this.caret = v.length;
+  }
   private history: string[] = [];
+  /** Where submitted lines are appended; `null` keeps them in memory only. */
+  private historyFile: string | null = null;
+  /** The history folder, waiting for the banner's workspace to name the file. */
+  private readonly historyDir: string | null;
   private browsing: number | null = null;
   private stashed = "";
   overlay: Overlay | null = null;
@@ -388,6 +474,41 @@ export class Screen {
   ) {
     this.kind = kind;
     this.statusAt = clock();
+    this.historyDir = historyAt;
+  }
+
+  /**
+   * The session's workspace, from the banner: load its history file, once.
+   * Lines sent before it was known are appended to it too.
+   */
+  private historyReady(): void {
+    if (this.historyDir === null || this.historyFile !== null) return;
+    const doc = this.doc();
+    const workspace = doc ? nodeOf(doc, "banner")?.workspace ?? "" : "";
+    if (workspace === "") return;
+    const before = this.history;
+    this.historyFile = historyFileFor(this.historyDir, workspace);
+    this.history = loadHistory(this.historyFile);
+    for (const line of before) this.remember(line);
+  }
+
+  /**
+   * Keep a submitted line, and append it to the history file. A line that
+   * starts with a space is kept nowhere (a shell's `ignorespace`); a secret is
+   * never passed here.
+   */
+  private remember(text: string): void {
+    this.historyReady();
+    if (text.startsWith(" ")) return;
+    this.history.push(text);
+    if (this.history.length > HISTORY_CAP) this.history.shift();
+    if (this.historyFile === null) return;
+    try {
+      mkdirSync(dirname(this.historyFile), { recursive: true });
+      appendFileSync(this.historyFile, JSON.stringify(text) + "\n");
+    } catch {
+      // History is a convenience: a file that cannot be written is ignored.
+    }
   }
 
   private get now(): number {
@@ -591,7 +712,7 @@ export class Screen {
     }
     this.indicatorFocus = false;
     // A process's log takes no typing, but ↓ still reaches the footer: the way back is there.
-    if (k.code === "down" && !k.shift && this.browsing === null && this.overlay === null && (this.takesTyping() || this.agentView() !== null)) {
+    if (k.code === "down" && !k.shift && this.browsing === null && onLastLine(this.typedAt()) && this.overlay === null && (this.takesTyping() || this.agentView() !== null)) {
       if (this.indicatorShown()) {
         this.indicatorFocus = true;
         return [];
@@ -925,6 +1046,7 @@ export class Screen {
    * Returns what to send.
    */
   sync(): Out[] {
+    this.historyReady();
     const out: Out[] = [];
     const turns = this.store.state().turns;
     if (this.uiAt === null && this.doc()) this.uiAt = this.now;
@@ -1887,7 +2009,7 @@ export class Screen {
     // A multiline `text` ask (decision 0083 §1): like the composer, Enter
     // sends and Shift+Enter (or Alt+Enter) adds a line.
     if (s.kind.t === "question" && this.multiline() && k.code === "enter" && k.shift) {
-      this.text += "\n";
+      this.put(insert(this.typedAt(), "\n"));
       return [];
     }
     if (s.kind.t === "question" && plainEnter) {
@@ -1994,45 +2116,60 @@ export class Screen {
         this.running = false;
         return [{ t: "exit" }];
       }
-      if (k.ch === "u") this.text = "";
-      // A chord is never text.
-      return [];
+      // Ctrl edits only on a letter, ←→ and backspace; any other ctrl chord does nothing.
+      if (!["char", "left", "right", "backspace", "delete"].includes(k.code)) return [];
     }
     switch (k.code) {
       case "char": {
+        if (k.ctrl || k.alt) {
+          // A chord is never text: ctrl+a/e/w/u and alt+b/f edit, the rest do nothing.
+          this.put(edit(this.typedAt(), k));
+          return [];
+        }
         // A control character is a key, never text.
         const ch = (k.ch ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "");
         // A terminal that delivers what was typed and the Enter in one read
         // (ConPTY, a slow reader) sends `hello\r`: the break is the Enter.
         const brk = ch.search(/[\r\n]/);
         if (brk >= 0) {
-          this.text += ch.slice(0, brk);
+          this.put(insert(this.typedAt(), ch.slice(0, brk)));
           return this.key({ code: "enter" });
         }
-        this.text += ch;
+        this.put(insert(this.typedAt(), ch));
         if (this.text.trim() === "") this.kept = null;
         return [];
       }
       case "backspace":
-        this.text = this.text.slice(0, -1);
+      case "delete":
+        this.put(edit(this.typedAt(), k));
         if (this.text.trim() === "") this.kept = null;
         return [];
       case "up":
-      case "down":
-        this.walk(k.code === "up");
+      case "down": {
+        // Between lines while there is one to go to; else history.
+        const at = vertical(this.typedAt(), k.code === "up");
+        if (at !== null) this.caret = at;
+        else this.walk(k.code === "up");
+        return [];
+      }
+      case "left":
+      case "right":
+      case "home":
+      case "end":
+        this.put(edit(this.typedAt(), k));
         return [];
       case "enter": {
         if (k.shift) {
-          this.text += "\n";
+          this.put(insert(this.typedAt(), "\n"));
           return [];
         }
         const text = this.text;
         this.text = "";
         this.browsing = null;
         if (text.trim() === "") return [];
-        this.history.push(text);
         const line = text.trim();
         const secret = this.inputNode()?.mode === "secret";
+        if (!secret) this.remember(text);
         const parsed = secret ? ({ kind: "message", text: line } as const) : parseLine(line);
         let out: Out;
         if (parsed.kind === "command") {
@@ -2062,7 +2199,16 @@ export class Screen {
         if (this.inTurn() && this.queued.length === 0 && out.t === "submit" && this.steerable()) return [out];
         // `/tasks` is host chrome, not a run (decision 0027): it goes at once,
         // busy or not, and echoes nothing.
-        if (out.t === "command" && (out.name === "tasks" || out.name.startsWith("tasks "))) return [out];
+        // `/ps` and bare `/extensions` are host screens too: kept as an echo, the
+        // line waited for a run that never came, and the input said "Turn running".
+        if (
+          out.t === "command" &&
+          (out.name === "tasks" ||
+            out.name.startsWith("tasks ") ||
+            out.name === "ps" ||
+            (out.name === "extensions" && out.args == null))
+        )
+          return [out];
         // A command typed while something runs waits its turn.
         if (this.inTurn() || this.queued.length > 0) {
           this.queued.push([out, line]);
@@ -2076,7 +2222,18 @@ export class Screen {
     }
   }
 
+  private typedAt(): { text: string; at: number } {
+    return { text: this.typedText, at: this.caret };
+  }
+
+  private put(t: { text: string; at: number } | null): void {
+    if (t === null) return;
+    this.typedText = t.text;
+    this.caret = t.at;
+  }
+
   private walk(back: boolean): void {
+    this.historyReady();
     if (this.history.length === 0) return;
     let next: number | null;
     if (this.browsing === null) {
@@ -2455,7 +2612,7 @@ export class Screen {
       .filter((b) => !RESERVED.has(b.key.toLowerCase().replace(/\s+/g, "")))
       .map((b) => `${b.key} ${b.command.replace(".", ": ")}`);
     if (bound.length > 0) return ["? keys", ...bound].join("|");
-    return "? keys|/ commands|shift+tab mode";
+    return "? keys|/ commands";
   }
 
   private footerView(doc: UiDoc, consent: boolean, docked: boolean): el.chrome.FooterView {
@@ -2648,8 +2805,8 @@ export class Screen {
       const [entry, count] = this.historyMatch(this.overlay.query, this.overlay.back);
       const v: el.input.SearchView = { scope: "history", query: this.overlay.query, count, state: "ready", entry, rows: [], note: null, error: null };
       inputRows = linesOf(soft(() => el.input.search(v, w, m)));
-    } else if (sv) inputRows = linesOf(soft(() => el.chrome.slash(sv, w, m)));
-    else inputRows = el.chrome.inputLines(this.inputView(consent), w, m);
+    } else if (sv) inputRows = placeCaret(linesOf(soft(() => el.chrome.slash(sv, w, m))), this.text, this.caret);
+    else inputRows = placeCaret(el.chrome.inputLines(this.inputView(consent), w, m), this.text, this.caret);
     const footer = el.chrome.footerLines(this.footerView(doc, consent, docked), fw, m);
     // Extensions' status segments (decision 0083 §3): dim, labelled, after the
     // host's own row, dropped from the right so the host's mode and model stay.

@@ -258,6 +258,10 @@ fn a_tool_name_that_resolved_to_nothing_is_still_logged() {
 /// exposed the load stream at all, so "every decision is logged" was true of a
 /// file nobody could ask.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "off Windows the managed layer is one system file: run alone, in order (see test.yml)"
+)]
 fn a_refused_load_is_in_the_ledger() {
     let home = tempfile::tempdir().expect("a sandboxed home");
     let work = tempfile::tempdir().expect("a workspace");
@@ -278,14 +282,11 @@ fn a_refused_load_is_in_the_ledger() {
         String::from_utf8_lossy(&installed.stderr)
     );
 
-    let managed = home.path().join("ProgramData").join("Orrery");
-    std::fs::create_dir_all(&managed).expect("the managed directory");
-    std::fs::write(
-        managed.join("managed.toml"),
+    let _managed = common::managed(
+        home.path(),
         "[registry]\nindex = \"https://registry.corp.internal/orrery/index.toml\"\n\
          unpinned = \"refuse\"\n",
-    )
-    .expect("managed.toml");
+    );
 
     let state = work.path().join(".orrery");
     let provider = format!("fixture:{}", common::stream("text-turn.jsonl").display());

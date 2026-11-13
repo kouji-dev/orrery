@@ -4328,6 +4328,7 @@ dependencies = [
  "orrery-proto",
  "serde",
  "serde_json",
+ "unicode-width 0.2.0",
 ]
 
 [[package]]
@@ -4349,6 +4350,7 @@ dependencies = [
  "orrery-audit",
  "orrery-bind",
  "orrery-broker",
+ "orrery-cli-core",
  "orrery-client",
  "orrery-client-host",
  "orrery-config",
@@ -4360,6 +4362,7 @@ dependencies = [
  "orrery-jsonrpc",
  "orrery-kernel",
  "orrery-mcp",
+ "orrery-node",
  "orrery-platform",
  "orrery-policy",
  "orrery-proto",
@@ -4372,6 +4375,59 @@ dependencies = [
  "orrery-tools",
  "orrery-transport",
  "reqwest 0.13.4",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "toml 0.8.2",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "orrery-cli-core"
+version = "0.4.0"
+dependencies = [
+ "agent-client-protocol",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "clap",
+ "crossterm",
+ "flate2",
+ "futures-util",
+ "interprocess",
+ "orrery-agents",
+ "orrery-agui",
+ "orrery-audit",
+ "orrery-bind",
+ "orrery-broker",
+ "orrery-client",
+ "orrery-client-host",
+ "orrery-config",
+ "orrery-eval",
+ "orrery-ext-api",
+ "orrery-harness",
+ "orrery-host",
+ "orrery-jsonrpc",
+ "orrery-kernel",
+ "orrery-mcp",
+ "orrery-platform",
+ "orrery-policy",
+ "orrery-proto",
+ "orrery-provider",
+ "orrery-registry",
+ "orrery-relay",
+ "orrery-session",
+ "orrery-skills",
+ "orrery-tools",
+ "orrery-transport",
  "ring",
  "semver",
  "serde",
@@ -4891,6 +4947,7 @@ dependencies = [
  "orrery-ext-sdk",
  "orrery-platform",
  "orrery-proto",
+ "regex",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -4899,6 +4956,18 @@ dependencies = [
 [[package]]
 name = "orrery-ext-views-default"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "orrery-ext-api",
+ "orrery-ext-sdk",
+ "orrery-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "orrery-ext-web"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
@@ -5147,6 +5216,42 @@ dependencies = [
  "serde",
  "thiserror 2.0.18",
  "tokio",
+]
+
+[[package]]
+name = "orrery-node"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "blake3",
+ "futures-util",
+ "orrery-agui",
+ "orrery-audit",
+ "orrery-cli-core",
+ "orrery-client",
+ "orrery-client-host",
+ "orrery-config",
+ "orrery-ext-api",
+ "orrery-harness",
+ "orrery-kernel",
+ "orrery-platform",
+ "orrery-proto",
+ "orrery-relay",
+ "orrery-runner",
+ "orrery-session",
+ "orrery-transport",
+ "reqwest 0.13.4",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+ "toml 0.8.2",
+ "tracing",
 ]
 
 [[package]]
@@ -7215,7 +7320,6 @@ dependencies = [
  "libc",
  "memchr",
  "ntapi",
- "rayon",
  "windows",
 ]
 
