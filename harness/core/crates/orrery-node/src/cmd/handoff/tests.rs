@@ -518,7 +518,9 @@ fn job(id: &str, from: (&str, &str), to: (&str, &str), epoch: i64) -> Value {
 }
 
 async fn wait_for(cloud: &Shared, id: &str, state: &str) {
-    for _ in 0..200 {
+    // Up to a minute: it returns as soon as the state is reached, and 10 s ran out when the
+    // whole gate ran beside it (three moves stopped at `asked`, harness-v0.5.0's first run).
+    for _ in 0..1200 {
         if cloud.lock().unwrap().jobs[id]["state"] == state {
             return;
         }
