@@ -218,6 +218,10 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
   On 2026-11-04 a test run was stopped for low memory with 5.7 GB free, so close heavy apps first. `--jobs 4` lowers it.
 - **WSL at 4 GB.** Docker Desktop shares the cap, and a Linux build that overflows into swap gets slower. `--jobs 4`
   lowers the peak if it crawls.
+- **A test that rewrites a tracked file.** On a checkout with CRLF, vitest rewrites the Ink snapshot files with LF: the
+  same content, yet git called the tree changed and the stamp refused it (`harness-v0.5.0`, second run). Those files
+  now check out with LF (`.gitattributes`), and after the gate the script refreshes the index when nothing really
+  changed, and stops with the list when something did. A file a test leaves untracked still stops the stamp.
 - **A failure can take a while to end.** It is printed at once, but the run exits only when what is beside it has
   finished: up to about 20 minutes during the builds, up to 30 during the npm wait.
 - **Mac minutes on a run that stops.** The Mac starts before Windows and Linux have passed, so a local build failure

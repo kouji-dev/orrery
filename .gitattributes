@@ -1,0 +1,2 @@
+# Written by tools with LF on every system: a CRLF checkout made vitest rewrite them during the release gate.
+harness/clients/ink/test/__snapshots__/*.snap text eol=lf

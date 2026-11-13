@@ -315,6 +315,15 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         await run('pnpm', ['install', '--frozen-lockfile']);
         await run('cargo', ['test', '--no-fail-fast', '-p', 'orrery-harness', '-p', 'orrery-host-rpc']);
         await run('cargo', ['xtask', 'agui-drift', '--fetch']);
+        // A test may rewrite a tracked file with the same content and other line endings (vitest, on a
+        // checkout with CRLF): git reports it changed until the index is refreshed, and the stamp refuses
+        // a tree that is not clean (harness-v0.5.0's second run). A real change stops here, named.
+        if (out('git', ['status', '--porcelain']) !== '') {
+          if (tryOut('git', ['diff', '--quiet', 'HEAD']) === null) {
+            throw new Error(`the tests changed tracked files:\n${out('git', ['diff', '--stat', 'HEAD'])}\nCommit what they wrote, or fix the test that writes it`);
+          }
+          await run('git', ['add', '-u']);
+        }
       });
       writeFileSync(passed, new Date().toISOString());
     }
