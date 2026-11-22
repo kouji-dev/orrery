@@ -1455,3 +1455,217 @@ fn browse_takes_ours_from_extension_sources() {
         "third party kept: {v}"
     );
 }
+
+// ── Plan 53 stream B: `orrery ext dev` (decision 0147), `--ade` (0146 §6) ──
+
+/// A view-only package (decision 0142): nothing to start, so `--yes` installs it.
+fn view_package(work: &std::path::Path, id: &str) -> std::path::PathBuf {
+    let pkg = work.join(id);
+    std::fs::create_dir_all(pkg.join("views")).expect("the package directory");
+    std::fs::write(pkg.join("views/panel.tsx"), "export default () => null;\n").expect("the view");
+    std::fs::write(
+        pkg.join("orrery.toml"),
+        format!(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"{id}\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n\
+             [surface.panel]\nentry = \"views/panel.tsx\"\nplace = \"pane.right\"\ntitle = \"Changes\"\n"
+        ),
+    )
+    .expect("the manifest");
+    pkg
+}
+
+/// `sandboxed`, with `ORRERY_HOME` cleared so the home is the sandbox's.
+fn in_home(home: &std::path::Path, work: &std::path::Path, argv: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .args(argv)
+        .current_dir(work)
+        .env_remove("ORRERY_HOME")
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
+        .env("COLUMNS", "100")
+        .env("NO_COLOR", "1")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("the orrery binary runs")
+}
+
+/// Decision 0147: `ext dev` links the folder (no copy), records it as a
+/// development install, lists it `dev` in the Workspace group, links again
+/// over its own link, and `--off` removes the link and keeps the folder.
+#[test]
+fn ext_dev_links_lists_and_unlinks_a_folder() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let pkg = view_package(work.path(), "changes");
+    let ws = work.path().display().to_string();
+    let pkg_arg = pkg.display().to_string();
+    let run = |argv: &[&str]| {
+        let mut all = vec!["--workspace", ws.as_str()];
+        all.extend_from_slice(argv);
+        in_home(home.path(), work.path(), &all)
+    };
+
+    let linked = run(&["ext", "dev", &pkg_arg, "--yes"]);
+    assert!(
+        linked.status.success(),
+        "ext dev: {}",
+        String::from_utf8_lossy(&linked.stderr)
+    );
+    let dest = home.path().join(".orrery/extensions/changes");
+    assert!(
+        dest.symlink_metadata()
+            .expect("placed")
+            .file_type()
+            .is_symlink(),
+        "a link, not a copy"
+    );
+    // The folder is what loads: a change in it shows through the link at once.
+    std::fs::write(pkg.join("views/extra.tsx"), "x").expect("an edit");
+    assert!(
+        dest.join("views/extra.tsx").is_file(),
+        "read from the folder"
+    );
+    let receipt =
+        std::fs::read_to_string(home.path().join(".orrery/registry/receipts/changes.toml"))
+            .expect("a receipt");
+    assert!(receipt.contains("development = true"), "{receipt}");
+
+    let list = run(&["ext", "list"]);
+    let stdout = String::from_utf8_lossy(&list.stdout);
+    let row = stdout
+        .lines()
+        .find(|l| l.starts_with("changes "))
+        .unwrap_or_else(|| panic!("listed: {stdout}"));
+    assert!(row.contains(" dev "), "listed dev: {row}");
+    assert!(
+        stdout.contains("Works with every agent"),
+        "the Workspace group: {stdout}"
+    );
+    let json = run(&["--json", "ext", "list"]);
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).expect("one JSON object");
+    let r = v["extensions"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|r| r["id"] == "changes")
+        .expect("the row")
+        .clone();
+    assert_eq!(r["dev"], true, "{r}");
+    assert_eq!(r["groups"], serde_json::json!(["workspace"]), "{r}");
+
+    let again = run(&["ext", "dev", &pkg_arg, "--yes"]);
+    assert!(
+        again.status.success(),
+        "a link links again: {}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+
+    let off = run(&["ext", "dev", "--off", "changes"]);
+    assert!(
+        off.status.success(),
+        "ext dev --off: {}",
+        String::from_utf8_lossy(&off.stderr)
+    );
+    assert!(dest.symlink_metadata().is_err(), "the link is gone");
+    assert!(
+        pkg.join("orrery.toml").is_file() && pkg.join("views/extra.tsx").is_file(),
+        "the folder is kept"
+    );
+
+    let twice = run(&["ext", "dev", "--off", "changes"]);
+    assert_eq!(twice.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&twice.stderr);
+    assert!(
+        stderr.contains("not linked") && stderr.contains("orrery ext list"),
+        "{stderr}"
+    );
+}
+
+/// A copy installed under the id is never replaced by a link, and a folder
+/// with no manifest says what to link.
+#[test]
+fn ext_dev_refuses_over_a_copy_and_without_a_manifest() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let pkg = view_package(work.path(), "changes");
+    let pkg_arg = pkg.display().to_string();
+    let copy = in_home(home.path(), work.path(), &["install", &pkg_arg, "--yes"]);
+    assert!(
+        copy.status.success(),
+        "install: {}",
+        String::from_utf8_lossy(&copy.stderr)
+    );
+    let dev = in_home(home.path(), work.path(), &["ext", "dev", &pkg_arg, "--yes"]);
+    assert_eq!(dev.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&dev.stderr);
+    assert!(
+        stderr.contains("installed as a copy") && stderr.contains("orrery remove changes"),
+        "{stderr}"
+    );
+    let off = in_home(
+        home.path(),
+        work.path(),
+        &["ext", "dev", "--off", "changes"],
+    );
+    assert!(String::from_utf8_lossy(&off.stderr).contains("orrery remove changes"));
+
+    let empty = work.path().join("empty");
+    std::fs::create_dir_all(&empty).expect("an empty folder");
+    let none = in_home(
+        home.path(),
+        work.path(),
+        &["ext", "dev", &empty.display().to_string()],
+    );
+    assert_eq!(none.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("orrery ext dev ./my-extension"));
+}
+
+/// Decision 0146 §6: `--ade` looks for `orrery-app` beside `orrery`, and
+/// without it says how to get it. Run from a link of the binary in a folder
+/// with no app, so an `orrery-app` built into the shared target does not answer.
+#[test]
+fn ade_without_the_app_says_how_to_get_it() {
+    let dir = tempfile::tempdir().expect("a folder with no app");
+    let exe = dir
+        .path()
+        .join(format!("orrery{}", std::env::consts::EXE_SUFFIX));
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_orrery"));
+    if std::fs::hard_link(bin, &exe).is_err() {
+        std::fs::copy(bin, &exe).expect("a copy of orrery");
+    }
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let ade = |args: &[&str]| {
+        std::process::Command::new(&exe)
+            .args(args)
+            .env_remove("ORRERY_HOME")
+            .env("NO_COLOR", "1")
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("ProgramData", home.path().join("ProgramData"))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("orrery runs")
+    };
+    let out = ade(&["--ade"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("the ADE is not installed") && stderr.contains("orrery-app"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("cargo build -p orrery-app"),
+        "the fix: {stderr}"
+    );
+    assert!(
+        String::from_utf8_lossy(&ade(&["--ade", "ext", "list"]).stderr)
+            .contains("takes no command")
+    );
+    assert_eq!(
+        ade(&["--window"]).status.code(),
+        Some(2),
+        "--window needs --ade"
+    );
+}

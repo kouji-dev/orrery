@@ -2,7 +2,9 @@
 //! extension will be held to, so every one of them is asserted rather than
 //! documented.
 
-use orrery_ext_api::manifest::{ExtensionManifest, ManifestError, Requirement, RuntimeKind};
+use orrery_ext_api::manifest::{
+    ExtensionManifest, Kinds, ManifestError, Requirement, RuntimeKind, ViewPlace,
+};
 use orrery_proto::{Aspect, ContributionKind, LoadStage};
 
 /// The manifest as the plan writes it: everything under `[extension]`.
@@ -640,6 +642,199 @@ fn a_surface_path_stays_in_the_package_and_is_json() {
     }
     let id = DECLARED.replacen("[surface.board]", "[surface.Board_1]", 1);
     assert!(declared_err(&id).contains("lowercase"));
+}
+
+/// Decision 0142: a view is `[surface.<id>] entry`, a `.jsx`/`.tsx` module.
+const VIEW: &str = r#"
+[extension]
+api     = "orrery-ext/2"
+name    = "changes"
+version = "0.1.0"
+runtime = "none"
+
+[surface.panel]
+entry = "views/panel.tsx"
+place = "pane.right"
+title = "Changes"
+
+[surface.board]
+entry = "./board.jsx"
+"#;
+
+#[test]
+fn a_view_parses_apart_from_json_surfaces() {
+    let m = ExtensionManifest::from_toml_str(VIEW, "changes/orrery.toml").unwrap();
+    assert!(m.surfaces.is_empty(), "a view is not a JSON surface");
+    let panel = &m.views["panel"];
+    assert_eq!(panel.entry, "views/panel.tsx");
+    assert_eq!(panel.place, ViewPlace::PaneRight);
+    assert_eq!(panel.title.as_deref(), Some("Changes"));
+    assert_eq!(m.views["board"].place, ViewPlace::PaneRight, "the default");
+    for p in ViewPlace::ALL {
+        let src = VIEW.replacen("\"pane.right\"", &format!("\"{p}\""), 1);
+        let m = ExtensionManifest::from_toml_str(&src, "changes/orrery.toml").unwrap();
+        assert_eq!(m.views["panel"].place.as_str(), *p);
+    }
+}
+
+#[test]
+fn a_surface_takes_exactly_one_of_path_and_entry() {
+    let both = VIEW.replacen(
+        "entry = \"./board.jsx\"",
+        "entry = \"./board.jsx\"\npath = \"./board.json\"",
+        1,
+    );
+    let err = declared_err(&both);
+    assert!(
+        err.contains("both `path` and `entry`") && err.contains("[surface.board]"),
+        "{err}"
+    );
+    let neither = VIEW.replacen("entry = \"./board.jsx\"", "", 1);
+    let err = declared_err(&neither);
+    assert!(
+        err.contains("needs `path") && err.contains("entry = \"views/board.tsx\""),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_view_refuses_a_bad_entry_place_or_api() {
+    for bad in [
+        "../x.tsx",
+        "/x.tsx",
+        "C:/x.tsx",
+        "views/panel.ts",
+        "views/panel.json",
+    ] {
+        let src = VIEW.replacen("\"views/panel.tsx\"", &format!("\"{bad}\""), 1);
+        let err = declared_err(&src);
+        assert!(
+            err.contains(".jsx or .tsx file inside the package"),
+            "{bad}: {err}"
+        );
+    }
+    let place = VIEW.replacen("\"pane.right\"", "\"left\"", 1);
+    let err = declared_err(&place);
+    assert!(
+        err.contains("not a place") && err.contains("pane.left, pane.right, below, tab"),
+        "{err}"
+    );
+    let v1 = VIEW.replacen("orrery-ext/2", "orrery-ext/1", 1);
+    assert!(declared_err(&v1).contains("needs `api = \"orrery-ext/2\"`"));
+    let title = VIEW.replacen("\"Changes\"", "\" \"", 1);
+    assert!(declared_err(&title).contains("title` is empty"));
+}
+
+/// 0124 unchanged: `place` and `title` of a JSON surface live in its file.
+#[test]
+fn a_json_surface_refuses_place_and_title() {
+    let src = DECLARED.replacen(
+        "path = \"./board.json\"",
+        "path = \"./board.json\"\nplace = \"tab\"",
+        1,
+    );
+    let err = declared_err(&src);
+    assert!(err.contains("sets `place` beside `path`"), "{err}");
+    let src = DECLARED.replacen(
+        "path = \"./board.json\"",
+        "path = \"./board.json\"\ntitle = \"B\"",
+        1,
+    );
+    assert!(declared_err(&src).contains("sets `title` beside `path`"));
+}
+
+/// Decision 0148: a launcher is data; decision 0144: it is Workspace.
+const LAUNCHER: &str = r#"
+[extension]
+api     = "orrery-ext/2"
+name    = "claude-code"
+version = "0.1.0"
+runtime = "none"
+
+[[provides.launchers]]
+id      = "claude"
+title   = "Claude Code"
+command = "claude"
+args    = []
+detect  = ["claude", "--version"]
+install = "https://docs.claude.com/en/docs/claude-code/setup"
+
+[requires]
+spawn = ["claude"]
+"#;
+
+#[test]
+fn a_launcher_parses_and_is_workspace() {
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    let l = &m.launchers()[0];
+    assert_eq!(
+        (l.id.as_str(), l.title.as_str(), l.command.as_str()),
+        ("claude", "Claude Code", "claude")
+    );
+    assert_eq!(l.detect, ["claude", "--version"]);
+    assert!(l.args.is_empty());
+    assert_eq!(
+        m.kinds(),
+        Kinds {
+            workspace: true,
+            agent: false
+        }
+    );
+    assert_eq!(m.kinds().names(), ["workspace"]);
+}
+
+#[test]
+fn a_launcher_refuses_what_cannot_run() {
+    let err = |from: &str, to: &str| declared_err(&LAUNCHER.replacen(from, to, 1));
+    assert!(
+        err("id      = \"claude\"", "id = \"Claude Code\"")
+            .contains("launcher id `Claude Code` is not usable")
+    );
+    assert!(err("command = \"claude\"", "command = \"\"").contains("needs a `title`"));
+    assert!(err("https://docs", "http://docs").contains("not an https:// page"));
+    assert!(err("[\"claude\", \"--version\"]", "[\"\"]").contains("empty program in `detect`"));
+    let twice = format!(
+        "{LAUNCHER}\n[[provides.launchers]]\nid = \"claude\"\ntitle = \"Again\"\ncommand = \"claude\"\n"
+    );
+    assert!(declared_err(&twice).contains("declared twice"));
+}
+
+#[test]
+fn kinds_follow_what_is_provided() {
+    let v = ExtensionManifest::from_toml_str(VIEW, "changes/orrery.toml").unwrap();
+    assert_eq!(
+        v.kinds(),
+        Kinds {
+            workspace: true,
+            agent: false
+        }
+    );
+    // A JSON surface shows inside Orrery's agent only (decision 0144, Limits).
+    let j = ExtensionManifest::from_toml_str(DECLARED, "ci-board/orrery.toml").unwrap();
+    assert_eq!(
+        j.kinds(),
+        Kinds {
+            workspace: false,
+            agent: true
+        }
+    );
+    let both = VIEW.replacen(
+        "runtime = \"none\"",
+        "runtime = \"node\"\n\n[provides]\ntools = [\"diff\"]",
+        1,
+    );
+    let b = ExtensionManifest::from_toml_str(&both, "changes/orrery.toml").unwrap();
+    assert_eq!(b.kinds().names(), ["workspace", "agent"]);
+    // A slash command drives Orrery's agent: never in neither group.
+    let cmd = VIEW.replacen(
+        "runtime = \"none\"",
+        "runtime = \"node\"\n\n[provides]\ncommands = [\"review\"]",
+        1,
+    );
+    let c = ExtensionManifest::from_toml_str(&cmd, "changes/orrery.toml").unwrap();
+    assert!(c.kinds().agent, "a command is Orrery agent");
+    assert!(Kinds::AGENT_SENTENCE.ends_with("Does nothing for Claude Code or Codex."));
+    assert_eq!(Kinds::WORKSPACE_SENTENCE, "Works with every agent");
 }
 
 /// Decision 0122 §8: an `orrery-ext/1` manifest that uses what `orrery/1`

@@ -65,7 +65,7 @@ fn library_version() -> String {
 
 fn ratatui_version() -> String {
     toml_get(WORKSPACE_CARGO, &["workspace", "dependencies", "ratatui"])
-        .unwrap_or_else(|| "0.29".into())
+        .unwrap_or_else(|| "0.30.2".into())
 }
 
 fn toml_get(text: &str, path: &[&str]) -> Option<String> {

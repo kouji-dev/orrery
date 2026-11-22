@@ -791,6 +791,97 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
     }
 }
 
+/// `orrery ext dev <path>` (decision 0147): the folder linked into the user
+/// layer of the home in use, not copied. It is checked and asked as an install
+/// is (decision 0106), and its receipt records `{ ext, source: <path>,
+/// development: true }`. Linking again replaces the link; a copy installed
+/// under the same id is never replaced by one.
+pub fn dev_link(cli: &Cli, path: &Path, yes: bool) -> ! {
+    let dir = if path.is_file() {
+        path.parent().unwrap_or(Path::new("."))
+    } else {
+        path
+    };
+    let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let manifest = orrery_ext_api::ExtensionManifest::from_path(dir.join("orrery.toml"))
+        .unwrap_or_else(|e| {
+            fail_with(
+                Exit::Usage,
+                &Report::failure(e.to_string())
+                    .step(
+                        "link a folder that holds an orrery.toml",
+                        "orrery ext dev ./my-extension",
+                    )
+                    .step("or start one", "orrery ext new my-extension"),
+            )
+        });
+    let id = manifest.name.to_string();
+    let dest = layout(cli).dir_for(Target::User, &id);
+    let relink = is_link(&dest);
+    if dest.symlink_metadata().is_ok() && !relink {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!(
+                "`{id}` is installed as a copy at {}: linking would replace it",
+                dest.display()
+            ))
+            .step("remove the copy", format!("orrery remove {id}"))
+            .step(
+                "then link the folder",
+                format!("orrery ext dev {}", dir.display()),
+            ),
+        );
+    }
+    install(
+        cli,
+        &dir.display().to_string(),
+        Some(Layer::User),
+        true,
+        yes,
+        relink,
+        None,
+    )
+}
+
+/// `orrery ext dev --off <id>`: the link removed, the folder left as it is.
+pub fn dev_unlink(cli: &Cli, id: &str) -> ! {
+    let layout = layout(cli);
+    let dest = layout.dir_for(Target::User, id);
+    if !is_link(&dest) {
+        let report = if dest.symlink_metadata().is_ok() {
+            Report::failure(format!(
+                "`{id}` is installed as a copy, not linked by `orrery ext dev`"
+            ))
+            .step("remove it", format!("orrery remove {id}"))
+        } else {
+            Report::failure(format!("`{id}` is not linked in this home"))
+                .step("see what is installed", "orrery ext list")
+        };
+        fail_with(Exit::Usage, &report);
+    }
+    match orrery_registry::install::remove(&layout, id, Some(Target::User)) {
+        Ok(path) => {
+            println!(
+                "{} {} {} {}",
+                style::good("unlinked"),
+                style::id(id),
+                style::quiet("from"),
+                style::path(&path.display().to_string())
+            );
+            println!("{}", style::quiet("its folder is left as it was"));
+            Exit::Ok.exit()
+        }
+        Err(e) => fail(Exit::Usage, e),
+    }
+}
+
+/// Whether `path` is a link (a symlink, or a junction on Windows), which is
+/// what `orrery ext dev` and `install --link` place.
+fn is_link(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+}
+
 /// Delete `name`'s folder at `target` (any layer when `None`), its config kept.
 ///
 /// # Errors
@@ -858,8 +949,8 @@ fn turn_off_shipped(cli: &Cli, name: &str, target: Option<Target>) -> ! {
 
 /// The user-layer folder of one of ours (decision 0069 §5), when it is there.
 pub(crate) fn ours_folder(layout: &Layout, name: &str) -> Option<PathBuf> {
-    Some(layout.dir_for(Target::User, name))
-        .filter(|_| orrery_config::layer::is_ours(name))
+    orrery_config::layer::is_ours(name)
+        .then(|| layout.dir_for(Target::User, name))
         .filter(|dir| dir.join(orrery_registry::install::MANIFEST_FILE).is_file())
 }
 

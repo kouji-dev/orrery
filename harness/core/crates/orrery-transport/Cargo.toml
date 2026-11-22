@@ -28,6 +28,10 @@ rustls-platform-verifier = { workspace = true }
 tracing = { workspace = true }
 ring = { workspace = true }
 base64 = { workspace = true }
+# A view's calls (decision 0143): its manifest, the check, and `watch`.
+orrery-ext-api = { workspace = true }
+orrery-policy = { workspace = true }
+notify = { workspace = true }
 
 [dev-dependencies]
 tokio-tungstenite = { workspace = true }
@@ -35,3 +39,4 @@ uuid = { workspace = true }
 reqwest = { workspace = true, features = ["json", "stream"] }
 rustls = { workspace = true }
 futures-util = { workspace = true }
+tempfile = { workspace = true }

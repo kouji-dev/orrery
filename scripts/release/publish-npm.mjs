@@ -23,6 +23,7 @@ export const PACKAGES = [
   { dir: 'harness/clients/cells-ts' },
   { dir: 'harness/clients/anim-ts' },
   { dir: 'harness/clients/bind-ts' },
+  { dir: 'harness/clients/app-sdk-ts' },
   { dir: 'ui/angular', ng: true },
   { dir: 'harness/clients/chat-angular', ng: true },
 ];

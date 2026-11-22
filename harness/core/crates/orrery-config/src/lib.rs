@@ -23,6 +23,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod ade;
 pub mod atomic;
 pub mod cloud;
 pub mod discover;

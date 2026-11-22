@@ -28,7 +28,7 @@ import { cargoVersion } from './bump-harness.mjs';
 //     -> install test, publish, lists  |  npm visible -> ADE bump
 
 const REPO = 'kouji-dev/orrery-releases';
-const RUST_VERSION = '1.95.0';
+const RUST_VERSION = '1.97.0';
 const WINDOWS = 'x86_64-pc-windows-msvc';
 const MAC = 'aarch64-apple-darwin';
 const CACHE_CAP_GB = 60;
@@ -293,7 +293,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         const names = meta.packages.filter((p) => p.manifest_path.replaceAll('\\', '/').startsWith(`${root}/harness/`)).map((p) => p.name);
         const pkgs = names.flatMap((n) => ['-p', n]);
         // Every client with a test script; sdk-ts first, as it always ran.
-        for (const dir of ['harness/clients/sdk-ts', 'harness/clients/ink', 'harness/clients/cells-ts', 'harness/clients/chat-angular', 'harness/clients/bind-ts', 'harness/clients/anim-ts']) {
+        for (const dir of ['harness/clients/sdk-ts', 'harness/clients/ink', 'harness/clients/cells-ts', 'harness/clients/chat-angular', 'harness/clients/bind-ts', 'harness/clients/anim-ts', 'harness/clients/app-sdk-ts']) {
           if (JSON.parse(readFileSync(join(WORKTREE, dir, 'package.json'), 'utf8')).scripts?.test) await run('pnpm', ['-C', dir, 'test']);
         }
         // One package at a time: cargo fmt lists every file, past Windows' command-line limit.

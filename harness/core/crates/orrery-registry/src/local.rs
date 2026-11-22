@@ -322,6 +322,7 @@ pub fn kinds_of(m: &ExtensionManifest) -> Vec<String> {
         || !p.renderers.is_empty()
         || !p.elements.is_empty()
         || !m.surfaces.is_empty()
+        || !m.views.is_empty()
         || !p.placements.is_empty();
     [
         ("provider", !p.providers.is_empty()),
@@ -383,6 +384,7 @@ pub fn listed(sources: &[PathBuf]) -> Vec<Listed> {
                     .into_iter()
                     .filter_map(|k| serde_json::from_value::<Kind>(k.into()).ok())
                     .collect(),
+                groups: m.kinds().names().into_iter().map(str::to_owned).collect(),
                 npm: None,
                 builtin: true,
                 added: None,

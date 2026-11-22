@@ -67,7 +67,8 @@ fn main() {
     let starting_a_node = matches!(
         &cli.command,
         Some(Command::Node {
-            command: args::NodeCommand::Up { .. }
+            command: Some(args::NodeCommand::Up { .. }),
+            ..
         })
     );
     if !starting_a_node && let Err(e) = orrery_broker::contain::contain_self() {
@@ -90,6 +91,10 @@ fn main() {
             exit::Exit::Usage,
             "`-i` opens the interactive session, so it takes no command: `orrery -i \"<prompt>\"`, or `orrery run -p \"<prompt>\"` for one turn without a TUI",
         );
+    }
+    // `orrery --ade`: the ADE, its own program (decision 0146 §6).
+    if cli.ade {
+        cmd::ade::dispatch(&cli);
     }
     // The first run sets up `~/.orrery/` and installs the defaults (decision
     // 0103); a client only for bare `orrery` drawing for a person.
@@ -121,7 +126,15 @@ fn main() {
             *since,
             submit.as_deref(),
         ),
-        Some(Command::Node { command }) => orrery_node::cmd::node::dispatch(&cli, command),
+        Some(Command::Node { stdio: true, .. }) => orrery_node::cmd::node::stdio(),
+        Some(Command::Node {
+            command: Some(command),
+            ..
+        }) => orrery_node::cmd::node::dispatch(&cli, command),
+        Some(Command::Node { command: None, .. }) => exit::fail(
+            exit::Exit::Usage,
+            "`orrery node` needs what to do: `orrery node up`, `orrery node status`, `orrery node down`, or `orrery node --stdio` (see `orrery node --help`)",
+        ),
         #[cfg(feature = "cloud")]
         Some(Command::Login { relay, cloud, name }) => {
             orrery_node::cmd::cloud::login(&cli, relay, cloud.as_deref(), name.as_deref())

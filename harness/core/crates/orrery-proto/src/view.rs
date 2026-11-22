@@ -1,0 +1,186 @@
+//! A view's machine calls (harness decision 0143): node-level requests the
+//! node checks against the calling extension's `[requires]` before it runs
+//! anything.
+//!
+//! ```json
+//! {"t":"view.exec","id":"r3","ext":"changes","surface":"panel","cmd":"git","args":["status","--porcelain=v1","-z"],"cwd":"C:/p/shop"}
+//! {"t":"reply","reqId":"r3","ok":true,"value":{"code":0,"stdout":"…","stderr":"","truncated":false}}
+//! {"t":"reply","reqId":"r4","ok":false,"refused":{"why":"…","fix":"…"}}
+//! {"t":"view.changed","watch":"w-1","path":"C:/p/shop/src/a.rs"}
+//! ```
+//!
+//! `ext` and `surface` are filled in by the app's host, never by the view.
+
+use serde::{Deserialize, Serialize};
+
+/// The tag prefix every view call carries.
+pub const VIEW_PREFIX: &str = "view.";
+
+/// The most output `view.exec` answers with, and the largest file `view.read`
+/// reads: 4 MiB.
+pub const VIEW_CAP_BYTES: usize = 4 * 1024 * 1024;
+
+/// A call refused by policy: why, and what to do about it. Sent as
+/// `refused` beside `error` in a reply.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{why}; {fix}")]
+pub struct Refused {
+    /// What was refused, and on what grounds.
+    pub why: String,
+    /// What the person or the author does to allow it.
+    pub fix: String,
+}
+
+impl Refused {
+    /// A refusal.
+    #[must_use]
+    pub fn new(why: impl Into<String>, fix: impl Into<String>) -> Self {
+        Self {
+            why: why.into(),
+            fix: fix.into(),
+        }
+    }
+}
+
+/// A view's machine call (module docs). Every variant names the extension
+/// and the surface it comes from.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum ViewRequest {
+    /// Run a program to its end. Answers `{ code, stdout, stderr, truncated }`.
+    #[serde(rename = "view.exec")]
+    Exec {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The program.
+        cmd: String,
+        /// Its arguments.
+        #[serde(default)]
+        args: Vec<String>,
+        /// Where it runs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    /// Read a text file. Answers `{ text }`.
+    #[serde(rename = "view.read")]
+    Read {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The file: absolute, or relative to `cwd`.
+        path: String,
+        /// What a relative `path` is relative to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    /// Write a text file. Answers `{}`.
+    #[serde(rename = "view.write")]
+    Write {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The file: absolute, or relative to `cwd`.
+        path: String,
+        /// Its new content.
+        text: String,
+        /// What a relative `path` is relative to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    /// A folder's entries. Answers `{ entries: [{ name, dir }] }`.
+    #[serde(rename = "view.list")]
+    List {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The folder: absolute, or relative to `cwd`.
+        path: String,
+        /// What a relative `path` is relative to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    /// Tell this connection when anything under `path` changes, as
+    /// `view.changed` frames. Answers `{ watch }`.
+    #[serde(rename = "view.watch")]
+    Watch {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The file or folder: absolute, or relative to `cwd`.
+        path: String,
+        /// What a relative `path` is relative to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    /// Stop a watch. Answers `{}`.
+    #[serde(rename = "view.unwatch")]
+    Unwatch {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The id `view.watch` answered.
+        watch: String,
+    },
+}
+
+impl ViewRequest {
+    /// The extension and the surface the call comes from.
+    #[must_use]
+    pub fn origin(&self) -> (&str, &str) {
+        match self {
+            Self::Exec { ext, surface, .. }
+            | Self::Read { ext, surface, .. }
+            | Self::Write { ext, surface, .. }
+            | Self::List { ext, surface, .. }
+            | Self::Watch { ext, surface, .. }
+            | Self::Unwatch { ext, surface, .. } => (ext, surface),
+        }
+    }
+}
+
+/// A frame a watch streams: something under `path` changed; read it again.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum ViewFrame {
+    /// Something changed.
+    #[serde(rename = "view.changed")]
+    Changed {
+        /// The id `view.watch` answered.
+        watch: String,
+        /// What changed.
+        path: String,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wire_reads_as_the_plan_writes_it() {
+        let exec: ViewRequest = serde_json::from_str(
+            r#"{"t":"view.exec","id":"r3","ext":"changes","surface":"panel","cmd":"git","args":["status"],"cwd":"C:/p/shop"}"#,
+        )
+        .unwrap();
+        assert_eq!(exec.origin(), ("changes", "panel"));
+        let changed = ViewFrame::Changed {
+            watch: "w-1".into(),
+            path: "a".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&changed).unwrap(),
+            r#"{"t":"view.changed","watch":"w-1","path":"a"}"#
+        );
+        let r = serde_json::to_value(Refused::new("no", "do this")).unwrap();
+        assert_eq!(r, serde_json::json!({ "why": "no", "fix": "do this" }));
+    }
+}

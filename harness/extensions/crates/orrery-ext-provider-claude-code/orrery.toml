@@ -8,6 +8,15 @@ version = "0.0.0"
 [provides]
 providers = ["claude-code"]
 
+# Claude Code in a tab of the ADE (decisions 0148, 0149): the same `claude`, so no new [requires].
+[[provides.launchers]]
+id      = "claude"
+title   = "Claude Code"
+command = "claude"
+args    = []
+detect  = ["claude", "--version"]
+install = "https://code.claude.com/docs/en/setup"
+
 # The `claude` program, shown at install. No `net` and no `creds`: `claude` owns
 # its login and its network; this extension holds neither (decision 0114).
 [requires]

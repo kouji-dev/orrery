@@ -1,0 +1,129 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  agents,
+  call,
+  command,
+  exec,
+  focused,
+  listDir,
+  notify,
+  openTab,
+  readTextFile,
+  run,
+  setShared,
+  shared,
+  watch,
+  writeTextFile,
+} from "../src/index";
+import { createDouble, execOk, fail, refuse, type Double } from "../src/testing";
+
+let app: Double | undefined;
+afterEach(() => app?.uninstall());
+
+describe("without a bridge", () => {
+  it("says where it runs and how to test", () => {
+    expect(() => agents()).toThrow(/orrery --ade.*createDouble\(\)\.install\(\)/s);
+  });
+});
+
+describe("the double", () => {
+  it("answers exec from the table and records the call", async () => {
+    app = createDouble({ answers: { "exec git status --porcelain=v1 -z": execOk(" M a.ts\0") } }).install();
+    const r = await exec("git", ["status", "--porcelain=v1", "-z"], { cwd: "/p" });
+    expect(r).toEqual({ ok: true, value: { code: 0, stdout: " M a.ts\0", stderr: "", truncated: false } });
+    expect(app.calls).toEqual([{ fn: "exec", args: ["git", ["status", "--porcelain=v1", "-z"], { cwd: "/p" }] }]);
+  });
+
+  it("names the missing key instead of answering", async () => {
+    app = createDouble().install();
+    const r = await exec("gh", ["run", "list"]);
+    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ error: expect.stringContaining("`exec gh run list`") });
+  });
+
+  it("simulates a refusal and an error as values", async () => {
+    app = createDouble({
+      answers: {
+        "exec gh run list": refuse("`ci-board` may not run `gh`", "add \"gh\" to [requires] spawn"),
+        "read /p/a.txt": fail("not connected", "offline"),
+      },
+    }).install();
+    expect(await exec("gh", ["run", "list"])).toEqual({
+      ok: false,
+      refused: { why: "`ci-board` may not run `gh`", fix: "add \"gh\" to [requires] spawn" },
+    });
+    expect(await readTextFile("/p/a.txt")).toEqual({ ok: false, error: "not connected", code: "offline" });
+  });
+
+  it("answers reads, lists and calls; writes default to ok and are kept", async () => {
+    app = createDouble({
+      answers: {
+        "read /p/a.txt": "hello",
+        "list /p": [{ name: "a.txt", kind: "file", size: 5 }],
+        "call summary": { files: 1 },
+      },
+    }).install();
+    expect(await readTextFile("/p/a.txt")).toEqual({ ok: true, value: "hello" });
+    expect(await listDir("/p")).toEqual({ ok: true, value: [{ name: "a.txt", kind: "file", size: 5 }] });
+    expect(await call("summary")).toEqual({ ok: true, value: { files: 1 } });
+    expect(await writeTextFile("/p/b.txt", "x")).toEqual({ ok: true, value: null });
+    expect(app.writes).toEqual([{ path: "/p/b.txt", text: "x" }]);
+    app.answers["write /p/c.txt"] = refuse("no write", "add it to [requires] write");
+    expect((await writeTextFile("/p/c.txt", "y")).ok).toBe(false);
+    expect(app.writes).toHaveLength(1);
+  });
+
+  it("fires a watch for a change under its path, and stops after unwatch", async () => {
+    app = createDouble().install();
+    const seen: string[] = [];
+    const r = await watch("/p", (p) => seen.push(p));
+    if (!r.ok) throw new Error("watch refused");
+    app.change("/p/src/a.ts");
+    app.change("/other/a.ts");
+    app.change("/pp/a.ts");
+    expect(seen).toEqual(["/p/src/a.ts"]);
+    expect(app.watching()).toEqual(["/p"]);
+    r.value();
+    app.change("/p/b.ts");
+    expect(seen).toHaveLength(1);
+    expect(app.watching()).toEqual([]);
+  });
+
+  it("refuses a watch from the table and keeps none", async () => {
+    app = createDouble({ answers: { "watch /p": refuse("no read", "add it to [requires] read") } }).install();
+    expect((await watch("/p", () => {})).ok).toBe(false);
+    expect(app.watching()).toEqual([]);
+  });
+
+  it("holds state, shared values, notices and commands", async () => {
+    const agent = {
+      id: "t-01",
+      name: "claude · shop",
+      command: "claude",
+      args: [],
+      cwd: "/p/shop",
+      machine: "local",
+      state: "running" as const,
+    };
+    app = createDouble({ state: { agents: [agent], focused: agent } }).install();
+    expect(focused()?.cwd).toBe("/p/shop");
+    setShared("count", 2);
+    expect(shared<number>("count")).toBe(2);
+    notify("staged a.ts");
+    expect(app.notices).toEqual(["staged a.ts"]);
+
+    let got: string[] = [];
+    const remove = command("refresh", (args) => {
+      got = args;
+    });
+    expect(await app.runCommand("refresh", ["now"])).toBe(true);
+    expect(got).toEqual(["now"]);
+    remove();
+    expect(await app.runCommand("refresh")).toBe(false);
+
+    expect(await run("tab.new", ["claude"])).toEqual({ ok: true, value: null });
+    expect(await openTab("board")).toEqual({ ok: true, value: { tab: "tab-board" } });
+    app.setState({ focused: undefined });
+    expect(focused()).toBeUndefined();
+  });
+});

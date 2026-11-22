@@ -18,7 +18,7 @@ serde_json = { workspace = true }
 # A `stream` line's time in the reader's zone. Already in Cargo.lock.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Cells per character (CJK and emoji take two). Already in Cargo.lock, through ratatui.
-unicode-width = "=0.2.0"
+unicode-width = "0.2"
 
 [dev-dependencies]
 serde_json = { workspace = true }

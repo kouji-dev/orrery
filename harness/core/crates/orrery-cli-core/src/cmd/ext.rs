@@ -134,6 +134,14 @@ pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
             out,
         } => pack(dir, lang.as_deref(), target.as_deref(), out),
         ExtCommand::New { name, lang } => new::dispatch(name, lang),
+        ExtCommand::Dev { path, off, yes } => match (path, off) {
+            (_, Some(id)) => crate::cmd::install::dev_unlink(cli, id),
+            (Some(path), None) => crate::cmd::install::dev_link(cli, path, *yes),
+            (None, None) => fail(
+                Exit::Usage,
+                "`orrery ext dev` takes a folder to link, `orrery ext dev ./my-extension`, or `--off <id>` to unlink one",
+            ),
+        },
     }
 }
 
@@ -241,6 +249,8 @@ fn browse(cli: &Cli, pick: &Pick) -> ! {
             id: m.name.to_string(),
             version: m.version.to_string(),
             kinds: crate::ext_view::kinds_of(m),
+            groups: group_names(m),
+            dev: false,
             loaded: true,
             builtin: true,
             dir: None,
@@ -251,6 +261,8 @@ fn browse(cli: &Cli, pick: &Pick) -> ! {
             id: found.manifest.name.to_string(),
             version: found.manifest.version.to_string(),
             kinds: crate::ext_view::kinds_of(&found.manifest),
+            groups: group_names(&found.manifest),
+            dev: is_dev_link(&found.root),
             loaded: found.off.is_none(),
             builtin: found.layer == "shipped",
             dir: Some(found.root.clone()),
@@ -315,12 +327,15 @@ fn browse_frame(
         let mut cells: Vec<Vec<String>> = rows
             .iter()
             .map(|r| {
-                let state = match (&r.update, r.installed, r.loaded) {
+                let mut state = match (&r.update, r.installed, r.loaded) {
                     (Some(v), _, _) => format!("↑ update {v}"),
                     (None, true, true) => "● installed".to_owned(),
                     (None, true, false) => "● unloaded".to_owned(),
                     (None, false, _) => "○ available".to_owned(),
                 };
+                if r.dev {
+                    state.push_str(" · dev");
+                }
                 let by = if r.builtin {
                     Some("comes with Orrery")
                 } else {
@@ -363,7 +378,8 @@ fn browse_frame(
         let quiet: Vec<usize> = (0..rows.len())
             .filter(|&i| rows[i].installed && !rows[i].loaded)
             .collect();
-        text.push(table(&HEAD, &cells, keep, &quiet, width));
+        let groups: Vec<&[String]> = rows.iter().map(|r| r.groups.as_slice()).collect();
+        text.push(grouped_table(&HEAD, &cells, &groups, keep, &quiet, width));
     }
     let mut totals = format!("{} listed · {} installed", counts.all, counts.installed);
     if counts.updates > 0 {
@@ -455,6 +471,7 @@ fn static_rows(cli: &Cli) -> Vec<ExtRow> {
             version: Some(found.manifest.version.to_string()),
             from: Some(found.layer.clone()),
             shadowed: found.shadowed,
+            dev: is_dev_link(&found.root),
             ..row
         });
     }
@@ -492,6 +509,7 @@ fn static_row(
         state: state.to_owned(),
         reason,
         resident: orrery_host::resident_of(manifest.name.as_str(), manifest.resident, overrides),
+        groups: group_names(manifest),
         ..ExtRow::default()
     }
 }
@@ -742,6 +760,13 @@ struct ExtRow {
     /// A copy a closer layer hides (decision 0069 §2): listed under the one in use.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     shadowed: bool,
+    /// Which groups of the list it is in (decision 0144): `workspace`, `agent`.
+    /// A live row takes them from the listing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<String>,
+    /// A folder linked by `orrery ext dev` (decision 0147): FROM says `dev`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    dev: bool,
 }
 
 /// One OS process: the kernel's, or the one an extension runs in.
@@ -902,6 +927,7 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
             .find(|k| k.id == id)
             .and_then(|k| k.from.clone())
     };
+    let listed = |id: &str| in_use.iter().find(|k| k.id == id).copied();
     // Resident is config or manifest, which the node does not say: taken from the listing too.
     let resident = |id: &str| {
         in_use
@@ -920,6 +946,8 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
                     .and_then(|k| k.version.clone()),
                 from: from(&e.id),
                 resident: resident(&e.id),
+                groups: listed(&e.id).map(|k| k.groups.clone()).unwrap_or_default(),
+                dev: listed(&e.id).is_some_and(|k| k.dev),
                 ..e.clone()
             })
             .chain(
@@ -954,7 +982,10 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
     let cells: Vec<Vec<String>> = shown.iter().map(ext_cells).collect();
     let quiet: Vec<usize> = (0..shown.len()).filter(|&i| shown[i].shadowed).collect();
     let keep = list_columns(width);
-    let mut text = vec![table(&LIST_HEAD, &cells, keep, &quiet, width)];
+    let groups: Vec<&[String]> = shown.iter().map(|r| r.groups.as_slice()).collect();
+    let mut text = vec![grouped_table(
+        &LIST_HEAD, &cells, &groups, keep, &quiet, width,
+    )];
     for r in shown
         .iter()
         .filter(|r| r.state == "crashed" || r.state == "broken")
@@ -1026,7 +1057,11 @@ fn ext_cells(r: &ExtRow) -> Vec<String> {
     vec![
         r.id.clone(),
         r.version.clone().unwrap_or_else(|| NONE.to_owned()),
-        r.from.clone().unwrap_or_else(|| NONE.to_owned()),
+        if r.dev {
+            "dev".to_owned()
+        } else {
+            r.from.clone().unwrap_or_else(|| NONE.to_owned())
+        },
         r.runtime.clone(),
         r.state.clone(),
         dash(r.pid),
@@ -1052,6 +1087,82 @@ fn proc_cells(p: &ProcRow) -> Vec<String> {
         up(p.uptime_secs),
         hosts,
     ]
+}
+
+/// A manifest's groups, as the list spells them (decision 0144).
+fn group_names(m: &ExtensionManifest) -> Vec<String> {
+    m.kinds().names().into_iter().map(str::to_owned).collect()
+}
+
+/// Whether the extension at `dir` is a folder linked by `orrery ext dev`
+/// (decision 0147): its receipt says `development = true`.
+fn is_dev_link(dir: &Path) -> bool {
+    orrery_registry::pin::SupplyChainRecord::beside(dir).is_some_and(|r| r.development)
+}
+
+/// The list's groups (decision 0144), in order, each with its heading line:
+/// Workspace, Orrery agent, then the rest. A row in both is in both. No
+/// heading at all when no row is in a group (an older list).
+fn groups_of(groups: &[&[String]]) -> Vec<(String, Vec<usize>)> {
+    use orrery_ext_api::Kinds;
+    let mut out = Vec::new();
+    for (key, title, sentence) in [
+        ("workspace", "Workspace", Kinds::WORKSPACE_SENTENCE),
+        ("agent", "Orrery agent", Kinds::AGENT_SENTENCE),
+    ] {
+        let at: Vec<usize> = (0..groups.len())
+            .filter(|&i| groups[i].iter().any(|g| g == key))
+            .collect();
+        if !at.is_empty() {
+            out.push((
+                format!("{} · {}", style::strong(title), style::quiet(sentence)),
+                at,
+            ));
+        }
+    }
+    let rest: Vec<usize> = (0..groups.len())
+        .filter(|&i| groups[i].is_empty())
+        .collect();
+    if !rest.is_empty() {
+        let heading = if out.is_empty() {
+            String::new()
+        } else {
+            style::strong("Other")
+        };
+        out.push((heading, rest));
+    }
+    out
+}
+
+/// [`table`], its rows in their groups ([`groups_of`]), each group under its
+/// heading; one set of column widths for the whole table.
+fn grouped_table(
+    head: &[&str],
+    rows: &[Vec<String>],
+    groups: &[&[String]],
+    keep: &[usize],
+    dim: &[usize],
+    width: usize,
+) -> String {
+    let parts = groups_of(groups);
+    let order: Vec<usize> = parts
+        .iter()
+        .flat_map(|(_, at)| at.iter().copied())
+        .collect();
+    let cells: Vec<Vec<String>> = order.iter().map(|&i| rows[i].clone()).collect();
+    let quiet: Vec<usize> = (0..order.len())
+        .filter(|&n| dim.contains(&order[n]))
+        .collect();
+    let text = table(head, &cells, keep, &quiet, width);
+    let mut lines = text.lines();
+    let mut out: Vec<String> = lines.next().map(str::to_owned).into_iter().collect();
+    for (heading, at) in &parts {
+        if !heading.is_empty() {
+            out.push(heading.clone());
+        }
+        out.extend(lines.by_ref().take(at.len()).map(str::to_owned));
+    }
+    out.join("\n")
 }
 
 /// A plain table: each column as wide as its widest cell, two spaces apart.
@@ -2241,6 +2352,63 @@ mod tests {
             ext("git", "stopped", None, None),
             ext("lsp", "skipped", None, None),
         ]
+    }
+
+    /// Decision 0144: the list is grouped under the fixed sentences, the
+    /// header stays first, a row in both groups shows in both; a live row
+    /// takes its groups from the listing. Decision 0147: a link says `dev`.
+    #[test]
+    fn the_list_groups_by_kind_and_says_dev() {
+        let group = |id: &str, g: &[&str], dev: bool| ExtRow {
+            groups: g.iter().map(|s| (*s).to_owned()).collect(),
+            dev,
+            from: Some("user".to_owned()),
+            ..ext(id, "stopped", None, None)
+        };
+        let grouped = vec![
+            group("changes", &["workspace"], true),
+            group("git", &["workspace", "agent"], false),
+            group("lsp", &["agent"], false),
+            group("ratatui", &[], false),
+        ];
+        let (text, json) = list_frame(&grouped, Some(&live()), 100);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].starts_with("ID"), "{text}");
+        let at = |s: &str| {
+            lines
+                .iter()
+                .position(|l| l.contains(s))
+                .unwrap_or_else(|| panic!("{s}: {text}"))
+        };
+        assert!(at("Works with every agent") < at("changes "));
+        assert!(
+            at("changes ")
+                < at("Only for Orrery's own agent. Does nothing for Claude Code or Codex.")
+        );
+        assert_eq!(
+            lines.iter().filter(|l| l.starts_with("git ")).count(),
+            2,
+            "in both: {text}"
+        );
+        assert!(at("Other") < at("ratatui "));
+        assert!(lines[at("changes ")].contains(" dev "), "{text}");
+        let git = json["extensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "git")
+            .unwrap();
+        assert_eq!(
+            git["groups"],
+            serde_json::json!(["workspace", "agent"]),
+            "live rows keep the listing's groups"
+        );
+        // No groups anywhere: the plain table, no headings.
+        let (plain, _) = list_frame(&known(), None, 100);
+        assert!(
+            !plain.contains("Other") && !plain.contains("Works with"),
+            "{plain}"
+        );
     }
 
     #[test]

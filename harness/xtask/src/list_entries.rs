@@ -6,6 +6,7 @@
 //! into the list on `kouji-dev/orrery-releases` `main`.
 //!
 //! An entry is `"builtin": true`, the release's version, `kinds` from `provides`,
+//! `groups` (`workspace`, `agent`, decision 0144) from `Manifest::kinds`,
 //! `capabilities` from `[requires]`, and a `source` of
 //! `github:kouji-dev/orrery-releases#<id>@<version>`: the repository scan finds the
 //! zip in release `harness-v<version>`. The description is the crate's.
@@ -96,6 +97,8 @@ pub fn entries(
             "repository": "https://github.com/kouji-dev/orrery-releases",
             "version": version,
             "kinds": kinds_of(&manifest),
+            // Decision 0144 §3; beside `kinds`, which older builds read strictly.
+            "groups": manifest.kinds().names(),
             "capabilities": capabilities_of(&text)?,
             "builtin": true,
         }));
@@ -111,6 +114,7 @@ fn kinds_of(m: &ExtensionManifest) -> Vec<&'static str> {
         || !p.renderers.is_empty()
         || !p.elements.is_empty()
         || !m.surfaces.is_empty()
+        || !m.views.is_empty()
         || !p.placements.is_empty();
     [
         ("provider", !p.providers.is_empty()),
@@ -210,6 +214,11 @@ mod tests {
         assert_eq!(e["builtin"], true);
         assert_eq!(e["version"], "0.2.1");
         assert_eq!(e["kinds"], json!(["provider"]));
+        assert_eq!(
+            e["groups"],
+            json!(["agent"]),
+            "a provider is Orrery agent only"
+        );
         assert_eq!(e["capabilities"], json!(["net"]));
         assert_eq!(
             e["source"],
@@ -256,5 +265,36 @@ command = \"./x\"
         let list = json!({ "schema": 1, "extensions": got });
         let parsed: orrery_registry::List = serde_json::from_value(list).unwrap();
         assert!(parsed.extensions[0].builtin);
+        assert_eq!(parsed.extensions[0].groups, ["agent"]);
+    }
+
+    /// Decision 0148: a launcher is listed in the Workspace group.
+    #[test]
+    fn a_launcher_is_listed_as_workspace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("claude-code");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]
+api = \"orrery-ext/2\"
+id = \"claude-code\"
+version = \"0.1.0\"
+runtime = \"none\"
+[[provides.launchers]]
+id = \"claude\"
+title = \"Claude Code\"
+command = \"claude\"
+detect = [\"claude\", \"--version\"]
+[requires]
+spawn = [\"claude\"]
+[listing]
+title = \"Claude Code\"
+description = \"Open Claude Code in a tab, on this computer or another.\"
+",
+        )
+        .unwrap();
+        let got = entries(tmp.path(), "0.2.1", &BTreeMap::new()).unwrap();
+        assert_eq!(got[0]["groups"], json!(["workspace"]));
     }
 }

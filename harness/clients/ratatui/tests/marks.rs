@@ -12,7 +12,7 @@ use orrery_client_ratatui::app::App;
 use orrery_client_ratatui::marks;
 use orrery_client_ratatui::paint::ThemeKind;
 use orrery_client_ratatui::scrollback::lines_of;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::Rect;
 
 static TURN: Mutex<()> = Mutex::new(());
@@ -81,7 +81,9 @@ fn pixel_path_banner_at_100_columns() {
     let buf = draw(&mut a, 100);
     insta::assert_snapshot!("pixel-100", text(&buf));
     assert!(
-        buf.content.iter().all(|c| !c.skip),
+        buf.content
+            .iter()
+            .all(|c| c.diff_option != CellDiffOption::Skip),
         "no box is reserved without an image protocol"
     );
 }
@@ -114,7 +116,7 @@ fn image_path_reserves_the_boxes_and_writes_the_escape_at_them() {
     // The banner box is 16 x 8 and ratatui must not write into it.
     let reserved: Vec<(u16, u16)> = (0..20u16)
         .flat_map(|y| (0..100u16).map(move |x| (x, y)))
-        .filter(|&(x, y)| buf[(x, y)].skip)
+        .filter(|&(x, y)| buf[(x, y)].diff_option == CellDiffOption::Skip)
         .collect();
     assert!(
         reserved.len() >= 16 * 8,
@@ -146,7 +148,7 @@ fn the_two_cell_mark_is_an_image_too_when_the_banner_box_is_dropped() {
     let buf = draw(&mut a, 40);
     let reserved: Vec<(u16, u16)> = (0..20u16)
         .flat_map(|y| (0..40u16).map(move |x| (x, y)))
-        .filter(|&(x, y)| buf[(x, y)].skip)
+        .filter(|&(x, y)| buf[(x, y)].diff_option == CellDiffOption::Skip)
         .collect();
     assert_eq!(
         reserved,
@@ -194,7 +196,11 @@ fn mono_draws_no_mark_at_all() {
     marks::configure(caps(Some(Protocol::Kitty)), true, false);
     let mut a = app(ThemeKind::Mono, "idle", 100);
     let buf = draw(&mut a, 100);
-    assert!(buf.content.iter().all(|c| !c.skip));
+    assert!(
+        buf.content
+            .iter()
+            .all(|c| c.diff_option != CellDiffOption::Skip)
+    );
     let mut out = Vec::new();
     marks::emit(&mut out, (100, 20)).unwrap();
     assert!(out.is_empty());

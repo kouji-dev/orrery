@@ -23,6 +23,10 @@ pub struct Have {
     pub version: String,
     /// What it is, from its manifest, as the list spells kinds (`session-store`).
     pub kinds: Vec<String>,
+    /// Its groups (decision 0144): `workspace`, `agent`.
+    pub groups: Vec<String>,
+    /// A folder linked by `orrery ext dev` (decision 0147), not a copy.
+    pub dev: bool,
     /// Not turned off by `[extensions.<id>] enabled = false`.
     pub loaded: bool,
     /// Comes with Orrery (compiled in or shipped): updated with Orrery only.
@@ -45,6 +49,12 @@ pub struct Row {
     /// What it is, kebab-case (`tools`, `session-store`).
     #[serde(default)]
     pub kinds: Vec<String>,
+    /// Which groups of the list it is in (decision 0144): `workspace`, `agent`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
+    /// A folder linked by `orrery ext dev` (decision 0147): listed `dev`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dev: bool,
     /// The author's login, when the list names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
@@ -145,6 +155,7 @@ impl Row {
             };
             dotted(&[
                 first,
+                if self.dev { "dev" } else { "" },
                 &kinds,
                 if self.loaded { "loaded" } else { "unloaded" },
             ])
@@ -164,6 +175,9 @@ impl Row {
         }
         if !e.kinds.is_empty() {
             self.kinds = e.kinds.iter().map(|k| kind_word(*k)).collect();
+        }
+        if self.groups.is_empty() {
+            self.groups.clone_from(&e.groups);
         }
         self.author = (!e.author.is_empty()).then(|| e.author.clone());
         self.description = (!e.description.is_empty()).then(|| e.description.clone());
@@ -194,6 +208,8 @@ pub fn rows(have: &[Have], list: Option<&List>) -> Vec<Row> {
             name: h.id.clone(),
             version: h.version.clone(),
             kinds: h.kinds.clone(),
+            groups: h.groups.clone(),
+            dev: h.dev,
             installed: true,
             loaded: h.loaded,
             builtin: h.builtin,
@@ -478,6 +494,7 @@ mod tests {
             loaded,
             builtin,
             dir: None,
+            ..Have::default()
         }
     }
 
@@ -515,6 +532,26 @@ mod tests {
         let r = rows(&[have("mail", "0.4.0", true, false)], None);
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].subtitle, "0.4.0 · tools · loaded");
+    }
+
+    /// Decision 0144: an installed row keeps its own groups; a listed one
+    /// takes the list's. Decision 0147: a linked folder says `dev`.
+    #[test]
+    fn groups_and_dev_reach_the_rows() {
+        let mut list = list();
+        list.extensions[2].groups = vec!["agent".into()];
+        let mine = Have {
+            groups: vec!["workspace".into()],
+            dev: true,
+            ..have("mail", "0.4.0", true, false)
+        };
+        let r = rows(&[mine], Some(&list));
+        assert_eq!(r[0].groups, ["workspace"]);
+        assert!(r[0].dev);
+        assert_eq!(r[0].subtitle, "0.4.0 · dev · tools · loaded");
+        let jira = r.iter().find(|r| r.id == "jira").unwrap();
+        assert_eq!(jira.groups, ["agent"]);
+        assert!(!jira.dev);
     }
 
     /// `/` finds kinds, keywords and authors; filters keep their rows.

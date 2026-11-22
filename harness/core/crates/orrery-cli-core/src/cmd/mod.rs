@@ -4,6 +4,7 @@
 pub mod acp;
 pub mod acp_commands;
 pub mod acp_install;
+pub mod ade;
 pub mod attach;
 pub mod client;
 pub mod cluster;

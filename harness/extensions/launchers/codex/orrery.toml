@@ -1,0 +1,23 @@
+# A launcher (decision 0148): data only, no process. New agent in the ADE lists it when
+# `codex --version` runs on the machine, and links to its install page when it does not.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "codex"
+version = "0.1.0"
+
+[listing]
+title       = "Codex"
+description = "Run the Codex CLI in a tab of the ADE, beside your other agents and their views."
+
+[[provides.launchers]]
+id      = "codex"
+title   = "Codex"
+command = "codex"
+args    = []
+detect  = ["codex", "--version"]
+install = "https://github.com/openai/codex"
+
+[requires]
+spawn = ["codex"]

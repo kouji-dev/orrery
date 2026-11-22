@@ -437,6 +437,7 @@ provides! {
         elements: ElementDecl,
         keys:     KeyDecl,
         placements: PlacementDecl,
+        launchers: LauncherDecl,
     }
     tables {
     }
@@ -580,13 +581,128 @@ pub struct PlacementDecl {
     pub title: String,
 }
 
-/// `[surface.<id>]`: a mod, one JSON file in the package (decision 0124 §1).
+/// `[surface.<id>] path`: a mod, one JSON file in the package (decision 0124 §1).
 /// Everything about the surface is in that file; `orrery.toml` only points.
+/// A `[surface.<id>]` with `entry` is a view instead: [`ViewDecl`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceDecl {
     /// The JSON file, relative to the package: `./pr_board.json`.
     pub path: String,
+}
+
+/// `[surface.<id>] entry`: a view, a JSX module the app runs in its own VM
+/// (decision 0142). Held apart from [`SurfaceDecl`] so everything that loads
+/// JSON surfaces (decision 0124) keeps reading only those.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewDecl {
+    /// The `.jsx` or `.tsx` module, relative to the package: `views/panel.tsx`.
+    pub entry: String,
+    /// Where the app puts it unless the person's layout says otherwise.
+    #[serde(default)]
+    pub place: ViewPlace,
+    /// What its block's header says; the app's own choice when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// `[surface.<id>] place` (decision 0142 §4).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ViewPlace {
+    /// Beside the agent, on the left.
+    #[serde(rename = "pane.left")]
+    PaneLeft,
+    /// Beside the agent, on the right. The default.
+    #[default]
+    #[serde(rename = "pane.right")]
+    PaneRight,
+    /// Under the agent.
+    #[serde(rename = "below")]
+    Below,
+    /// Its own tab: a board, a dashboard.
+    #[serde(rename = "tab")]
+    Tab,
+}
+
+impl ViewPlace {
+    /// Every place, as a manifest spells it.
+    pub const ALL: &'static [&'static str] = &["pane.left", "pane.right", "below", "tab"];
+
+    /// The manifest spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ViewPlace::PaneLeft => "pane.left",
+            ViewPlace::PaneRight => "pane.right",
+            ViewPlace::Below => "below",
+            ViewPlace::Tab => "tab",
+        }
+    }
+}
+
+impl std::str::FromStr for ViewPlace {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "pane.left" => Ok(ViewPlace::PaneLeft),
+            "pane.right" => Ok(ViewPlace::PaneRight),
+            "below" => Ok(ViewPlace::Below),
+            "tab" => Ok(ViewPlace::Tab),
+            _ => Err(()),
+        }
+    }
+}
+
+/// `[[provides.launchers]]`: an agent CLI the ADE can open in a tab
+/// (decision 0148). Data only: the ADE runs it when the person picks it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LauncherDecl {
+    /// Its id, unique in the package: `claude`.
+    pub id: String,
+    /// What New agent calls it: `Claude Code`.
+    pub title: String,
+    /// The program to run, on `PATH` or relative to the package.
+    pub command: String,
+    /// Its arguments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// The program and arguments run to tell whether it is installed:
+    /// `["claude", "--version"]`. Empty: it is taken as installed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detect: Vec<String>,
+    /// Where to install it from when `detect` fails: an `https://` page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<String>,
+}
+
+/// The two groups of the extension list (decision 0144), derived from what a
+/// manifest provides and never declared. Both can be set, or neither (a client,
+/// a hidden program).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kinds {
+    /// A view, or a launcher: it works in the ADE, for every agent.
+    pub workspace: bool,
+    /// Tools, providers, agents and the rest: only Orrery's own agent uses it.
+    pub agent: bool,
+}
+
+impl Kinds {
+    /// What every list says of the Workspace group (decision 0144 §2).
+    pub const WORKSPACE_SENTENCE: &'static str = "Works with every agent";
+    /// What every list says of the Orrery agent group (decision 0144 §2).
+    pub const AGENT_SENTENCE: &'static str =
+        "Only for Orrery's own agent. Does nothing for Claude Code or Codex.";
+
+    /// The groups set, as `extensions.json` spells them: `workspace`, `agent`.
+    #[must_use]
+    pub fn names(self) -> Vec<&'static str> {
+        [("workspace", self.workspace), ("agent", self.agent)]
+            .into_iter()
+            .filter_map(|(n, on)| on.then_some(n))
+            .collect()
+    }
 }
 
 /// What `orrery-ext/1` took and `orrery-ext/2` removed with `orrery/1`
@@ -897,8 +1013,10 @@ pub struct ExtensionManifest {
     pub runtime: RuntimeKind,
     /// What it promises.
     pub provides: Provides,
-    /// `[surface.<id>]`: its mods, by id (decision 0124).
+    /// `[surface.<id>] path`: its mods, by id (decision 0124).
     pub surfaces: BTreeMap<String, SurfaceDecl>,
+    /// `[surface.<id>] entry`: its views, by id (decision 0142).
+    pub views: BTreeMap<String, ViewDecl>,
     /// What it asks for, by aspect.
     pub requires: BTreeMap<Aspect, Requirement>,
     /// The domains a credential may sign a request to, by name, as
@@ -1143,6 +1261,48 @@ impl ExtensionManifest {
         self.provides.contributions()
     }
 
+    /// Which groups of the extension list it is in (decision 0144). A JSON
+    /// surface shows inside Orrery's agent only, so it counts as agent until
+    /// the app draws JSON surfaces.
+    #[must_use]
+    pub fn kinds(&self) -> Kinds {
+        let p = &self.provides;
+        let agent = [
+            &p.tools,
+            &p.providers,
+            &p.agents,
+            &p.workflows,
+            &p.interceptors,
+            &p.lifecycle,
+            &p.graders,
+            &p.skills,
+            &p.mcp,
+            &p.commands,
+        ]
+        .iter()
+        .any(|c| !c.is_empty())
+            // How Orrery's agent is shown and driven: its clients, elements, keys, placements.
+            || !p.clients.is_empty()
+            || !p.elements.is_empty()
+            || !p.keys.is_empty()
+            || !p.placements.is_empty()
+            || p.memory.is_some()
+            || p.session.is_some()
+            || p.permissions.is_some()
+            || p.router.is_some()
+            || !self.surfaces.is_empty();
+        Kinds {
+            workspace: !self.views.is_empty() || !p.launchers.is_empty(),
+            agent,
+        }
+    }
+
+    /// `[[provides.launchers]]`: the agent CLIs it brings (decision 0148).
+    #[must_use]
+    pub fn launchers(&self) -> &[LauncherDecl] {
+        &self.provides.launchers
+    }
+
     /// A hidden package that offers nothing (the relay, decision 0104 §4): a
     /// program delivered as an extension zip, never started as one.
     #[must_use]
@@ -1253,7 +1413,18 @@ struct RawManifest {
     #[serde(default)]
     lang: BTreeMap<String, RawLang>,
     #[serde(default)]
-    surface: BTreeMap<String, SurfaceDecl>,
+    surface: BTreeMap<String, RawSurface>,
+}
+
+/// `[surface.<id>]` as written: a JSON surface (`path`) or a view (`entry`,
+/// `place`, `title`); [`validate_surfaces`] tells them apart.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSurface {
+    path: Option<String>,
+    entry: Option<String>,
+    place: Option<String>,
+    title: Option<String>,
 }
 
 /// `[lang.<name>]` as written: a runtime, and `[process]`'s keys or
@@ -1481,7 +1652,8 @@ impl RawManifest {
         let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
         validate_keys(&file, &self.provides.keys)?;
         validate_placements(&file, &self.provides.placements)?;
-        validate_surfaces(&file, &self.surface)?;
+        let (surfaces, views) = validate_surfaces(&file, api, self.surface)?;
+        validate_launchers(&file, &self.provides.launchers)?;
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
 
@@ -1521,7 +1693,8 @@ impl RawManifest {
             version: self.extension.version,
             runtime,
             provides: self.provides,
-            surfaces: self.surface,
+            surfaces,
+            views,
             requires,
             cred_domains,
             process,
@@ -1632,17 +1805,35 @@ fn validate_placements(file: &str, placements: &[PlacementDecl]) -> Result<(), M
     Ok(())
 }
 
-/// `[surface.<id>]`: an id like an extension's, and a `path` to a JSON file
-/// inside the package.
+/// A manifest's JSON surfaces and its views, by id.
+type SurfacesAndViews = (BTreeMap<String, SurfaceDecl>, BTreeMap<String, ViewDecl>);
+
+/// Whether `path` is a file inside the package ending in one of `exts`.
+fn inside_package(path: &str, exts: &[&str]) -> bool {
+    let p = path.replace('\\', "/");
+    let p = p.trim_start_matches("./");
+    !p.is_empty()
+        && !p.starts_with('/')
+        && !p.contains(':')
+        && !p.split('/').any(|seg| seg == "..")
+        && exts.iter().any(|e| p.ends_with(e))
+}
+
+/// `[surface.<id>]`: an id like an extension's, and exactly one of `path` (a
+/// JSON file inside the package, decision 0124) or `entry` (a `.jsx`/`.tsx`
+/// view inside it, decision 0142). `place` and `title` belong to a view.
 fn validate_surfaces(
     file: &str,
-    surfaces: &BTreeMap<String, SurfaceDecl>,
-) -> Result<(), ManifestError> {
+    api: ApiVersion,
+    raw: BTreeMap<String, RawSurface>,
+) -> Result<SurfacesAndViews, ManifestError> {
     let bad = |message: String| ManifestError::Invalid {
         file: file.to_owned(),
         message,
     };
-    for (id, s) in surfaces {
+    let mut surfaces = BTreeMap::new();
+    let mut views = BTreeMap::new();
+    for (id, s) in raw {
         if id.is_empty()
             || !id
                 .chars()
@@ -1652,17 +1843,109 @@ fn validate_surfaces(
                 "`[surface.{id}]`: a surface id is lowercase words joined by `-`, like `[surface.pr-board]`"
             )));
         }
-        let p = s.path.replace('\\', "/");
-        let p = p.trim_start_matches("./");
-        if p.is_empty()
-            || p.starts_with('/')
-            || p.contains(':')
-            || p.split('/').any(|seg| seg == "..")
-            || !p.ends_with(".json")
-        {
+        match (s.path, s.entry) {
+            (Some(_), Some(_)) => {
+                return Err(bad(format!(
+                    "`[surface.{id}]` has both `path` and `entry`: keep `path` for a JSON surface, or `entry` for a view (a .jsx or .tsx module), not both"
+                )));
+            }
+            (None, None) => {
+                return Err(bad(format!(
+                    "`[surface.{id}]` needs `path = \"./{id}.json\"` (a JSON surface) or `entry = \"views/{id}.tsx\"` (a view)"
+                )));
+            }
+            (Some(path), None) => {
+                if !inside_package(&path, &[".json"]) {
+                    return Err(bad(format!(
+                        "`[surface.{id}] path = \"{path}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`"
+                    )));
+                }
+                if let Some(key) = [("place", &s.place), ("title", &s.title)]
+                    .iter()
+                    .find_map(|(k, v)| v.is_some().then_some(*k))
+                {
+                    return Err(bad(format!(
+                        "`[surface.{id}]` sets `{key}` beside `path`: a JSON surface says its {key} in its JSON file; `{key}` in orrery.toml is for a view (`entry`)"
+                    )));
+                }
+                surfaces.insert(id, SurfaceDecl { path });
+            }
+            (None, Some(entry)) => {
+                if api.major < 2 {
+                    return Err(bad(format!(
+                        "`[surface.{id}]` is a view (`entry`), which needs `api = \"orrery-ext/2\"`: write it in [extension]"
+                    )));
+                }
+                if !inside_package(&entry, &[".jsx", ".tsx"]) {
+                    return Err(bad(format!(
+                        "`[surface.{id}] entry = \"{entry}\"`: the entry is a .jsx or .tsx file inside the package, like `entry = \"views/{id}.tsx\"`"
+                    )));
+                }
+                let place = match s.place.as_deref() {
+                    None => ViewPlace::default(),
+                    Some(p) => p.parse().map_err(|()| {
+                        bad(format!(
+                            "`[surface.{id}] place = \"{p}\"` is not a place: use {}",
+                            ViewPlace::ALL.join(", ")
+                        ))
+                    })?,
+                };
+                if s.title.as_deref().is_some_and(|t| t.trim().is_empty()) {
+                    return Err(bad(format!(
+                        "`[surface.{id}] title` is empty: write what the block's header says, or remove the key"
+                    )));
+                }
+                views.insert(
+                    id,
+                    ViewDecl {
+                        entry,
+                        place,
+                        title: s.title,
+                    },
+                );
+            }
+        }
+    }
+    Ok((surfaces, views))
+}
+
+/// `[[provides.launchers]]`: a plain unique id, a title and a command, and an
+/// `https://` install page when one is given.
+fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for l in launchers {
+        if !is_plain_id(&l.id) {
             return Err(bad(format!(
-                "`[surface.{id}] path = \"{}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`",
-                s.path
+                "launcher id `{}` is not usable: use lower-case letters, digits, `-`, `_` or `.`, like `id = \"claude\"`",
+                l.id
+            )));
+        }
+        if !seen.insert(l.id.as_str()) {
+            return Err(bad(format!(
+                "launcher `{}` is declared twice: give each `[[provides.launchers]]` its own id",
+                l.id
+            )));
+        }
+        if l.title.trim().is_empty() || l.command.trim().is_empty() {
+            return Err(bad(format!(
+                "launcher `{}` needs a `title` (what New agent shows) and a `command` (the program to run)",
+                l.id
+            )));
+        }
+        if l.detect.first().is_some_and(|p| p.trim().is_empty()) {
+            return Err(bad(format!(
+                "launcher `{}` has an empty program in `detect`: write it like `detect = [\"{}\", \"--version\"]`",
+                l.id, l.command
+            )));
+        }
+        if let Some(url) = l.install.as_deref().filter(|u| !u.starts_with("https://")) {
+            return Err(bad(format!(
+                "launcher `{}` has `install = \"{url}\"`, which is not an https:// page: write the full https:// address of its install guide",
+                l.id
             )));
         }
     }

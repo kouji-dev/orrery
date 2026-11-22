@@ -228,6 +228,12 @@ fn names(m: &ExtensionManifest) -> String {
 
 fn from_manifest(manifest: &ExtensionManifest, file: &Path, name: &str) -> Result<Found, Report> {
     let ext = manifest.name.to_string();
+    if manifest.views.contains_key(name) {
+        return Err(Report::failure(format!(
+            "`{ext}.{name}` is a view (`entry`), which the ADE draws, not a JSON surface"
+        ))
+        .step("see it in the ADE", "orrery --ade"));
+    }
     let Some(decl) = manifest.surfaces.get(name) else {
         return Err(Report::failure(format!(
             "unknown surface `{ext}.{name}`: {} declares no `[surface.{name}]`",

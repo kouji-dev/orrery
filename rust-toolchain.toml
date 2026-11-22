@@ -1,6 +1,6 @@
 # Same version harness-release.yml pins. A toolchain change invalidates the
 # whole shared target cache, so it moves here, on purpose, not by rustup update.
 [toolchain]
-channel = "1.95.0"
+channel = "1.97.0"
 components = ["rustfmt", "clippy"]
 targets = ["wasm32-wasip2"]

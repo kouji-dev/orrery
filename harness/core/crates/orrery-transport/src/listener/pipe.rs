@@ -253,6 +253,21 @@ where
     // whichever id they carry.
     let writer = std::sync::Arc::new(tokio::sync::Mutex::new(writer));
     let replies = std::sync::Arc::clone(&writer);
+    // What node-level requests stream on this connection (decision 0145), a
+    // whole message at a time like everything else.
+    let (push, mut pushed) =
+        tokio::sync::mpsc::channel::<serde_json::Value>(crate::node::PUSH_DEPTH);
+    let pushes = std::sync::Arc::clone(&writer);
+    let drain = tokio::spawn(async move {
+        while let Some(value) = pushed.recv().await {
+            let Ok(body) = codec.encode(&value) else {
+                continue;
+            };
+            if write_body(&mut *pushes.lock().await, &body).await.is_err() {
+                return;
+            }
+        }
+    });
     let mine = session.clone();
     let table = Arc::clone(&sessions);
     let from = connected.sender().clone();
@@ -264,8 +279,10 @@ where
             // The node's own requests (`sessions.new`, …) first; they have no
             // `Request` type, so the body is read as a value once.
             let reply = match codec.decode::<serde_json::Value>(&body) {
-                Ok(raw) => match table.node_request(&raw).await {
-                    Some(reply) => reply,
+                Ok(raw) => match table.node_request_on(&raw, Some(&push)).await {
+                    Some(crate::node::NodeAnswer::Reply(reply)) => reply,
+                    // Its reply comes through `push`.
+                    Some(crate::node::NodeAnswer::Pushed) => continue,
                     None => match (
                         // A pipe is never the node's bridge (that is a socket).
                         crate::reply::forwarded(&from, &raw, false),
@@ -310,6 +327,7 @@ where
     };
 
     reader_task.abort();
+    drain.abort();
     // Off the consent board with the connection.
     drop(attached);
     drop(connected);

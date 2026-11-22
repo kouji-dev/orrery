@@ -1235,6 +1235,134 @@ impl ColdReplay for StoreHistory {
     }
 }
 
+/// Where a view's extension is read from: `~/.orrery/extensions/<id>` (a
+/// `orrery ext dev` link included), then the node's workspace's
+/// `.orrery/extensions/<id>`.
+pub fn installed_manifests(workspace: &Path) -> orrery_transport::view::ManifestOf {
+    let roots: Vec<PathBuf> = orrery_config::layer::user_dir()
+        .into_iter()
+        .chain([workspace.join(orrery_config::layer::CONFIG_DIR)])
+        .map(|layer| layer.join("extensions"))
+        .collect();
+    Arc::new(move |ext: &str| manifest_in(&roots, ext))
+}
+
+/// `ext`'s manifest in the first of `roots` that holds it.
+///
+/// # Errors
+///
+/// Not an id, not installed, or a manifest that does not load: each with the fix.
+pub fn manifest_in(
+    roots: &[PathBuf],
+    ext: &str,
+) -> Result<orrery_ext_api::ExtensionManifest, String> {
+    let is_id = !ext.is_empty()
+        && ext
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !is_id {
+        return Err(format!(
+            "`{ext}` is not an extension id: lowercase words joined by `-`"
+        ));
+    }
+    let Some(file) = roots
+        .iter()
+        .map(|root| root.join(ext).join("orrery.toml"))
+        .find(|f| f.is_file())
+    else {
+        return Err(format!(
+            "`{ext}` is not installed on this machine: `orrery install {ext}`, or link its folder with `orrery ext dev <path>`"
+        ));
+    };
+    orrery_ext_api::ExtensionManifest::from_path(&file)
+        .map_err(|e| format!("`{ext}`'s manifest does not load: {e}; fix its orrery.toml"))
+}
+
+/// `orrery node --stdio`: one connection on stdin and stdout, carried to
+/// this machine's running node (decision 0146 §5, for SSH). Its terminals
+/// live in the node, so they outlive this process and the SSH session.
+///
+/// One JSON message per line each way, as on a WebSocket: a `Hello`, then
+/// requests; the `HelloAck`, frames and replies come back. A `Hello` asking
+/// for CBOR is answered in JSON: a line carries text.
+pub fn stdio() -> ! {
+    let Some(node) = orrery_cli_core::cmd::cluster::running(&node_dir()) else {
+        fail_with(
+            Exit::Usage,
+            &Report::failure("no node runs on this machine to carry the connection to")
+                .step("start one", "orrery node up"),
+        );
+    };
+    let name = node.pipe.trim_start_matches("pipe:").to_owned();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")));
+    match rt.block_on(bridge_stdio(&name)) {
+        Ok(()) => std::process::exit(0),
+        Err(why) => fail(Exit::Kernel, why),
+    }
+}
+
+async fn bridge_stdio(name: &str) -> Result<(), String> {
+    use interprocess::local_socket::tokio::prelude::*;
+    use orrery_platform::Channels as _;
+    use orrery_transport::frame::{read_body, write_body};
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
+
+    let ns = Os::shared_name(name, false).map_err(|e| format!("the node's pipe `{name}`: {e}"))?;
+    let conn = interprocess::local_socket::tokio::Stream::connect(ns)
+        .await
+        .map_err(|e| {
+            format!("could not reach the node on `{name}`: {e}; `orrery node status` says whether it runs")
+        })?;
+    let (mut from_node, mut to_node) = tokio::io::split(conn);
+    let up = async move {
+        let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+        let mut first = true;
+        while let Ok(Some(line)) = lines.next_line().await {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let mut body = line.into_bytes();
+            if std::mem::take(&mut first) {
+                body = json_hello(&body);
+            }
+            if write_body(&mut to_node, &body).await.is_err() {
+                break;
+            }
+        }
+    };
+    let down = async move {
+        let mut out = tokio::io::stdout();
+        while let Ok(body) = read_body(&mut from_node).await {
+            if out.write_all(&body).await.is_err()
+                || out.write_all(b"\n").await.is_err()
+                || out.flush().await.is_err()
+            {
+                break;
+            }
+        }
+    };
+    // Either side hanging up is the connection over.
+    tokio::select! {
+        () = up => {},
+        () = down => {},
+    }
+    Ok(())
+}
+
+/// The first line, a `Hello`, held to JSON: a line cannot carry CBOR.
+fn json_hello(body: &[u8]) -> Vec<u8> {
+    match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(mut hello)) => {
+            hello.insert("format".into(), "json".into());
+            serde_json::to_vec(&hello).unwrap_or_else(|_| body.to_vec())
+        }
+        _ => body.to_vec(),
+    }
+}
+
 /// `orrery node run`: the node, in the foreground.
 fn run(cli: &Cli, listen: Option<&str>) -> ! {
     let dir = node_dir();
@@ -1273,6 +1401,12 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
                 let hosting = Arc::clone(&hosting);
                 Arc::new(move || hosting.extensions_status())
             })
+            // Any command in a pseudo-terminal, and a view's machine calls
+            // (decisions 0145, 0143).
+            .with_terminals(Arc::new(crate::terminal::TerminalTable::new()))
+            .with_views(Arc::new(orrery_transport::view::Views::new(
+                installed_manifests(&hosting.setup.workspace),
+            )))
             .with_stop({
                 let stop = Arc::clone(&stop);
                 Arc::new(move || stop.notify_one())

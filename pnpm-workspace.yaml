@@ -8,6 +8,10 @@ packages:
   - harness/extensions/node/*
   # The node examples import the SDK as a person's extension would (`@getorrery/ext`).
   - harness/extensions/examples/node-*
+  - harness/clients/app-sdk-ts
+  # The view examples import `@getorrery/app` and test against its double.
+  - harness/extensions/examples/changes
+  - harness/extensions/examples/ci-board
   - harness/clients/chat-angular
   - cloud/web
   - ui/styles

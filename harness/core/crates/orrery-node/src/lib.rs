@@ -14,6 +14,7 @@ mod flows;
 mod hooks;
 #[cfg(feature = "cloud")]
 pub mod sync;
+pub mod terminal;
 #[cfg(feature = "cloud")]
 pub mod wire;
 

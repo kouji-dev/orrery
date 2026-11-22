@@ -1,0 +1,21 @@
+# CI board (plan 53 step D3; decisions 0142, 0143): a Workspace extension whose one view opens as its own
+# tab. It runs `gh run list --json` through `exec`; without gh, or without [requires] spawn, the board shows
+# the reason and the fix. Link it while you work on it: `orrery ext dev harness/extensions/examples/ci-board`.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "ci-board"
+version = "0.1.0"
+
+[listing]
+title       = "CI board"
+description = "The last GitHub Actions runs of the agent's repository in a tab of their own, with their state."
+
+[requires]
+spawn = ["gh"]
+
+[surface.board]
+entry = "views/board.tsx"
+place = "tab"
+title = "CI"

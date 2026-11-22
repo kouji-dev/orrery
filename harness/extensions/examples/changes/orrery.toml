@@ -1,0 +1,22 @@
+# Changes (plan 53 step D2; decisions 0142, 0143): a Workspace extension with one view, no process.
+# The view runs git through `exec` on the node of the focused agent's machine, which checks every run
+# against [requires] below. Link it while you work on it: `orrery ext dev harness/extensions/examples/changes`.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "changes"
+version = "0.1.0"
+
+[listing]
+title       = "Changes"
+description = "The changed files of the agent's folder beside its tab, staged and unstaged, and stage one with a key."
+
+[requires]
+spawn = ["git"]
+read  = ["workspace"]
+
+[surface.panel]
+entry = "views/panel.tsx"
+place = "pane.right"
+title = "Changes"

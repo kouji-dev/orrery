@@ -43,9 +43,11 @@ pub mod scope;
 pub mod sender;
 pub mod surface;
 pub mod task;
+pub mod terminal;
 pub mod tool;
 pub mod ui;
 pub mod verdict;
+pub mod view;
 pub mod workspace;
 
 pub use authvar::AuthVar;

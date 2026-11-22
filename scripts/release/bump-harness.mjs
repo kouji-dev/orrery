@@ -90,7 +90,7 @@ export const SDK_CRATES = [
   'orrery-policy', 'orrery-config', 'orrery-audit', 'orrery-oauth',
 ].map((name) => ({ name, toml: `harness/core/crates/${name}/Cargo.toml` }));
 export const PACKAGES = [
-  'harness/protocol', 'harness/clients/sdk-ts', 'harness/clients/cells-ts', 'harness/clients/anim-ts', 'harness/clients/bind-ts',
+  'harness/protocol', 'harness/clients/sdk-ts', 'harness/clients/cells-ts', 'harness/clients/anim-ts', 'harness/clients/bind-ts', 'harness/clients/app-sdk-ts',
   'harness/clients/chat-angular', 'harness/extensions/node/ext-sdk', 'ui/styles', 'ui/angular',
 ].map((dir) => `${dir}/package.json`);
 

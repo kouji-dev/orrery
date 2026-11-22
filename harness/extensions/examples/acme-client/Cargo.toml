@@ -11,7 +11,7 @@ publish = false
 # instead (what `orrery client new --from ratatui` writes):
 #   orrery-client-ratatui = { git = "https://github.com/kouji-dev/orrery", version = "0.1.0" }
 orrery-client-ratatui = { path = "../../../clients/ratatui" }
-ratatui = "0.29"
+ratatui = "0.30.2"
 serde_json = "1"
 
 # Its own workspace: an example, not a member of Orrery's.

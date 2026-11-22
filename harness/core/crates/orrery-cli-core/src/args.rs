@@ -132,6 +132,14 @@ pub struct Cli {
     #[arg(short = 'i', long, value_name = "PROMPT")]
     pub prompt_interactive: Option<String>,
 
+    /// Open the ADE, the agent workspace, in this terminal (decision 0146 §6)
+    #[arg(long)]
+    pub ade: bool,
+
+    /// With `--ade`: open it in a window instead of this terminal
+    #[arg(long, requires = "ade")]
+    pub window: bool,
+
     /// The command to run. With none, start an interactive session.
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -329,10 +337,16 @@ pub enum Command {
         skip_untracked: bool,
     },
     /// This machine's node: the long-running kernel that holds its sessions.
+    #[command(args_conflicts_with_subcommands = true)]
     Node {
+        /// Carry one connection between stdin and stdout and this machine's
+        /// running node: how the ADE reaches a machine over SSH
+        /// (`ssh <host> orrery node --stdio`, decision 0146 §5).
+        #[arg(long)]
+        stdio: bool,
         /// What to do with it.
         #[command(subcommand)]
-        command: NodeCommand,
+        command: Option<NodeCommand>,
     },
     /// Re-emit a stored session as events, so any renderer can draw any past session.
     Replay {
@@ -756,6 +770,20 @@ pub enum ExtCommand {
         #[arg(long, value_name = "DIR", default_value = ".")]
         out: std::path::PathBuf,
     },
+    /// Link an extension folder into this home instead of copying it, to work
+    /// on it: checked and asked like `orrery install`, listed `dev`.
+    /// `--off <id>` removes the link and leaves the folder alone.
+    Dev {
+        /// The folder holding `orrery.toml`.
+        #[arg(value_name = "PATH", required_unless_present = "off")]
+        path: Option<std::path::PathBuf>,
+        /// Unlink this extension; its folder is not touched.
+        #[arg(long, value_name = "ID", conflicts_with = "path")]
+        off: Option<String>,
+        /// Grant everything it asks for without asking.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// Scaffold an extension in `./<NAME>`: a manifest, one tool, a test and a README.
     New {
         /// The extension's id, and the folder it is written to.
@@ -1136,4 +1164,31 @@ pub enum WorkflowCommand {
         #[arg(long, value_name = "N")]
         max_tokens: Option<u64>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    /// clap's own consistency checks, which otherwise run only when a debug
+    /// build parses a command line: a flag naming a missing argument panicked
+    /// on every `orrery node …` call before this test existed.
+    #[test]
+    fn the_command_line_is_well_formed() {
+        super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn node_stdio_parses_and_needs_no_subcommand() {
+        use clap::Parser;
+        let cli = super::Cli::try_parse_from(["orrery", "node", "--stdio"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(super::Command::Node {
+                stdio: true,
+                command: None
+            })
+        ));
+        assert!(super::Cli::try_parse_from(["orrery", "node", "--stdio", "up"]).is_err());
+    }
 }

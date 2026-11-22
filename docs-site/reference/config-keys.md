@@ -323,6 +323,42 @@ For the node and the sessions it runs.
 | `session.worktree` | `false`: a session on a repository works in it in place. Default `true`. |
 | `session.memory` · `cpus` · `pids` · `disk` · `network` · `stall_minutes` | A container session's limits. |
 
+## `config-ade.toml`
+
+The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade.toml` and
+`<workspace>/.orrery/config-ade.toml`, layered as `config.toml` is. The ADE reads and writes only this file, never
+`config.toml`. Layout mode writes `[layout]`; writing the keys by hand does the same.
+
+| Key | Meaning |
+|---|---|
+| `layout.left` · `layout.right` · `layout.below` | The views in that block, in order, each `"<extension>:<surface>"` (`["changes:panel"]`). A view named nowhere goes where its manifest's `place` says. Default: empty. |
+| `layout.size.left` · `layout.size.right` | The block's width in columns. |
+| `layout.size.below` | The block's height in rows. |
+| `keys.leader` | The leader key, `"ctrl+space"` by default. Pressed twice, it goes to the agent. |
+| `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. |
+
+```toml
+[layout]
+right = ["changes:panel"]
+
+[layout.size]
+right = 39
+
+[keys]
+leader = "ctrl+space"
+
+[machines.devbox]
+ssh = "me@devbox"
+```
+
+**Limits of `config-ade.toml`:**
+
+- An unknown key fails at load, naming the file, the line and the keys that exist, as in `config.toml`.
+- A view named in `[layout]` that is not installed draws nothing; install the extension, or remove the name.
+- Under 100 columns a side block becomes an inner tab of the agent's tab, whatever its size.
+- `machines.<name>.ssh`: the ADE does not reach machines over SSH yet; the key is read and checked.
+- A leader the terminal does not send (some terminals swallow `ctrl+space`) never fires: pick another.
+
 ## `[cloud]` and `[handoff]`
 
 | Key | Meaning |

@@ -44,7 +44,22 @@ use crate::frame::{Hello, WireFormat};
 use crate::listener::http::Declared;
 use crate::listener::pipe::HelloAck;
 use crate::node::{Sessions, with_history};
-use crate::reply::{Reply, answer};
+use crate::reply::{Reply, answer_on};
+
+/// A connection's [`Push`](crate::node::Push), drained into `out` as text:
+/// what `terminal.attach` and `view.*` stream (decision 0145).
+fn pushed_into(out: &mpsc::Sender<String>) -> (crate::node::Push, tokio::task::JoinHandle<()>) {
+    let (push, mut pushed) = mpsc::channel::<serde_json::Value>(crate::node::PUSH_DEPTH);
+    let out = out.clone();
+    let drain = tokio::spawn(async move {
+        while let Some(value) = pushed.recv().await {
+            if out.send(value.to_string()).await.is_err() {
+                return;
+            }
+        }
+    });
+    (push, drain)
+}
 
 /// How a channel's client was let as far as the handshake.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -233,10 +248,17 @@ where
     let table = Arc::clone(&sessions);
     let mine = session.clone();
     let from = connected.sender().clone();
+    let (push, drain) = pushed_into(&out);
     let mut reader = tokio::spawn(async move {
         while let Some(text) = inbound.next().await {
             let reply = match serde_json::from_str::<serde_json::Value>(&text) {
-                Ok(raw) => answer(&table, &mine, raw, local, bridge, &from).await,
+                Ok(raw) => {
+                    match answer_on(&table, &mine, raw, local, bridge, &from, Some(&push)).await {
+                        Some(reply) => reply,
+                        // Its reply comes through `push`.
+                        None => continue,
+                    }
+                }
                 Err(e) => Reply::err(None, format!("not JSON: {e}")),
             };
             let Ok(text) = serde_json::to_string(&reply) else {
@@ -266,6 +288,7 @@ where
         _ = &mut reader => Ok(()),
     };
     reader.abort();
+    drain.abort();
     drop(attached);
     drop(connected);
     result
@@ -298,10 +321,14 @@ where
     if out.send(text).await.is_err() {
         return;
     }
+    let (push, drain) = pushed_into(out);
+    // The drain goes with this connection, however it ends.
+    let _drain = AbortOnDrop(drain);
     while let Some(text) = inbound.next().await {
         let reply = match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(raw) => match sessions.node_request(&raw).await {
-                Some(reply) => reply,
+            Ok(raw) => match sessions.node_request_on(&raw, Some(&push)).await {
+                Some(crate::node::NodeAnswer::Reply(reply)) => reply,
+                Some(crate::node::NodeAnswer::Pushed) => continue,
                 None => Reply::err(
                     raw.get("id")
                         .and_then(serde_json::Value::as_str)
@@ -317,5 +344,14 @@ where
         if out.send(text).await.is_err() {
             return;
         }
+    }
+}
+
+/// Aborts its task when dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }

@@ -627,10 +627,10 @@ class Stack:
             return os.path.abspath(a.linux_bin)
         out = os.path.join(self.dir, "linux")
         os.makedirs(out, exist_ok=True)
-        say("building a Linux orrery in Docker (rust:1.95-bookworm, volume orrery-stack-target) ...")
+        say("building a Linux orrery in Docker (rust:1.97-bookworm, volume orrery-stack-target) ...")
         r = subprocess.run(["docker", "run", "--rm", "-v", f"{REPO}:/src:ro", "-v", "orrery-stack-cargo:/usr/local/cargo/registry",
                             "-v", "orrery-stack-target:/target", "-v", f"{out}:/out", "-e", "CARGO_TARGET_DIR=/target",
-                            "-w", "/src", "rust:1.95-bookworm", "sh", "-c",
+                            "-w", "/src", "rust:1.97-bookworm", "sh", "-c",
                             "cargo xtask dev-extensions --shipped --no-install && cp /target/debug/orrery /out/orrery && cp -R /target/debug/extensions /out/"],
                            check=False, env=dict(os.environ, MSYS_NO_PATHCONV="1"))
         if r.returncode != 0:

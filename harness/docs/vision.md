@@ -306,6 +306,8 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0146](decisions/0146-the-app-shell-tabs-layout-keys-machines.md) | The ADE's shell is the host's, the blocks beside a tab the person's; `config-ade.toml` (`[layout]`, `[keys]`, `[machines.<name>]`) beside `config.toml`; leader `ctrl+space`; closing a tab stops its agent, quitting stops nothing; machines over SSH | accepted · 2026-11-22 | invariant 12, decision 0003 |
 | [0147](decisions/0147-extensions-in-development.md) | `orrery ext dev <path>` links a folder; views reload on save keeping the last good one; the process restarts; `dev` shown; `--off` unlinks | accepted · 2026-11-22 | decision 0106 |
 | [0148](decisions/0148-every-agent-cli-comes-from-an-extension.md) | Every agent CLI the ADE knows comes from a launcher extension (`[[provides.launchers]]`): `claude-code`, `codex`, `pi`, `gemini`, `orrery` ship with Orrery; "Other command…" needs none | accepted · 2026-11-22 | decisions 0140 §2, 0099 |
+| [0149](decisions/0149-one-extension-per-agent-product.md) | One extension per agent product: `claude-code` and `gemini` carry their launcher beside their provider and list in both groups; `codex`, `pi`, `orrery` stay launcher-only | accepted · 2026-11-22 | decision 0148 §2 |
+| [0150](decisions/0150-what-building-the-ade-settled.md) | Building wave 1: views in their own table; `extensions.json` carries `groups`; commands, keys and clients count as Orrery agent; a view imports relative files and `@getorrery/app` only; JSX reaches the node over its host channel; linked folders checked every 500 ms; the window draws views later | accepted · 2026-11-22 | decisions 0141 §2, 0142, 0144, 0147 §2 |
 
 ## 6 · Open questions
 

@@ -11,6 +11,8 @@ homepage.workspace = true
 [dependencies]
 orrery-platform = { workspace = true }
 orrery-proto = { workspace = true }
+# A view's manifest, for `check_view_call` (decision 0143).
+orrery-ext-api = { workspace = true }
 orrery-audit = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

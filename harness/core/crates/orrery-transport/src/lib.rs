@@ -33,6 +33,7 @@ pub mod replay;
 pub mod reply;
 pub mod seq;
 pub mod tls;
+pub mod view;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

@@ -25,8 +25,9 @@ a snapshot of it, refreshed on request.
 
 **Designed, not built (no decision or plan yet; a proposal under review):** `ade/ade.dc.html#worktrees`, the ADE prototype in its `worktrees` start state. IDE mode grouped by repository, two levels (repository, then agents): a repository shows with no agent; each agent's second line says where it works, `checkout · <branch>` for the repository folder or the branch of its worktree; worktrees with no agent are not listed in the sidebar; the spawn dialog gains Worktree (new or existing) and Session (new, or resume one the tool lists). The rule drawn: the checkout can hold several agents, with a warning; any other worktree holds one, and shows as taken in the list. The demo data is `wtData()` in the prototype. Limits: the remove dialog is not drawn (no board draws today's); the flat Running / Not running view keeps the repository on the second line and does not say checkout or worktree.
 
-**Designed, not built (no decision or plan yet; a proposal under review):** `ade-terminal/ade-terminal.dc.html`, the ADE as one
-terminal app: agents in tabs and nothing else built in, everything else an extension. Drawn as an app in the terminal: a title bar
+**Built in part (harness plan 53, decisions 0140–0150):** `ade-terminal/ade-terminal.dc.html`, the ADE (`orrery --ade`) as one
+terminal app. Each section says `built · plan 53` or `designed · not built · plan 53`; not built yet: layout mode, machines (the
+list, adding one over SSH, a lost connection). Agents in tabs and nothing else built in; everything else is an extension. Drawn as an app in the terminal: a title bar
 (the mark, the tabs, three buttons: New agent, Extensions, Machines), a header line per tab, panels for dialogs, fields, key caps,
 status badges, and a key bar that lists every machine. One section per screen, on the TUI sheet's cells
 (`harness/shared/tui-sheet.css`) and the `graphite` theme: first run (and no agent CLI found), an agent in a tab, new agent, tabs and

@@ -55,6 +55,11 @@ tokio = { workspace = true, features = ["signal", "net", "io-std"] }
 toml = { workspace = true }
 tracing = { workspace = true }
 axum = { workspace = true, optional = true }
+# The node's terminals (decision 0145).
+portable-pty = { workspace = true }
+indexmap = { workspace = true }
+# `orrery node --stdio`'s way to the running node's pipe.
+interprocess = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }

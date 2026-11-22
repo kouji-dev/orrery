@@ -363,6 +363,7 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [ ] `resume-command` · use/sessions.md · Switch to another session of this workspace with `/resume` · to render
 - [ ] `consent-shell` · use/permissions.md · Answer a consent prompt for a shell command · to render
 - [ ] `code-highlight` · use/tui.md · Read a highlighted code block in an answer · to render
+- [ ] `ade-tabs` · use/ade.md · Open the ADE, start an agent in a tab, switch tabs with the leader · to render: `orrery --ade` draws in the terminal, so VHS records it; needs the app (plan 53 C) in the staged build and a fixture command as the agent
 
 **Extend**
 
@@ -382,6 +383,7 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `client-new` · extend/your-own-client.md · Scaffold your own client
 - [ ] `ext-new` · extend/first-extension.md · Scaffold an extension with `orrery ext new` · to render
 - [ ] `plan-act-verify` · extend/the-loop.md · Run a plan, act, verify flow with a driver · to render
+- [ ] `view-dev` · extend/views.md · Link a view with `orrery ext dev`, save it, and see it reload beside the agent · to render: needs the app and `orrery ext dev` (plan 53 B3, C4) in the staged build, and `examples/changes` on a temp repo
 
 **Automate and work safely**
 
@@ -402,7 +404,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 
 **Not recordable yet** (the surface or the service is missing from the pipeline)
 
-- The ADE (`docs-site/ade/`): recording the app is phase 3's open step.
+- The desktop ADE (`docs-site/ade/`): recording the app is phase 3's open step. The terminal ADE
+  (`orrery --ade`, `use/ade.md`) is recordable: its rows are above.
 - Orrery Cloud and `/handoff`, `orrery login`, `machines`, `sessions`, `node join`: need Cloud and a second machine.
 - The first-run `Installing defaults` and the auto-update `Updating …`: a world always starts installed and current.
 - `install.sh` and `install.ps1`: they reach the network and change PATH.

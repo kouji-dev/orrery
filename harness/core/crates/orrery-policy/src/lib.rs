@@ -56,6 +56,7 @@ pub mod r#match;
 pub mod parse;
 pub mod rule;
 pub mod token;
+pub mod view;
 
 pub use call::PendingCall;
 pub use engine::{
@@ -67,3 +68,4 @@ pub use explain::{Explanation, RuleMatch};
 pub use handler::{InertMinter, PermissionHandler, review_narrowing};
 pub use rule::{Rule, RuleList, Selector, SelectorKind, Source};
 pub use token::{CapabilityToken, DEFAULT_TTL, ResolvedScope, TokenLedger, TokenMinter};
+pub use view::{ViewAccess, ViewCall, check_view_call};

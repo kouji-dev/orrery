@@ -62,6 +62,11 @@ pub struct Listed {
     /// What it is, for the gallery's filters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kinds: Vec<Kind>,
+    /// Which groups of the list it is in (decision 0144): `workspace`,
+    /// `agent`, computed by the release from `[provides]`. Its own key, not
+    /// `kinds`: an older Orrery refuses a list with a kind it does not know.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
     /// The npm package, when `source` is a release zip and npm also carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub npm: Option<String>,

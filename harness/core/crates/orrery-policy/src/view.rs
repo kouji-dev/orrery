@@ -1,0 +1,340 @@
+//! A view's machine call against its extension's `[requires]` (harness
+//! decision 0143 §3): `spawn` for `exec`, `read` for read, list and watch,
+//! `write` for write. Anything undeclared is refused with the fix, and the
+//! caller runs nothing.
+//!
+//! # What a `[requires]` entry matches
+//!
+//! - `spawn = ["git"]`: the program as the call names it (a trailing `.exe`
+//!   ignored), or the whole command line (`"git status *"`). A path to a
+//!   program matches only an entry naming that path.
+//! - `read = ["workspace"]` (or `"$WORKSPACE"`): any path inside a folder the
+//!   node knows as a workspace (a terminal's or a session's folder);
+//!   `"$WORKSPACE/src/**"`: a glob over the path inside one. Any other entry is
+//!   a glob over the absolute path, or over the path inside a workspace.
+//! - `true`: everything; `false` or absent: nothing.
+//!
+//! A path naming `..` is refused outright: it is checked as written.
+
+use std::path::{Component, Path, PathBuf};
+
+use orrery_ext_api::{ExtensionManifest, Requirement, manifest::scope_matches};
+use orrery_proto::Aspect;
+use orrery_proto::view::Refused;
+
+/// The `read` and `write` entry that means the folders agents work in.
+pub const WORKSPACE: &str = "workspace";
+
+/// The same folders as a prefix, as other `[requires]` write them:
+/// `"$WORKSPACE/**"`, `"$WORKSPACE/.ci/**"`.
+pub const WORKSPACE_VAR: &str = "$WORKSPACE";
+
+/// What a call does, as policy sees it.
+#[derive(Clone, Copy, Debug)]
+pub enum ViewAccess<'a> {
+    /// Run `cmd` with `args`.
+    Spawn {
+        /// The program.
+        cmd: &'a str,
+        /// Its arguments.
+        args: &'a [String],
+    },
+    /// Read, list or watch this absolute path.
+    Read(&'a Path),
+    /// Write this absolute path.
+    Write(&'a Path),
+}
+
+/// One view call, as [`check_view_call`] takes it.
+#[derive(Clone, Copy, Debug)]
+pub struct ViewCall<'a> {
+    /// The surface it comes from.
+    pub surface: &'a str,
+    /// What it does.
+    pub access: ViewAccess<'a>,
+    /// The folders the node knows as workspaces: what `"workspace"` matches.
+    pub workspaces: &'a [PathBuf],
+}
+
+/// Whether `manifest`'s extension may make `call`.
+///
+/// # Errors
+///
+/// [`Refused`], saying why and what to change in its `orrery.toml`.
+pub fn check_view_call(manifest: &ExtensionManifest, call: &ViewCall<'_>) -> Result<(), Refused> {
+    let ext = manifest.name.as_str();
+    if !manifest.views.contains_key(call.surface) {
+        let have: Vec<&str> = manifest.views.keys().map(String::as_str).collect();
+        return Err(Refused::new(
+            format!("`{ext}` has no view `{}`", call.surface),
+            if have.is_empty() {
+                format!(
+                    "declare [surface.{}] with an `entry` in its orrery.toml",
+                    call.surface
+                )
+            } else {
+                format!(
+                    "declare [surface.{}] with an `entry` in its orrery.toml, or call from one of its views: {}",
+                    call.surface,
+                    have.join(", ")
+                )
+            },
+        ));
+    }
+    let (aspect, what, allowed) = match call.access {
+        ViewAccess::Spawn { cmd, args } => {
+            let program = strip_exe(cmd);
+            let line = std::iter::once(program)
+                .chain(args.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let allowed = granted(manifest, Aspect::Spawn, |entry| {
+                let entry = strip_exe(entry);
+                entry.eq_ignore_ascii_case(program) || scope_matches(entry, &line)
+            });
+            (Aspect::Spawn, format!("run `{program}`"), allowed)
+        }
+        ViewAccess::Read(path) | ViewAccess::Write(path) => {
+            let aspect = if matches!(call.access, ViewAccess::Read(_)) {
+                Aspect::Read
+            } else {
+                Aspect::Write
+            };
+            let shown = slashed(path);
+            if path.components().any(|c| c == Component::ParentDir) {
+                return Err(Refused::new(
+                    format!("`{ext}` may not {} `{shown}`: it names `..`", verb(aspect)),
+                    "name the path without `..`",
+                ));
+            }
+            if !path.is_absolute() {
+                return Err(Refused::new(
+                    format!(
+                        "`{ext}` may not {} `{shown}`: it is not absolute",
+                        verb(aspect)
+                    ),
+                    "name an absolute path, or pass `cwd` with a relative one",
+                ));
+            }
+            let inside: Vec<String> = call
+                .workspaces
+                .iter()
+                .filter_map(|root| relative_to(path, root))
+                .collect();
+            let allowed = granted(manifest, aspect, |entry| {
+                if entry == WORKSPACE || entry == WORKSPACE_VAR {
+                    return !inside.is_empty();
+                }
+                if let Some(rest) = entry
+                    .strip_prefix(WORKSPACE_VAR)
+                    .and_then(|r| r.strip_prefix('/'))
+                {
+                    return inside.iter().any(|rel| scope_matches(rest, rel));
+                }
+                scope_matches(entry, &shown) || inside.iter().any(|rel| scope_matches(entry, rel))
+            });
+            (aspect, format!("{} `{shown}`", verb(aspect)), allowed)
+        }
+    };
+    if allowed {
+        return Ok(());
+    }
+    let key = aspect_key(aspect);
+    let lists = match manifest.requires.get(&aspect) {
+        Some(Requirement::Scoped(entries)) if !entries.is_empty() => {
+            format!("its [requires] {key} lists {} only", entries.join(", "))
+        }
+        _ => format!("it asks for no [requires] {key}"),
+    };
+    let add = match call.access {
+        ViewAccess::Spawn { cmd, .. } => format!("\"{}\"", strip_exe(cmd)),
+        _ => format!("the path (or \"{WORKSPACE}\", the folders agents work in)"),
+    };
+    Err(Refused::new(
+        format!("`{ext}` may not {what}: {lists}"),
+        format!("add {add} to [requires] {key} in its orrery.toml, then accept the consent again"),
+    ))
+}
+
+/// Whether `[requires] <aspect>` grants what `matches` asks of an entry.
+fn granted(manifest: &ExtensionManifest, aspect: Aspect, matches: impl Fn(&str) -> bool) -> bool {
+    match manifest.requires.get(&aspect) {
+        Some(Requirement::Unqualified(all)) => *all,
+        Some(Requirement::Scoped(entries)) => entries.iter().any(|e| matches(e)),
+        None => false,
+    }
+}
+
+fn verb(aspect: Aspect) -> &'static str {
+    if aspect == Aspect::Write {
+        "write"
+    } else {
+        "read"
+    }
+}
+
+fn aspect_key(aspect: Aspect) -> &'static str {
+    match aspect {
+        Aspect::Spawn => "spawn",
+        Aspect::Write => "write",
+        _ => "read",
+    }
+}
+
+fn strip_exe(cmd: &str) -> &str {
+    let n = cmd.len();
+    if n > 4 && cmd.is_char_boundary(n - 4) && cmd[n - 4..].eq_ignore_ascii_case(".exe") {
+        &cmd[..n - 4]
+    } else {
+        cmd
+    }
+}
+
+/// `path` with `/` separators, lower-cased on Windows, where case does not
+/// tell two paths apart.
+fn slashed(path: &Path) -> String {
+    let s = path.to_string_lossy().replace('\\', "/");
+    if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+/// `path` relative to `root`, when it is inside it (or is it).
+fn relative_to(path: &Path, root: &Path) -> Option<String> {
+    let (path, root) = (slashed(path), slashed(root));
+    let root = root.trim_end_matches('/');
+    if root.is_empty() {
+        return None;
+    }
+    if path == root {
+        return Some(String::new());
+    }
+    path.strip_prefix(root)?
+        .strip_prefix('/')
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(requires: &str) -> ExtensionManifest {
+        ExtensionManifest::from_toml_str(
+            &format!(
+                "[extension]\napi = \"orrery-ext/2\"\nid = \"changes\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"views/panel.tsx\"\n\n[requires]\n{requires}\n"
+            ),
+            "orrery.toml",
+        )
+        .expect("a manifest")
+    }
+
+    fn root() -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from("C:/p/shop")
+        } else {
+            PathBuf::from("/p/shop")
+        }
+    }
+
+    fn spawn<'a>(cmd: &'a str, args: &'a [String], ws: &'a [PathBuf]) -> ViewCall<'a> {
+        ViewCall {
+            surface: "panel",
+            access: ViewAccess::Spawn { cmd, args },
+            workspaces: ws,
+        }
+    }
+
+    #[test]
+    fn a_declared_program_runs() {
+        let m = manifest("spawn = [\"git\"]");
+        let ws = [root()];
+        let args = vec!["status".to_owned()];
+        check_view_call(&m, &spawn("git", &args, &ws)).expect("git is declared");
+        check_view_call(&m, &spawn("git.exe", &args, &ws)).expect(".exe is the same program");
+    }
+
+    #[test]
+    fn an_undeclared_program_is_refused_with_the_fix() {
+        let m = manifest("spawn = [\"git\"]");
+        let ws = [root()];
+        let why = check_view_call(&m, &spawn("gh", &[], &ws)).unwrap_err();
+        assert_eq!(
+            why.why,
+            "`changes` may not run `gh`: its [requires] spawn lists git only"
+        );
+        assert_eq!(
+            why.fix,
+            "add \"gh\" to [requires] spawn in its orrery.toml, then accept the consent again"
+        );
+        let none = manifest("read = [\"workspace\"]");
+        let why = check_view_call(&none, &spawn("git", &[], &ws)).unwrap_err();
+        assert!(why.why.contains("asks for no [requires] spawn"), "{why}");
+        let path = check_view_call(&m, &spawn("/tmp/git", &[], &ws)).unwrap_err();
+        assert!(
+            path.why.contains("run `/tmp/git`"),
+            "a path is not the name: {path}"
+        );
+    }
+
+    #[test]
+    fn workspace_reads_inside_the_workspaces_only() {
+        let m = manifest("read = [\"workspace\"]");
+        let ws = [root()];
+        let inside = root().join("src/a.rs");
+        fn read<'a>(p: &'a Path, ws: &'a [PathBuf]) -> ViewCall<'a> {
+            ViewCall {
+                surface: "panel",
+                access: ViewAccess::Read(p),
+                workspaces: ws,
+            }
+        }
+        check_view_call(&m, &read(&inside, &ws)).expect("inside");
+        check_view_call(&m, &read(&root(), &ws)).expect("the folder itself");
+        let outside = root().parent().unwrap().join("other/secret");
+        let why = check_view_call(&m, &read(&outside, &ws)).unwrap_err();
+        assert!(why.why.contains("lists workspace only"), "{why}");
+        assert!(why.fix.contains("[requires] read"), "{why}");
+        let dotted = root().join("../other");
+        let why = check_view_call(&m, &read(&dotted, &ws)).unwrap_err();
+        assert_eq!(why.fix, "name the path without `..`");
+        let write = ViewCall {
+            surface: "panel",
+            access: ViewAccess::Write(&inside),
+            workspaces: &ws,
+        };
+        let why = check_view_call(&m, &write).unwrap_err();
+        assert!(why.why.contains("asks for no [requires] write"), "{why}");
+    }
+
+    #[test]
+    fn a_glob_matches_inside_a_workspace() {
+        let m = manifest("write = [\"notes/**\"]");
+        let ws = [root()];
+        let note = root().join("notes/today.md");
+        let call = ViewCall {
+            surface: "panel",
+            access: ViewAccess::Write(&note),
+            workspaces: &ws,
+        };
+        check_view_call(&m, &call).expect("notes/** inside the workspace");
+        let var = manifest("write = [\"$WORKSPACE/notes/**\"]");
+        check_view_call(&var, &call).expect("$WORKSPACE/notes/**");
+        let elsewhere = root().join("src/a.rs");
+        let call = ViewCall {
+            access: ViewAccess::Write(&elsewhere),
+            ..call
+        };
+        assert!(check_view_call(&var, &call).is_err(), "outside notes/");
+    }
+
+    #[test]
+    fn an_unknown_surface_is_refused() {
+        let m = manifest("spawn = true");
+        let call = ViewCall {
+            surface: "nope",
+            ..spawn("git", &[], &[])
+        };
+        let why = check_view_call(&m, &call).unwrap_err();
+        assert_eq!(why.why, "`changes` has no view `nope`");
+        assert!(why.fix.contains("panel"), "{why}");
+        check_view_call(&m, &spawn("anything", &[], &[])).expect("spawn = true");
+    }
+}

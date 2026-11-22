@@ -17,6 +17,9 @@ members = [
   "harness/clients/ratatui", "harness/clients/json",
   "harness/clients/ported", "harness/clients/cells",
   "harness/clients/anim",
+  # The app, `orrery --ade` (plan 53 stream C), on Native Shell. Not a default
+  # member: it needs Rust 1.97 and is built by name.
+  "harness/clients/app",
   "harness/xtask",
   # Orrery Cloud: the control plane server (platform plan 03). Not a default
   # member: built and tested by name, like the ADE.
@@ -118,12 +121,30 @@ wit-bindgen = "0.36"
 wasm-bindgen = "=0.2.122"
 toml = "0.8"
 serde_yaml_ng = "0.10"
+# The node's terminals (decision 0145): ConPTY on Windows. The ADE's version.
+portable-pty = "=0.8.1"
+# A view's `watch` on the node (decision 0143): the version orrery-runner resolves.
+notify = "=6.1.1"
 # The pooled cluster tier (platform plan 13): `orrery-runner --features k8s`
 # only. kube's rustls + ring, the stack already in the tree; `ws` for exec.
 kube = { version = "4.2", default-features = false, features = ["client", "rustls-tls", "ring", "ws"] }
 k8s-openapi = { version = "0.28", features = ["v1_32"] }
-ratatui = "0.29"
-crossterm = "0.28"
+# ratatui 0.30 draws through ratatui-core + crossterm 0.29, the versions
+# Native Shell's TUI backend (nsh-platform-tui) draws with, so the app links one copy.
+ratatui = "0.30.2"
+ratatui-core = "0.1.2"
+ratatui-crossterm = "0.1.2"
+crossterm = "0.29"
+# Native Shell (decision 0141 §3): one exact version; a bump is its own change.
+nsh-core = "=0.6.1"
+nsh-base = "=0.6.1"
+nsh-engine = "=0.6.1"
+nsh-bundler = { version = "=0.6.1", default-features = false }
+nsh-platform-tui = { version = "=0.6.1", default-features = false }
+nsh-platform-windows = { version = "=0.6.1", default-features = false }
+nsh-platform-macos = { version = "=0.6.1", default-features = false }
+nsh-platform-linux = { version = "=0.6.1", default-features = false }
+nsh-testing = "=0.6.1"
 # dev
 insta = "1"
 proptest = "1"

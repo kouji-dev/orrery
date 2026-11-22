@@ -10,6 +10,7 @@
 //! {"t":"reply","reqId":"<the request's id>","ok":true,"value":{...}}
 //! {"t":"reply","reqId":"<the request's id>","ok":false,"error":"what to do"}
 //! {"t":"reply","reqId":"<the request's id>","ok":false,"error":"what to do","code":"too_large"}
+//! {"t":"reply","reqId":"<the request's id>","ok":false,"error":"why; fix","refused":{"why":"…","fix":"…"}}
 //! ```
 //!
 //! `code` is there when the request has stable codes (`workspace.*`, harness
@@ -55,6 +56,10 @@ pub struct Reply {
     /// `x-orrery-code` header of the refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// Why policy refused it, and the fix, when it did (a view's call,
+    /// decision 0143). `error` says the same in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<orrery_proto::view::Refused>,
 }
 
 impl Reply {
@@ -68,6 +73,7 @@ impl Reply {
             value: Some(value),
             error: None,
             code: None,
+            refused: None,
         }
     }
 
@@ -81,6 +87,16 @@ impl Reply {
             value: None,
             error: Some(error.into()),
             code: None,
+            refused: None,
+        }
+    }
+
+    /// A request refused by policy, with why and the fix.
+    #[must_use]
+    pub fn refused(req_id: Option<String>, refused: orrery_proto::view::Refused) -> Self {
+        Self {
+            refused: Some(refused.clone()),
+            ..Self::err(req_id, refused.to_string())
         }
     }
 
@@ -123,14 +139,45 @@ pub async fn answer(
     bridge: bool,
     sender: &orrery_proto::Sender,
 ) -> Reply {
-    use crate::listener::http::NODE_STOP;
+    answer_on(sessions, session, raw, local, bridge, sender, None)
+        .await
+        .unwrap_or_else(|| Reply::err(None, "answered later, with nowhere to send it"))
+}
+
+/// [`answer`] on a connection that carries frames: `push` takes what a
+/// node-level request streams (decision 0145) and the replies it sends later.
+/// `None`: the reply went, or will go, through `push`.
+pub async fn answer_on(
+    sessions: &crate::node::Sessions,
+    session: &crate::node::NodeSession,
+    raw: serde_json::Value,
+    local: bool,
+    bridge: bool,
+    sender: &orrery_proto::Sender,
+    push: Option<&crate::node::Push>,
+) -> Option<Reply> {
     let req_id = raw
         .get("id")
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
-    if let Some(reply) = sessions.node_request(&raw).await {
-        return reply;
+    match sessions.node_request_on(&raw, push).await {
+        Some(crate::node::NodeAnswer::Reply(reply)) => return Some(reply),
+        Some(crate::node::NodeAnswer::Pushed) => return None,
+        None => {}
     }
+    Some(answer_rest(sessions, session, raw, local, bridge, sender, req_id).await)
+}
+
+async fn answer_rest(
+    sessions: &crate::node::Sessions,
+    session: &crate::node::NodeSession,
+    raw: serde_json::Value,
+    local: bool,
+    bridge: bool,
+    sender: &orrery_proto::Sender,
+    req_id: Option<String>,
+) -> Reply {
+    use crate::listener::http::NODE_STOP;
     if let Some(reply) = sessions.bridge_request(&raw, bridge).await {
         return reply;
     }

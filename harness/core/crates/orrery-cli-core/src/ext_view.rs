@@ -298,6 +298,7 @@ fn haves(status: &ExtensionsStatus, placements: &[Placement]) -> Vec<Have> {
             loaded: p.loaded,
             builtin: matches!(p.from.as_str(), "built-in" | "shipped"),
             dir: Some(std::path::PathBuf::from(&p.path)),
+            ..Have::default()
         });
     }
     for r in &status.extensions {

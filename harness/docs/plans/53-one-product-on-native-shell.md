@@ -1,6 +1,11 @@
 # Plan 53 · One product on Native Shell: the app, views, terminals
 
-**Status.** Written 2026-11-22. Wave 0 done; wave 1 in progress.
+**Status.** Written 2026-11-22. Waves 0, 1 and 2 built and tested 2026-11-22 (C4 and C6 with the notes on them). Wave 3 is next.
+**Tested.** Rust: policy, ext-api, proto 396; node terminals 5; transport 75; config, registry, xtask 319;
+cli-core 234; cli `ext` 38; ratatui and cells 394 (no snapshot changed by ratatui 0.30); app 18 headless and unit.
+TypeScript: `@getorrery/app` 8, `changes` 9, `ci-board` 8. End to end on the real binaries
+(`harness/core/crates/orrery-cli/tests/conpty/ade.py`): 23 of 23, `node --stdio` and `orrery --ade` at 120 and 80
+columns.
 **Goal.** `orrery --ade` opens one app (the ADE; `orrery` alone stays the harness), in a terminal or a window, that runs any agent CLI in tabs on this computer or
 another, and shows extensions' views beside them. An author writes a view in JSX, links its folder, and sees it
 reload on save. Everything else the ADE did is rebuilt as extensions.
@@ -12,7 +17,7 @@ reload on save. Everything else the ADE did is rebuilt as extensions.
 [0145](../decisions/0145-the-node-hosts-terminals.md) (terminals),
 [0146](../decisions/0146-the-app-shell-tabs-layout-keys-machines.md) (the shell),
 [0147](../decisions/0147-extensions-in-development.md) (dev links),
-[0148](../decisions/0148-every-agent-cli-comes-from-an-extension.md) (launchers); platform decision
+[0148](../decisions/0148-every-agent-cli-comes-from-an-extension.md) and [0149](../decisions/0149-one-extension-per-agent-product.md) (launchers); platform decision
 [0040](../../../docs/decisions/0040-the-ade-is-the-orrery-app.md).
 **Mockups.** `design/ade-terminal/ade-terminal.dc.html`, every screen, marked "designed · not built". The
 architecture: `harness/docs/research/one-product-architecture.html`.
@@ -21,20 +26,20 @@ architecture: `harness/docs/research/one-product-architecture.html`.
 
 - [x] W0.1 Decisions 0140–0148 and platform 0040; `vision.md` §1, §4 (invariant 12) and §5; `CLAUDE.md`.
 - [x] W0.2 The screens (`design/ade-terminal/`) and the architecture page.
-- [ ] W0.3 Rust 1.97.0 in `rust-toolchain.toml` and `.github/workflows/harness-release.yml` (step C1 does it).
+- [x] W0.3 Rust 1.97.0 in `rust-toolchain.toml` and `.github/workflows/harness-release.yml` (step C1 does it).
 
 ## Wave 1 · The runtime, the extension model, the app, the SDK (four streams, one owner each)
 
 ### A · Runtime: terminals and view calls (owner: `orrery-node`, `orrery-transport/src/node.rs`, `orrery-proto`, `orrery-policy`)
 
-- [ ] A1 Terminals (decision 0145): a terminal table in the node on `portable-pty`; `terminal.open`, `.input`,
+- [x] A1 Terminals (decision 0145): a terminal table in the node on `portable-pty`; `terminal.open`, `.input`,
   `.resize`, `.close`, `.list`, `.attach`; frames `terminal.output` (base64, `seq`) and `terminal.exit`; 256 KiB
   kept per terminal; a bell sets `needs-you` until the next input.
-- [ ] A2 View calls (decision 0143): `view.exec`, `view.read`, `view.write`, `view.list`, `view.watch` (and
+- [x] A2 View calls (decision 0143): `view.exec`, `view.read`, `view.write`, `view.list`, `view.watch` (and
   `view.unwatch`), each with `ext` and `surface`; checked by `orrery_policy::check_view_call(manifest, call)`
   against `[requires]` (`spawn`, `read`, `write`); a refusal is `{ok:false, refused:{why, fix}}`; `exec` output
   capped at 4 MiB; `watch` frames `{"t":"view.changed","watch":…,"path":…}`.
-- [ ] A3 Node over stdio: `orrery node --stdio` serves one connection on stdin and stdout, for SSH (decision 0146 §5).
+- [x] A3 Node over stdio: `orrery node --stdio` serves one connection on stdin and stdout, for SSH (decision 0146 §5).
 
 The wire, exactly (one JSON object per line, as `sessions.*` today):
 
@@ -53,72 +58,72 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
 
 ### B · Extension model, commands and `config-ade.toml` (owner: `orrery-ext-api`, `orrery-registry`, `orrery-config` (its new `ade` module only), `orrery-cli-core`, `orrery-cli`, `xtask`)
 
-- [ ] B1 `[surface.<id>]` takes `entry` (a `.jsx`/`.tsx` path inside the package), `place`
+- [x] B1 `[surface.<id>]` takes `entry` (a `.jsx`/`.tsx` path inside the package), `place`
   (`pane.left|pane.right|below|tab`, default `pane.right`) and `title`; exactly one of `path` and `entry`; refusals
   name the fix (decision 0142).
-- [ ] B2 `Manifest::kinds() -> {workspace: bool, agent: bool}` (decision 0144); `cargo xtask list-entries` writes
+- [x] B2 `Manifest::kinds() -> {workspace: bool, agent: bool}` (decision 0144); `cargo xtask list-entries` writes
   `kinds`; `orrery ext browse` and `orrery ext list` group by kind with the fixed sentences.
-- [ ] B3 `orrery ext dev <path>` and `orrery ext dev --off <id>` (decision 0147): validate, consent, record
+- [x] B3 `orrery ext dev <path>` and `orrery ext dev --off <id>` (decision 0147): validate, consent, record
   `{ id, path, dev: true }`; a linked extension is loaded from its folder and listed `dev`.
-- [ ] B4 `orrery --ade [--window]` launches the `orrery-app` binary found beside `orrery` (as clients are found
+- [x] B4 `orrery --ade [--window]` launches the `orrery-app` binary found beside `orrery` (as clients are found
   today), passing the home and the node address; a clear error with the fix when it is missing. The bare `orrery`
   is unchanged.
-- [ ] B5 `config-ade.toml` (decision 0146 §2): `~/.orrery/config-ade.toml` and `<workspace>/.orrery/config-ade.toml`,
+- [x] B5 `config-ade.toml` (decision 0146 §2): `~/.orrery/config-ade.toml` and `<workspace>/.orrery/config-ade.toml`,
   layered as `config.toml`; typed `[layout]`, `[layout.size]`, `[keys] leader`, `[machines.<name>] ssh`; unknown
   keys refused with the fix; read and written by `orrery_config` (a new `ade` module), never by the harness's loader.
-- [ ] B6 `[[provides.launchers]]` (decision 0148): `id`, `title`, `command`, `args`, `detect`, `install`; listed in
+- [x] B6 `[[provides.launchers]]` (decision 0148): `id`, `title`, `command`, `args`, `detect`, `install`; listed in
   the Workspace group; packaged by the release like any extension; `Manifest::launchers()`.
 
 ### C · The app (owner: `harness/clients/app`, root `Cargo.toml` workspace entries for nsh, `rust-toolchain.toml`, the release workflow's toolchain pin)
 
-- [ ] C1 Toolchain to 1.97.0; nsh crates pinned `=0.6.1` in `[workspace.dependencies]`; `harness/clients/app` a
+- [x] C1 Toolchain to 1.97.0; nsh crates pinned `=0.6.1` in `[workspace.dependencies]`; `harness/clients/app` a
   member that builds with `cargo build -p orrery-app`.
-- [ ] C2 Rust host: starts nsh on the terminal target (window with `--window`), connects to the local node
+- [x] C2 Rust host: starts nsh on the terminal target (window with `--window`), connects to the local node
   (starts it when missing, as `orrery attach` does), and exposes a native module `orrery` to JSX: `request(json)`
   → Promise, `subscribe(kind, id, cb)` for `terminal.output`/`terminal.exit`/`view.changed`.
-- [ ] C3 The shell, in TSX under `harness/clients/app/ui/` (decision 0141 §2), as drawn in
+- [x] C3 The shell, in TSX under `harness/clients/app/ui/` (decision 0141 §2), as drawn in
   `design/ade-terminal/`: title bar (mark, tabs with status, New agent, Extensions, Machines), the tab header, the
   key bar, first run, New agent (agent, where, folder), a terminal tab (nsh `Terminal` fed by `terminal.attach`; New agent lists the installed launchers whose `detect`
   succeeds, plus "Other command…";
   input sent with `terminal.input`, resize), close and quit dialogs, commands, keys, leader `ctrl+space`.
-- [ ] C4 Views (decision 0142): for each installed or linked extension with `entry` surfaces, bundle the entry with
+- [x] C4 Views (decision 0142) *(built: the window does not draw views yet; npm imports refused, decision 0150)*: for each installed or linked extension with `entry` surfaces, bundle the entry with
   nsh's JSX compiler and run it in its own VM with only the `host` capability; place it per `[layout]` in `config-ade.toml` or its
   `place`; a `tab` view opens as its own tab; load errors show in its block; a linked view reloads on save
   (decision 0147).
-- [ ] C5 The `@getorrery/app` bridge inside the app: state, commands, machine calls to `view.*` with `ext` and
+- [x] C5 The `@getorrery/app` bridge inside the app: state, commands, machine calls to `view.*` with `ext` and
   `surface` filled in by the host (a view cannot claim another's id), `shared`, `notify`.
-- [ ] C6 The extensions screen: the list in two groups with the fixed sentences (decision 0144), installed and
+- [x] C6 The extensions screen *(built: install runs `orrery install <id> --yes` after the ADE's own consent)*: the list in two groups with the fixed sentences (decision 0144), installed and
   updates, install with the consent drawn by the app.
-- [ ] C7 Headless tests (`nsh-testing`): first run, a terminal tab showing a command's output, a linked view
+- [x] C7 Headless tests (`nsh-testing`): first run, a terminal tab showing a command's output, a linked view
   rendering, a refused call shown in the view's block, 80 and 40 columns, no colour.
 
 ### D · SDK, examples, launchers, docs (owner: `harness/clients/app-sdk-ts`, `harness/extensions/launchers/`, `harness/extensions/examples/changes`, `harness/extensions/examples/ci-board`, `docs-site/`, `docs/plans/20-videos-pipeline.md` clip rows)
 
-- [ ] D1 `@getorrery/app` (npm, `harness/clients/app-sdk-ts`): types for every call in decision 0143, the
+- [x] D1 `@getorrery/app` (npm, `harness/clients/app-sdk-ts`): types for every call in decision 0143, the
   `@getorrery/app/ui` re-export, and `@getorrery/app/testing` (a double that records calls and answers from a table).
-- [ ] D2 `examples/changes`: a Workspace extension with one `pane.right` view that runs `git status` and
+- [x] D2 `examples/changes`: a Workspace extension with one `pane.right` view that runs `git status` and
   `git diff --numstat` through `exec`, lists staged and unstaged files, and stages a file on a key; `[requires]
   spawn = ["git"]`, `read = ["workspace"]`. Tested with the double.
-- [ ] D3 `examples/ci-board`: a `tab` view that runs `gh run list --json` and shows the runs with their state; a
+- [x] D3 `examples/ci-board`: a `tab` view that runs `gh run list --json` and shows the runs with their state; a
   refusal when `gh` is missing says so.
-- [ ] D4 Docs: `docs-site/use/app.md` (the ADE: `orrery --ade`, tabs, keys, layout, machines, `config-ade.toml`), `docs-site/extend/views.md` (write a
+- [x] D4 Docs: `docs-site/use/app.md` (the ADE: `orrery --ade`, tabs, keys, layout, machines, `config-ade.toml`), `docs-site/extend/views.md` (write a
   view, link it, see it reload, the calls, Limits), rows in `reference/cli.md` (`orrery --ade`, `orrery ext dev`),
   `reference/config-keys.md` (a `config-ade.toml` section: `[layout]`, `[keys]`, `[machines.<name>]`); `node scripts/site/build-docs.mjs`
   passes.
-- [ ] D6 The launcher extensions (decision 0148) in `harness/extensions/launchers/`: `claude-code`, `codex`, `pi`,
-  `gemini`, `orrery` (the harness itself), each one `orrery.toml` with `runtime = "none"`, its listing and its
+- [x] D6 The launcher extensions (decisions 0148, 0149): `codex`, `pi`, `orrery` (the harness itself) in
+  `harness/extensions/launchers/`; `claude-code` and `gemini` as `[[provides.launchers]]` in their provider's manifest; each one `orrery.toml` with `runtime = "none"`, its listing and its
   `[requires] spawn`.
-- [ ] D5 Clip rows in plan 20 for the app and for writing a view, marked `to render`.
+- [x] D5 Clip rows in plan 20 for the app and for writing a view, marked `to render`.
 
 ## Wave 2 · End to end (the main session; one runner at a time)
 
-- [ ] E1 `cargo test -p orrery-node --test terminals`, `-p orrery-transport` (the node tests), `-p orrery-policy`,
+- [x] E1 `cargo test -p orrery-node --test terminals`, `-p orrery-transport` (the node tests), `-p orrery-policy`,
   `-p orrery-ext-api`, `-p orrery-cli --test ext`, `-p orrery-app`; `pnpm -C harness/clients/app-sdk-ts test`.
-- [ ] E2 The real binaries, both modes: `orrery --ade` driven through ConPTY in a dev home with the fixture provider
+- [x] E2 The real binaries, both modes: `orrery --ade` driven through ConPTY in a dev home with the fixture provider
   (first run → a terminal tab running a fixture command → its output; `orrery ext dev examples/changes` → the panel
   lists a temp repo's changes; a refused `gh` call shows its fix); non-interactive: `terminal.*` and `view.*` over
   `orrery node` from a test client.
-- [ ] E3 Fixes from E1–E2; the mockups' "not built" marks move for what is built.
+- [x] E3 Fixes from E1–E2; the mockups' "not built" marks move for what is built.
 
 ## Wave 3 · After the first ship
 

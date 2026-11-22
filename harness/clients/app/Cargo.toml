@@ -1,0 +1,58 @@
+[package]
+publish = false
+name = "orrery-app"
+version = "0.1.0"
+description = "The Orrery app (`orrery --ade`): agent CLIs in tabs and extensions' views beside them, on Native Shell."
+edition.workspace = true
+# Native Shell 0.6 needs 1.97 (decision 0141 §4).
+rust-version = "1.97"
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "orrery-app"
+path = "src/main.rs"
+
+[dependencies]
+nsh-core = { workspace = true }
+nsh-base = { workspace = true }
+nsh-engine = { workspace = true }
+# Views are compiled at run time with the JSX compiler alone (no rolldown).
+nsh-bundler = { workspace = true }
+nsh-platform-tui = { workspace = true, features = ["js"] }
+# The versions nsh-platform-tui 0.6.1 draws with: the app owns the terminal
+# and composes the shell and every view in one frame.
+ratatui-core = { workspace = true }
+ratatui-crossterm = { workspace = true }
+crossterm = { workspace = true }
+orrery-config = { workspace = true }
+orrery-ext-api = { workspace = true }
+orrery-registry = { path = "../../core/crates/orrery-registry" }
+orrery-transport = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true, features = ["sink"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+clap = { workspace = true, features = ["env"] }
+toml = { workspace = true }
+log = "0.4"
+
+# `--window` (decision 0141 §1): each desktop's own backend.
+[target.'cfg(windows)'.dependencies]
+nsh-platform-windows = { workspace = true, features = ["js", "term"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { workspace = true, features = ["js", "term"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { workspace = true, features = ["js", "term"] }
+
+[build-dependencies]
+# The shell's TSX is compiled here and embedded (decision 0141 §2).
+nsh-bundler = { workspace = true }
+nsh-base = { workspace = true }
+nsh-core = { workspace = true }
+
+[dev-dependencies]
+nsh-testing = { workspace = true }
+tempfile = { workspace = true }

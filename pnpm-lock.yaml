@@ -128,6 +128,18 @@ importers:
         specifier: ^4.1.8
         version: 4.1.8(@types/node@22.20.3)(jsdom@29.1.1)(vite@8.1.5(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1)(sass-embedded@1.105.1)(sass@1.105.1)(yaml@2.9.1))
 
+  harness/clients/app-sdk-ts:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.3
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.8
+        version: 4.1.8(@types/node@22.20.3)(jsdom@29.1.1)(vite@8.1.5(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1)(sass-embedded@1.105.1)(sass@1.105.1)(yaml@2.9.1))
+
   harness/clients/bind-ts:
     devDependencies:
       '@a2ui/web_core':
@@ -317,6 +329,38 @@ importers:
       ws:
         specifier: ^8.21.3
         version: 8.21.3
+
+  harness/extensions/examples/changes:
+    dependencies:
+      '@getorrery/app':
+        specifier: workspace:*
+        version: link:../../../clients/app-sdk-ts
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.3
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.8
+        version: 4.1.8(@types/node@22.20.3)(jsdom@29.1.1)(vite@8.1.5(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1)(sass-embedded@1.105.1)(sass@1.105.1)(yaml@2.9.1))
+
+  harness/extensions/examples/ci-board:
+    dependencies:
+      '@getorrery/app':
+        specifier: workspace:*
+        version: link:../../../clients/app-sdk-ts
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.3
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.8
+        version: 4.1.8(@types/node@22.20.3)(jsdom@29.1.1)(vite@8.1.5(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1)(sass-embedded@1.105.1)(sass@1.105.1)(yaml@2.9.1))
 
   harness/extensions/examples/node-client:
     dependencies:

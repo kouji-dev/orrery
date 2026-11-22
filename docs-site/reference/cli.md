@@ -54,6 +54,16 @@ These work on every subcommand.
 - `--reasoning` is for this process only: switching model with `/model` builds the provider from configuration again and drops it. `config.toml` is never written; set `reasoning` under `[providers.<name>]` to keep it.
 - `--reasoning` changes nothing for `fixture:` and for a provider with no reasoning control; `orrery node` and `serve` sessions read the key from configuration.
 
+## The ADE
+
+| Command | Does |
+|---|---|
+| `orrery --ade [--window]` | Open the ADE: agents in tabs, extensions' views beside them ([The ADE](../use/ade.md)). In this terminal; `--window` in a window of its own. It runs the `orrery-app` program found beside `orrery` and connects to this machine's node, starting it when none runs. The bare `orrery` is unchanged: Orrery's own agent. |
+
+**Limits**
+- `orrery-app` missing beside `orrery` exits with the fix (run the installer again); the harness still works.
+- Quitting the ADE leaves its agents running in the node; `orrery node down` stops them.
+
 ## The node
 
 | Command | Does |
@@ -116,6 +126,8 @@ These work on every subcommand.
 | `orrery ext ps [--watch] [--json]` | One row per running process, the kernel first (with `orrery node up`). |
 | `orrery ext show <name>` | Its folder, the copy it shadows, and what it registered. |
 | `orrery ext test [<name\|path>]` | Run an extension's tests against the mock broker. |
+| `orrery ext dev <path>` | Link the extension in `<path>` into the home in use instead of copying it, after the checks and the consent of `orrery install`. It is loaded from its folder and listed `dev`; the ADE reloads its views when its files change, and its process restarts. A change to its `[requires]` asks the consent again. See [Views](../extend/views.md#link-it-see-it-reload). Limits: a folder on this machine only; files imported from outside the folder do not trigger a reload. |
+| `orrery ext dev --off <id>` | Remove the link. The folder is left alone. |
 | `orrery ext new <name> [--lang node\|rust\|python]` | Scaffold an extension in `./<name>`: its `orrery.toml` (id, version, `[listing]` title and a placeholder description), one tool `hello` that greets, a test and a README with the run, test and install commands ([Write your first extension](../extend/first-extension.md#or-start-from-a-scaffold)). `--lang` defaults to `node`. Refused when the folder exists, or when the name is not lowercase words joined by `-` (2 to 32 characters, not `orrery-…`), each with the fix. Nothing is built or installed. |
 | `orrery client new --from ratatui\|ink <name>` | Scaffold your own client in `./<name>`: a Cargo project on the ratatui client library (`ratatui`) or a pnpm project on `@getorrery/client-ink` (`ink`), with one example component, its `orrery.toml` and a README ([Build your own client](../extend/your-own-client.md)). Refused when the folder exists, or when the name is not lowercase letters, digits and dashes. |
 | `orrery ui preview <surface> [--name <id>] [--data <file>] [--width <n>] [--mono] [--fixture <file>] [--now <ms>]` | Draw an A2UI surface headless, as the TUI draws it, and print it ([Preview a surface](../extend/components.md#preview-a-surface)). `<surface>` is a mod file, a `createSurface` message or `{catalogId, components}` file, `<ext>.<id>` from an installed extension, or an `orrery.toml` with `--name` (a `[surface.<id>]`). A mod file is checked as the host loads it and its reach card goes to stderr; a mistake exits 2 naming the JSON path and the fix, a path that resolves to nothing is a warning and exits 0. `--data` is laid over the starting data model. `--width` 20 to 500, default 80. `--fixture` also writes a conformance scenario. `--now` sets "now" for `formatRelative` and `formatDate`. Limits: feeds are not fetched; the size limits are not checked; colour is ANSI-16, plain text in a pipe or with `NO_COLOR`; nothing is focused or interactive. |

@@ -101,8 +101,9 @@ Tables, for UI packages (see [Clients](clients.md)):
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
 - `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` or `ui/a2ui` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
+- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`: an agent CLI the ADE's New agent offers ([Launchers](launchers.md)).
 
-And one top-level table of tables, `[surface.<id>]`: a mod ([below](#surfaceid)).
+And one top-level table of tables, `[surface.<id>]`: a mod or a view ([below](#surfaceid)).
 
 ## `[surface.<id>]`
 
@@ -119,6 +120,18 @@ path = "./pr_board.json"
 - The file is read and checked when the session starts; a refused one names the JSON path and the
   fix, is shown as a notice, and draws its reason in its place. `orrery ui preview ./orrery.toml
   --name <id>` checks it the same way and prints its reach card.
+
+Or a view: a JSX module the [ADE](../use/ade.md) draws, with its own logic ([Views](views.md)):
+
+```toml
+[surface.panel]
+entry = "views/panel.tsx"
+place = "pane.right"   # pane.left, pane.right (default), below or tab
+title = "Changes"
+```
+
+- Exactly one of `path` and `entry`: both, or neither, is refused with the fix.
+- `entry` is a `.jsx` or `.tsx` file inside the package; `place` and `title` apply to a view only.
 
 ## What `orrery-ext/2` removed
 
@@ -181,7 +194,7 @@ env      = { RUST_LOG = "warn" }
 
 An extension with `runtime = "none"` has no process and no code. The host shows its mods, fills their feeds, keeps their state and runs their rules and host events. The whole guide is [Mods](mods.md).
 
-It may provide only what the host draws or runs itself: `[surface.<id>]`, `[[provides.placements]]`, `[[provides.keys]]`, `[[provides.elements]]` and `skills`. A mod of it whose button sends an event of its own (not one of the host's) is refused at load. Anything else (tools, providers, a client) is refused at load, naming what needs code. A `[process]` table is refused too.
+It may provide only what the host draws or runs itself: `[surface.<id>]` (a mod or a view), `[[provides.placements]]`, `[[provides.keys]]`, `[[provides.elements]]`, `[[provides.launchers]]` and `skills`. A mod of it whose button sends an event of its own (not one of the host's) is refused at load. Anything else (tools, providers, a client) is refused at load, naming what needs code. A `[process]` table is refused too.
 
 ## Newer manifests and unknown fields
 

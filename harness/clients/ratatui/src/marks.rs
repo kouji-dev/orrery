@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use orrery_anim::{Caps, Draw, Mode, Player, Protocol, encode, frame_at, picture_frame_at};
 use orrery_cells::AnimRef;
 use orrery_proto::AnimDef;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
@@ -389,7 +389,7 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
                 for x in r.x..r.x + r.width {
                     if let Some(cell) = buf.cell_mut((x, y)) {
                         cell.reset();
-                        cell.set_skip(true);
+                        cell.set_diff_option(CellDiffOption::Skip);
                     }
                 }
             }
@@ -412,7 +412,7 @@ pub fn picture(rect: Rect, key: &str, buf: &mut Buffer) {
         for x in rect.x..rect.x + rect.width {
             if let Some(cell) = buf.cell_mut((x, y)) {
                 cell.reset();
-                cell.set_skip(true);
+                cell.set_diff_option(CellDiffOption::Skip);
             }
         }
     }
@@ -611,7 +611,9 @@ mod tests {
         let drawn = buf.content.iter().filter(|c| c.symbol() != " ").count();
         assert!(drawn > 20, "{drawn}");
         assert!(
-            buf.content.iter().all(|c| !c.skip),
+            buf.content
+                .iter()
+                .all(|c| c.diff_option != CellDiffOption::Skip),
             "no box is reserved without images"
         );
         let mut out = Vec::new();
@@ -675,7 +677,12 @@ mod tests {
             &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
             &mut buf,
         );
-        assert!(buf[(2, 1)].skip && buf[(17, 8)].skip && !buf[(18, 8)].skip && !buf[(2, 9)].skip);
+        assert!(
+            buf[(2, 1)].diff_option == CellDiffOption::Skip
+                && buf[(17, 8)].diff_option == CellDiffOption::Skip
+                && buf[(18, 8)].diff_option != CellDiffOption::Skip
+                && buf[(2, 9)].diff_option != CellDiffOption::Skip
+        );
         assert!(
             buf.content.iter().all(|c| c.symbol() == " "),
             "the cells stay blank"

@@ -309,6 +309,50 @@ pub struct Sessions {
     extensions: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
     /// Ids asked for by `sessions.new` whose session is still being built.
     starting: Mutex<std::collections::HashSet<String>>,
+    /// What answers `terminal.*` (decision 0145), when anything does.
+    terminals: Option<Arc<dyn Terminals>>,
+    /// What answers `view.*` (decision 0143), when anything does.
+    views: Option<Arc<crate::view::Views>>,
+}
+
+/// Frames a node-level request streams on its own connection after its
+/// reply (`terminal.output`, `terminal.exit`, `view.changed`), and the
+/// replies of requests answered later (`view.*`). Each listener that carries
+/// frames makes one per connection and writes what arrives; a closed one is
+/// a connection gone.
+pub type Push = tokio::sync::mpsc::Sender<serde_json::Value>;
+
+/// How many pushed messages a connection holds before its senders wait (a
+/// terminal's forwarder) or drop (a watch's changes).
+pub const PUSH_DEPTH: usize = 256;
+
+/// What [`Sessions::node_request_on`] did with a request.
+#[derive(Debug)]
+pub enum NodeAnswer {
+    /// Answered now.
+    Reply(crate::reply::Reply),
+    /// Taken; its reply comes later through the connection's [`Push`].
+    Pushed,
+}
+
+/// The node's terminals (decision 0145), answered by the composition root
+/// (`orrery-node`'s terminal table). Called on a blocking thread.
+pub trait Terminals: Send + Sync {
+    /// Answer one `terminal.*` request. `push` is the connection's, for
+    /// `terminal.attach`; `None` on a transport that cannot stream.
+    ///
+    /// # Errors
+    ///
+    /// Why not, saying what to do.
+    fn answer(
+        &self,
+        raw: &serde_json::Value,
+        push: Option<Push>,
+    ) -> Result<serde_json::Value, String>;
+
+    /// The folders its terminals run in: workspaces, for a view's
+    /// `[requires] read = ["workspace"]`.
+    fn cwds(&self) -> Vec<std::path::PathBuf>;
 }
 
 /// An id held for a session being built; let go when the build ends.
@@ -529,6 +573,37 @@ impl Sessions {
     ) -> Self {
         self.extensions = Some(status);
         self
+    }
+
+    /// Answer `terminal.*` with `terminals` (decision 0145).
+    #[must_use]
+    pub fn with_terminals(mut self, terminals: Arc<dyn Terminals>) -> Self {
+        self.terminals = Some(terminals);
+        self
+    }
+
+    /// Answer `view.*` with `views` (decision 0143).
+    #[must_use]
+    pub fn with_views(mut self, views: Arc<crate::view::Views>) -> Self {
+        self.views = Some(views);
+        self
+    }
+
+    /// The folders a view's `"workspace"` means: every session's workspace
+    /// and every terminal's folder.
+    #[must_use]
+    pub fn workspaces(&self) -> Vec<std::path::PathBuf> {
+        let mut all: Vec<_> = self
+            .table
+            .lock()
+            .expect("sessions")
+            .values()
+            .filter_map(|s| s.workspace.clone())
+            .collect();
+        if let Some(terminals) = &self.terminals {
+            all.extend(terminals.cwds());
+        }
+        all
     }
 
     /// Stop the node with `stop` when `node.stop` arrives from its own
@@ -759,12 +834,80 @@ impl Sessions {
     }
 
     /// Answer a node-level request the table owns (`sessions.list`,
-    /// `sessions.new`, `sessions.end`, `workspace.*`), or `None` when it is a
-    /// session's.
+    /// `sessions.new`, `sessions.end`, `workspace.*`, `terminal.*`,
+    /// `view.*`), or `None` when it is a session's. On a transport that
+    /// cannot stream (`POST /control`), `terminal.attach` and `view.watch`
+    /// are refused.
     ///
     /// `node.stop` is not here: who may ask for it depends on where the
     /// client is, which each listener knows.
     pub async fn node_request(&self, raw: &serde_json::Value) -> Option<crate::reply::Reply> {
+        match self.node_request_on(raw, None).await? {
+            NodeAnswer::Reply(reply) => Some(reply),
+            NodeAnswer::Pushed => None,
+        }
+    }
+
+    /// [`Self::node_request`] on a connection that carries frames: `push`
+    /// takes what `terminal.attach` and `view.watch` stream, and the replies
+    /// of `view.*`, which run beside the connection's other requests (a slow
+    /// `view.exec` holds up no keystroke) and answer when they finish.
+    pub async fn node_request_on(
+        &self,
+        raw: &serde_json::Value,
+        push: Option<&Push>,
+    ) -> Option<NodeAnswer> {
+        use crate::reply::Reply;
+        let t = raw.get("t").and_then(serde_json::Value::as_str)?;
+        let req_id = raw
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        if t.starts_with(orrery_proto::terminal::TERMINAL_PREFIX) {
+            let Some(terminals) = self.terminals.clone() else {
+                return Some(NodeAnswer::Reply(Reply::err(
+                    req_id,
+                    format!(
+                        "this listener hosts no terminals, so `{t}` has nothing to act on: connect to the node (`orrery node up`)"
+                    ),
+                )));
+            };
+            let (raw, push) = (raw.clone(), push.cloned());
+            let answered = tokio::task::spawn_blocking(move || terminals.answer(&raw, push)).await;
+            return Some(NodeAnswer::Reply(match answered {
+                Ok(Ok(value)) => Reply::ok(req_id, value),
+                Ok(Err(why)) => Reply::err(req_id, why),
+                Err(e) => Reply::err(req_id, format!("{t} stopped before it finished: {e}")),
+            }));
+        }
+        if t.starts_with(orrery_proto::view::VIEW_PREFIX) {
+            let Some(views) = self.views.clone() else {
+                return Some(NodeAnswer::Reply(Reply::err(
+                    req_id,
+                    format!(
+                        "this listener runs no view calls, so `{t}` is refused: connect to the node (`orrery node up`)"
+                    ),
+                )));
+            };
+            let workspaces = self.workspaces();
+            let Some(push) = push.cloned() else {
+                let answered = views.answer(raw, &workspaces, None).await;
+                return Some(NodeAnswer::Reply(view_reply(req_id, answered)));
+            };
+            let raw = raw.clone();
+            tokio::spawn(async move {
+                let answered = views.answer(&raw, &workspaces, Some(&push)).await;
+                if let Ok(value) = serde_json::to_value(view_reply(req_id, answered)) {
+                    let _ = push.send(value).await;
+                }
+            });
+            return Some(NodeAnswer::Pushed);
+        }
+        self.table_request(raw).await.map(NodeAnswer::Reply)
+    }
+
+    /// The requests the sessions table answers itself.
+    async fn table_request(&self, raw: &serde_json::Value) -> Option<crate::reply::Reply> {
         use crate::reply::Reply;
         let req_id = raw
             .get("id")
@@ -997,6 +1140,19 @@ impl Sessions {
     #[must_use]
     pub fn list_value(&self) -> serde_json::Value {
         serde_json::json!({ "sessions": self.list() })
+    }
+}
+
+/// A view call's answer as a reply: a refusal carries `refused`.
+fn view_reply(
+    req_id: Option<String>,
+    answered: Result<serde_json::Value, crate::view::ViewFailure>,
+) -> crate::reply::Reply {
+    use crate::reply::Reply;
+    match answered {
+        Ok(value) => Reply::ok(req_id, value),
+        Err(crate::view::ViewFailure::Error(why)) => Reply::err(req_id, why),
+        Err(crate::view::ViewFailure::Refused(refused)) => Reply::refused(req_id, refused),
     }
 }
 
