@@ -291,6 +291,16 @@
       "expand": "fill",
       "is_interactive": true,
       "title": "Orrery phone · Components"
+    },
+    "ade-terminal/ade-terminal.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "ade-terminal",
+      "expand": "fill",
+      "is_interactive": true,
+      "title": "ADE in the terminal"
     }
   },
   "createdOnFiles": {
@@ -333,6 +343,7 @@
   "order": [
     "ade/ade.dc.html",
     "ade/ade-components.dc.html",
+    "ade-terminal/ade-terminal.dc.html",
     "brand/brand.dc.html",
     "brand/brand-cloud-hero-iso.dc.html",
     "brand/brand-cloud-social-card.dc.html",
@@ -365,6 +376,10 @@
     {
       "id": "ade",
       "name": "ADE"
+    },
+    {
+      "id": "ade-terminal",
+      "name": "ADE in the terminal"
     },
     {
       "id": "cloud",

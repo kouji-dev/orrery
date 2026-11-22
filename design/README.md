@@ -23,6 +23,23 @@ a snapshot of it, refreshed on request.
   client is tested against it until the element is built; then its defs move into the sheet.
   `tools/harness/bake.mjs` bakes a def into its `H1`/`H2`/`HS` board.
 
+**Designed, not built (no decision or plan yet; a proposal under review):** `ade/ade.dc.html#worktrees`, the ADE prototype in its `worktrees` start state. IDE mode grouped by repository, two levels (repository, then agents): a repository shows with no agent; each agent's second line says where it works, `checkout · <branch>` for the repository folder or the branch of its worktree; worktrees with no agent are not listed in the sidebar; the spawn dialog gains Worktree (new or existing) and Session (new, or resume one the tool lists). The rule drawn: the checkout can hold several agents, with a warning; any other worktree holds one, and shows as taken in the list. The demo data is `wtData()` in the prototype. Limits: the remove dialog is not drawn (no board draws today's); the flat Running / Not running view keeps the repository on the second line and does not say checkout or worktree.
+
+**Designed, not built (no decision or plan yet; a proposal under review):** `ade-terminal/ade-terminal.dc.html`, the ADE as one
+terminal app: agents in tabs and nothing else built in, everything else an extension. Drawn as an app in the terminal: a title bar
+(the mark, the tabs, three buttons: New agent, Extensions, Machines), a header line per tab, panels for dialogs, fields, key caps,
+status badges, and a key bar that lists every machine. One section per screen, on the TUI sheet's cells
+(`harness/shared/tui-sheet.css`) and the `graphite` theme: first run (and no agent CLI found), an agent in a tab, new agent, tabs and
+needs you, opening Orrery again, closing a tab, commands, keys, extensions (browse, loading, list unreachable, consent, installed
+with an update that asks for more), an extension's view and its loading, stopped and refused states, layout, machines (list, add
+over SSH and its failure, connection lost), quit, and 80 and 40 columns and mono. **Extensions are one list in two groups:**
+Workspace (adds views and commands, works with every agent) and Orrery agent (tools, models, MCP: only for Orrery's own agent); the
+list, the installed page and the consent each say which. The architecture it draws is
+`harness/docs/research/one-product-architecture.html`. Limits: hand-written cells, not baked from the sheet's defs; the app's own
+cell classes (buttons, badges, fields, key caps, the active tab) live in the page's style, from tokens, not in the sheet; no
+`ade-terminal-components` page yet; the main screens are 120 columns in colour and only the last section draws 80, 40 and mono; the
+window surface is not drawn; not synced to the Design canvas.
+
 **Designed, not built (plan 41):** `H1-Chrome-31-pane`, `H1-Chrome-32-band`, `H1-Content-28-chart`,
 `H1-Content-29-raster`, `H1-Content-30-image`, `H2-Feedback-37-placements`, `HS-Screen-panes`,
 `HS-Screen-panes-narrow`, `ADE-15-placements`, `Cloud-04-placements`, `Phone-02-placements`, and the
