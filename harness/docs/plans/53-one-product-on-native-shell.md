@@ -144,8 +144,11 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
   *Built 2026-11-22 (decision 0152): views as child windows, nsh's tray, updates by the harness installer (no
   `nsh-updater`), `orrery-app.exe` in the Windows archive. Opened for real in `conpty/ade_window.py` on an invisible desktop of
   its own (never the person's screen): the window appears titled, sized 1216×839, stays up and closes on
-  WM_CLOSE. Not checked by a script: what it draws inside, because nsh presents through DirectComposition, which
-  Windows composes only on the visible desktop; that needs a person to open `orrery --ade --window` once.*
+  WM_CLOSE, and UI Automation (as a screen reader reads it) finds the shell inside: the first run's question and
+  the New agent, Extensions and Machines buttons (12 of 12). That check found the window empty at first: nsh's
+  window backends default to `nsh/base`'s core components only, so the shell mounted nothing; the app now sets
+  the whole of `nsh/base` on Windows, macOS and Linux (the last two not compiled here: their backends need their
+  own systems). Pixels are not compared: DirectComposition is not composed on an invisible desktop.*
 - [x] F5 The ADE's features as extensions: files, review, editor with language servers, git graph, pull requests,
   search, worktrees; per-CLI state (Claude Code's hooks).
   *Built 2026-11-22: files, review, git-graph, pull-requests, search, worktrees in `harness/extensions/views/`;

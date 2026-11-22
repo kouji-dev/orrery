@@ -60,7 +60,10 @@ pub fn run(core: &Core, config: &AdeConfig) -> std::process::ExitCode {
 
 #[cfg(target_os = "macos")]
 pub fn run(core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
-    use nsh_platform_macos::{AppOptions, AppSource, Limits, run_app};
+    use nsh_platform_macos::{AppOptions, AppSource, Limits, run_app, set_ui_sets};
+    // The whole of nsh/base, as the terminal gets by default: the backend's own
+    // default is its core part only, and the shell then mounts nothing.
+    set_ui_sets(vec![nsh_base::registry()]);
     let options = AppOptions {
         host: core.shell.clone(),
         limits: Limits::standalone(),
@@ -71,7 +74,10 @@ pub fn run(core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
 
 #[cfg(target_os = "linux")]
 pub fn run(core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
-    use nsh_platform_linux::{AppOptions, AppSource, Limits, run_app};
+    use nsh_platform_linux::{AppOptions, AppSource, Limits, run_app, set_ui_sets};
+    // The whole of nsh/base, as the terminal gets by default: the backend's own
+    // default is its core part only, and the shell then mounts nothing.
+    set_ui_sets(vec![nsh_base::registry()]);
     let options = AppOptions {
         host: core.shell.clone(),
         limits: Limits::standalone(),
@@ -350,6 +356,11 @@ mod win {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let _ = OleInitialize(None);
         }
+        // Every part of `nsh/base`, as the terminal backend serves by default:
+        // Windows' default is the core part alone (enough for a Rust app), so
+        // the shell's and the views' imports (`Terminal`, …) did not resolve
+        // and nothing mounted.
+        nsh_platform_windows::set_ui_sets(vec![nsh_base::registry()]);
         let shell = AppView::new(
             None,
             AppOptions {

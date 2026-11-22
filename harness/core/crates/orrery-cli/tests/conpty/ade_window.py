@@ -128,6 +128,66 @@ def children(hwnd):
     return found
 
 
+UIA_READER = r"""
+param([long]$Hwnd, [string]$Out)
+$log = "$Out.log"
+try {
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$names = New-Object System.Collections.Generic.List[string]
+"reader on hwnd $Hwnd" | Out-File $log
+$deadline = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $deadline) {
+  $win = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Hwnd)
+  if ($win) {
+    if (-not $seen) { "window found: $($win.Current.Name) class=$($win.Current.ClassName)" | Out-File $log -Append; $seen = $true }
+    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    "descendants: $($all.Count)" | Out-File $log -Append
+    foreach ($e in $all) { try { $n = $e.Current.Name; $t = $e.Current.ControlType.ProgrammaticName; if ($n) { $names.Add($n) } elseif ($names.Count -lt 1) { "unnamed $t" | Out-File $log -Append } } catch {} }
+    if ($names.Count -gt 3) { break }
+  }
+  Start-Sleep -Milliseconds 500
+}
+"names: $($names.Count)" | Out-File $log -Append
+[System.IO.File]::WriteAllLines($Out, $names)
+} catch { "error: $_" | Out-File $log -Append }
+"""
+
+
+def pid_of(hwnd):
+    pid = wt.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def read_names(desktop_name, hwnd, out, env):
+    """The names UI Automation reads in window `hwnd`, by a reader started on desktop `desktop_name`."""
+    script = os.path.join(out, "uia_reader.ps1")
+    result = os.path.join(out, "uia_names.txt")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(UIA_READER)
+    si = STARTUPINFOW()
+    si.cb = ctypes.sizeof(si)
+    si.lpDesktop = f"WinSta0\\{desktop_name}"
+    pi = PROCESS_INFORMATION()
+    cmd = ctypes.create_unicode_buffer(
+        f'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{script}" -Hwnd {int(hwnd or 0)} -Out "{result}"')
+    if not kernel32.CreateProcessW(None, cmd, None, None, False, 0x08000000, None, out, ctypes.byref(si), ctypes.byref(pi)):
+        return []
+    try:
+        if kernel32.WaitForSingleObject(pi.hProcess, 60000) == 0x102:
+            kernel32.TerminateProcess(pi.hProcess, 1)  # this reader only, by its own handle
+    finally:
+        kernel32.CloseHandle(pi.hProcess)
+        kernel32.CloseHandle(pi.hThread)
+    if os.path.exists(result + ".log"):
+        with open(result + ".log", encoding="utf-16", errors="replace") as f:
+            print("      reader: " + " | ".join(l.strip() for l in f if l.strip()))
+    if not os.path.exists(result):
+        return []
+    with open(result, encoding="utf-8-sig", errors="replace") as f:
+        return [l.strip() for l in f if l.strip()]
+
+
 def ours(bindir, name=""):
     """PIDs of the processes running an executable from `bindir` (and named `name`, when given): no PowerShell."""
     psapi = ctypes.WinDLL("psapi")
@@ -222,7 +282,13 @@ def main():
             # What it draws inside is not checked here: nsh presents through DirectComposition, which Windows
             # composes only on the desktop the person sees, so a picture taken on this invisible desktop shows the
             # frame and an empty client area whatever the app drew. Seeing the content needs a visible window.
-            print("      not checked: the window's content (DirectComposition is not composed on an invisible desktop)")
+            # What it shows, read as a screen reader reads it: UI Automation, from a reader on the same desktop
+            # (UIA does not cross desktops), so the shell's text and buttons are checked without any pixels.
+            names = read_names(name, hwnd, out, env)
+            check("the window shows the first run's question (UI Automation)", any("Start an agent" in n for n in names),
+                  names[:40])
+            for want in ("New agent", "Extensions", "Machines"):
+                check(f"its title bar has {want}", any(want in n for n in names), names[:40])
             if args.png and raw:
                 save_png(args.png, w, h, raw)
                 print(f"      saved {args.png}")
