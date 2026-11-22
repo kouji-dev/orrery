@@ -32,8 +32,9 @@ Code, Codex, pi, Gemini CLI and Orrery; an agent whose CLI is not on your `PATH`
 - **The title bar:** the Orrery mark, one tab per agent, and three buttons: **New agent**, **Extensions**,
   **Machines**.
 - **A tab** shows its number, a status shape, the agent and its folder: `1 ● claude · shop`. The shape reads
-  without colour: `●` running, `◆` needs you (the agent rang the bell), `✓` exited. A remote agent adds
-  `@machine`.
+  without colour, and the header says the word: `●` running or working, `◆` needs you, `✓` done (its turn ended,
+  it waits), `■` exited, `◌` its machine is out of reach. How a CLI's state is read is its launcher's `state`
+  ([Launchers](../extend/launchers.md)). A remote agent adds `@machine`.
 - **The tab's header** says where the agent runs and its state. Below it, the agent's own terminal, untouched:
   every key goes to it except the leader.
 - **The key bar** at the bottom lists the keys that work now.
@@ -55,7 +56,7 @@ One leader key, `ctrl+space`, then one letter. Every other key belongs to the ag
 | `ctrl+space w` | Close the tab. A running agent asks first: closing a tab stops its agent. |
 | `ctrl+space e` | Extensions. |
 | `ctrl+space m` | Machines. |
-| `ctrl+space l` | Layout mode: move, widen, narrow or hide the blocks beside the tab. **Not built yet:** it says so; edit `[layout]` by hand meanwhile. |
+| `ctrl+space l` | Layout mode: move, widen, narrow or hide the blocks beside the tab ([Layout](#layout)). |
 | `ctrl+space :` | Commands: every action by name, with its key; an extension's commands under its name. |
 | `ctrl+space ?` | Every key. |
 | `ctrl+space q` | Quit the ADE. The agents keep running. |
@@ -101,23 +102,74 @@ leader = "ctrl+space"
 ssh = "me@build-box"
 ```
 
-Writing `[layout]` by hand places the views; Layout mode, once built, writes the same keys. Every key is in
+Writing `[layout]` by hand places the views; Layout mode writes the same keys. Every key is in
 [Config keys](../reference/config-keys.md#config-adetoml).
+
+## Layout
+
+`ctrl+space l` outlines the blocks beside the tab; the one that moves is marked `✥`, and the bottom line says where
+it is (`Changes: right, 39 columns`) with the moves as buttons.
+
+| Keys | Does |
+|---|---|
+| `←` `→` `↓` | Move the block to the left, the right, or below. |
+| `-` · `=` | Narrower · wider (columns at a side, rows below). |
+| `h` | Hide it: written to `[layout] hidden`; Commands' **Show <view>** brings it back. |
+| `tab` | The next block. |
+| `enter` | Done: writes `[layout]` and `[layout.size]`. |
+| `esc` | Undo every move since layout mode opened. |
+
+Done writes to `<workspace>/.orrery/config-ade.toml` when that file already places views, else to
+`~/.orrery/config-ade.toml`, keeping the file's comments.
 
 ## Machines
 
-A machine is a label on a tab, not a separate place. `[machines.<name>] ssh = "user@host"` names one; the ADE
-reaches its node with your own SSH setup (`ssh <host> orrery node --stdio`) and stores no password. Its agents sit
-in the tab bar beside the local ones, marked `@<name>`.
+A machine is a label on a tab, not a separate place. `ctrl+space m` (or **Machines**) lists this computer and
+every `[machines.<name>]`, each with how it is reached, its state (`● connected`, `◌ reconnecting`, `○ offline`),
+its agents, and **Open**, **Reconnect** and **Remove**. Its agents sit in the tab bar beside the local ones, marked
+`@<name>`, and the key bar shows every machine with its state.
 
-**Not built yet:** reaching a machine over SSH from the ADE. Until then `[machines.<name>]` is read and checked, and the Machines screen lists this computer only.
+**Add a machine** takes a name and the address you give `ssh` (`me@devbox.example`, or a `Host` from your SSH
+config). The ADE runs `ssh <address> orrery --version` with your own SSH setup and stores no password:
+
+- SSH fails: you see SSH's own error and the check to make (`ssh me@devbox.example` in a shell).
+- Orrery is not there: you see the OS and the install command it would run; it runs over SSH only after you press
+  **Install and connect**.
+- Orrery answers: the machine is written to `config-ade.toml` as `[machines.<name>] ssh = "<address>"`, and the ADE
+  connects: `ssh <address> orrery node up`, then `ssh <address> orrery node --stdio`, one connection per machine.
+
+**New agent** lists the machines under **Where** (`←` `→`); an offline one cannot be picked. When a connection is
+lost the tab stays, with one line that says the agent keeps running there and when the ADE tries again (after 1, 2,
+5, 10, then 30 s), and **Retry now**. When it is back, the terminal replays what the machine kept.
+
+**Remove** deletes `[machines.<name>]`. It is refused while that machine has running agents, and names them.
 
 ## Limits
 
+- **SSH keys only.** The ADE runs `ssh` with `BatchMode=yes`: no password or passphrase prompt. Load your key in an
+  agent (`ssh-add`), and accept a new host key once with `ssh <address>` in a shell.
+- **Each connection is three SSH runs** (the version check when adding, `orrery node up`, then `--stdio`): a slow
+  handshake is felt three times. A lost connection is retried eight times, then the machine shows offline until
+  **Reconnect**.
+- **`orrery` must be on the other machine's `PATH`** for a non-interactive SSH session; an install that only adds it
+  in a login profile is not found.
+- **The install command** is guessed from `uname -sm`; a machine without `uname` is taken for Windows.
+- **Launchers are detected on this computer.** On another machine New agent offers every launcher, found or not,
+  and asks for the folder there.
+- **A machine added by hand** to `config-ade.toml` while the ADE runs is reached the next time it opens.
+- **A hidden view stays hidden** (`[layout] hidden`) until **Show <view>** in Commands (`ctrl+space :`), or until
+  you take it out of the list by hand. It keeps running while hidden.
+- **A workspace file wins.** A `[layout]` in `<workspace>/.orrery/config-ade.toml` is over yours, so Layout mode
+  writes there when it has one.
+- **A linked view asking for more** (`[requires]` changed on save) waits in its block for **Allow and reload** or
+  **Keep the last version**; every later save asks again until you allow it or change it back.
+- **`run("agent.send", [agent, text])`** types into that agent's terminal as one paste, then Enter, with no prompt
+  of its own: an extension's view can type into any agent tab. It relies on the CLI's bracketed paste.
+
 - **The leader is taken from the agent.** `ctrl+space` reaches the agent only when pressed twice. A terminal that
   does not send `ctrl+space` needs another `[keys] leader`.
-- **`needs you` is a guess**: it comes from the agent ringing the terminal bell. A CLI that never rings shows
-  running.
+- **A tab's state is what the CLI tells**: the bell, OSC progress and notifications, or its hooks, as its launcher
+  says. A CLI that tells nothing shows `running`; `needs you` lasts until your next key.
 - **Kept output is bounded**: 256 KiB per terminal. After reopening, older output is gone. A restart of the node
   ends every agent; their tabs show as exited.
 - **Views cost memory**: each runs in its own sandbox (up to 256 MB). A view that fails shows its error in its own

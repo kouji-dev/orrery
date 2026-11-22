@@ -421,6 +421,9 @@ provides! {
         renderers:    Some(ContributionKind::Renderer),
         skills:       Some(ContributionKind::Skill),
         mcp:          Some(ContributionKind::Mcp),
+        // Methods its process serves to its own views (`view.call`, decision
+        // 0151): not a tool, so never offered to a model, and no ledger row.
+        calls:        None,
     }
     singletons {
         memory:      Some(ContributionKind::Memory),
@@ -675,6 +678,10 @@ pub struct LauncherDecl {
     /// Where to install it from when `detect` fails: an `https://` page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<String>,
+    /// How the ADE reads what it is doing (decision 0151): `bell`, `osc` (the
+    /// default when unset) or `hooks`. The app passes it to `terminal.open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<orrery_proto::terminal::StateRoute>,
 }
 
 /// The two groups of the extension list (decision 0144), derived from what a

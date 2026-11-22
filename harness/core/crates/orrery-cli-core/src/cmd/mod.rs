@@ -19,6 +19,7 @@ pub mod install;
 pub mod interactive;
 pub mod layers;
 pub mod ledger;
+pub mod machine;
 pub mod mcp;
 pub mod models;
 pub mod permissions;

@@ -9,9 +9,17 @@ order: 1
 Orrery has two parts you can install on their own:
 
 - **`orrery`**, the command-line harness: the TUI, one-shot runs, the node.
-- **The ADE**, the desktop app. Its Agent mode runs `orrery` sessions; its IDE mode runs any CLI agent.
+- **The ADE**, the desktop app. Its Agent mode runs `orrery` sessions; its IDE mode runs any CLI agent. It is frozen
+  at its last release: its successor is `orrery --ade` ([moving over](../ade/move-to-orrery.md)).
 
 You only need the ADE if you want the desktop app. Everything in these docs works with `orrery` alone.
+
+| What | Comes with | Opens with |
+|---|---|---|
+| `orrery`, the harness | the installer below | `orrery` |
+| The ADE in this terminal | the installer below on Windows (`orrery-app.exe` beside `orrery.exe`); on Linux and macOS not yet: `cargo build -p orrery-app` in a checkout | `orrery --ade` |
+| The ADE in a window (Windows) | the installer below | `orrery --ade --window`, or **Orrery ADE** in the Start menu ([The ADE in a window](../use/ade-window.md)) |
+| The old desktop ADE (frozen) | its own download, below | **Orrery** in the Start menu |
 
 ## Install `orrery`
 
@@ -27,7 +35,7 @@ On Windows, in PowerShell:
 irm https://getorrery.dev/install.ps1 | iex
 ```
 
-The installer reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the archive for your machine, **the `orrery` binary only**, and **checks its sha256 before it writes anything**.
+The installer reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the archive for your machine, **the `orrery` binary, and on Windows `orrery-app.exe` (the ADE) beside it**, and **checks its sha256 before it writes anything**.
 
 It installs `orrery` to:
 

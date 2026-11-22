@@ -364,6 +364,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [ ] `consent-shell` · use/permissions.md · Answer a consent prompt for a shell command · to render
 - [ ] `code-highlight` · use/tui.md · Read a highlighted code block in an answer · to render
 - [ ] `ade-tabs` · use/ade.md · Open the ADE, start an agent in a tab, switch tabs with the leader · to render: `orrery --ade` draws in the terminal, so VHS records it; needs the app (plan 53 C) in the staged build and a fixture command as the agent
+- [ ] `ade-files` · use/ade-extensions.md · Open the Files tree beside an agent, expand a folder and read a file in its tab · to render: needs `files` installed in the take's world (`orrery install harness/extensions/views/files`) and a fixture command as the agent
+- [ ] `ade-review` · use/ade-extensions.md · Review an agent's diff a hunk at a time, comment, and send the comments to the agent · to render: needs `agent.send` (plan 53 F5, the shell's half) in the staged build and a temp repo with a change
 
 **Extend**
 
@@ -401,6 +403,13 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   config table holds the `source` an install writes (open questions), so `/agents` is not a command.
 - `agent-ui-show` (extend/placements.md, the agent's route): the model decides whether to search for `ui.show`.
 - `ui-ink` (extend/clients.md, `orrery --ui ink`): Ink must be in the staged build, with Node.
+- `ade-editor`, `ade-git-graph`, `ade-search` (use/ade-extensions.md): wait for `ade-files` and `ade-review` to prove
+  a take's world with views installed; each is a tab that reads once, so one clip of the pair shows the pattern.
+- `ade-worktrees` (use/ade-extensions.md): needs `agent.new` (plan 53 F5, the shell's half) in the staged build.
+- `ade-pull-requests` (use/ade-extensions.md): needs `gh` signed in to a real GitHub repository, which a take cannot
+  do.
+- `ade-window` (use/ade-window.md, `orrery --ade --window`): not recordable yet; the pipeline records the terminal
+  and the site, not a desktop window.
 
 **Not recordable yet** (the surface or the service is missing from the pipeline)
 

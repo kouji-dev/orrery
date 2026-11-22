@@ -74,6 +74,8 @@ async fn until_exit(rx: &mut mpsc::Receiver<Value>) -> (String, i64, Vec<u64>) {
                     seqs,
                 );
             }
+            // Its state, after the replay and on each change (decision 0151).
+            Some("terminal.state") => {}
             other => panic!("not a terminal frame: {other:?}"),
         }
     }
@@ -166,6 +168,90 @@ async fn input_reaches_the_program() {
         .expect("sent");
     let (out, _, _) = until_exit(&mut rx).await;
     assert!(out.contains("got-it"), "{out:?}");
+}
+
+/// The next `terminal.state` frame's state.
+async fn next_state(rx: &mut mpsc::Receiver<Value>) -> String {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+            .await
+            .expect("a frame in time")
+            .expect("the push is open");
+        if frame["t"] == "terminal.state" {
+            return frame["state"].as_str().expect("a state").to_owned();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn its_process_knows_its_id() {
+    let table = TerminalTable::new();
+    let (command, line) = if cfg!(windows) {
+        ("cmd", "echo id=%ORRERY_TERMINAL%")
+    } else {
+        ("sh", "echo id=$ORRERY_TERMINAL")
+    };
+    let flag = if cfg!(windows) { "/c" } else { "-c" };
+    let id = open(&table, (command, vec![flag, line]));
+    let mut rx = attach(&table, &id);
+    let (out, _, _) = until_exit(&mut rx).await;
+    assert!(out.contains(&format!("id={id}")), "{out:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hooks_say_what_it_is_doing_and_attached_clients_hear_it() {
+    let table = TerminalTable::new();
+    let (command, args) = long();
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args,
+                     "cwd": std::env::temp_dir(), "state": "hooks" }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    let mut rx = attach(&table, &id);
+    assert_eq!(
+        next_state(&mut rx).await,
+        "running",
+        "sent once after the replay"
+    );
+    let notify = |state: &str| {
+        table.answer(
+            &json!({ "t": "terminal.notify", "terminal": id, "state": state }),
+            None,
+        )
+    };
+    notify("working").expect("taken");
+    assert_eq!(next_state(&mut rx).await, "working");
+    notify("needs-you").expect("taken");
+    assert_eq!(next_state(&mut rx).await, "needs-you");
+    let list = table
+        .answer(&json!({ "t": "terminal.list" }), None)
+        .unwrap();
+    assert_eq!(list["terminals"][0]["state"], "needs-you");
+    // Typing answers it: back to what the hooks said last.
+    table
+        .answer(
+            &json!({ "t": "terminal.input", "terminal": id, "data": B64.encode(" ") }),
+            None,
+        )
+        .expect("sent");
+    assert_eq!(next_state(&mut rx).await, "working");
+    notify("done").expect("taken");
+    assert_eq!(next_state(&mut rx).await, "done");
+    let wrong = notify("exited").unwrap_err();
+    assert!(wrong.contains("working"), "{wrong}");
+    let unknown = table
+        .answer(
+            &json!({ "t": "terminal.notify", "terminal": "t-99", "state": "done" }),
+            None,
+        )
+        .unwrap_err();
+    assert!(unknown.contains("terminal.list"), "{unknown}");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
 }
 
 #[test]

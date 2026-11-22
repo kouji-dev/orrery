@@ -332,10 +332,11 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | Key | Meaning |
 |---|---|
 | `layout.left` · `layout.right` · `layout.below` | The views in that block, in order, each `"<extension>:<surface>"` (`["changes:panel"]`). A view named nowhere goes where its manifest's `place` says. Default: empty. |
+| `layout.hidden` | Views hidden in layout mode, each `"<extension>:<surface>"`: drawn nowhere, whatever `place` or a block says, until shown again. Layout mode writes it; a workspace's list replaces yours. Default: empty. |
 | `layout.size.left` · `layout.size.right` | The block's width in columns. |
 | `layout.size.below` | The block's height in rows. |
 | `keys.leader` | The leader key, `"ctrl+space"` by default. Pressed twice, it goes to the agent. |
-| `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. |
+| `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. `orrery machine add <name> <ssh-address>` writes it after checking the machine answers; `orrery machine remove <name>` removes it. |
 
 ```toml
 [layout]

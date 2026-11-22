@@ -7,7 +7,15 @@
 //! {"t":"terminal.attach","id":"r2","terminal":"t-01"}
 //! {"t":"terminal.output","terminal":"t-01","seq":1,"data":"G1sxbQ=="}
 //! {"t":"terminal.exit","terminal":"t-01","code":0}
+//! {"t":"terminal.notify","id":"r3","terminal":"t-01","state":"working"}
+//! {"t":"terminal.state","terminal":"t-01","state":"working"}
 //! ```
+//!
+//! A terminal's state is read the way its launcher says (decision 0151):
+//! `bell` (a bell is `needs-you`), `osc` (the default: the bell, and OSC 9;4
+//! progress and OSC 9 / 777 notifications), or `hooks` (the bell, and what
+//! the CLI's own hooks report with `orrery node notify`). Every terminal's
+//! process gets its id in `ORRERY_TERMINAL`.
 //!
 //! The request's `id` is read by the transport, not here.
 
@@ -52,6 +60,18 @@ pub enum TerminalRequest {
         /// What to call it in a listing. Absent: the command.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        /// How its state is read: its launcher's `state`. Absent: `osc`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<StateRoute>,
+    },
+    /// What a terminal's CLI says it is doing (`orrery node notify`, from its
+    /// hooks): `working`, `needs-you` or `done`. Answers `{}`.
+    #[serde(rename = "terminal.notify")]
+    Notify {
+        /// Which terminal: its `ORRERY_TERMINAL`.
+        terminal: String,
+        /// What it is doing.
+        state: TerminalState,
     },
     /// Keys to the terminal, base64. Answers `{}`.
     #[serde(rename = "terminal.input")]
@@ -89,14 +109,37 @@ pub enum TerminalRequest {
     },
 }
 
+/// How a terminal's state is read (decision 0151), as a launcher's `state`
+/// and `terminal.open`'s `state` write it.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StateRoute {
+    /// The bell only: a bell is `needs-you`.
+    Bell,
+    /// The bell, OSC 9;4 progress (`working`, `done`) and OSC 9 / OSC 777
+    /// notifications (`needs-you`).
+    #[default]
+    Osc,
+    /// The bell and the CLI's hooks (`orrery node notify`); OSC is ignored,
+    /// so the two never disagree.
+    Hooks,
+}
+
 /// What a terminal is doing.
 #[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TerminalState {
-    /// Its process runs.
+    /// Its process runs, and nothing said more.
     #[serde(rename = "running")]
     Running,
-    /// It rang the bell since the last input: it probably waits for the person.
+    /// Its CLI says it is at work.
+    #[serde(rename = "working")]
+    Working,
+    /// Its CLI says it finished and waits for the next prompt.
+    #[serde(rename = "done")]
+    Done,
+    /// It rang the bell or asked for the person since the last input.
     #[serde(rename = "needs-you")]
     NeedsYou,
     /// Its process ended.
@@ -148,6 +191,14 @@ pub enum TerminalFrame {
         /// The exit code.
         code: i64,
     },
+    /// Its state changed (decision 0151); sent once after the replay too.
+    #[serde(rename = "terminal.state")]
+    State {
+        /// Which terminal.
+        terminal: String,
+        /// What it is doing now.
+        state: TerminalState,
+    },
 }
 
 #[cfg(test)]
@@ -182,6 +233,34 @@ mod tests {
         assert_eq!(
             serde_json::to_value(TerminalState::NeedsYou).unwrap(),
             "needs-you"
+        );
+        let notify: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.notify","terminal":"t-01","state":"done"}"#)
+                .unwrap();
+        assert!(matches!(
+            notify,
+            TerminalRequest::Notify {
+                state: TerminalState::Done,
+                ..
+            }
+        ));
+        let hooks: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.open","command":"claude","state":"hooks"}"#)
+                .unwrap();
+        assert!(matches!(
+            hooks,
+            TerminalRequest::Open {
+                state: Some(StateRoute::Hooks),
+                ..
+            }
+        ));
+        let frame = TerminalFrame::State {
+            terminal: "t-01".into(),
+            state: TerminalState::Working,
+        };
+        assert_eq!(
+            serde_json::to_string(&frame).unwrap(),
+            r#"{"t":"terminal.state","terminal":"t-01","state":"working"}"#
         );
     }
 }

@@ -20,6 +20,11 @@ const state = signal<State>({ focused: null, tabs: [] });
 host.call("orrery.app", { op: "state" }).then((s) => state.set(s as State), () => {});
 host.on("app.state", (s) => state.set(s as State));
 
+// What `openTab(surface, props)` gave this view: read when it starts, then live.
+const given = signal<Record<string, unknown>>({});
+host.call("orrery.app", { op: "props" }).then((p) => p && given.set(p as Record<string, unknown>), () => {});
+host.on("tab.props", (p: any) => given.set(p ?? {}));
+
 const store = signal<Record<string, unknown>>({});
 host.on("shared", (s: any) => store.update((m) => ({ ...m, [s.key]: s.value })));
 
@@ -45,7 +50,8 @@ function app<T>(op: string, args: Record<string, unknown> = {}): Promise<Result<
 }
 
 function agent(t: ShellTab) {
-  const s = t.state === "done" ? "exited" : t.state === "needs-you" ? "needs-you" : "running";
+  // The SDK's three states (decision 0143); `working` and `done` still run.
+  const s = t.state === "exited" ? "exited" : t.state === "needs-you" ? "needs-you" : "running";
   return {
     id: t.terminal,
     name: t.name,
@@ -73,10 +79,13 @@ export const machines = () => [{ name: "local", local: true, connected: true }];
 export const theme = () => ({ name: "terminal", dark: true, colour: state().theme?.colour ?? true });
 export const settings = (): Readonly<Record<string, unknown>> => ({});
 
-// Commands.
+// Commands: the shell's own (`new-agent`, `agent.send <agent> <text>`,
+// `agent.new <folder>`, …), answered with what happened.
 export function run(name: string, args: string[] = []): Promise<Result<unknown>> {
   return app("run", { name, args });
 }
+/** The props the tab that shows this view was opened with (`openTab`). */
+export const props = (): Readonly<Record<string, unknown>> => given();
 const handlers = new Map<string, (args: string[]) => void | Promise<void>>();
 host.on("command", (c: any) => handlers.get(c?.name)?.(c?.args ?? []));
 export function command(name: string, handler: (args: string[]) => void | Promise<void>): () => void {
@@ -85,7 +94,9 @@ export function command(name: string, handler: (args: string[]) => void | Promis
   return () => handlers.delete(name);
 }
 export function openTab(surface: string, props: Record<string, unknown> = {}): Promise<Result<{ tab: string }>> {
-  return app<unknown>("openTab", { surface, props }).then((r) => (r.ok ? { ok: true as const, value: { tab: surface } } : r));
+  return app<{ tab?: string }>("openTab", { surface, props }).then((r) =>
+    r.ok ? { ok: true as const, value: { tab: r.value?.tab ?? surface } } : r,
+  );
 }
 
 // Machine: the node of the machine the focused agent runs on.
@@ -119,9 +130,10 @@ export async function watch(path: string, onChange: (path: string) => void): Pro
   };
 }
 
-// Extension.
+// Extension: its own process, through the node (`view.call`); the host fills in
+// `ext` and `surface`. Answers `{ ok: true, value }`, or the refusal or error.
 export function call(method: string, params: unknown = {}): Promise<Result<unknown>> {
-  return app("call", { method, params });
+  return view({ t: "view.call", method, params });
 }
 export function shared<T = unknown>(key: string): T | undefined {
   return store()[key] as T | undefined;

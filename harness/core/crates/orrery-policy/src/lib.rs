@@ -68,4 +68,4 @@ pub use explain::{Explanation, RuleMatch};
 pub use handler::{InertMinter, PermissionHandler, review_narrowing};
 pub use rule::{Rule, RuleList, Selector, SelectorKind, Source};
 pub use token::{CapabilityToken, DEFAULT_TTL, ResolvedScope, TokenLedger, TokenMinter};
-pub use view::{ViewAccess, ViewCall, check_view_call};
+pub use view::{ViewAccess, ViewCall, check_access, check_view_call};

@@ -6,6 +6,8 @@ order: 3
 
 # Add-ons
 
+> **This ADE is frozen at its last release.** Its successor is `orrery --ade`: see [Moving to orrery --ade](move-to-orrery.md).
+
 The ADE's **Add-ons** page (formerly "Extensions") has two parts that never mix.
 
 | Part | What it is | Managed by |

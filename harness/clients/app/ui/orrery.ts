@@ -33,9 +33,21 @@ export function request<T = unknown>(json: { t: string; [k: string]: unknown }):
   return host.call("orrery.request", json) as Promise<T>;
 }
 
+/** A node request on `machine`: this computer's node, or another's over SSH (`machines.rs`). */
+export function ask<T = unknown>(machine: string, json: { t: string; [k: string]: unknown }): Promise<T> {
+  if (machine === "this computer") return request<T>(json);
+  return host.call("orrery.machineRequest", { machine, request: json }) as Promise<T>;
+}
+
+/** Keys to a terminal on `machine`. */
+export function typeTo(machine: string, terminal: string, text: string): void {
+  if (machine === "this computer") post("input", { terminal, text });
+  else post("machineInput", { machine, terminal, text });
+}
+
 /** Hears `terminal.output`, `terminal.exit` or `view.changed` for one id; returns the stop. */
 export function subscribe(
-  kind: "terminal.output" | "terminal.exit" | "view.changed",
+  kind: "terminal.output" | "terminal.exit" | "terminal.state" | "view.changed",
   id: string,
   cb: (frame: any) => void,
 ): () => void {

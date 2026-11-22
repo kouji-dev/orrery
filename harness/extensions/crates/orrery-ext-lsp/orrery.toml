@@ -1,4 +1,4 @@
-api = "orrery-ext/1"
+api = "orrery-ext/2"
 runtime = "process"
 
 [extension]
@@ -10,6 +10,9 @@ version = "0.1.0"
 # manifest that lists a tool the extension does not have makes the ledger a lie.
 [provides]
 tools = ["hover", "definition", "references", "diagnostics"]
+# What its views may ask its process for (`view.call`, decision 0151), with the
+# tools' own inputs: `diagnostics {path}`, `hover {path, line, character}`.
+calls = ["diagnostics", "hover"]
 
 [requires]
 # The document is read through the broker and handed to the server, so a server
@@ -19,6 +22,9 @@ read = ["$WORKSPACE/**"]
 # `rust-analyzer`, `pyright-langserver`, whatever a person has installed. Narrow
 # this in policy, where the list is actually known.
 spawn = ["*"]
+# The Editor view saves the file it edits (decision 0149: the editor and its
+# language servers are one extension). A server it starts could already write.
+write = ["$WORKSPACE/**"]
 
 # Its own process (decision 0066 §1): the executable beside this file, on the
 # per-spawn pipe.
@@ -26,7 +32,14 @@ spawn = ["*"]
 command = "./orrery-ext-lsp"
 channel = "pipe"
 
+# The Editor (plan 53 F5): a file of the agent's folder edited in a tab, with
+# this extension's diagnostics beside it through `view.call`.
+[surface.editor]
+entry = "views/panel.tsx"
+place = "tab"
+title = "Editor"
+
 # What the extension list shows (CLAUDE.md, "Extension names and descriptions").
 [listing]
 title = "LSP"
-description = "Hover, definitions, references and diagnostics from your language servers."
+description = "Edit files with your language servers' diagnostics, and give the agent hover, definitions and references."

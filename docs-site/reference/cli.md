@@ -60,9 +60,17 @@ These work on every subcommand.
 |---|---|
 | `orrery --ade [--window]` | Open the ADE: agents in tabs, extensions' views beside them ([The ADE](../use/ade.md)). In this terminal; `--window` in a window of its own. It runs the `orrery-app` program found beside `orrery` and connects to this machine's node, starting it when none runs. The bare `orrery` is unchanged: Orrery's own agent. |
 
+| `orrery machine add <name> <ssh-address> [--no-check]` | Save another computer the ADE reaches over SSH: `[machines.<name>] ssh` in your `config-ade.toml`. First it runs `ssh <ssh-address> orrery --version` and, when that fails, says why and the fix (ssh missing, the machine unreachable, `orrery` not installed there). `--no-check` saves without connecting. The address is what `ssh` takes: `me@box`, a `Host` from your SSH config, `ssh://me@box:2222`. A name is letters, digits, `-` and `_`; adding a name again replaces its address. |
+| `orrery machine list [--json]` | The machines, from your file and the workspace's (the workspace's wins). `--json`: `[{ name, ssh }]`. |
+| `orrery machine remove <name>` | Forget a machine: its table leaves your file. A machine set in the workspace's file is named there, with the file to edit. |
+
 **Limits**
 - `orrery-app` missing beside `orrery` exits with the fix (run the installer again); the harness still works.
 - Quitting the ADE leaves its agents running in the node; `orrery node down` stops them.
+- `orrery machine add` checks with `ssh -o BatchMode=yes`: a machine that asks for a password fails the check. Set
+  up a key, or save it with `--no-check`. The check waits up to 10 seconds to connect.
+- `orrery machine` writes only your file (`~/.orrery/config-ade.toml`); writing the key by hand does the same.
+- `orrery machine` (the ADE's SSH machines) is not `orrery machines` (your Orrery Cloud machines).
 
 ## The node
 
@@ -73,6 +81,8 @@ These work on every subcommand.
 | `orrery node status` | Whether it runs, where, and its sessions. Exits 1 when no node runs. |
 | `orrery node token [--name <name>]` | Issue a token for a client on another machine. |
 | `orrery node run [--listen <addr>]` | Run the node in the foreground. |
+| `orrery node --stdio` | Carry one connection between stdin and stdout and this machine's node, one JSON message per line: how the ADE reaches a machine (`ssh <host> orrery node --stdio`). It starts the node when none runs, so nothing else is needed on that machine. |
+| `orrery node notify --state <working\|needs-you\|done> [--terminal <id>]` | Tell the node what the agent in one of its terminals is doing: what an agent CLI's hooks run ([Launchers](../extend/launchers.md#state)). The terminal is `$ORRERY_TERMINAL` when `--terminal` is not given; outside a node's terminal it does nothing. Prints nothing; a failure says why on stderr and exits 1, never 2. |
 | `orrery node join [<relay>] [--cloud <url>] [--name <name>] [--env-file <path>] [--force] [--no-autostart]` | Enrol this machine with Orrery Cloud through a relay, once: joined already prints `already joined as <name>` and exits 0 (`--json`: `{"already": true}`). `--force` pairs again as a new machine. It installs the autostart unless `--no-autostart`. See [Orrery Cloud](../use/cloud.md). |
 
 ## Orrery Cloud

@@ -1,6 +1,7 @@
 //! A view's machine calls, answered by the node (harness decision 0143):
 //! `view.exec`, `view.read`, `view.write`, `view.list`, `view.watch` and
-//! `view.unwatch`.
+//! `view.unwatch`, and `view.call` (decision 0151), which reaches the
+//! extension's own process through [`ExtCalls`].
 //!
 //! Every call names its extension and surface. The node reads that
 //! extension's installed manifest ([`ManifestOf`]), checks the call with
@@ -16,6 +17,7 @@
 //! - A watch says *that* something under its path changed, not what. A
 //!   connection that falls 256 frames behind loses changes until it reads;
 //!   the view reads again on the next one. A watch ends with its connection.
+//! - A `call` waits for its method's answer, up to the call's ceiling.
 //! - Folders are watched recursively: a large tree (`node_modules`) costs
 //!   the node's file-watch handles.
 
@@ -34,6 +36,26 @@ use crate::node::Push;
 /// The installed manifest of an extension, by id, or why there is none (in
 /// words that say how to install or link it).
 pub type ManifestOf = Arc<dyn Fn(&str) -> Result<ExtensionManifest, String> + Send + Sync>;
+
+/// What a `view.call`'s answer is on its way as.
+pub type CallFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send + 'a>>;
+
+/// What reaches an extension's own process for `view.call` (decision 0151):
+/// the composition root's, starting the process when it is not running.
+pub trait ExtCalls: Send + Sync {
+    /// Call `method` with `params` on `manifest`'s process, for `surface`.
+    /// Policy has allowed it already. `workspaces` are what `"workspace"` in
+    /// its `[requires]` means while the method runs.
+    fn call<'a>(
+        &'a self,
+        manifest: &'a ExtensionManifest,
+        surface: &'a str,
+        method: &'a str,
+        params: Value,
+        workspaces: &'a [PathBuf],
+    ) -> CallFuture<'a>;
+}
 
 /// Why a view call did not run.
 #[derive(Debug)]
@@ -60,6 +82,7 @@ impl From<Refused> for ViewFailure {
 /// The node's view calls and the watches they hold.
 pub struct Views {
     manifest_of: ManifestOf,
+    calls: Option<Arc<dyn ExtCalls>>,
     /// Watch id → (the extension that holds it, the watcher).
     watches: Mutex<HashMap<String, (String, notify::RecommendedWatcher)>>,
     next: AtomicU64,
@@ -77,9 +100,18 @@ impl Views {
     pub fn new(manifest_of: ManifestOf) -> Self {
         Self {
             manifest_of,
+            calls: None,
             watches: Mutex::new(HashMap::new()),
             next: AtomicU64::new(0),
         }
+    }
+
+    /// Answer `view.call` through `calls`. Without it, every call is refused
+    /// with why.
+    #[must_use]
+    pub fn with_calls(mut self, calls: Arc<dyn ExtCalls>) -> Self {
+        self.calls = Some(calls);
+        self
     }
 
     /// How many watches are open.
@@ -151,6 +183,15 @@ impl Views {
                     "view.watch streams `view.changed` frames: send it over the node's pipe or WebSocket, not `POST /control`".to_owned()
                 })?;
                 self.watch(ext, &path, push.clone())
+            }
+            ViewRequest::Call { method, params, .. } => {
+                check(ViewAccess::Call { method })?;
+                let calls = self.calls.as_ref().ok_or_else(|| {
+                    "this listener runs no extension processes, so `view.call` has nothing to reach: connect to the node (`orrery node up`)".to_owned()
+                })?;
+                Ok(calls
+                    .call(&manifest, surface, method, params.clone(), workspaces)
+                    .await?)
             }
             ViewRequest::Unwatch { watch, .. } => {
                 let mut watches = self.watches.lock().expect("watches");

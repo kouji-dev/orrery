@@ -1,6 +1,6 @@
 # Plan 53 · One product on Native Shell: the app, views, terminals
 
-**Status.** Written 2026-11-22. Waves 0, 1 and 2 built and tested 2026-11-22 (C4 and C6 with the notes on them). Wave 3 is next.
+**Status.** Written 2026-11-22. Waves 0–3 built and tested 2026-11-22; F2 in part (Ink not retired). Notes on each step.
 **Tested.** Rust: policy, ext-api, proto 396; node terminals 5; transport 75; config, registry, xtask 319;
 cli-core 234; cli `ext` 38; ratatui and cells 394 (no snapshot changed by ratatui 0.30); app 18 headless and unit.
 TypeScript: `@getorrery/app` 8, `changes` 9, `ci-board` 8. End to end on the real binaries
@@ -127,13 +127,24 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
 
 ## Wave 3 · After the first ship
 
-- [ ] F1 Machines over SSH in the app (A3 + the Machines screen and Add a machine).
-- [ ] F2 The catalog drawn on nsh: Orrery's own agent as a native tab; the 79 conformance scenarios pass; Ink retired.
-- [ ] F3 Orrery's own agent drawn natively in its ADE tab (follows F2); the bare `orrery` stays the harness.
-- [ ] F4 The window: `--window` packaging, installer, updater (`nsh-updater`), tray; ADE users pointed here.
-- [ ] F5 The ADE's features as extensions: files, review, editor with language servers, git graph, pull requests,
+- [x] F1 Machines over SSH in the app (A3 + the Machines screen and Add a machine). *Built 2026-11-22: list, add,
+  remove, `orrery machine …`, reconnect with backoff, remote tabs `@machine`; tested headless and in `ade.py` with an
+  unreachable address, not yet against a real remote machine.*
+- [~] F2 The catalog drawn on nsh: Orrery's own agent as a native tab; the 79 conformance scenarios pass; Ink retired.
+  *Built in part 2026-11-22: all 33 components in JSX; 68 of 69 scenarios pass (61 of 62 that check something;
+  `ui-agent-block` fails on scrollback). Ink stays frozen, not retired, until every scenario passes (0141 §6).*
+- [x] F3 Orrery's own agent drawn natively in its ADE tab (follows F2); the bare `orrery` stays the harness.
+  *Built 2026-11-22: on this computer New agent → Orrery opens a session tab, no terminal (`ade.py`); on another
+  machine it runs in a terminal tab.*
+- [x] F4 The window: `--window` packaging, installer, updater (`nsh-updater`), tray; ADE users pointed here.
+  *Built 2026-11-22 (decision 0152): views as child windows, nsh's tray, updates by the harness installer (no
+  `nsh-updater`), `orrery-app.exe` in the Windows archive; never launched in a test (no window may take the screen).*
+- [x] F5 The ADE's features as extensions: files, review, editor with language servers, git graph, pull requests,
   search, worktrees; per-CLI state (Claude Code's hooks).
-- [ ] F6 JSON surfaces (decision 0124) drawn by the app.
+  *Built 2026-11-22: files, review, git-graph, pull-requests, search, worktrees in `harness/extensions/views/`;
+  the Editor inside `lsp` with diagnostics (decision 0149); per-CLI state from bell, OSC or hooks (0151); sending
+  to an agent asks first (0153).*
+- [x] F6 JSON surfaces (decision 0124) drawn by the app. *Built 2026-11-22; their feeds and rules are not run yet.*
 
 ## Risks
 

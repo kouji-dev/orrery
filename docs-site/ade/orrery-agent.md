@@ -6,6 +6,8 @@ order: 4
 
 # Orrery as an agent
 
+> **This ADE is frozen at its last release.** Its successor is `orrery --ade`: see [Moving to orrery --ade](move-to-orrery.md).
+
 Orrery is a card in the ADE's spawn dialog, next to Claude Code and the other agents.
 
 ## Spawn one

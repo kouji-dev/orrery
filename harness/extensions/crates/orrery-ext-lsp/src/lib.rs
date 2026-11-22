@@ -270,10 +270,13 @@ pub fn uri_of(path: &Path) -> String {
     }
 }
 
+/// Where in the document: `line` and `character`, zero-based (a view's
+/// `col` is taken for `character`).
 fn position(input: &Value) -> Value {
+    let at = |key| input.get(key).and_then(Value::as_u64);
     json!({
-        "line": input.get("line").and_then(Value::as_u64).unwrap_or(0),
-        "character": input.get("character").and_then(Value::as_u64).unwrap_or(0),
+        "line": at("line").unwrap_or(0),
+        "character": at("character").or_else(|| at("col")).unwrap_or(0),
     })
 }
 

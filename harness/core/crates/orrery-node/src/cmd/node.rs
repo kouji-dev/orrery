@@ -170,6 +170,7 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
         NodeCommand::Status => status(cli),
         NodeCommand::Token { name } => token(name),
         NodeCommand::Run { listen } => run(cli, listen.as_deref()),
+        NodeCommand::Notify { terminal, state } => notify(terminal.as_deref(), *state),
         #[cfg(not(feature = "cloud"))]
         NodeCommand::Join { .. } => orrery_cli_core::cmd::no_cloud("orrery node join"),
         #[cfg(feature = "cloud")]
@@ -1239,12 +1240,18 @@ impl ColdReplay for StoreHistory {
 /// `orrery ext dev` link included), then the node's workspace's
 /// `.orrery/extensions/<id>`.
 pub fn installed_manifests(workspace: &Path) -> orrery_transport::view::ManifestOf {
-    let roots: Vec<PathBuf> = orrery_config::layer::user_dir()
+    let roots = extension_roots(workspace);
+    Arc::new(move |ext: &str| manifest_in(&roots, ext))
+}
+
+/// `~/.orrery/extensions`, then `<workspace>/.orrery/extensions`.
+#[must_use]
+pub fn extension_roots(workspace: &Path) -> Vec<PathBuf> {
+    orrery_config::layer::user_dir()
         .into_iter()
         .chain([workspace.join(orrery_config::layer::CONFIG_DIR)])
         .map(|layer| layer.join("extensions"))
-        .collect();
-    Arc::new(move |ext: &str| manifest_in(&roots, ext))
+        .collect()
 }
 
 /// `ext`'s manifest in the first of `roots` that holds it.
@@ -1279,20 +1286,22 @@ pub fn manifest_in(
 }
 
 /// `orrery node --stdio`: one connection on stdin and stdout, carried to
-/// this machine's running node (decision 0146 §5, for SSH). Its terminals
-/// live in the node, so they outlive this process and the SSH session.
+/// this machine's node (decision 0146 §5, for SSH), started first when none
+/// runs (as `orrery --ade` does), so `ssh host orrery node --stdio` needs
+/// nothing else. Its terminals live in the node, so they outlive this process
+/// and the SSH session.
 ///
 /// One JSON message per line each way, as on a WebSocket: a `Hello`, then
 /// requests; the `HelloAck`, frames and replies come back. A `Hello` asking
 /// for CBOR is answered in JSON: a line carries text.
 pub fn stdio() -> ! {
-    let Some(node) = orrery_cli_core::cmd::cluster::running(&node_dir()) else {
-        fail_with(
+    let exe = std::env::current_exe().unwrap_or_else(|e| {
+        fail(
             Exit::Usage,
-            &Report::failure("no node runs on this machine to carry the connection to")
-                .step("start one", "orrery node up"),
-        );
-    };
+            format!("Orrery could not find its own program: {e}"),
+        )
+    });
+    let node = orrery_cli_core::cmd::ade::node_or_start(&exe, "`orrery node --stdio`");
     let name = node.pipe.trim_start_matches("pipe:").to_owned();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -1404,9 +1413,12 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             // Any command in a pseudo-terminal, and a view's machine calls
             // (decisions 0145, 0143).
             .with_terminals(Arc::new(crate::terminal::TerminalTable::new()))
-            .with_views(Arc::new(orrery_transport::view::Views::new(
-                installed_manifests(&hosting.setup.workspace),
-            )))
+            .with_views(Arc::new(
+                orrery_transport::view::Views::new(installed_manifests(&hosting.setup.workspace))
+                    .with_calls(Arc::new(crate::ext_calls::ExtProcesses::new(
+                        extension_roots(&hosting.setup.workspace),
+                    ))),
+            ))
             .with_stop({
                 let stop = Arc::clone(&stop);
                 Arc::new(move || stop.notify_one())
@@ -2146,6 +2158,35 @@ fn post_control(base: &str, body: &serde_json::Value) -> std::io::Result<String>
         .split_once("\r\n\r\n")
         .map(|(_, body)| body.to_owned())
         .unwrap_or_default())
+}
+
+/// `orrery node notify`: what an agent CLI's hooks run (decision 0151). It
+/// prints nothing and never exits 2, which a hook reads as "block".
+fn notify(terminal: Option<&str>, state: orrery_cli_core::args::AgentState) -> ! {
+    let from_env = std::env::var(crate::terminal::TERMINAL_ENV).ok();
+    let Some(terminal) = terminal.or(from_env.as_deref()).filter(|t| !t.is_empty()) else {
+        // Not in a node's terminal (the CLI started by hand): nothing to tell.
+        std::process::exit(0);
+    };
+    let quit = |why: String| -> ! {
+        eprintln!("orrery node notify: {why}");
+        std::process::exit(Exit::TaskFailed as i32)
+    };
+    let Some(node) = running(&node_dir()) else {
+        quit("no node runs on this machine: the terminal it names has gone with it".into());
+    };
+    let body = serde_json::json!({ "t": "terminal.notify", "terminal": terminal, "state": state.as_str() });
+    match post_control(&node.http, &body) {
+        // A refusal is its words as plain text; an answer is JSON (`{}`).
+        Ok(answer) if serde_json::from_str::<serde_json::Value>(&answer).is_ok() => {
+            std::process::exit(0)
+        }
+        Ok(answer) => quit(answer),
+        Err(e) => quit(format!(
+            "could not reach the node on {}: {e}; `orrery node status` says whether it runs",
+            node.http
+        )),
+    }
 }
 
 /// What `status --json` prints.

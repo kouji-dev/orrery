@@ -12,6 +12,10 @@ packages:
   # The view examples import `@getorrery/app` and test against its double.
   - harness/extensions/examples/changes
   - harness/extensions/examples/ci-board
+  # The ADE's own features as Workspace extensions (plan 53 F5), on the same SDK and double.
+  - harness/extensions/views/*
+  # The Editor view lives with its language servers (decision 0149).
+  - harness/extensions/crates/orrery-ext-lsp
   - harness/clients/chat-angular
   - cloud/web
   - ui/styles

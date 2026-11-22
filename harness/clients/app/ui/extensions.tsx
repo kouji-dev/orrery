@@ -54,7 +54,12 @@ function fromList(e: any): Row {
 
 /** `spawn = ["git"]` -> `run    git`. */
 function asks(r: Row): string[] {
-  return r.requires.map(({ aspect, scope }) => {
+  return asksLines(r.requires);
+}
+
+/** What `[requires]` lets an extension do, a line each (also the consent asked again). */
+export function asksLines(requires: { aspect: string; scope: unknown }[]): string[] {
+  return requires.map(({ aspect, scope }) => {
     const what = scope === true ? "anything" : Array.isArray(scope) ? scope.join(", ") : String(scope);
     const verb = aspect === "spawn" ? "run" : aspect === "read" ? "read" : aspect === "write" ? "write" : aspect === "net" ? "reach" : aspect;
     return `  ${verb.padEnd(6)} ${what}`;

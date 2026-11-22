@@ -175,6 +175,8 @@ pub fn launchers(list: &[Installed]) -> Vec<Value> {
                     "command": program(&l.command, &dir),
                     "args": l.args,
                     "install": l.install,
+                    // How the node reads its state (decision 0151), for `terminal.open`.
+                    "state": l.state,
                     "found": found,
                 })
             })

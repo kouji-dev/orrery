@@ -7,7 +7,12 @@
 //! {"t":"reply","reqId":"r3","ok":true,"value":{"code":0,"stdout":"…","stderr":"","truncated":false}}
 //! {"t":"reply","reqId":"r4","ok":false,"refused":{"why":"…","fix":"…"}}
 //! {"t":"view.changed","watch":"w-1","path":"C:/p/shop/src/a.rs"}
+//! {"t":"view.call","id":"r5","ext":"review","surface":"panel","method":"summary","params":{"file":"a.rs"}}
+//! {"t":"reply","reqId":"r5","ok":true,"value":{"lines":3}}
 //! ```
+//!
+//! `view.call` reaches the extension's own process (decision 0151): its reply
+//! `value` is what the method returned.
 //!
 //! `ext` and `surface` are filled in by the app's host, never by the view.
 
@@ -119,6 +124,20 @@ pub enum ViewRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
     },
+    /// Call a method the extension's own process serves (decision 0151): one
+    /// of its `[provides] calls`. Answers what the method returned.
+    #[serde(rename = "view.call")]
+    Call {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The method: one of its `[provides] calls`.
+        method: String,
+        /// What the method is given.
+        #[serde(default)]
+        params: serde_json::Value,
+    },
     /// Stop a watch. Answers `{}`.
     #[serde(rename = "view.unwatch")]
     Unwatch {
@@ -141,6 +160,7 @@ impl ViewRequest {
             | Self::Write { ext, surface, .. }
             | Self::List { ext, surface, .. }
             | Self::Watch { ext, surface, .. }
+            | Self::Call { ext, surface, .. }
             | Self::Unwatch { ext, surface, .. } => (ext, surface),
         }
     }
@@ -172,6 +192,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(exec.origin(), ("changes", "panel"));
+        let call: ViewRequest = serde_json::from_str(
+            r#"{"t":"view.call","id":"r5","ext":"review","surface":"panel","method":"summary"}"#,
+        )
+        .unwrap();
+        assert_eq!(call.origin(), ("review", "panel"));
         let changed = ViewFrame::Changed {
             watch: "w-1".into(),
             path: "a".into(),

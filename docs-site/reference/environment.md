@@ -60,6 +60,7 @@ Read these in a client or extension; do not set them yourself.
 | `ORRERY_ENDPOINT` | The channel a client extension talks to the host on. |
 | `ORRERY_TOKEN` | A one-time secret for that channel. |
 | `ORRERY_CONFORMANCE` | `1` when `orrery install` starts a client in probe mode to check its fixtures. |
+| `ORRERY_TERMINAL` | In every program the node runs in a terminal (an ADE tab): that terminal's id, which `orrery node notify` reads. See [Launchers](../extend/launchers.md#state). |
 
 ## The ADE, in development
 

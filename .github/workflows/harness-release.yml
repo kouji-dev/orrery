@@ -20,7 +20,8 @@ name: Harness release
 # Output, in kouji-dev/orrery-releases (public; never marked "latest", that is
 # the ADE's):
 #   release `harness-vX.Y.Z` with orrery-X.Y.Z-<triple>.tar.gz|zip (the binary
-#   only), one <id>-X.Y.Z-<triple>-rust.zip per shipped extension and the relay
+#   only; on Windows orrery-app.exe beside it, decision 0152), one
+#   <id>-X.Y.Z-<triple>-rust.zip per shipped extension and the relay
 #   (cargo xtask package-extensions, decision 0104), SHA256SUMS over all of them
 #   and harness-latest.json (the binary only); and harness-latest.json committed
 #   on main, the URL landing/install.sh and install.ps1 read.
@@ -113,7 +114,7 @@ jobs:
           set -euo pipefail
           prev=$(git describe --tags --abbrev=0 --match 'harness-v*' "$TAG^" 2>/dev/null || true)
           {
-            echo "Orrery harness ${TAG#harness-}: the \`orrery\` CLI and \`orrery-relay\`."
+            echo "Orrery harness ${TAG#harness-}: the \`orrery\` CLI, \`orrery-relay\` and, on Windows, the ADE (\`orrery-app\`, \`orrery --ade\`)."
             echo
             bt='`'
             echo "Install: ${bt}curl -fsSL https://getorrery.dev/install.sh | sh${bt}"
@@ -155,6 +156,8 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             rustflags: "-C target-feature=+crt-static"
+            # The ADE ships beside orrery.exe on Windows (decision 0152 §5).
+            app: "--package orrery-app"
           - target: aarch64-apple-darwin
             os: macos-15
     runs-on: ${{ matrix.os }}
@@ -196,7 +199,7 @@ jobs:
           zig=""; [ "${{ matrix.zig }}" = "true" ] && zig="--zig"
           # One cargo run: every shipped extension, orrery-cli and orrery-relay with the
           # release features (separate runs rebuilt the shared crates once per feature set).
-          cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" $zig             --features "$FEATURES" --package orrery-relay --locked
+          cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" $zig             --features "$FEATURES" --package orrery-relay ${{ matrix.app }} --locked
       # Decision 0104: `orrery-<v>-<target>` holds the `orrery` binary only; every
       # shipped extension is its own `<id>-<v>-<target>-rust.zip`, the relay
       # `relay-<v>-<target>-rust.zip` (hidden). Deterministic: sorted entries, fixed
@@ -233,6 +236,7 @@ jobs:
           ext=""; [[ "$TARGET" == *windows* ]] && ext=".exe"
           "target/$TARGET/release/orrery$ext" --version
           "target/$TARGET/release/orrery-relay$ext" --version
+          if [[ -n "${{ matrix.app }}" ]]; then "target/$TARGET/release/orrery-app$ext" --help; fi
           if [[ "$TARGET" == *linux* ]]; then
             file "target/$TARGET/release/orrery" | grep -q 'statically linked'
           fi

@@ -63,6 +63,8 @@ fn main() -> ExitCode {
     };
     let core = host::Core::new(runtime.handle().clone(), workspace.clone());
     core.serve_shell();
+    // Orrery's own agent, drawn natively in its tab (plan 53 F2/F3).
+    orrery_app::session::serve(&core, args.node.clone(), args.token.clone());
     let mut params = serde_json::Map::new();
     params.insert("cwd".into(), serde_json::json!(workspace.to_string_lossy()));
     params.insert("leader".into(), serde_json::json!(config.leader));
@@ -94,7 +96,7 @@ fn main() -> ExitCode {
     core.shell.set_params(params);
 
     if args.window {
-        return window::run(&core);
+        return window::run(&core, &config);
     }
     match tui::run(&core, &config) {
         Ok(()) => ExitCode::SUCCESS,

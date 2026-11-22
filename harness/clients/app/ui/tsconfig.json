@@ -1,0 +1,17 @@
+{
+  "//": "Type-checks the ADE's own JSX against the same nsh types extensions use (@getorrery/app). Not a build: build.rs compiles the shell. Run: pnpm -C harness/clients/app-sdk-ts exec tsc -p ../app/ui/tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "types": [],
+    "strict": true,
+    "noImplicitAny": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "jsx": "preserve",
+    "jsxImportSource": "nsh"
+  },
+  "include": ["**/*.ts", "**/*.tsx", "../../app-sdk-ts/types/nsh.d.ts"]
+}

@@ -3,6 +3,9 @@
 //! speaks, then one JSON object per message both ways. Replies (`t: reply`)
 //! answer requests by id; every other message (`terminal.output`,
 //! `terminal.exit`, `view.changed`, AG-UI frames) goes to the listener.
+//!
+//! Another machine's node speaks the same wire over `ssh <host> orrery node
+//! --stdio` ([`Node::lines`], `machines.rs`): one JSON object per line.
 
 use std::{
     collections::HashMap,
@@ -16,7 +19,10 @@ use std::{
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader},
+    sync::{mpsc, oneshot},
+};
 use tokio_tungstenite::tungstenite::Message;
 
 /// What a request got back when it was not carried out: the reply as the
@@ -77,8 +83,8 @@ impl Node {
         if let Some(why) = ack.refused {
             return Err(why);
         }
-        let pending: Pending = Arc::default();
-        let replies = Arc::clone(&pending);
+        // The socket's text, as lines on the shared path below.
+        let (in_tx, in_rx) = mpsc::unbounded_channel::<String>();
         tokio::spawn(async move {
             while let Some(message) = stream.next().await {
                 let text = match message {
@@ -87,6 +93,98 @@ impl Node {
                     Ok(Message::Close(_)) | Err(_) => break,
                     Ok(_) => continue,
                 };
+                if in_tx.send(text).is_err() {
+                    break;
+                }
+            }
+        });
+        let (out, mut rx) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(text) = rx.recv().await {
+                if sink.send(Message::Text(text)).await.is_err() {
+                    return;
+                }
+            }
+            let _ = sink.send(Message::Close(None)).await;
+        });
+        Ok(Self::over(in_rx, out, listen))
+    }
+
+    /// The same wire over a pair of byte streams, one JSON object per line
+    /// (`orrery node --stdio`, decision 0146 §5): a `Hello` out, the
+    /// `HelloAck` in, then requests and frames as on the WebSocket.
+    ///
+    /// # Errors
+    ///
+    /// The other side closed before its `HelloAck`, or refused the client.
+    pub async fn lines<R, W>(reader: R, mut writer: W, listen: Listener) -> Result<Self, String>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        let hello = orrery_transport::frame::Hello {
+            client: Some("orrery-app".to_owned()),
+            ..Default::default()
+        };
+        let mut hello = serde_json::to_string(&hello).map_err(|e| e.to_string())?;
+        hello.push('\n');
+        writer
+            .write_all(hello.as_bytes())
+            .await
+            .map_err(|e| format!("could not write to the connection: {e}"))?;
+        writer.flush().await.map_err(|e| e.to_string())?;
+        let mut lines = BufReader::new(reader).lines();
+        let ack = loop {
+            match lines.next_line().await {
+                Ok(Some(line)) if line.trim().is_empty() => {}
+                Ok(Some(line)) => break line,
+                Ok(None) | Err(_) => {
+                    return Err("the connection closed before the node answered".into());
+                }
+            }
+        };
+        let ack: orrery_transport::listener::pipe::HelloAck =
+            serde_json::from_str(&ack).map_err(|e| {
+                format!(
+                    "the other side answered something else than a HelloAck ({e}): `{}`",
+                    ack.chars().take(200).collect::<String>()
+                )
+            })?;
+        if let Some(why) = ack.refused {
+            return Err(why);
+        }
+        let (in_tx, in_rx) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Ok(Some(line)) = lines.next_line().await {
+                if !line.trim().is_empty() && in_tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let (out, mut rx) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(mut text) = rx.recv().await {
+                text.push('\n');
+                if writer.write_all(text.as_bytes()).await.is_err() || writer.flush().await.is_err()
+                {
+                    return;
+                }
+            }
+        });
+        Ok(Self::over(in_rx, out, listen))
+    }
+
+    /// Replies to their requests, everything else to `listen`, whatever
+    /// carries the messages; `node.lost` once they stop.
+    fn over(
+        mut incoming: mpsc::UnboundedReceiver<String>,
+        out: mpsc::UnboundedSender<String>,
+        listen: Listener,
+    ) -> Self {
+        let pending: Pending = Arc::default();
+        let replies = Arc::clone(&pending);
+        tokio::spawn(async move {
+            while let Some(text) = incoming.recv().await {
                 let Ok(value) = serde_json::from_str::<Value>(&text) else {
                     continue;
                 };
@@ -106,20 +204,11 @@ impl Node {
             replies.lock().expect("pending").clear();
             listen(json!({ "t": "node.lost" }));
         });
-        let (out, mut rx) = mpsc::unbounded_channel::<String>();
-        tokio::spawn(async move {
-            while let Some(text) = rx.recv().await {
-                if sink.send(Message::Text(text)).await.is_err() {
-                    return;
-                }
-            }
-            let _ = sink.send(Message::Close(None)).await;
-        });
-        Ok(Self {
+        Self {
             out,
             pending,
             next: Arc::new(AtomicU64::new(1)),
-        })
+        }
     }
 
     /// Send `request` (an object with `t`; its `id` is set here) and wait for
@@ -265,5 +354,67 @@ mod tests {
         assert_eq!(ws_url("ws://a:2/ws").unwrap(), "ws://a:2/ws");
         assert!(ws_url("pipe:x").is_err());
         assert!(ws_url("ftp://x").is_err());
+    }
+
+    /// A fake node on the other end of a pipe, as `orrery node --stdio` is:
+    /// the hello first, a reply by `reqId`, a frame, then it hangs up.
+    #[tokio::test]
+    async fn the_wire_over_lines_says_hello_first_and_hears_replies_by_req_id() {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+        let (app_side, node_side) = tokio::io::duplex(4096);
+        let (app_r, app_w) = tokio::io::split(app_side);
+        let (node_r, mut node_w) = tokio::io::split(node_side);
+        let fake = tokio::spawn(async move {
+            let mut lines = BufReader::new(node_r).lines();
+            let hello: serde_json::Value =
+                serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+            assert_eq!(hello["client"], "orrery-app");
+            node_w
+                .write_all(b"{\"format\":\"json\",\"protocol\":\"1.0\"}\n")
+                .await
+                .unwrap();
+            let ask: serde_json::Value =
+                serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+            assert_eq!(ask["t"], "terminal.list");
+            let reply = serde_json::json!({ "t": "reply", "reqId": ask["id"], "ok": true, "value": { "terminals": [] } });
+            node_w
+                .write_all(
+                    format!(
+                        "{{\"t\":\"terminal.exit\",\"terminal\":\"t-01\",\"code\":0}}\n{reply}\n"
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            // Hanging up is the connection lost.
+        });
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&heard);
+        let node = super::Node::lines(
+            app_r,
+            app_w,
+            Arc::new(move |f| {
+                log.lock()
+                    .unwrap()
+                    .push(f["t"].as_str().unwrap_or("").to_owned())
+            }),
+        )
+        .await
+        .unwrap();
+        let value = node
+            .request(serde_json::json!({ "t": "terminal.list" }))
+            .await
+            .unwrap();
+        assert_eq!(value, serde_json::json!({ "terminals": [] }));
+        fake.await.unwrap();
+        for _ in 0..50 {
+            if heard.lock().unwrap().iter().any(|t| t == "node.lost") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(*heard.lock().unwrap(), ["terminal.exit", "node.lost"]);
     }
 }

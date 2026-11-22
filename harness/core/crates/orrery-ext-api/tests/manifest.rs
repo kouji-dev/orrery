@@ -799,6 +799,63 @@ fn a_launcher_refuses_what_cannot_run() {
     assert!(declared_err(&twice).contains("declared twice"));
 }
 
+/// Decision 0151: a launcher says how its state is read; `calls` is no group.
+#[test]
+fn a_launcher_says_how_its_state_is_read() {
+    use orrery_proto::terminal::StateRoute;
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    assert_eq!(
+        m.launchers()[0].state,
+        None,
+        "unset: the app sends none, the node reads osc"
+    );
+    let hooks = LAUNCHER.replacen(
+        "[requires]",
+        "state = \"hooks\"
+
+[requires]",
+        1,
+    );
+    let m = ExtensionManifest::from_toml_str(&hooks, "claude-code/orrery.toml").unwrap();
+    assert_eq!(m.launchers()[0].state, Some(StateRoute::Hooks));
+    let bad = LAUNCHER.replacen(
+        "[requires]",
+        "state = \"magic\"
+
+[requires]",
+        1,
+    );
+    assert!(ExtensionManifest::from_toml_str(&bad, "claude-code/orrery.toml").is_err());
+    let calls = LAUNCHER.replacen(
+        "[requires]",
+        "[provides]
+calls = [\"x\"]
+
+[requires]",
+        1,
+    );
+    let m = ExtensionManifest::from_toml_str(&calls, "claude-code/orrery.toml").unwrap();
+    assert_eq!(m.provides.calls, ["x"]);
+    assert_eq!(m.kinds().names(), ["workspace"], "calls make no group");
+    assert!(m.contributions().is_empty(), "and no ledger row");
+
+    // The shipped Claude Code launcher: hooks, with settings that are JSON.
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/crates/orrery-ext-provider-claude-code/orrery.toml");
+    let m = ExtensionManifest::from_path(&shipped).unwrap();
+    let l = &m.launchers()[0];
+    assert_eq!(l.state, Some(StateRoute::Hooks));
+    assert_eq!(l.args[0], "--settings");
+    let settings: serde_json::Value = serde_json::from_str(&l.args[1]).expect("JSON");
+    for event in ["UserPromptSubmit", "Notification", "Stop"] {
+        assert!(settings["hooks"][event].is_array(), "{event}: {settings}");
+    }
+    assert!(
+        !l.args[1].contains(['|', '&', '<', '>', '^']),
+        "nothing cmd.exe would read"
+    );
+}
+
 #[test]
 fn kinds_follow_what_is_provided() {
     let v = ExtensionManifest::from_toml_str(VIEW, "changes/orrery.toml").unwrap();

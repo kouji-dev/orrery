@@ -33,6 +33,9 @@ orrery-session = { workspace = true }
 orrery-config = { path = "../orrery-config" }
 orrery-kernel = { path = "../orrery-kernel" }
 orrery-harness = { path = "../orrery-harness" }
+# `view.call`: an extension's own process, through the host the harness uses (decision 0151).
+orrery-host = { path = "../orrery-host" }
+orrery-policy = { workspace = true }
 orrery-transport = { path = "../orrery-transport" }
 orrery-relay = { path = "../orrery-relay" }
 # The Cloud outbox's HTTPS client (platform decision 0013).
@@ -51,7 +54,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # Whether the node a pidfile names is still running, and what it is.
 sysinfo = { workspace = true }
-tokio = { workspace = true, features = ["signal", "net", "io-std"] }
+tokio = { workspace = true, features = ["signal", "net", "io-std", "fs"] }
 toml = { workspace = true }
 tracing = { workspace = true }
 axum = { workspace = true, optional = true }

@@ -51,6 +51,7 @@ export interface DoubleState {
   machines: Machine[];
   theme: Theme;
   settings: Record<string, unknown>;
+  props: Record<string, unknown>;
 }
 
 export interface DoubleOptions {
@@ -99,6 +100,7 @@ export function createDouble(options: DoubleOptions = {}): Double {
     machines: [LOCAL],
     theme: { name: "graphite", dark: true, colour: true },
     settings: {},
+    props: {},
     ...options.state,
   };
   const calls: RecordedCall[] = [];
@@ -131,6 +133,7 @@ export function createDouble(options: DoubleOptions = {}): Double {
     machines: () => state.machines,
     theme: () => state.theme,
     settings: () => state.settings,
+    props: () => state.props,
 
     async run(name, args) {
       record("run", name, args);

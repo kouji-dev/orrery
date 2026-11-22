@@ -6,6 +6,8 @@ order: 1
 
 # Agent mode
 
+> **This ADE is frozen at its last release.** Its successor is `orrery --ade`: see [Moving to orrery --ade](move-to-orrery.md).
+
 The ADE is the Orrery desktop app. It has two modes, switched in the top bar: **Agent mode** and **IDE mode**.
 
 **Agent mode runs Orrery harness sessions, drawn as a chat.** It has no terminal and no CLI agents; those live in [IDE mode](ide-mode.md).

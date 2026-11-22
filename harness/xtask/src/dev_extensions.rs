@@ -545,6 +545,12 @@ fn stage(
     if skills.is_dir() {
         copy_dir(&skills, &stage.join("skills"))?;
     }
+    // Its views (decision 0142): the JSX the ADE compiles when it loads them,
+    // copied as written. Their tests and packages stay in the repository.
+    let views = ext.dir.join("views");
+    if views.is_dir() {
+        copy_dir(&views, &stage.join("views"))?;
+    }
     Ok(stage)
 }
 
@@ -789,5 +795,66 @@ mod tests {
         assert_eq!(read("git/bin/git"), "exe");
         assert_eq!(read("other/keep.txt"), "keep");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Decision 0142: an extension's views ride in its staged package, so a
+    /// shipped extension's view is there when the ADE loads it.
+    #[test]
+    fn a_package_takes_its_views_and_skills() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        let options = Options {
+            only: vec![],
+            no_install: true,
+            shipped: false,
+            release: false,
+            target: None,
+            zig: false,
+            features: vec![],
+            packages: vec![],
+            locked: false,
+        };
+        let exe = format!("orrery-ext-lsp{}", exe_suffix(&options));
+        let built = options.out_dir(&target);
+        std::fs::create_dir_all(&built).unwrap();
+        std::fs::write(built.join(&exe), "exe").unwrap();
+        let dir = tmp.path().join("crate");
+        std::fs::create_dir_all(dir.join("views")).unwrap();
+        std::fs::create_dir_all(dir.join("skills")).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "api = \"orrery-ext/2\"
+runtime = \"process\"
+
+[extension]
+id = \"lsp\"
+version = \"0.1.0\"
+
+[process]
+command = \"./x\"
+channel = \"pipe\"
+",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("views").join("panel.tsx"),
+            "export default () => null;",
+        )
+        .unwrap();
+        std::fs::write(dir.join("skills").join("SKILL.md"), "# s").unwrap();
+        let ext = DevExt {
+            id: "lsp".into(),
+            package: "orrery-ext-lsp".into(),
+            bin: "orrery-ext-lsp".into(),
+            dir,
+            client: false,
+        };
+        let staged = stage(&target, &tmp.path().join("stage"), &options, &ext).unwrap();
+        assert!(
+            staged.join("views").join("panel.tsx").is_file(),
+            "the view is in the package"
+        );
+        assert!(staged.join("skills").join("SKILL.md").is_file());
+        assert!(staged.join(&exe).is_file());
     }
 }

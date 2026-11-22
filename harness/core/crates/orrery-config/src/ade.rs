@@ -71,6 +71,9 @@ pub struct Layout {
     /// Under the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub below: Option<Vec<String>>,
+    /// Views the person hid in layout mode: drawn nowhere until shown again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Vec<String>>,
     /// `[layout.size]`: each block's size in columns (rows for `below`).
     #[serde(default)]
     pub size: Size,
@@ -119,7 +122,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right and below, [layout.size] left, right and below, [keys] leader, and [machines.<name>] ssh";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below and hidden, [layout.size] left, right and below, [keys] leader, and [machines.<name>] ssh";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -136,6 +139,7 @@ impl AdeConfig {
         l.left = c.left.or(l.left.take());
         l.right = c.right.or(l.right.take());
         l.below = c.below.or(l.below.take());
+        l.hidden = c.hidden.or(l.hidden.take());
         l.size.left = c.size.left.or(l.size.left);
         l.size.right = c.size.right.or(l.size.right);
         l.size.below = c.size.below.or(l.size.below);
@@ -168,6 +172,7 @@ impl AdeConfig {
             ("left", &config.layout.left),
             ("right", &config.layout.right),
             ("below", &config.layout.below),
+            ("hidden", &config.layout.hidden),
         ];
         for (region, views) in regions {
             for v in views.iter().flatten() {
@@ -309,6 +314,58 @@ pub fn set(path: &Path, key: &[&str], value: impl Into<toml_edit::Item>) -> Resu
     .map_err(|e| bad(format!("could not be locked: {e}")))?
 }
 
+/// `[machines.<name>] ssh = "<ssh>"` in the file at `path` (what `orrery
+/// machine add` writes), keeping the rest of the file.
+///
+/// # Errors
+///
+/// [`AdeError`] as [`set`] gives it.
+pub fn set_machine(path: &Path, name: &str, ssh: &str) -> Result<(), AdeError> {
+    set(path, &["machines", name, "ssh"], toml_edit::value(ssh))
+}
+
+/// Remove `[machines.<name>]` from the file at `path` (`orrery machine
+/// remove`), keeping the rest. `Ok(false)` when the file has no such machine.
+///
+/// # Errors
+///
+/// [`AdeError`] for a file that cannot be read, parsed or written.
+pub fn remove_machine(path: &Path, name: &str) -> Result<bool, AdeError> {
+    let file = path.display().to_string();
+    let bad = |message: String| AdeError {
+        file: file.clone(),
+        message,
+    };
+    crate::atomic::locked(path, || {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(bad(format!("could not be read: {e}"))),
+        };
+        let mut doc: toml_edit::DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| bad(format!("{e}: fix the file, then try again")))?;
+        let Some(machines) = doc
+            .get_mut("machines")
+            .and_then(toml_edit::Item::as_table_like_mut)
+        else {
+            return Ok(false);
+        };
+        if machines.remove(name).is_none() {
+            return Ok(false);
+        }
+        if machines.is_empty() {
+            doc.remove("machines");
+        }
+        let out = doc.to_string();
+        AdeConfig::parse(&out, file.clone())?;
+        crate::atomic::write(path, out)
+            .map(|()| true)
+            .map_err(|e| bad(format!("could not be written: {e}")))
+    })
+    .map_err(|e| bad(format!("could not be locked: {e}")))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,6 +446,77 @@ mod tests {
         assert_eq!(c.layout.size.right, Some(30));
         assert_eq!(c.leader(), "ctrl+b");
         assert_eq!(c.machines.len(), 2);
+    }
+
+    #[test]
+    fn hidden_views_are_kept_layered_and_checked() {
+        let c = AdeConfig::parse("[layout]\nhidden = [\"changes:panel\"]\n", "f").unwrap();
+        assert_eq!(
+            c.layout.hidden.as_deref(),
+            Some(&["changes:panel".to_owned()][..])
+        );
+        let err = AdeConfig::parse("[layout]\nhidden = [\"changes\"]\n", "f").unwrap_err();
+        assert!(
+            err.message.contains("[layout] hidden")
+                && err.message.contains("<extension>:<surface>"),
+            "{err}"
+        );
+        let shown = AdeConfig::parse("[layout]\nhidden = []\n", "f").unwrap();
+        assert_eq!(
+            c.clone().over(shown).layout.hidden.as_deref(),
+            Some(&[][..]),
+            "the closer file wins"
+        );
+        assert_eq!(
+            c.clone().over(AdeConfig::default()).layout.hidden,
+            c.layout.hidden
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let mut hidden = toml_edit::Array::new();
+        hidden.push("ci-board:runs");
+        set(&path, &["layout", "hidden"], toml_edit::value(hidden)).unwrap();
+        assert_eq!(
+            AdeConfig::read(&path).unwrap().layout.hidden.as_deref(),
+            Some(&["ci-board:runs".to_owned()][..])
+        );
+        let mut bad = toml_edit::Array::new();
+        bad.push("nope");
+        assert!(
+            set(&path, &["layout", "hidden"], toml_edit::value(bad)).is_err(),
+            "refused, nothing written"
+        );
+    }
+
+    #[test]
+    fn machines_are_added_and_removed_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            "# mine
+[keys]
+leader = \"ctrl+b\"
+",
+        )
+        .unwrap();
+        set_machine(&path, "box", "me@box").unwrap();
+        set_machine(&path, "lab", "ssh://me@lab:2222").unwrap();
+        let c = AdeConfig::read(&path).unwrap();
+        assert_eq!(c.machines["box"].ssh, "me@box");
+        assert_eq!(c.machines.len(), 2);
+        assert!(remove_machine(&path, "box").unwrap());
+        assert!(!remove_machine(&path, "box").unwrap(), "gone already");
+        assert!(remove_machine(&path, "lab").unwrap());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.starts_with(
+                "# mine
+"
+            ) && !text.contains("machines"),
+            "{text}"
+        );
+        assert!(!remove_machine(&dir.path().join("none.toml"), "box").unwrap());
     }
 
     #[test]

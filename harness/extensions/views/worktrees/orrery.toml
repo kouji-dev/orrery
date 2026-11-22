@@ -1,0 +1,20 @@
+# Worktrees (plan 53 step F5; decisions 0142, 0143, 0144): the worktrees of the agent's repository in a tab, a new
+# one made for a new branch, and New agent opened in it through the shell command `agent.new`.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "worktrees"
+version = "0.1.0"
+
+[listing]
+title       = "Worktrees"
+description = "See the worktrees of the agent's repository, and make one for a new branch to start another agent in."
+
+[requires]
+spawn = ["git"]
+
+[surface.worktrees]
+entry = "views/panel.tsx"
+place = "tab"
+title = "Worktrees"

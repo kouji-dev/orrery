@@ -7,19 +7,57 @@ import { params } from "./orrery.js";
 export const CW = 8;
 export const CH = 16;
 
-export type Status = "working" | "needs-you" | "done" | "idle";
+/**
+ * An agent's state (decision 0151): `running` (its process runs, nothing said
+ * more), `working`, `needs-you`, `done` (its turn ended, it waits), `exited`;
+ * `idle` is a view's own tab.
+ */
+export type Status = "running" | "working" | "needs-you" | "done" | "exited" | "idle";
+
+/** The node's word (`terminal.list`, `terminal.state`, the attach reply) as a tab's state. */
+export function fromNode(s: unknown): Status {
+  return s === "working" || s === "needs-you" || s === "done" || s === "exited" ? s : "running";
+}
+/** Its process still runs. */
+export function alive(s: Status): boolean {
+  return s !== "exited" && s !== "idle";
+}
 
 export interface Tab {
-  /** The terminal's id, or `view:<ext>:<surface>` for a view's own tab. */
+  /**
+   * Unique among tabs: the terminal's id (`<machine>/<id>` on another
+   * machine, as the host names its frames), or `view:<ext>:<surface>`.
+   */
   id: string;
-  kind: "agent" | "view";
+  /** The terminal's id on its own node. */
+  terminal: string;
+  /** `orrery`: Orrery's own agent, drawn natively from a session (plan 53 F2/F3), no terminal. */
+  kind: "agent" | "view" | "orrery";
   name: string;
   command: string;
   cwd: string;
   machine: string;
   viewKey?: string;
   status: Signal<Status>;
+  /** The last state reported that is not `needs-you`: shown again after the next input. */
+  last?: Status;
+  /** Rises when its machine connects again: the terminal attaches anew. */
+  gen: Signal<number>;
 }
+
+/** What `machines.rs` says of a machine. */
+export interface MachineInfo {
+  name: string;
+  ssh: string | null;
+  local: boolean;
+  state: "connected" | "connecting" | "lost" | "offline";
+  since?: number | null;
+  retryIn?: number | null;
+  error?: string | null;
+}
+
+/** The local machine, as tabs and the key bar name it. */
+export const LOCAL = "this computer";
 
 export interface ViewInfo {
   key: string;
@@ -28,11 +66,13 @@ export interface ViewInfo {
   title: string;
   place: "pane.left" | "pane.right" | "below" | "tab";
   dev: boolean;
-  state: "ready" | "stopped" | "stale" | "refused";
+  /** `[layout] hidden` lists it. */
+  hidden?: boolean;
+  state: "ready" | "stopped" | "stale" | "refused" | "consent";
   detail: any;
 }
 
-export type Screen = null | "start" | "new-agent" | "extensions" | "close" | "quit" | "commands" | "keys";
+export type Screen = null | "start" | "new-agent" | "extensions" | "close" | "quit" | "commands" | "keys" | "machines" | "machine-add" | "send";
 
 export const tabs = signal<Tab[]>([]);
 export const active = signal(0);
@@ -46,6 +86,18 @@ export const notice = signal<string | null>(null);
 export const viewFocus = signal<string | null>(null);
 /** Under 100 columns a side view is an inner tab of the agent's tab. */
 export const innerTab = signal<string>("terminal");
+/** This computer and every machine (`[machines.<name>]`). */
+export const machines = signal<MachineInfo[]>([{ name: LOCAL, ssh: null, local: true, state: "connected" }]);
+/** New agent's Folder, preset by a view's `run("agent.new", [folder])`. */
+export const newFolder = signal<string | null>(null);
+/** New agent's Where, preset by the Machines screen's Open. */
+export const where = signal<string>(LOCAL);
+/** Layout mode (decision 0146 §2): on, the view it moves, the views hidden for now. */
+export const layoutMode = signal(false);
+export const layoutPick = signal<string | null>(null);
+export const hiddenViews = signal<string[]>([]);
+/** Columns (sides) and rows (below) of the blocks: `[layout.size]`, or layout mode's draft. */
+export const sizes = signal<{ right: number; left: number; below: number }>({ ...params.sizes });
 /** Commands extensions added: (view key, name). */
 export const extCommands = signal<{ key: string; ext: string; name: string }[]>([]);
 
@@ -53,16 +105,25 @@ export const mono = params.mono === true;
 export const cols = computed(() => Math.max(20, Math.floor(windowSize().width / CW)));
 export const rows = computed(() => Math.max(8, Math.floor(windowSize().height / CH)));
 export const current = computed<Tab | undefined>(() => tabs()[active()]);
+export function machineOf(name: string): MachineInfo | undefined {
+  return machines().find((m) => m.name === name);
+}
+/** A tab's machine is not connected (lost, reconnecting, offline). */
+export function away(t: Tab | undefined): boolean {
+  if (!t || t.machine === LOCAL) return false;
+  return machineOf(t.machine)?.state !== "connected";
+}
 
 export function shape(s: Status): string {
-  return s === "working" ? "●" : s === "needs-you" ? "◆" : s === "done" ? "✓" : "○";
+  // The board's shapes; each reads without colour (`running` and `working` share ●, the word tells them apart).
+  return s === "working" || s === "running" ? "●" : s === "needs-you" ? "◆" : s === "done" ? "✓" : s === "exited" ? "■" : "○";
 }
 export function statusColor(s: Status): string | undefined {
   if (mono) return undefined;
-  return s === "working" ? "#22c55e" : s === "needs-you" ? "#f59e0b" : "#8b949e";
+  return s === "working" ? "#22c55e" : s === "needs-you" ? "#f59e0b" : s === "running" ? "#58a6ff" : "#8b949e";
 }
 export function statusWord(s: Status): string {
-  return s === "working" ? "working" : s === "needs-you" ? "needs you" : s === "done" ? "done" : "idle";
+  return s === "needs-you" ? "needs you" : s;
 }
 /** A button's label: in brackets without colour (the screens' mono rule). */
 export function label(text: string): string {

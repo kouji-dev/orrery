@@ -1,0 +1,20 @@
+# Git graph (plan 53 step F5; decisions 0142, 0143, 0144): the local branches and the history of the agent's
+# repository, with git's own graph lines, in a tab. It runs git and writes nothing.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "git-graph"
+version = "0.1.0"
+
+[listing]
+title       = "Git graph"
+description = "The branches and history of the agent's repository as a graph in a tab, with what each branch tracks."
+
+[requires]
+spawn = ["git"]
+
+[surface.graph]
+entry = "views/panel.tsx"
+place = "tab"
+title = "Git graph"

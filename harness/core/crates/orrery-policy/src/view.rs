@@ -15,6 +15,11 @@
 //! - `true`: everything; `false` or absent: nothing.
 //!
 //! A path naming `..` is refused outright: it is checked as written.
+//!
+//! A `call` (decision 0151) needs no `[requires]`: it reaches the
+//! extension's own process, which holds its own grants. It is refused when
+//! the extension has no process, or does not list the method in
+//! `[provides] calls`.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -43,6 +48,11 @@ pub enum ViewAccess<'a> {
     Read(&'a Path),
     /// Write this absolute path.
     Write(&'a Path),
+    /// Call `method` on the extension's own process.
+    Call {
+        /// One of its `[provides] calls`, or refused.
+        method: &'a str,
+    },
 }
 
 /// One view call, as [`check_view_call`] takes it.
@@ -81,7 +91,29 @@ pub fn check_view_call(manifest: &ExtensionManifest, call: &ViewCall<'_>) -> Res
             },
         ));
     }
+    check_access(manifest, call.access, call.workspaces)
+}
+
+/// [`check_view_call`] without the surface: whether `manifest`'s `[requires]`
+/// allow `access` (what the node's broker asks when an extension's process,
+/// serving a view's `call`, reads a file).
+///
+/// # Errors
+///
+/// [`Refused`], saying why and what to change in its `orrery.toml`.
+pub fn check_access(
+    manifest: &ExtensionManifest,
+    access: ViewAccess<'_>,
+    workspaces: &[PathBuf],
+) -> Result<(), Refused> {
+    let ext = manifest.name.as_str();
+    let call = ViewCall {
+        surface: "",
+        access,
+        workspaces,
+    };
     let (aspect, what, allowed) = match call.access {
+        ViewAccess::Call { method } => return check_call(manifest, method),
         ViewAccess::Spawn { cmd, args } => {
             let program = strip_exe(cmd);
             let line = std::iter::once(program)
@@ -148,11 +180,48 @@ pub fn check_view_call(manifest: &ExtensionManifest, call: &ViewCall<'_>) -> Res
     };
     let add = match call.access {
         ViewAccess::Spawn { cmd, .. } => format!("\"{}\"", strip_exe(cmd)),
-        _ => format!("the path (or \"{WORKSPACE}\", the folders agents work in)"),
+        ViewAccess::Call { .. } | ViewAccess::Read(_) | ViewAccess::Write(_) => {
+            format!("the path (or \"{WORKSPACE}\", the folders agents work in)")
+        }
     };
     Err(Refused::new(
         format!("`{ext}` may not {what}: {lists}"),
         format!("add {add} to [requires] {key} in its orrery.toml, then accept the consent again"),
+    ))
+}
+
+/// A `call`: the extension has a process, and lists `method`.
+fn check_call(manifest: &ExtensionManifest, method: &str) -> Result<(), Refused> {
+    use orrery_ext_api::RuntimeKind;
+    let ext = manifest.name.as_str();
+    if !matches!(
+        manifest.runtime,
+        RuntimeKind::Node | RuntimeKind::Python | RuntimeKind::Process
+    ) {
+        return Err(Refused::new(
+            format!(
+                "`{ext}` has no process to call `{method}` on: its runtime is `{}`",
+                manifest.runtime
+            ),
+            "give it a process (runtime = \"process\" with a [process] table, or \"node\") that serves the method, or do the work in the view with exec and read",
+        ));
+    }
+    if manifest.provides.calls.iter().any(|c| c == method) {
+        return Ok(());
+    }
+    let lists = if manifest.provides.calls.is_empty() {
+        "it lists no [provides] calls".to_owned()
+    } else {
+        format!(
+            "its [provides] calls lists {} only",
+            manifest.provides.calls.join(", ")
+        )
+    };
+    Err(Refused::new(
+        format!("`{ext}` does not serve `{method}` to its views: {lists}"),
+        format!(
+            "add \"{method}\" to [provides] calls in its orrery.toml, and serve it from its process"
+        ),
     ))
 }
 
@@ -323,6 +392,56 @@ mod tests {
             ..call
         };
         assert!(check_view_call(&var, &call).is_err(), "outside notes/");
+    }
+
+    #[test]
+    fn a_call_needs_a_process_and_a_declared_method() {
+        let call = |m: &ExtensionManifest, method| {
+            check_view_call(
+                m,
+                &ViewCall {
+                    surface: "panel",
+                    access: ViewAccess::Call { method },
+                    workspaces: &[],
+                },
+            )
+        };
+        let none = manifest("");
+        let why = call(&none, "summary").unwrap_err();
+        assert!(why.why.contains("has no process"), "{why}");
+        let with = |calls: &str| {
+            ExtensionManifest::from_toml_str(
+                &format!(
+                    "api = \"orrery-ext/2\"
+runtime = \"process\"
+[extension]
+id = \"review\"
+version = \"0.1.0\"
+[provides]
+{calls}
+[process]
+command = \"./review\"
+[surface.panel]
+entry = \"views/panel.tsx\"
+"
+                ),
+                "orrery.toml",
+            )
+            .expect("a manifest")
+        };
+        let m = with("calls = [\"summary\"]");
+        call(&m, "summary").expect("declared");
+        let why = call(&m, "stage").unwrap_err();
+        assert_eq!(
+            why.why,
+            "`review` does not serve `stage` to its views: its [provides] calls lists summary only"
+        );
+        assert!(
+            why.fix.contains("add \"stage\" to [provides] calls"),
+            "{why}"
+        );
+        let why = call(&with(""), "summary").unwrap_err();
+        assert!(why.why.contains("lists no [provides] calls"), "{why}");
     }
 
     #[test]

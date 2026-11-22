@@ -116,7 +116,7 @@ pnpm add -D @getorrery/app
 | State | `machines()` | `{ name, local, connected, ssh? }` for this computer and each `[machines.<name>]`. | |
 | State | `theme()` | `{ name, dark, colour }`. `colour` is false without colour: draw states with words and shapes too. | |
 | State | `settings()` | This extension's `[extensions.<id>]` from `config.toml`. | |
-| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does. | |
+| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does; also `agent.send <agent> <text>` (types into an agent's terminal, **after the person says yes** in a panel the ADE draws) and `agent.new <folder>` (opens New agent there). | |
 | Commands | `command(name, handler)` | Add a command to the command list; returns a function that removes it. | |
 | Commands | `openTab(surface, props)` | Open one of this extension's surfaces as a tab. | |
 | Machine | `exec(cmd, args, { cwd })` | Run a program to its end: `{ code, stdout, stderr, truncated }`. | `spawn` |
@@ -124,7 +124,7 @@ pnpm add -D @getorrery/app
 | Machine | `writeTextFile(path, text)` | Write a file. | `write` |
 | Machine | `listDir(path)` | `[{ name, kind: "file" \| "dir" \| "link", size? }]`. | `read` |
 | Machine | `watch(path, onChange)` | Calls `onChange(path)` when something under `path` changes; answers a function that stops it. | `read` |
-| Extension | `call(method, params)` | Call the extension's own process over JSON-RPC. **Not built yet:** it answers an error saying so. | |
+| Extension | `call(method, params)` | Call a method the extension's own process serves, declared in `[provides] calls = ["method", …]`; the node starts the process when it is not running. A method not listed is refused with the fix. | |
 | Extension | `shared(key)` · `setShared(key, value)` | A value every view of this extension sees. | |
 | Extension | `notify(text)` | A short notice in the key bar. | |
 

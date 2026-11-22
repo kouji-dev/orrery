@@ -284,7 +284,8 @@ fn a_terminal_tab_shows_the_commands_output() {
         lines[0]
     );
     assert!(
-        lines[1].contains("claude · shop") && lines[1].contains("working"),
+        // `running`: the node said nothing more (decision 0151).
+        lines[1].contains("claude · shop") && lines[1].contains("● running"),
         "{}",
         lines[1]
     );

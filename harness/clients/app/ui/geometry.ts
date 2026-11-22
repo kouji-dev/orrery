@@ -2,8 +2,7 @@
 // and tells the host where each view's block is, so the host draws the view
 // there (decision 0146 §1: the blocks beside a tab are the person's).
 import { computed } from "nsh";
-import { params } from "./orrery.js";
-import { cols, current, innerTab, notice, rows, tabs, views, viewsHidden, type ViewInfo } from "./state.js";
+import { away, cols, current, hiddenViews, innerTab, layoutMode, notice, rows, sizes, tabs, views, viewsHidden, type ViewInfo } from "./state.js";
 
 /** Title bar, tab header and the rule under it. */
 export const TOP = 3;
@@ -20,8 +19,9 @@ export interface Block {
 
 /** Another tab needs you, or something to say: one row over the key bar. */
 export const banner = computed(() => {
-  if (notice()) return true;
+  if (notice() || layoutMode()) return true;
   const here = current();
+  if (away(here)) return true;
   return tabs().some((t) => t !== here && t.status() === "needs-you");
 });
 
@@ -35,7 +35,8 @@ export const shown = computed(() => {
   const tab = current();
   if (!tab || viewsHidden()) return [] as ViewInfo[];
   if (tab.kind === "view") return views().filter((v) => v.key === tab.viewKey);
-  return views().filter((v) => v.place !== "tab");
+  const hidden = hiddenViews();
+  return views().filter((v) => v.place !== "tab" && !hidden.includes(v.key));
 });
 
 /** The inner tabs of a narrow agent tab: the terminal, then each side view. */
@@ -57,10 +58,10 @@ export const blocks = computed<Block[]>(() => {
     const v = inner().find((v) => v.key === innerTab());
     return v ? [{ view: v, x: 0, y: top + 2, w, h: Math.max(1, h - 2), side: "inner" }] : [];
   }
-  const sizes = params.sizes;
+  const size = sizes();
   const out: Block[] = [];
   const below = shown().filter((v) => v.place === "below");
-  const belowH = below.length ? Math.min(sizes.below, Math.max(3, h - 4)) : 0;
+  const belowH = below.length ? Math.min(size.below, Math.max(3, h - 4)) : 0;
   const sideH = h - belowH;
   const stack = (list: ViewInfo[], x: number, bw: number, side: "left" | "right") => {
     const each = Math.max(2, Math.floor(sideH / Math.max(1, list.length)));
@@ -70,8 +71,8 @@ export const blocks = computed<Block[]>(() => {
   };
   const right = shown().filter((v) => v.place === "pane.right");
   const left = shown().filter((v) => v.place === "pane.left");
-  const rw = right.length ? Math.min(sizes.right, Math.floor(w / 2)) : 0;
-  const lw = left.length ? Math.min(sizes.left, Math.floor(w / 3)) : 0;
+  const rw = right.length ? Math.min(size.right, Math.floor(w / 2)) : 0;
+  const lw = left.length ? Math.min(size.left, Math.floor(w / 3)) : 0;
   if (left.length) stack(left, 0, lw, "left");
   if (right.length) stack(right, w - rw, rw, "right");
   below.forEach((v, i) => {
@@ -97,7 +98,7 @@ export const terminalBox = computed(() => {
  * view is stopped or refused has none: the shell draws its state there.
  */
 export function viewArea(b: Block): { x: number; y: number; w: number; h: number } | null {
-  if (b.view.state === "stopped" || b.view.state === "refused") return null;
+  if (b.view.state === "stopped" || b.view.state === "refused" || b.view.state === "consent") return null;
   const stale = b.view.state === "stale" ? 1 : 0;
   switch (b.side) {
     case "right":

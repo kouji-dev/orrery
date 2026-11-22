@@ -239,3 +239,104 @@ async fn watch_streams_changes_until_unwatched() {
     .await;
     assert!(again.error.unwrap().contains("holds no watch"));
 }
+
+/// What a fake process answers: the method and its params, back.
+struct Echo;
+
+impl orrery_transport::view::ExtCalls for Echo {
+    fn call<'a>(
+        &'a self,
+        manifest: &'a ExtensionManifest,
+        surface: &'a str,
+        method: &'a str,
+        params: Value,
+        _workspaces: &'a [std::path::PathBuf],
+    ) -> orrery_transport::view::CallFuture<'a> {
+        Box::pin(async move {
+            if method == "boom" {
+                return Err("it broke".to_owned());
+            }
+            Ok(
+                json!({ "ext": manifest.name.as_str(), "surface": surface, "method": method, "params": params }),
+            )
+        })
+    }
+}
+
+/// `review`, a process with one view and two methods it serves to it.
+fn review() -> ExtensionManifest {
+    ExtensionManifest::from_toml_str(
+        r#"
+api = "orrery-ext/2"
+runtime = "process"
+
+[extension]
+id = "review"
+version = "0.1.0"
+
+[provides]
+calls = ["summary", "boom"]
+
+[process]
+command = "./review"
+
+[surface.panel]
+entry = "views/panel.tsx"
+"#,
+        "review/orrery.toml",
+    )
+    .expect("a manifest")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn call_reaches_the_process_for_a_declared_method_only() {
+    let manifest = review();
+    let views = Views::new(Arc::new(move |ext: &str| match ext {
+        "review" => Ok(manifest.clone()),
+        _ => Err(format!("`{ext}` is not installed on this machine")),
+    }));
+    let bare = Sessions::new().with_views(Arc::new(Views::new(Arc::new(|_: &str| Ok(review())))));
+    let table = Sessions::new().with_views(Arc::new(views.with_calls(Arc::new(Echo))));
+    let (push, mut rx) = mpsc::channel(PUSH_DEPTH);
+    let call = |id: &str, method: &str| {
+        json!({ "t": "view.call", "id": id, "ext": "review", "surface": "panel",
+                "method": method, "params": { "file": "a.rs" } })
+    };
+
+    let reply = ask(&table, &push, &mut rx, call("c1", "summary")).await;
+    assert!(reply.ok, "{reply:?}");
+    assert_eq!(
+        reply.value.unwrap(),
+        json!({ "ext": "review", "surface": "panel", "method": "summary", "params": { "file": "a.rs" } })
+    );
+
+    let reply = ask(&table, &push, &mut rx, call("c2", "stage")).await;
+    let refused = reply.refused.expect("an undeclared method is refused");
+    assert!(
+        refused.why.contains("does not serve `stage`"),
+        "{refused:?}"
+    );
+    assert!(refused.fix.contains("[provides] calls"), "{refused:?}");
+
+    let reply = ask(&table, &push, &mut rx, call("c3", "boom")).await;
+    assert_eq!(reply.error.as_deref(), Some("it broke"), "{reply:?}");
+
+    let reply = bare
+        .node_request(&call("c4", "summary"))
+        .await
+        .expect("answered");
+    assert!(
+        reply.error.unwrap().contains("runs no extension processes"),
+        "a listener with no processes says so"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn call_on_an_extension_with_no_process_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let table = table(dir.path());
+    let raw = json!({ "t": "view.call", "id": "c1", "ext": "changes", "surface": "panel", "method": "stage" });
+    let reply = table.node_request(&raw).await.expect("answered");
+    let refused = reply.refused.expect("a refusal");
+    assert!(refused.why.contains("has no process"), "{refused:?}");
+}

@@ -48,6 +48,13 @@ pub struct Shared {
     pub rescan: bool,
     /// Refused machine calls, by view key, for its block.
     pub refused: Vec<(String, Value)>,
+    /// Answers to a linked view's consent asked again (view key, allowed).
+    pub consent: Vec<(String, bool)>,
+    /// A view's `run` / `openTab`, waiting for the shell's `orrery.answer`.
+    pub asks: HashMap<String, HostCall>,
+    pub next_ask: u64,
+    /// What `openTab(surface, props)` gave each view, by key (`props()`).
+    pub props: HashMap<String, Value>,
     /// `view.watch` id -> the view key it belongs to.
     watches: HashMap<String, String>,
     /// `shared(key)`, per extension.
@@ -109,7 +116,8 @@ impl Core {
                         json!({ "terminal": terminal, "seq": frame["seq"], "text": text }),
                     );
                 }
-                "terminal.exit" | "node.lost" => {
+                // `terminal.state` (decision 0151): what the CLI is doing, also after a replay.
+                "terminal.exit" | "terminal.state" | "node.lost" => {
                     let _ = shell.send(t, frame);
                 }
                 "view.changed" => {
@@ -231,6 +239,9 @@ impl Core {
         ch.handle("orrery.quit", move |_| {
             core.shared.lock().expect("shared").quit = true
         });
+        crate::layout::serve(self);
+        crate::views::serve(self);
+        crate::machines::serve(self);
     }
 
     /// A view's channel (decision 0143): machine calls with its own ids, and
@@ -240,7 +251,8 @@ impl Core {
         let (k, e, s) = (key.to_owned(), ext.to_owned(), surface.to_owned());
         channel.handle("orrery.view", move |call| {
             let mut request = call.data().clone();
-            let t = request["t"].as_str().unwrap_or_default();
+            let t = request["t"].as_str().unwrap_or_default().to_owned();
+            let t = t.as_str();
             if ![
                 "view.exec",
                 "view.read",
@@ -248,11 +260,12 @@ impl Core {
                 "view.list",
                 "view.watch",
                 "view.unwatch",
+                "view.call",
             ]
             .contains(&t)
             {
                 call.reject(format!(
-                    "`{t}` is not a view call: exec, readTextFile, writeTextFile, listDir or watch"
+                    "`{t}` is not a view call: exec, readTextFile, writeTextFile, listDir, watch or call"
                 ));
                 return;
             }
@@ -263,20 +276,21 @@ impl Core {
             // The host's, never the view's (decision 0143 §2).
             o.insert("ext".into(), json!(e));
             o.insert("surface".into(), json!(s));
-            if !o.contains_key("cwd")
-                && let Some(cwd) = core
-                    .shared
-                    .lock()
-                    .expect("shared")
-                    .focus
-                    .get("cwd")
-                    .cloned()
+            let focus = core.shared.lock().expect("shared").focus.clone();
+            if t != "view.call"
+                && !o.contains_key("cwd")
+                && let Some(cwd) = focus.get("cwd").cloned()
             {
                 o.insert("cwd".into(), cwd);
             }
+            // The node of the machine the focused agent runs on (decision 0143).
+            let node = match focus["machine"].as_str() {
+                Some(m) if m != crate::machines::LOCAL => crate::machines::node(m),
+                _ => core.node(),
+            };
             let shared = Arc::clone(&core.shared);
             let key = k.clone();
-            core.forward(call, request, move |reply| {
+            core.forward_to(node, call, request, move |reply| {
                 match &reply {
                     Ok(value) => {
                         if let Some(watch) = value["watch"].as_str() {
@@ -309,9 +323,25 @@ impl Core {
                     let s = core.shared.lock().expect("shared");
                     call.resolve(json!({ "focused": s.focus, "tabs": s.tabs, "theme": s.theme }));
                 }
-                "run" | "openTab" | "command" | "notify" => {
+                // The shell carries them out and answers (`orrery.answer`).
+                "run" | "openTab" => {
+                    let mut s = core.shared.lock().expect("shared");
+                    s.next_ask += 1;
+                    let id = format!("ask-{}", s.next_ask);
+                    s.asks.insert(id.clone(), call);
+                    drop(s);
+                    let _ = shell.send(
+                        "view.ask",
+                        json!({ "key": k, "ext": e, "ask": d, "id": id }),
+                    );
+                }
+                "command" | "notify" => {
                     let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": d }));
                     call.resolve(Value::Null);
+                }
+                "props" => {
+                    let s = core.shared.lock().expect("shared");
+                    call.resolve(s.props.get(&k).cloned().unwrap_or(Value::Null));
                 }
                 "shared" => {
                     let s = core.shared.lock().expect("shared");
@@ -326,14 +356,12 @@ impl Core {
                     let prefix = format!("{e}:");
                     for (key, channel) in &s.channels {
                         if key.starts_with(&prefix) {
-                            let _ = channel.send("shared", json!({ "key": name, "value": d["value"] }));
+                            let _ =
+                                channel.send("shared", json!({ "key": name, "value": d["value"] }));
                         }
                     }
                     call.resolve(Value::Null);
                 }
-                "call" => call.reject(
-                    "`call` reaches the extension's own process, which the app does not reach yet: run the work through exec, or wait for plan 53 C5",
-                ),
                 other => call.reject(format!("`{other}` is not an @getorrery/app call")),
             }
         });
@@ -348,7 +376,18 @@ impl Core {
         request: Value,
         map: impl FnOnce(Result<Value, Value>) -> Result<Value, Value> + Send + 'static,
     ) {
-        let Some(node) = self.node() else {
+        self.forward_to(self.node(), call, request, map);
+    }
+
+    /// As [`Self::forward`], to `node` (another machine's, or none).
+    fn forward_to(
+        &self,
+        node: Option<Node>,
+        call: HostCall,
+        request: Value,
+        map: impl FnOnce(Result<Value, Value>) -> Result<Value, Value> + Send + 'static,
+    ) {
+        let Some(node) = node else {
             call.reject(
                 json!({ "error": "not connected to the node: start it with `orrery node up`, then reopen the app" })
                     .to_string(),
@@ -392,7 +431,7 @@ fn utf8_prefix(buf: &mut Vec<u8>) -> String {
 
 /// Runs the harness beside this app (`orrery ext browse`, `orrery install`):
 /// its stdout, or its stderr when it fails.
-fn run_harness(args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_harness(args: &[&str]) -> Result<String, String> {
     let bin = crate::node::harness_bin();
     let out = std::process::Command::new(&bin)
         .args(args)

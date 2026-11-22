@@ -6318,8 +6318,11 @@ dependencies = [
  "nsh-platform-tui",
  "nsh-platform-windows",
  "nsh-testing",
+ "orrery-bind",
+ "orrery-client",
  "orrery-config",
  "orrery-ext-api",
+ "orrery-proto",
  "orrery-registry",
  "orrery-transport",
  "ratatui-core",
@@ -6330,6 +6333,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.24.0",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]
@@ -7302,8 +7306,10 @@ dependencies = [
  "orrery-config",
  "orrery-ext-api",
  "orrery-harness",
+ "orrery-host",
  "orrery-kernel",
  "orrery-platform",
+ "orrery-policy",
  "orrery-proto",
  "orrery-relay",
  "orrery-runner",

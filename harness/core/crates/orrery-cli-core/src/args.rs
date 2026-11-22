@@ -208,6 +208,68 @@ pub enum NodeCommand {
         #[arg(long, value_name = "ADDR")]
         listen: Option<String>,
     },
+    /// Tell the node what the agent in one of its terminals is doing: what
+    /// an agent CLI's hooks run (decision 0151). Prints nothing; outside a
+    /// node's terminal it does nothing.
+    Notify {
+        /// The terminal: `$ORRERY_TERMINAL`, which the node gives every
+        /// terminal's process, when unset.
+        #[arg(long, value_name = "ID")]
+        terminal: Option<String>,
+        /// What it is doing.
+        #[arg(long, value_enum)]
+        state: AgentState,
+    },
+}
+
+/// `orrery machine …`.
+#[derive(Debug, Subcommand)]
+pub enum MachineCommand {
+    /// Save a machine: `[machines.<name>] ssh` in your `config-ade.toml`,
+    /// after checking `ssh <address> orrery --version` answers.
+    Add {
+        /// What to call it in the ADE: letters, digits, `-` and `_`.
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// What `ssh` takes: `me@box`, a `Host` from your SSH config, or
+        /// `ssh://me@box:2222`.
+        #[arg(value_name = "SSH-ADDRESS")]
+        ssh: String,
+        /// Save it without connecting first.
+        #[arg(long)]
+        no_check: bool,
+    },
+    /// The machines, from your file and the workspace's. `--json` for a script.
+    List,
+    /// Forget a machine: its `[machines.<name>]` leaves your file.
+    Remove {
+        /// Its name.
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
+}
+
+/// What `orrery node notify --state` takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AgentState {
+    /// At work.
+    Working,
+    /// Waiting for the person: a permission, a question.
+    NeedsYou,
+    /// Finished; waiting for the next prompt.
+    Done,
+}
+
+impl AgentState {
+    /// The wire's word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            AgentState::Working => "working",
+            AgentState::NeedsYou => "needs-you",
+            AgentState::Done => "done",
+        }
+    }
 }
 
 /// `--budget 3.5` → 3 500 000 micro-USD.
@@ -316,6 +378,13 @@ pub enum Command {
     /// The machines on your account, and whether each is online. `--json`
     /// for a script.
     Machines,
+    /// The other computers the ADE reaches over SSH: `[machines.<name>]` in
+    /// `config-ade.toml` (decision 0146 §5).
+    Machine {
+        /// What to do.
+        #[command(subcommand)]
+        command: MachineCommand,
+    },
     /// The sessions on your machines, from Orrery Cloud. `--json` for a
     /// script.
     Sessions,

@@ -1,0 +1,20 @@
+# Review (plan 53 step F5; decisions 0142, 0143, 0144): the agent's diff a hunk at a time, a comment per hunk, and
+# the comments sent to the agent's terminal through the shell command `agent.send`. It runs git and writes nothing.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "review"
+version = "0.1.0"
+
+[listing]
+title       = "Review"
+description = "Read the agent's changes a hunk at a time, comment on each, and send the comments to the agent."
+
+[requires]
+spawn = ["git"]
+
+[surface.review]
+entry = "views/panel.tsx"
+place = "tab"
+title = "Review"

@@ -1,0 +1,231 @@
+//! `orrery machine add|list|remove` (decision 0146 §5): the other computers
+//! the ADE reaches over SSH, as `[machines.<name>] ssh` in the person's
+//! `config-ade.toml`. Writing the key by hand does the same (decision 0003).
+//!
+//! `add` first checks that `ssh <address> orrery --version` answers, using
+//! the person's own SSH config and keys, and says the fix when it does not.
+//!
+//! # Limits
+//!
+//! - The check runs `ssh` with `BatchMode=yes`: a machine that asks for a
+//!   password fails it; set up a key, or save it with `--no-check`.
+//! - It waits up to 10 seconds for the connection.
+//! - `add` and `remove` write the person's file (`~/.orrery/config-ade.toml`)
+//!   only; a machine in a workspace's file is edited there.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use orrery_config::ade;
+
+use crate::args::{Cli, MachineCommand};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
+
+/// Run `orrery machine <command>`.
+pub fn dispatch(cli: &Cli, command: &MachineCommand) -> ! {
+    match command {
+        MachineCommand::Add {
+            name,
+            ssh,
+            no_check,
+        } => add(name, ssh, *no_check),
+        MachineCommand::List => list(cli),
+        MachineCommand::Remove { name } => remove(cli, name),
+    }
+}
+
+/// Whether `name` can be a machine's name: letters, digits, `-` and `_`.
+#[must_use]
+pub fn is_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn user_file() -> std::path::PathBuf {
+    ade::user_path().unwrap_or_else(|| {
+        fail(
+            Exit::Usage,
+            "no home directory to keep config-ade.toml in: set HOME or USERPROFILE",
+        )
+    })
+}
+
+fn add(name: &str, ssh: &str, no_check: bool) -> ! {
+    if !is_name(name) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("`{name}` is not a machine name"))
+                .note("a name is letters, digits, `-` and `_`")
+                .step("for example", format!("orrery machine add box {ssh}")),
+        );
+    }
+    if ssh.trim().is_empty() || ssh.starts_with('-') {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("`{ssh}` is not an SSH address")).step(
+                "give what `ssh` takes",
+                format!("orrery machine add {name} me@{name}"),
+            ),
+        );
+    }
+    if !no_check && let Err(report) = check(name, ssh) {
+        fail_with(Exit::Usage, &report);
+    }
+    let file = user_file();
+    if let Err(e) = ade::set_machine(&file, name, ssh) {
+        fail(Exit::Usage, e.to_string());
+    }
+    println!(
+        "{} {} {} {}",
+        style::good("added"),
+        style::id(name),
+        style::quiet("as"),
+        style::id(ssh)
+    );
+    println!("{}", style::quiet(&format!("in {}", file.display())));
+    Exit::Ok.exit()
+}
+
+/// Whether `ssh <address> orrery --version` answers, or what to do.
+fn check(name: &str, ssh: &str) -> Result<(), Report> {
+    let skip = format!("orrery machine add {name} {ssh} --no-check");
+    let out = Command::new("ssh")
+        .args([
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            ssh,
+            "orrery",
+            "--version",
+        ])
+        .stdin(Stdio::null())
+        .output();
+    let out = match out {
+        Ok(out) => out,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Report::failure("`ssh` is not installed on this machine")
+                .note("the ADE reaches other machines with your own SSH client")
+                .step(
+                    "install OpenSSH's client, then try again",
+                    format!("orrery machine add {name} {ssh}"),
+                )
+                .step("or save it without the check", skip));
+        }
+        Err(e) => {
+            return Err(Report::failure(format!("`ssh` did not start: {e}"))
+                .step("save it without the check", skip));
+        }
+    };
+    let said = |b: &[u8]| {
+        String::from_utf8_lossy(b)
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    if out.status.success() && said(&out.stdout).starts_with("orrery") {
+        return Ok(());
+    }
+    let why = said(&out.stderr);
+    // 255 is ssh's own failure; anything else came from the far side.
+    if out.status.code() == Some(255) {
+        return Err(Report::failure(format!("ssh could not reach `{ssh}`"))
+            .note(if why.is_empty() {
+                "ssh said nothing".to_owned()
+            } else {
+                why
+            })
+            .step(
+                "check it works by hand, with a key (no password prompt)",
+                format!("ssh {ssh}"),
+            )
+            .step("or save it without the check", skip));
+    }
+    Err(Report::failure(format!("`orrery` does not run on `{ssh}`"))
+        .note(if why.is_empty() {
+            "it answered nothing".to_owned()
+        } else {
+            why
+        })
+        .step("install Orrery there, on its PATH", "https://getorrery.dev")
+        .step("or save it without the check", skip))
+}
+
+fn list(cli: &Cli) -> ! {
+    let workspace = cli.workspace.as_deref();
+    let config =
+        ade::AdeConfig::load(workspace).unwrap_or_else(|e| fail(Exit::Usage, e.to_string()));
+    if cli.json {
+        let rows: Vec<_> = config
+            .machines
+            .iter()
+            .map(|(name, m)| serde_json::json!({ "name": name, "ssh": m.ssh }))
+            .collect();
+        println!("{}", serde_json::Value::Array(rows));
+        Exit::Ok.exit()
+    }
+    if config.machines.is_empty() {
+        println!("{}", style::quiet("no machines yet: only this one"));
+        println!(
+            "{}",
+            Report::success("add one the ADE reaches over SSH")
+                .step("add", "orrery machine add box me@box")
+                .render()
+                .trim_end()
+        );
+        Exit::Ok.exit()
+    }
+    let width = config.machines.keys().map(String::len).max().unwrap_or(0);
+    for (name, m) in &config.machines {
+        println!("{}  {}", style::id(&format!("{name:<width$}")), m.ssh);
+    }
+    Exit::Ok.exit()
+}
+
+fn remove(cli: &Cli, name: &str) -> ! {
+    let file = user_file();
+    match ade::remove_machine(&file, name) {
+        Ok(true) => {
+            println!("{} {}", style::good("removed"), style::id(name));
+            Exit::Ok.exit()
+        }
+        Ok(false) => {
+            let in_workspace = cli
+                .workspace
+                .as_deref()
+                .map(ade::workspace_path)
+                .filter(|p| in_file(p, name));
+            let report = match in_workspace {
+                Some(p) => Report::failure(format!(
+                    "`{name}` is set in the workspace's file, not yours"
+                ))
+                .note(format!("remove [machines.{name}] from {}", p.display())),
+                None => Report::failure(format!("there is no machine `{name}`"))
+                    .step("see the machines", "orrery machine list"),
+            };
+            fail_with(Exit::Usage, &report)
+        }
+        Err(e) => fail(Exit::Usage, e.to_string()),
+    }
+}
+
+fn in_file(path: &Path, name: &str) -> bool {
+    ade::AdeConfig::read(path).is_ok_and(|c| c.machines.contains_key(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_letters_digits_dashes() {
+        assert!(is_name("box") && is_name("lab-2") && is_name("my_box"));
+        assert!(!is_name("") && !is_name("a.b") && !is_name("a b") && !is_name("a:b"));
+    }
+}

@@ -59,6 +59,7 @@ spawn = ["aider"]
 | `command` · `args` | What runs in the agent's terminal, in the folder the person picks. `command` is a program on `PATH` or a path inside the package. |
 | `detect` | A command run to tell whether the CLI is installed: exit code 0 means it is. Left out, the launcher is taken as installed. |
 | `install` | An `https://` page that says how to install it, shown when `detect` fails. Any other address is refused at load. |
+| `state` | How the ADE learns what the agent is doing: `bell`, `osc` (the default) or `hooks`. See [State](#state). Any other word is refused at load. |
 
 `[requires] spawn` names the program: install shows it in the consent. Several `[[provides.launchers]]` may sit in
 one extension (a CLI with two modes, say). A launcher puts the extension in the **Workspace** group: "Works with
@@ -66,6 +67,37 @@ every agent".
 
 Try one without publishing: `orrery ext dev ./aider`, then `ctrl+space t` in the ADE ([Views](views.md#link-it-see-it-reload)
 has the dev loop).
+
+## State
+
+Each tab shows what its agent is doing: **running** (nothing said more), **working**, **needs you**, **done** (the
+reply is finished; it waits for the next prompt) or **exited**. Needs you holds until you type in the tab; then the
+last state the agent reported shows again. The launcher's `state` says where the states come from:
+
+| `state` | Read from |
+|---|---|
+| `bell` | The terminal bell only: a bell is needs you. |
+| `osc` (default) | The bell, and the escape sequences many CLIs print: OSC 9;4 progress (`1` or `3` working, `0` done, `2` or `4` needs you), and an OSC 9 or OSC 777 notification (needs you). |
+| `hooks` | The bell, and the CLI's own hooks, which run `orrery node notify --state working\|needs-you\|done`. OSC is ignored, so the two never disagree. |
+
+Every program in a terminal gets its terminal's id in `ORRERY_TERMINAL`, and `orrery node notify` reads it, so a
+hook needs no id. Outside a node's terminal (the same CLI started by hand) `notify` does nothing.
+
+Claude Code's launcher uses `hooks`: it passes `--settings` with hooks for that run only, which say working on
+`UserPromptSubmit` and `PostToolUse`, needs you on a `Notification` for a permission or a question, and done on
+`Stop`:
+
+```toml
+[[provides.launchers]]
+id      = "claude"
+title   = "Claude Code"
+command = "claude"
+args    = ["--settings", '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"orrery node notify --state done","timeout":5}]}]}}']
+state   = "hooks"
+```
+
+(Trimmed to one hook here; the shipped one has four.) A client of the node sees the state in `terminal.list` and in
+`{"t":"terminal.state","terminal":"t-01","state":"working"}` frames on an attached connection.
 
 ## What New agent lists
 
@@ -80,6 +112,13 @@ A launcher never opens a terminal by itself: the person picks it in New agent, a
 - **`detect` runs a process** on each opening of New agent, once per launcher, and gets 2 seconds. A slow CLI may
   show as not installed.
 - **A wrong `command`** shows as not installed, with its `install` link: nothing says the name is misspelt.
-- **No state from the CLI yet.** A tab knows running, exited and needs-you (the terminal bell); a CLI's own states
-  (thinking, waiting for a tool), its sessions and resume come later, as more fields on the same table.
+- **States are what the CLI says.** A CLI that never rings, prints no OSC and has no hooks shows running; one that
+  never clears its OSC progress stays working. Sessions and resume come later, as more fields on the same table.
+- **A BEL that ends an escape sequence** (a title change) is not a bell; an OSC sequence over 1 KiB is read as far
+  as 1 KiB.
+- **Hooks need `orrery` on the agent's `PATH`.** An older `orrery` without `node notify` fails the hook with exit
+  code 2, which Claude Code's `Stop` hook reads as "keep going": update Orrery on that machine.
+- **Hooks passed with `--settings` add to your own Claude Code hooks**; they do not replace them.
+- **On Windows**, `claude.cmd` passes the settings through `cmd.exe`, so a launcher's JSON must hold no `|`, `&`,
+  `<`, `>` or `^`.
 - **On another machine**, `detect` runs there, against that machine's `PATH`.

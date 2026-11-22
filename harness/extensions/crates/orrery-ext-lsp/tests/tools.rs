@@ -512,3 +512,37 @@ fn a_uri_is_the_shape_every_editor_agrees_on() {
         "file:///C:/work/src/lib.rs"
     );
 }
+
+/// `view.call` (decision 0151): its views may ask for `diagnostics` and
+/// `hover`, each one a tool it serves, with the same input; a view's `col` is
+/// the LSP `character`.
+#[tokio::test]
+async fn its_views_may_call_diagnostics_and_hover() {
+    let manifest = orrery_ext_api::ExtensionManifest::from_toml_str(MANIFEST, "orrery.toml")
+        .expect("the shipped manifest");
+    assert_eq!(manifest.provides.calls, ["diagnostics", "hover"]);
+    let tools: Vec<String> = LspTools::with_launcher(
+        Servers::none(),
+        Arc::new(FakeLauncher {
+            server: Arc::new(FakeServer::default()),
+            launches: Mutex::new(0),
+        }),
+    )
+    .tools()
+    .into_iter()
+    .map(|t| t.name)
+    .collect();
+    assert!(
+        manifest.provides.calls.iter().all(|c| tools.contains(c)),
+        "every call is a tool it serves: {tools:?}"
+    );
+
+    let server = FakeServer::answering(&[("textDocument/hover", json!({ "contents": "x" }))]);
+    let rig = Rig::new(Arc::clone(&server));
+    let out = rig
+        .call("hover", json!({ "path": rig.path, "line": 2, "col": 7 }))
+        .await;
+    assert_eq!(value_of(&out)["contents"], "x");
+    let params = server.params_for("textDocument/hover").expect("asked");
+    assert_eq!(params["position"], json!({ "line": 2, "character": 7 }));
+}

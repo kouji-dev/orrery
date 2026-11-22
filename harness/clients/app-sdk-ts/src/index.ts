@@ -102,6 +102,7 @@ export interface AppBridge {
   machines(): Machine[];
   theme(): Theme;
   settings(): Readonly<Record<string, unknown>>;
+  props(): Readonly<Record<string, unknown>>;
 
   run(name: string, args: string[]): Promise<Result<unknown>>;
   command(name: string, handler: (args: string[]) => void | Promise<void>): () => void;
@@ -151,6 +152,8 @@ export const machines = (): Machine[] => bridge().machines();
 export const theme = (): Theme => bridge().theme();
 /** This extension's settings, `[extensions.<id>]` in `config.toml`. */
 export const settings = (): Readonly<Record<string, unknown>> => bridge().settings();
+/** What `openTab(surface, props)` gave the tab that shows this view; `{}` for a view in its place. Reactive. */
+export const props = (): Readonly<Record<string, unknown>> => bridge().props();
 
 // ── Commands ────────────────────────────────────────────────────────────────
 

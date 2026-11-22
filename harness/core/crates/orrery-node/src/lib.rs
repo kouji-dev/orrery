@@ -9,6 +9,7 @@
 #![cfg_attr(not(feature = "cloud"), allow(dead_code))]
 
 pub mod cmd;
+pub mod ext_calls;
 #[cfg(feature = "cloud")]
 mod flows;
 mod hooks;

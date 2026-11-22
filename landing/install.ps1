@@ -84,7 +84,9 @@ function Install-Orrery {
         $dir = if ($env:ORRERY_INSTALL_DIR) { $env:ORRERY_INSTALL_DIR } else { Join-Path $HOME '.orrery\bin' }
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
-        foreach ($bin in @('orrery.exe')) {
+        # The ADE (`orrery --ade`) rides beside orrery.exe when the archive has it.
+        $bins = @('orrery.exe') + @('orrery-app.exe' | Where-Object { Test-Path (Join-Path $x $_) })
+        foreach ($bin in $bins) {
             $dest = Join-Path $dir $bin
             if (Test-Path $dest) {
                 # A running node keeps its .exe locked against writes, not

@@ -3,19 +3,25 @@
 // design/ade-terminal (sections agent, tabs, extension-view, view-states,
 // narrow).
 import { Text, View } from "nsh";
-import { post } from "./orrery.js";
+import { call, explain, post } from "./orrery.js";
 import {
   CH,
   CW,
+  LOCAL,
   active,
+  away,
   clip,
   cols,
   current,
   home,
   innerTab,
   label,
+  layoutMode,
+  layoutPick,
   leaderPending,
+  machineOf,
   mono,
+  say,
   notice,
   screen,
   shape,
@@ -28,14 +34,22 @@ import {
   type Tab,
 } from "./state.js";
 import { bodyTop, inner, type Block } from "./geometry.js";
+import { Outline, placeWords } from "./layout.js";
+import { machineDots, reconnect } from "./machines.js";
+import { asksLines } from "./extensions.js";
 
 const row = { height: CH, flexDirection: "row" as const };
 const muted = mono ? undefined : "#8b949e";
 const accent = mono ? undefined : "#58a6ff";
 
+/** A tab's shape: `◌` while its machine is out of reach (design: machine-lost). */
+function tabShape(t: Tab): string {
+  return away(t) ? "◌" : shape(t.status());
+}
+
 function tabLabel(t: Tab, i: number, full: boolean): string {
-  const where = t.machine === "this computer" ? "" : ` @${t.machine}`;
-  return full ? `${i + 1} ${shape(t.status())} ${t.name}${where}` : `${i + 1} ${shape(t.status())}`;
+  const where = t.machine === LOCAL ? "" : ` @${t.machine}`;
+  return full ? `${i + 1} ${tabShape(t)} ${t.name}${where}` : `${i + 1} ${tabShape(t)}`;
 }
 
 /** `◉ orrery   1 ● claude · shop   2 ◆ …          + New agent   Extensions   Machines`. */
@@ -83,8 +97,10 @@ export function TabHeader() {
   const text = () => {
     const t = current();
     if (!t) return { left: " orrery", right: "" };
-    const where = cols() >= 60 ? `    ${t.machine} · ${home(t.cwd)}` : "";
-    return { left: clip(` ${t.name}${where}`, cols() - 14), right: t.kind === "agent" ? `${statusWord(t.status())}  ` : "" };
+    const machine = t.machine === LOCAL ? LOCAL : `${t.machine} (ssh)`;
+    const where = cols() >= 60 ? `    ${machine} · ${home(t.cwd)}` : "";
+    const word = away(t) ? "reconnecting" : statusWord(t.status());
+    return { left: clip(` ${t.name}${where}`, cols() - 16), right: t.kind === "agent" ? `${word}  ` : "" };
   };
   return (
     <View style={{ height: CH * 2 }}>
@@ -93,8 +109,8 @@ export function TabHeader() {
           {text().left}
         </Text>
         {current()?.kind === "agent" ? (
-          <Text style={{ color: statusColor(current()!.status()) }}>
-            {shape(current()!.status())} {text().right}
+          <Text style={{ color: away(current()) ? statusColor("needs-you") : statusColor(current()!.status()) }}>
+            {tabShape(current()!)} {text().right}
           </Text>
         ) : null}
       </View>
@@ -140,12 +156,17 @@ export function InnerTabs() {
 /** The keys of what is on screen, and the machine on the right. */
 export function KeyBar() {
   const keys = () => {
-    if (leaderPending()) return "  ctrl+space …   t new agent   1-9 tab   w close   e extensions   : commands   ? keys   q quit";
+    if (leaderPending()) return "  ctrl+space …   t new agent   1-9 tab   w close   e extensions   m machines   l layout   : commands   ? keys   q quit";
+    if (layoutMode()) return " ←↓→ move   - + resize   h hide   tab next block   enter done   esc undo";
     switch (screen()) {
       case "start":
         return " ↑↓ choose   tab folder   enter start";
       case "new-agent":
-        return " ↑↓ choose   tab next   enter start   esc cancel";
+        return " ↑↓ agent   ←→ where   tab next   enter start   esc cancel";
+      case "machines":
+        return " ↑↓ choose   enter open   a add   r reconnect   x remove   esc close";
+      case "machine-add":
+        return " tab next   enter connect   esc cancel";
       case "close":
       case "quit":
         return " ←→ choose   enter confirm   esc cancel";
@@ -165,7 +186,7 @@ export function KeyBar() {
       <Text style={{ flexGrow: 1, color: muted }} numberOfLines={1}>
         {keys()}
       </Text>
-      {cols() >= 60 ? <Text style={{ color: mono ? undefined : "#22c55e" }}>● this computer  </Text> : null}
+      {cols() >= 60 ? <Text style={{ color: mono ? undefined : "#22c55e" }}>{machineDots(Math.floor(cols() / 2))}</Text> : null}
     </View>
   );
 }
@@ -177,10 +198,30 @@ export function Banner() {
     const i = tabs().findIndex((t) => t !== here && t.status() === "needs-you");
     return i < 0 ? null : { i, t: tabs()[i] };
   };
+  // The focused tab's machine is out of reach: the tab stays, the agent runs on.
+  const lost = () => {
+    const t = current();
+    if (!away(t)) return null;
+    const m = machineOf(t!.machine);
+    const said =
+      m?.state === "lost" && m.retryIn
+        ? `Retrying in ${m.retryIn} s.`
+        : m?.state === "offline"
+          ? "It is offline."
+          : "Reconnecting…";
+    return { name: t!.machine, text: ` ◌ Lost the connection to ${t!.machine}. The agent keeps running there. ${said}`, offline: m?.state === "offline" };
+  };
   return (
     <View style={{ ...row, width: cols() * CW }}>
       {notice() ? (
         <Text numberOfLines={1}>{` ${notice()}`}</Text>
+      ) : lost() ? (
+        <View style={{ ...row, flexGrow: 1 }}>
+          <Text style={{ flexGrow: 1, color: mono ? undefined : "#f59e0b" }} numberOfLines={1}>
+            {lost()!.text}
+          </Text>
+          <Text onPress={() => reconnect(lost()!.name)}>{label(lost()!.offline ? "Reconnect" : "Retry now")}  </Text>
+        </View>
       ) : waiting() ? (
         <View style={{ ...row, flexGrow: 1 }}>
           <Text style={{ flexGrow: 1, color: mono ? undefined : "#f59e0b" }} numberOfLines={1}>
@@ -203,12 +244,34 @@ export function BlockFrame(p: { block: () => Block }) {
   const side = () => b().side;
   const header = () => {
     const width = side() === "right" ? b().w - 1 : b().w;
+    // In layout mode the header says where the block is; ✥ marks the one that moves.
+    if (layoutMode()) return spread(` ${v().title}  ${placeWords(v()).replace(", ", " · ")}`, layoutPick() === v().key ? "✥ " : "  ", width);
     const title = `${v().title}${v().dev ? "  dev" : ""}`;
     return spread(` ${title}`, "✕ ", width);
   };
   const focused = () => viewFocus() === v().key;
   const body = () => {
     const s = v().state;
+    if (layoutMode()) return <Outline w={side() === "right" || side() === "left" ? b().w - 1 : b().w} h={b().h - 1} />;
+    // A linked view asks for more (decision 0147 §4): the app asks, the view waits.
+    if (s === "consent")
+      return (
+        <View style={{ paddingLeft: CW }}>
+          <Text style={{ color: mono ? undefined : "#f59e0b" }} numberOfLines={1}>{`◆ ${v().title} asks for more`}</Text>
+          <Text style={{ fontWeight: "700" }}> It will be able to</Text>
+          <Each of={asksLines(v().detail?.asks ?? [])}>{(line: () => string) => <Text numberOfLines={1}>{line()}</Text>}</Each>
+          <Text numberOfLines={2} style={{ color: muted }}>{" It cannot use anything else it did not ask for."}</Text>
+          <Text
+            onPress={() => call("consent", { key: v().key, allow: true }).catch((e) => say(`✗ ${explain(e)}`))}
+            style={{ color: accent, fontWeight: "700" }}
+          >
+            {label("Allow and reload")}
+          </Text>
+          <Text onPress={() => call("consent", { key: v().key, allow: false }).catch(() => {})} style={{ color: accent }}>
+            {label("Keep the last version")}
+          </Text>
+        </View>
+      );
     if (s === "stopped")
       return (
         <View style={{ paddingLeft: CW }}>
@@ -248,7 +311,11 @@ export function BlockFrame(p: { block: () => Block }) {
             <Text numberOfLines={1} style={{ flexGrow: 1, fontWeight: focused() ? "700" : "400" }} onPress={() => post("viewFocus", { key: v().key })}>
               {header().slice(0, -2)}
             </Text>
-            <Text onPress={() => viewsHidden.set(true)}>✕ </Text>
+            {layoutMode() ? (
+              <Text onPress={() => layoutPick.set(v().key)}>{layoutPick() === v().key ? "✥ " : "  "}</Text>
+            ) : (
+              <Text onPress={() => viewsHidden.set(true)}>✕ </Text>
+            )}
           </View>
         )}
         {body()}

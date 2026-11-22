@@ -1,0 +1,56 @@
+// The Git graph tab: the agent's repository's local branches (the checked-out one marked *), then the last 200
+// commits of every branch with git's own graph lines. r reads again.
+
+import { agents, focused, type Agent } from "@getorrery/app";
+import { cleanup, computed, effect, keymap, signal, Scroll, Text, View } from "@getorrery/app/ui";
+import { branchText, loadGraph, rowText, type Graph } from "./graph";
+
+export default function GitGraph() {
+  const graph = signal<Graph | undefined>(undefined);
+  let last: Agent | undefined;
+  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
+  const load = async () => {
+    const c = cwd();
+    if (c) graph.set(await loadGraph(c));
+  };
+
+  effect(() => {
+    cwd();
+    void load();
+  });
+  cleanup(keymap.bind("r", () => void load(), { when: "notEditing" }));
+
+  return <Scroll style={{ flexGrow: 1 }}>{body()}</Scroll>;
+
+  function body() {
+    if (!cwd()) return <Text>Open an agent to see its repository's history.</Text>;
+    const g = graph();
+    if (!g) return <Text>Reading the history…</Text>;
+    if (!g.ok)
+      return (
+        <View>
+          <Text>{g.why}</Text>
+          <Text>{g.fix}</Text>
+        </View>
+      );
+    return (
+      <View style={{ flexDirection: "column" }}>
+        <Text>{`Branches (${g.branches.length})`}</Text>
+        <Each of={g.branches} key={(b) => b.name}>
+          {(b) => <Text>{branchText(b())}</Text>}
+        </Each>
+        <Text> </Text>
+        <Text>{g.rows.length ? "History" : "History: no commits yet."}</Text>
+        <Each of={g.rows} key="index">
+          {(r) => (
+            <View style={{ flexDirection: "row", gap: 1 }}>
+              <Text style={{ flexGrow: 1 }}>{rowText(r())}</Text>
+              <Text>{r().commit?.age ?? ""}</Text>
+            </View>
+          )}
+        </Each>
+        <Text>r refresh</Text>
+      </View>
+    );
+  }
+}

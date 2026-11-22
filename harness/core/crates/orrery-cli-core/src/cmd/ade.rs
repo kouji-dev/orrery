@@ -4,7 +4,7 @@
 //! The app is handed, in its environment:
 //! - `ORRERY_HOME`: the home in use (the dev home under `pnpm orrery:dev`);
 //! - `ORRERY_NODE`: this machine's node, `http://<addr>`, started first when
-//!   none runs (the node hosts the terminals, decision 0145);
+//!   none runs ([`node_or_start`]; the node hosts the terminals, decision 0145);
 //! - `ORRERY_HARNESS_BIN`: this `orrery`, which New agent → Orrery runs;
 //! - `ORRERY_WORKSPACE`: the project root.
 //!
@@ -61,7 +61,7 @@ pub fn dispatch(cli: &Cli) -> ! {
             .step("or, in a checkout, build it", "cargo build -p orrery-app"),
         );
     }
-    let node = node_address(&exe);
+    let node = node_or_start(&exe, "the ADE").http;
     let mut child = std::process::Command::new(&app);
     if cli.window {
         child.arg("--window");
@@ -85,18 +85,20 @@ pub fn dispatch(cli: &Cli) -> ! {
     }
 }
 
-/// The running node's address, starting one (`orrery node up`) when none runs.
-fn node_address(exe: &Path) -> String {
+/// This machine's running node, starting one (`orrery node up`, with `exe`)
+/// when none runs. `who` names what needs it in the failure: `"the ADE"`.
+/// Writes nothing to stdout: `orrery node --stdio` carries its protocol there.
+pub fn node_or_start(exe: &Path, who: &str) -> cluster::NodeFile {
     let dir = cluster::node_dir();
     if let Some(node) = cluster::running(&dir) {
-        return node.http;
+        return node;
     }
     let up = std::process::Command::new(exe)
         .args(["node", "up"])
         .stdin(std::process::Stdio::null())
         .output();
     match (up, cluster::running(&dir)) {
-        (Ok(_), Some(node)) => node.http,
+        (Ok(_), Some(node)) => node,
         (up, _) => {
             let why = match up {
                 Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_owned(),
@@ -104,10 +106,12 @@ fn node_address(exe: &Path) -> String {
             };
             fail_with(
                 Exit::Usage,
-                &Report::failure("the ADE needs this machine's node, and it did not start")
-                    .note(why)
-                    .step("start it and see why", "orrery node up")
-                    .step("then open the ADE", "orrery --ade"),
+                &Report::failure(format!(
+                    "{who} needs this machine's node, and it did not start"
+                ))
+                .note(why)
+                .step("start it and see why", "orrery node up")
+                .step("then open the ADE", "orrery --ade"),
             )
         }
     }

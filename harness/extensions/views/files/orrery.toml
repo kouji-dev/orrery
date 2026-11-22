@@ -1,0 +1,25 @@
+# Files (plan 53 step F5; decisions 0142, 0143, 0144): the focused agent's folder as a tree beside its tab, and a
+# file opened read-only in a tab. Reads only: `listDir`, `readTextFile` and `watch` on the agent's machine.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "files"
+version = "0.1.0"
+
+[listing]
+title       = "Files"
+description = "A tree of the agent's folder beside its tab, and any file opened read-only in a tab of its own."
+
+[requires]
+read = ["workspace"]
+
+[surface.tree]
+entry = "views/tree.tsx"
+place = "pane.left"
+title = "Files"
+
+[surface.file]
+entry = "views/file.tsx"
+place = "tab"
+title = "File"

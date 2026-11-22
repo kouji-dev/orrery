@@ -6,7 +6,9 @@ with its fix.
 
 Interactive: `orrery --ade` in a real terminal (ConPTY) at 120 and 80 columns: the first run asks which agent and
 which folder, a launcher extension's agent starts in a tab and its output shows, and the linked Changes view
-beside it lists the workspace's changed file.
+beside it lists the workspace's changed file. At 120: layout mode moves Changes left and writes `[layout]`; the
+Machines screen lists this computer, and adding a machine SSH cannot reach shows the error and the check to make
+(no real SSH host needed; without `ssh` installed the same check is shown).
 
     pip install pywinpty pyte
     cargo build -p orrery-cli -p orrery-app
@@ -166,6 +168,53 @@ def non_interactive(exe, root, check):
         run("node", "down")
 
 
+# ctrl+space as a win32-input-mode key down and up (VK_SPACE, LEFT_CTRL): ConPTY turns a bare NUL into
+# another key, so the leader is sent the way Windows Terminal sends it.
+LEADER = "\x1b[32;57;32;1;8;1_\x1b[32;57;32;0;8;1_"
+# A lone ESC waits in ConPTY for the rest of a sequence: Esc is sent as a key too.
+ESC = "\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_"
+
+
+def layout_mode(tui, home, cols, check):
+    """`ctrl+space l`, move Changes left, Done: `[layout]` lands in the person's config-ade.toml."""
+    tui.proc.write(LEADER + "l")
+    check(f"{cols}: layout mode says where the block is", tui.wait_for("Changes: right, 39 columns", 15), tui.text())
+    tui.proc.write("\x1b[B")
+    check(f"{cols}: down moves it below", tui.wait_for("Changes: below, 10 rows", 10), tui.text())
+    tui.proc.write(ESC)
+    tui.pump(1)
+    check(f"{cols}: esc undoes", "Changes: below" not in tui.text() and tui.wait_for("m machines", 10), tui.text())
+    tui.proc.write(LEADER + "l")
+    tui.wait_for("Changes: right, 39 columns", 10)
+    tui.proc.write("\x1b[D")
+    check(f"{cols}: left moves it", tui.wait_for("Changes: left, 32 columns", 10), tui.text())
+    tui.proc.write("\r")
+    check(f"{cols}: Done says where it saved", tui.wait_for("Layout saved", 10), tui.text())
+    path = os.path.join(home, ".orrery", "config-ade.toml")
+    text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    check(f"{cols}: config-ade.toml holds the layout", 'left = ["changes:panel"]' in text, text or f"no {path}")
+
+
+def machines_screen(tui, cols, check):
+    """`ctrl+space m`, Add a machine at an address SSH cannot reach: SSH's error and the check to make."""
+    tui.proc.write(LEADER + "m")
+    check(f"{cols}: the Machines screen lists this computer",
+          tui.wait_for("every computer Orrery runs agents on", 15) and tui.wait_for("local", 5), tui.text())
+    tui.proc.write("a")
+    check(f"{cols}: Add a machine asks a name and an address", tui.wait_for("Uses your ssh config and keys", 10),
+          tui.text())
+    tui.proc.write("e2ebox")
+    tui.pump(0.5)
+    tui.proc.write("\t")
+    tui.pump(0.5)
+    tui.proc.write("x@e2e.invalid\r")
+    check(f"{cols}: an unreachable address says it could not connect", tui.wait_for("Could not connect", 60),
+          tui.text())
+    check(f"{cols}: with the check to make", tui.wait_for("Check that `ssh x@e2e.invalid` works in a shell", 5),
+          tui.text())
+    tui.proc.write(ESC)
+
+
 def interactive(exe, root, cols, check):
     home, ws, env, launcher = sandbox(root)
     run = lambda *a: subprocess.run([exe, *a], env=env, capture_output=True, text=True, cwd=ws, check=False)
@@ -181,8 +230,36 @@ def interactive(exe, root, cols, check):
         if cols >= 100:
             check(f"{cols}: the Changes view lists the workspace's change", tui.wait_for("changed-by-agent.txt", 30),
                   tui.text())
+            layout_mode(tui, home, cols, check)
+            machines_screen(tui, cols, check)
         else:
             check(f"{cols}: the Changes view is an inner tab", tui.wait_for("Changes", 30), tui.text())
+    finally:
+        try:
+            tui.proc.terminate(force=True)
+        except Exception:
+            pass
+        run("node", "down")
+
+
+def orrery_tab(exe, root, check):
+    """Orrery's own agent from its launcher opens a native tab drawn from a session, not a terminal (plan 53
+    F2/F3): its banner shows, and the node holds no terminal for it."""
+    home, ws, env, _ = sandbox(root)
+    env = dict(env, PATH=os.path.dirname(exe) + os.pathsep + env.get("PATH", ""))
+    run = lambda *a: subprocess.run([exe, *a], env=env, capture_output=True, text=True, cwd=ws, check=False)
+    launcher = os.path.join(REPO, "harness", "extensions", "launchers", "orrery")
+    check("orrery tab: ext dev links the Orrery launcher", run("ext", "dev", launcher, "--yes").returncode == 0)
+    tui = Tui([exe, "--ade"], dict(env, COLUMNS="120"), 120, 30, cwd=ws)
+    try:
+        check("orrery tab: New agent lists Orrery as found", tui.wait_for("Orrery", 60) and tui.wait_for("found", 5), tui.text())
+        tui.proc.write("\r")
+        check("orrery tab: the session's banner draws natively", tui.wait_for("/model to pick one", 40), tui.text())
+        c = Stdio(exe, env)
+        listed = c.ask({"t": "terminal.list", "id": "l1"}) or {}
+        terminals = (listed.get("value") or {}).get("terminals", None)
+        check("orrery tab: no terminal was opened for it", terminals == [], str(listed)[:300])
+        c.close()
     finally:
         try:
             tui.proc.terminate(force=True)
@@ -217,6 +294,7 @@ def main():
     non_interactive(exe, os.path.join(out, "stdio"), check)
     for cols in (120, 80):
         interactive(exe, os.path.join(out, f"ade-{cols}"), cols, check)
+    orrery_tab(exe, os.path.join(out, "orrery-tab"), check)
     print(f"\n{len(fails)} failed")
     sys.exit(len(fails))
 

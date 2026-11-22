@@ -6,14 +6,23 @@
 //! connection that attached. A bell (`\x07`) in the output marks it
 //! `needs-you` until the next input.
 //!
+//! Its state is read as its launcher says (decision 0151): under `osc` (the
+//! default) OSC 9;4 progress says `working` or `done` and an OSC 9 or 777
+//! notification says `needs-you`; under `hooks` the CLI's hooks say so with
+//! `terminal.notify` (`orrery node notify`), which every route takes. A change
+//! goes to every attached connection as a `terminal.state` frame. Its process
+//! gets the terminal's id in `ORRERY_TERMINAL`.
+//!
 //! # Limits
 //!
 //! - Output older than the last 256 KiB is gone after a reattach.
 //! - A node restart ends every terminal.
 //! - A connection that falls far behind skips chunks: `seq` jumps, and the
 //!   client attaches again to replay what is kept.
-//! - `needs-you` is a guess from the bell; a CLI that never rings shows
-//!   `running`.
+//! - `needs-you` is a guess from the bell; a CLI that never rings, sends no
+//!   OSC and reports nothing shows `running`.
+//! - A BEL that ends an OSC sequence (a title change) is not a bell.
+//! - An OSC sequence over 1 KiB is read as far as 1 KiB.
 
 use std::collections::VecDeque;
 use std::io::{Read as _, Write as _};
@@ -25,7 +34,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use indexmap::IndexMap;
 use orrery_proto::terminal::{
-    TERMINAL_KEPT_BYTES, TerminalFrame, TerminalInfo, TerminalRequest, TerminalState,
+    StateRoute, TERMINAL_KEPT_BYTES, TerminalFrame, TerminalInfo, TerminalRequest, TerminalState,
 };
 use orrery_transport::node::{Push, Terminals};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -34,10 +43,14 @@ use tokio::sync::broadcast;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
+/// The environment variable a terminal's process finds its id in.
+pub const TERMINAL_ENV: &str = "ORRERY_TERMINAL";
+
 /// What a terminal's reader publishes.
 #[derive(Clone, Debug)]
 enum Event {
     Output { seq: u64, data: Arc<[u8]> },
+    State(TerminalState),
     Exit { code: i64 },
 }
 
@@ -47,11 +60,115 @@ struct Live {
     kept: VecDeque<u8>,
     seq: u64,
     needs_you: bool,
+    /// `working` or `done`, as OSC or the CLI's hooks last said.
+    reported: Option<TerminalState>,
+    scan: Scan,
     exit: Option<i64>,
+}
+
+impl Live {
+    fn state(&self) -> TerminalState {
+        match (self.exit, self.needs_you, self.reported) {
+            (Some(_), _, _) => TerminalState::Exited,
+            (None, true, _) => TerminalState::NeedsYou,
+            (None, false, Some(said)) => said,
+            (None, false, None) => TerminalState::Running,
+        }
+    }
+
+    /// Take `said` as what the terminal is doing.
+    fn say(&mut self, said: TerminalState) {
+        if said == TerminalState::NeedsYou {
+            self.needs_you = true;
+        } else {
+            self.needs_you = false;
+            self.reported = Some(said);
+        }
+    }
+}
+
+/// Where the escape scanner is between chunks.
+#[derive(Default)]
+enum Scan {
+    #[default]
+    Ground,
+    Esc,
+    Osc(Vec<u8>),
+    OscEsc(Vec<u8>),
+}
+
+/// What the scanner finds in output.
+#[derive(Debug, PartialEq, Eq)]
+enum Signal {
+    Bell,
+    Osc(String),
+}
+
+/// The longest OSC body kept; the rest of a longer one is read and dropped.
+const OSC_MAX: usize = 1024;
+
+impl Scan {
+    /// Bells (outside OSC) and OSC bodies in `data`, carried across chunks.
+    fn feed(&mut self, data: &[u8], out: &mut Vec<Signal>) {
+        for &b in data {
+            *self = match (std::mem::take(self), b) {
+                (Scan::Ground, 0x07) => {
+                    out.push(Signal::Bell);
+                    Scan::Ground
+                }
+                (Scan::Ground | Scan::Esc, 0x1b) => Scan::Esc,
+                (Scan::Ground, _) => Scan::Ground,
+                (Scan::Esc, b']') => Scan::Osc(Vec::new()),
+                (Scan::Esc, _) => Scan::Ground,
+                (Scan::Osc(body) | Scan::OscEsc(body), 0x07) => {
+                    out.push(Signal::Osc(String::from_utf8_lossy(&body).into_owned()));
+                    Scan::Ground
+                }
+                (Scan::Osc(body), 0x1b) => Scan::OscEsc(body),
+                (Scan::Osc(_) | Scan::OscEsc(_), 0x18 | 0x1a) => Scan::Ground,
+                (Scan::Osc(mut body), b) => {
+                    if body.len() < OSC_MAX {
+                        body.push(b);
+                    }
+                    Scan::Osc(body)
+                }
+                (Scan::OscEsc(body), b'\\') => {
+                    out.push(Signal::Osc(String::from_utf8_lossy(&body).into_owned()));
+                    Scan::Ground
+                }
+                // An ESC that is no string terminator starts something else.
+                (Scan::OscEsc(_), b']') => Scan::Osc(Vec::new()),
+                (Scan::OscEsc(_), _) => Scan::Ground,
+            };
+        }
+    }
+}
+
+/// What an OSC body says a terminal is doing: 9;4 progress (`1`, `3`
+/// working; `0` done; `2` error and `4` paused need the person), an OSC 9
+/// notification (not one of ConEmu's numbered commands, such as 9;9 for the
+/// folder) or an OSC 777 `notify`.
+fn osc_state(body: &str) -> Option<TerminalState> {
+    if body == "9;4" || body.starts_with("9;4;") {
+        return match body.split(';').nth(2).unwrap_or("0") {
+            "" | "0" => Some(TerminalState::Done),
+            "1" | "3" => Some(TerminalState::Working),
+            "2" | "4" => Some(TerminalState::NeedsYou),
+            _ => None,
+        };
+    }
+    if body.starts_with("777;notify;") {
+        return Some(TerminalState::NeedsYou);
+    }
+    let text = body.strip_prefix("9;")?;
+    let first = text.split(';').next().unwrap_or_default();
+    let numbered = !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit());
+    (!numbered && !text.is_empty()).then_some(TerminalState::NeedsYou)
 }
 
 struct Term {
     info: TerminalInfo,
+    route: StateRoute,
     live: Mutex<Live>,
     events: broadcast::Sender<Event>,
     /// `None` once its process ended: the pseudo-console is closed.
@@ -63,12 +180,18 @@ struct Term {
 impl Term {
     fn state(&self) -> (TerminalState, Option<i64>) {
         let live = self.live.lock().expect("terminal");
-        let state = match (live.exit, live.needs_you) {
-            (Some(_), _) => TerminalState::Exited,
-            (None, true) => TerminalState::NeedsYou,
-            (None, false) => TerminalState::Running,
-        };
-        (state, live.exit)
+        (live.state(), live.exit)
+    }
+
+    /// Change the state under the lock with `change`; a change is published.
+    fn change(&self, change: impl FnOnce(&mut Live)) {
+        let mut live = self.live.lock().expect("terminal");
+        let before = live.state();
+        change(&mut live);
+        let after = live.state();
+        if after != before {
+            let _ = self.events.send(Event::State(after));
+        }
     }
 
     /// A chunk of output: kept, numbered, and sent to whoever is attached.
@@ -78,14 +201,29 @@ impl Term {
         live.kept.extend(data);
         let over = live.kept.len().saturating_sub(TERMINAL_KEPT_BYTES);
         live.kept.drain(..over);
-        if data.contains(&0x07) {
-            live.needs_you = true;
+        let before = live.state();
+        let mut signals = Vec::new();
+        live.scan.feed(data, &mut signals);
+        for signal in signals {
+            match signal {
+                Signal::Bell => live.needs_you = true,
+                Signal::Osc(body) if self.route == StateRoute::Osc => {
+                    if let Some(said) = osc_state(&body) {
+                        live.say(said);
+                    }
+                }
+                Signal::Osc(_) => {}
+            }
         }
         // Sent under the lock, so an attach sees each chunk once: kept or live.
         let _ = self.events.send(Event::Output {
             seq: live.seq,
             data: data.into(),
         });
+        let after = live.state();
+        if after != before {
+            let _ = self.events.send(Event::State(after));
+        }
     }
 
     fn exited(&self, code: i64) {
@@ -151,6 +289,7 @@ impl TerminalTable {
         cwd: Option<&str>,
         size: PtySize,
         name: Option<&str>,
+        route: StateRoute,
     ) -> Result<String, String> {
         let cwd = match cwd {
             Some(cwd) => PathBuf::from(cwd),
@@ -167,9 +306,12 @@ impl TerminalTable {
         let pair = portable_pty::native_pty_system()
             .openpty(size)
             .map_err(|e| format!("could not open a pseudo-terminal: {e}"))?;
+        let id = format!("t-{:02}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let mut cmd = CommandBuilder::new(program(command));
         cmd.args(args);
         cmd.cwd(&cwd);
+        // What its hooks name it by (`orrery node notify`, decision 0151).
+        cmd.env(TERMINAL_ENV, &id);
         if std::env::var_os("TERM").is_none() {
             cmd.env("TERM", "xterm-256color");
         }
@@ -186,8 +328,8 @@ impl TerminalTable {
             .master
             .take_writer()
             .map_err(|e| format!("could not write to the terminal: {e}"))?;
-        let id = format!("t-{:02}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let term = Arc::new(Term {
+            route,
             info: TerminalInfo {
                 terminal: id.clone(),
                 name: name.map_or_else(|| command.to_owned(), str::to_owned),
@@ -242,13 +384,14 @@ impl TerminalTable {
 
     fn attach(&self, id: &str, push: Push) -> Result<Value, String> {
         let term = self.get(id)?;
-        let (replay, seq, exit, mut events) = {
+        let (replay, seq, exit, state, mut events) = {
             let live = term.live.lock().expect("terminal");
             let (a, b) = live.kept.as_slices();
             (
                 [a, b].concat(),
                 live.seq,
                 live.exit,
+                live.state(),
                 term.events.subscribe(),
             )
         };
@@ -271,6 +414,15 @@ impl TerminalTable {
                 let _ = send(frame(TerminalFrame::Exit { terminal, code })).await;
                 return;
             }
+            if send(frame(TerminalFrame::State {
+                terminal: terminal.clone(),
+                state,
+            }))
+            .await
+            .is_err()
+            {
+                return;
+            }
             loop {
                 let event = tokio::select! {
                     () = push.closed() => return,
@@ -281,6 +433,10 @@ impl TerminalTable {
                         terminal: terminal.clone(),
                         seq,
                         data: B64.encode(&data),
+                    }),
+                    Ok(Event::State(state)) => frame(TerminalFrame::State {
+                        terminal: terminal.clone(),
+                        state,
                     }),
                     Ok(Event::Exit { code }) => {
                         let _ = send(frame(TerminalFrame::Exit { terminal, code })).await;
@@ -295,7 +451,7 @@ impl TerminalTable {
                 }
             }
         });
-        Ok(json!({ "terminal": id, "seq": seq }))
+        Ok(json!({ "terminal": id, "seq": seq, "state": state }))
     }
 }
 
@@ -312,6 +468,7 @@ impl Terminals for TerminalTable {
                 cols,
                 rows,
                 name,
+                state,
             } => {
                 let id = self.open(
                     &command,
@@ -319,6 +476,7 @@ impl Terminals for TerminalTable {
                     cwd.as_deref(),
                     size(cols, rows),
                     name.as_deref(),
+                    state.unwrap_or_default(),
                 )?;
                 Ok(json!({ "terminal": id }))
             }
@@ -327,7 +485,7 @@ impl Terminals for TerminalTable {
                     .decode(data.as_bytes())
                     .map_err(|e| format!("terminal.input: `data` is not base64: {e}"))?;
                 let term = self.get(&terminal)?;
-                term.live.lock().expect("terminal").needs_you = false;
+                term.change(|live| live.needs_you = false);
                 let mut writer = term.writer.lock().expect("terminal");
                 writer
                     .write_all(&bytes)
@@ -363,6 +521,21 @@ impl Terminals for TerminalTable {
                     .expect("terminals")
                     .shift_remove(&terminal);
                 Ok(json!({ "closed": terminal }))
+            }
+            TerminalRequest::Notify { terminal, state } => {
+                if !matches!(
+                    state,
+                    TerminalState::Working | TerminalState::NeedsYou | TerminalState::Done
+                ) {
+                    return Err("terminal.notify takes `working`, `needs-you` or `done`".to_owned());
+                }
+                let term = self.get(&terminal)?;
+                term.change(|live| {
+                    if live.exit.is_none() {
+                        live.say(state);
+                    }
+                });
+                Ok(json!({}))
             }
             TerminalRequest::List {} => Ok(json!({ "terminals": self.list() })),
             TerminalRequest::Attach { terminal } => {
@@ -422,4 +595,61 @@ fn unix_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scan(chunks: &[&[u8]]) -> Vec<Signal> {
+        let (mut scan, mut out) = (Scan::default(), Vec::new());
+        for c in chunks {
+            scan.feed(c, &mut out);
+        }
+        out
+    }
+
+    #[test]
+    fn a_bell_that_ends_an_osc_is_not_a_bell() {
+        assert_eq!(
+            scan(&[b"\x1b]0;title\x07"]),
+            vec![Signal::Osc("0;title".into())]
+        );
+        assert_eq!(scan(&[b"hi\x07"]), vec![Signal::Bell]);
+        assert_eq!(
+            scan(&[b"\x1b]9;4;", b"1;50\x1b", b"\\ \x07"]),
+            vec![Signal::Osc("9;4;1;50".into()), Signal::Bell],
+            "split across chunks, ended by ST"
+        );
+        assert_eq!(scan(&[b"\x1b[31mred\x1b[0m"]), vec![], "CSI is not OSC");
+    }
+
+    #[test]
+    fn osc_says_what_the_terminal_is_doing() {
+        use TerminalState::{Done, NeedsYou, Working};
+        assert_eq!(osc_state("9;4;1;20"), Some(Working));
+        assert_eq!(osc_state("9;4;3"), Some(Working));
+        assert_eq!(osc_state("9;4;0;0"), Some(Done));
+        assert_eq!(osc_state("9;4;2;100"), Some(NeedsYou));
+        assert_eq!(osc_state("777;notify;Claude;Waiting"), Some(NeedsYou));
+        assert_eq!(osc_state("9;Build finished"), Some(NeedsYou));
+        assert_eq!(osc_state("9;9;C:\\p\\shop"), None, "ConEmu's folder report");
+        assert_eq!(osc_state("0;title"), None);
+    }
+
+    #[test]
+    fn needs_you_wins_until_input_then_what_was_said_shows() {
+        let mut live = Live::default();
+        assert_eq!(live.state(), TerminalState::Running);
+        live.say(TerminalState::Working);
+        assert_eq!(live.state(), TerminalState::Working);
+        live.say(TerminalState::NeedsYou);
+        assert_eq!(live.state(), TerminalState::NeedsYou);
+        live.needs_you = false;
+        assert_eq!(live.state(), TerminalState::Working);
+        live.say(TerminalState::Done);
+        assert_eq!(live.state(), TerminalState::Done);
+        live.exit = Some(0);
+        assert_eq!(live.state(), TerminalState::Exited);
+    }
 }

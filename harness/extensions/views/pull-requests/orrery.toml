@@ -1,0 +1,20 @@
+# Pull requests (plan 53 step F5; decisions 0142, 0143, 0144): the open pull requests of the agent's repository
+# in a tab, through `gh pr list` and `gh pr view`. Without gh, or signed out, it says so and how to fix it.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "pull-requests"
+version = "0.1.0"
+
+[listing]
+title       = "Pull requests"
+description = "The open pull requests of the agent's repository in a tab, with their checks, review and description."
+
+[requires]
+spawn = ["gh"]
+
+[surface.prs]
+entry = "views/panel.tsx"
+place = "tab"
+title = "Pull requests"
