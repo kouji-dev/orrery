@@ -6,7 +6,7 @@ order: 7
 
 # Clients
 
-A **client** is what draws a session: the terminal UI, the ADE's chat, a web page. In Orrery a client is an extension. The default terminal UI (ratatui) is one, installed by default; Ink is another; yours can be a third.
+A **client** is what draws a session: the terminal UI, the ADE's chat, a web page. In Orrery a client is an extension. The default terminal UI (ratatui) is one, installed by default; yours can be another. The Ink client is retired (decision 0154): `--ui ink` says it is not installed; the ADE (`orrery --ade`) draws the same sessions in its own tabs.
 
 The harness declares the whole UI as one tree of nodes over [AG-UI](https://docs.ag-ui.com): layout, banner, thread, dock, input, footer. Every client draws that tree with the same elements, so every harness looks right in every client.
 

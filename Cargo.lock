@@ -6322,6 +6322,7 @@ dependencies = [
  "orrery-client",
  "orrery-config",
  "orrery-ext-api",
+ "orrery-mods",
  "orrery-proto",
  "orrery-registry",
  "orrery-transport",
@@ -7109,6 +7110,7 @@ dependencies = [
  "orrery-kernel",
  "orrery-mcp",
  "orrery-memory",
+ "orrery-mods",
  "orrery-oauth",
  "orrery-openai-wire",
  "orrery-orchestrator",
@@ -7285,6 +7287,19 @@ dependencies = [
  "serde",
  "thiserror 2.0.18",
  "tokio",
+]
+
+[[package]]
+name = "orrery-mods"
+version = "0.1.0"
+dependencies = [
+ "orrery-bind",
+ "orrery-config",
+ "orrery-ext-api",
+ "orrery-proto",
+ "serde_json",
+ "serde_path_to_error",
+ "tempfile",
 ]
 
 [[package]]

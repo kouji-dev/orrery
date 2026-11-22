@@ -135,7 +135,14 @@ pub async fn check(ssh: &Ssh, address: &str) -> Check {
         }
     };
     if out.status.success() {
-        let version = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        // The first line is `orrery <version>`; a fresh install prints setup hints after it.
+        let text = String::from_utf8_lossy(&out.stdout);
+        let version = text
+            .lines()
+            .find(|l| l.trim_start().starts_with("orrery "))
+            .unwrap_or_else(|| text.trim())
+            .trim()
+            .to_owned();
         return Check::Ready { version };
     }
     let error = said(&out);

@@ -1,7 +1,7 @@
 # Client conformance fixtures
 
 Renderer tests are **data first, pixels second**. Every client — `orrery-client`, `sdk-ts`,
-ratatui, Ink, json — replays these fixtures and asserts the same `SurfaceStore` state.
+ratatui, the app, json — replays these fixtures and asserts the same `SurfaceStore` state.
 
 [`../../docs/plans/08-protocol-transport.md`](../../docs/plans/08-protocol-transport.md)
 task 1 writes the fixtures. This file fixes their format so it cannot drift. They are the
@@ -184,7 +184,7 @@ states the Rust store reaches there. Only files holding a placeholder are touche
 re-bless a checkpoint, put the placeholder back. Read what it wrote before committing it:
 blessing records what the store does, not what it should do.
 
-Drawing snapshots (ratatui `TestBackend` + `insta`, Ink `lastFrame()`) live with each client
+Drawing snapshots (ratatui `TestBackend` + `insta`; the app checks its frames against them) live with each client
 and are a second layer on top of this one.
 
 ## `ported/` is generated, and is not part of the set either
@@ -200,9 +200,7 @@ from what the extension now produces. `ORRERY_BLESS=1` rewrites them.
 
 They live in a subdirectory for the same reason `streams/` does: `load_all` / `loadAll`
 read this directory only, the count above is a contract, and a generated file has no place
-in it. The Ink suite reads them by path
-([`clients/ink/test/ported.test.tsx`](../ink/test/ported.test.tsx)), which is how a client
-that cannot link Rust snapshots the same frames the Rust clients snapshot.
+in it.
 
 | File | The extension | What it exercises |
 |---|---|---|

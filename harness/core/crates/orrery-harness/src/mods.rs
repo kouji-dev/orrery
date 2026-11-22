@@ -52,14 +52,16 @@ use orrery_ext_api::events::{EventBus, EventKind, Received};
 use orrery_ext_api::offer::ExtRegistry;
 use orrery_ext_api::wire::{NotifyLevel, UiNotifyParams, UiShowParams};
 use orrery_ext_api::{ExtensionManifest, RuntimeKind};
+use orrery_mods::{place_settings, shape, wildcard};
 use orrery_policy::{PendingCall, PolicyEngine, Verdict};
 use orrery_proto::a2ui::{CreateSurface, EXTENSION_KEY};
-use orrery_proto::mods::{Feed, ModFile, RuleEvent};
+use orrery_proto::mods::{Feed, ModFile, RuleEvent, is_local_url};
 use orrery_proto::{BranchId, Placement, SessionId, Subject, Surface, SurfaceKind};
 use serde_json::{Value, json};
 
 use crate::build::ExtensionSource;
-use crate::facades::{ExtEvents, HOST_EVENTS, ModEvents, Ports};
+use crate::facades::{ExtEvents, ModEvents, Ports};
+pub use orrery_mods::{check, load};
 
 /// How often a file feed is looked at.
 const POLL: Duration = Duration::from_secs(1);
@@ -67,9 +69,6 @@ const POLL: Duration = Duration::from_secs(1);
 const DEBOUNCE: Duration = Duration::from_millis(200);
 /// The longest `git status` may take.
 const GIT_LIMIT: Duration = Duration::from_secs(5);
-/// A remote feed's default interval, and `localhost`'s floor.
-const EVERY: u64 = 60;
-const LOCAL_FLOOR: u64 = 3;
 
 /// One installed manifest with mods: its id, its folder, its manifest.
 pub(crate) struct Source {
@@ -151,8 +150,7 @@ impl Mod {
 
     /// What a rule's `if` and `do` read: `/event`, `/state`, `/settings`, `/host`.
     fn scope(&self, event: Value) -> Value {
-        let m = self.model.lock();
-        json!({ "event": event, "state": m["state"], "settings": m["settings"], "host": m["host"] })
+        orrery_mods::scope(&self.model.lock(), event)
     }
 
     /// Set `path` in its model, and in its surface when shown.
@@ -174,285 +172,6 @@ pub(crate) struct Mods {
     /// Extensions with no process: an action of their own goes nowhere.
     declared_only: Vec<String>,
     inner: Option<Arc<dyn ExtEvents>>,
-}
-
-/// The path to a mod file's error: the file, the JSON path, and why.
-fn refused(ext: &str, id: &str, path: &str, at: &str, why: &str) -> String {
-    let at = if at.is_empty() { "/" } else { at };
-    format!("`{ext}` [surface.{id}] `{path}` is refused at `{at}`: {why}")
-}
-
-/// Read and check `[surface.<id>]`'s file; the refusal names the JSON path.
-pub fn load(
-    root: &Path,
-    ext: &str,
-    id: &str,
-    path: &str,
-    runtime: &RuntimeKind,
-    limits: &orrery_config::Limits,
-) -> Result<ModFile, String> {
-    let full = root.join(path.trim_start_matches("./"));
-    let text = std::fs::read_to_string(&full).map_err(|e| {
-        format!("`{ext}` [surface.{id}] `{path}` could not be read ({e}): put the JSON file next to its orrery.toml, or fix `path`")
-    })?;
-    let raw: Value = serde_json::from_str(&text).map_err(|e| {
-        format!("`{ext}` [surface.{id}] `{path}` is not valid JSON: {e}: fix the JSON there")
-    })?;
-    let file: ModFile = serde_path_to_error::deserialize(&raw).map_err(|e| {
-        let at = e
-            .path()
-            .to_string()
-            .replace(['.', '['], "/")
-            .replace(']', "");
-        refused(
-            ext,
-            id,
-            path,
-            &format!("/{at}").replace("//", "/"),
-            &e.inner().to_string(),
-        )
-    })?;
-    check(&file, *runtime == RuntimeKind::Declared, limits)
-        .map_err(|(at, why)| refused(ext, id, path, &at, &why))?;
-    // A button that sends a prompt needs the grant a process needs for `run/send` (decision 0124 §7).
-    if file.reach().prompts
-        && let Ok(manifest) = ExtensionManifest::from_path(root.join("orrery.toml"))
-        && !manifest
-            .capabilities()
-            .iter()
-            .any(|c| c.aspect == orrery_proto::Aspect::RunSend)
-    {
-        return Err(refused(
-            ext,
-            id,
-            path,
-            "/a2ui",
-            "a button sends a prompt (`prompt.send`), which needs `\"run.send\" = true` under [requires] in orrery.toml, so the person grants it at install",
-        ));
-    }
-    // A secret goes to the extension that asked, and a mod with no process has
-    // nobody to receive it (decision 0127).
-    if *runtime == RuntimeKind::Declared
-        && file
-            .create()
-            .is_some_and(|c| orrery_bind::holds_secret(&c.structure()))
-    {
-        return Err(refused(
-            ext,
-            id,
-            path,
-            "/a2ui",
-            "a secret `TextField` goes only to the extension that asked, and this one has no process to receive it: ask for it from a process extension (`ui/a2ui`)",
-        ));
-    }
-    Ok(file)
-}
-
-/// Everything about a mod file the types cannot say, as `(json path, why)`.
-pub fn check(
-    file: &ModFile,
-    no_process: bool,
-    limits: &orrery_config::Limits,
-) -> Result<(), (String, String)> {
-    if let Some(place) = file.place
-        && place == Placement::Hidden
-    {
-        return Err(("/place".into(), "a mod is drawn somewhere: use inline, pane.left, pane.right, band, footer, after.tool or after.message".into()));
-    }
-    if file.matches.is_some() && file.place != Some(Placement::AfterTool) {
-        return Err(("/match".into(), "`match` goes with `\"place\": \"after.tool\"`: drop it, or attach the surface under tools".into()));
-    }
-    if file.a2ui.is_none() && file.on.is_empty() {
-        return Err((
-            "".into(),
-            "the file has neither `a2ui` (a surface) nor `on` (rules): give it one".into(),
-        ));
-    }
-    if let Some(msg) = &file.a2ui {
-        msg.check().map_err(|e| ("/a2ui".to_owned(), e))?;
-        let c = msg.create_surface.as_ref().ok_or_else(|| {
-            (
-                "/a2ui".to_owned(),
-                "a mod file's message is a `createSurface`".to_owned(),
-            )
-        })?;
-        orrery_bind::check_structure(&c.structure(), orrery_proto::CATALOG_IDS)
-            .map_err(|e| (format!("/a2ui/createSurface{}", e.path), e.message))?;
-        if no_process {
-            for (i, comp) in c.components.iter().enumerate() {
-                for k in ["action", "rowAction"] {
-                    if let Some(name) = comp
-                        .pointer(&format!("/{k}/event/name"))
-                        .and_then(Value::as_str)
-                        && !HOST_EVENTS.contains(&name)
-                    {
-                        return Err((
-                            format!("/a2ui/createSurface/components/{i}/{k}/event/name"),
-                            format!(
-                                "`{name}` is not one of the host's events ({}), and this extension has no process to answer it: use one of them, or give the extension a runtime",
-                                HOST_EVENTS.join(", ")
-                            ),
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    for (fid, feed) in &file.feeds {
-        check_feed(feed).map_err(|(k, why)| (format!("/feeds/{fid}{k}"), why))?;
-    }
-    if file.on.len() as u64 > limits.rules_per_extension {
-        return Err((
-            "/on".into(),
-            format!(
-                "{} rules, over `limits.rulesPerExtension` ({}): keep fewer, or raise [limits] rulesPerExtension",
-                file.on.len(),
-                limits.rules_per_extension
-            ),
-        ));
-    }
-    for (i, rule) in file.on.iter().enumerate() {
-        for (j, a) in rule.actions.iter().enumerate() {
-            let at = format!("/on/{i}/do/{j}");
-            let name = a
-                .pointer("/event/name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    (
-                        at.clone(),
-                        r#"an action is {"event": {"name": "…", "context": {…}}}"#.to_owned(),
-                    )
-                })?;
-            if name == "prompt.send" {
-                return Err((format!("{at}/event/name"), "a rule never sends a prompt (decision 0124 §8): use `prompt.stage`, and the person sends it".into()));
-            }
-            if !HOST_EVENTS.contains(&name) {
-                return Err((
-                    format!("{at}/event/name"),
-                    format!(
-                        "a rule runs the host's events only: {}",
-                        HOST_EVENTS.join(", ")
-                    ),
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// A feed: exactly one source, an address we take, an interval at its floor.
-fn check_feed(feed: &Feed) -> Result<(), (String, String)> {
-    match (&feed.http, &feed.file) {
-        (Some(h), None) => {
-            let url = &h.url;
-            let local = is_local_url(url);
-            if !(url.starts_with("https://") || (url.starts_with("http://") && local)) {
-                return Err((
-                    "/http/url".into(),
-                    "a feed fetches `https://` from any host, or `http://` from `localhost` only"
-                        .into(),
-                ));
-            }
-            let authority = url
-                .split_once("://")
-                .map(|x| x.1)
-                .unwrap_or_default()
-                .split(['/', '?', '#'])
-                .next()
-                .unwrap_or_default();
-            if authority.contains('@') {
-                return Err(("/http/url".into(), "no credential in the URL's user part: put `${/creds/<name>}` in a header instead".into()));
-            }
-            let host = orrery_proto::mods::url_host(url).unwrap_or_default();
-            if host.contains("${") || host.is_empty() {
-                return Err((
-                    "/http/url".into(),
-                    "the feed's host is written out literally, so the reach card can name it"
-                        .into(),
-                ));
-            }
-            if host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| !public(ip) && !local)
-            {
-                return Err((
-                    "/http/url".into(),
-                    format!(
-                        "`{host}` is a private or metadata address: a feed reaches public hosts and `localhost` only"
-                    ),
-                ));
-            }
-            let floor = if local { LOCAL_FLOOR } else { 15 };
-            if feed.every.is_some_and(|e| e < floor) {
-                return Err((
-                    "/every".into(),
-                    format!(
-                        "at least {floor} seconds between fetches {}",
-                        if local {
-                            "of localhost"
-                        } else {
-                            "of a remote host"
-                        }
-                    ),
-                ));
-            }
-        }
-        (None, Some(f)) => {
-            if f.starts_with('/') || f.contains(':') || f.split(['/', '\\']).any(|s| s == "..") {
-                return Err(("/file".into(), "a file feed reads inside the workspace: a relative path like `.ci/status.json`".into()));
-            }
-        }
-        _ => {
-            return Err((
-                "".into(),
-                "a feed has exactly one of `http` or `file`".into(),
-            ));
-        }
-    }
-    if let Some(s) = &feed.select
-        && !(s.is_empty() || s.starts_with('/'))
-    {
-        return Err((
-            "/select".into(),
-            "`select` is a JSON Pointer, like \"/workflow_runs\"".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn is_local_url(url: &str) -> bool {
-    matches!(
-        orrery_proto::mods::url_host(url),
-        Some("localhost" | "127.0.0.1" | "::1")
-    )
-}
-
-/// A public address: not private, loopback, link-local, metadata,
-/// unspecified, multicast or shared (CGNAT).
-fn public(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v) => {
-            let o = v.octets();
-            !(v.is_private()
-                || v.is_loopback()
-                || v.is_link_local()
-                || v.is_unspecified()
-                || v.is_multicast()
-                || v.is_broadcast()
-                || (o[0] == 100 && (64..128).contains(&o[1]))
-                || o[0] == 0)
-        }
-        std::net::IpAddr::V6(v) => {
-            let s = v.segments();
-            !(v.is_loopback()
-                || v.is_unspecified()
-                || v.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00
-                || (s[0] & 0xffc0) == 0xfe80
-                || v.to_ipv4_mapped()
-                    .is_some_and(|m| !public(std::net::IpAddr::V4(m))))
-        }
-    }
 }
 
 fn now_ms() -> i64 {
@@ -483,15 +202,7 @@ fn toast(deps: &Deps, ext: &str, text: String) {
 
 /// Where a mod's state is kept: `<state>/mods/<workspace>/<ext>.<id>.json`.
 fn state_file(deps: &Deps, ext: &str, id: &str) -> PathBuf {
-    // FNV-1a of the workspace path: a short, stable folder name.
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in deps.workspace.to_string_lossy().bytes() {
-        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-    }
-    deps.state_dir
-        .join("mods")
-        .join(format!("{h:016x}"))
-        .join(format!("{ext}.{id}.json"))
+    orrery_mods::state_file(&deps.state_dir, &deps.workspace, ext, id)
 }
 
 impl Mods {
@@ -527,14 +238,11 @@ impl Mods {
                         continue;
                     }
                 };
-                let saved = std::fs::read_to_string(state_file(&deps, &ext, id))
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                    .filter(Value::is_object);
+                let saved = orrery_mods::saved_state(&state_file(&deps, &ext, id));
                 let feeds: serde_json::Map<String, Value> = file
                     .feeds
                     .keys()
-                    .map(|k| (k.clone(), json!({ "rows": [], "count": 0, "status": "loading", "error": null, "at": null })))
+                    .map(|k| (k.clone(), orrery_mods::loading()))
                     .collect();
                 let model = json!({
                     "state": saved.unwrap_or_else(|| Value::Object(file.state.clone())),
@@ -638,21 +346,12 @@ impl Mods {
                     continue;
                 }
                 let scope = m.scope(payload.clone());
-                if let Some(cond) = &rule.when
-                    && !orrery_bind::truthy(&orrery_bind::eval(cond, &scope, "", now_ms()))
-                {
+                let Some(actions) = orrery_mods::rule_actions(rule, &scope) else {
                     continue;
-                }
+                };
                 m.fired.lock().insert(i, Instant::now());
-                for a in &rule.actions {
-                    let name = a
-                        .pointer("/event/name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let context = a
-                        .pointer("/event/context")
-                        .map_or_else(|| json!({}), |c| orrery_bind::eval(c, &scope, "", now_ms()));
-                    if let Err(why) = self.host_event(&ports, m, name, &context) {
+                for (name, context) in actions {
+                    if let Err(why) = self.host_event(&ports, m, &name, &context) {
                         toast(
                             &self.deps,
                             &m.ext,
@@ -679,25 +378,7 @@ impl Mods {
                 _ => {
                     // No surface shown: the model is the state's home.
                     let mut model = m.model.lock().clone();
-                    let path = context
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .ok_or("a state event needs `path`")?;
-                    let path = format!("/state{}", path.strip_prefix("/state").unwrap_or(path));
-                    let now = model.pointer(&path).cloned().unwrap_or(Value::Null);
-                    let next = match name {
-                        "state.set" => context.get("value").cloned().unwrap_or(Value::Null),
-                        "state.inc" => json!(
-                            now.as_f64().unwrap_or(0.0)
-                                + context.get("by").and_then(Value::as_f64).unwrap_or(1.0)
-                        ),
-                        _ => {
-                            let mut l = now.as_array().cloned().unwrap_or_default();
-                            l.push(context.get("value").cloned().unwrap_or(Value::Null));
-                            Value::Array(l)
-                        }
-                    };
-                    crate::facades::set_at(&mut model, &path, Some(next))?;
+                    orrery_mods::state_event(&mut model, name, context)?;
                     *m.model.lock() = model.clone();
                     self.keep(m, &model["state"]);
                     Ok(())
@@ -749,14 +430,7 @@ impl Mods {
         let path = state_file(&self.deps, &m.ext, &m.id);
         // At once, not on a task: a session that ends right after (`run -p`)
         // keeps it. One small file, written only when the state changes.
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        // Written whole, then renamed: a crash halfway keeps the old state.
-        let tmp = path.with_extension("json.tmp");
-        if let Err(e) =
-            std::fs::write(&tmp, state.to_string()).and_then(|()| std::fs::rename(&tmp, &path))
-        {
+        if let Err(e) = orrery_mods::keep_state(&path, state) {
             tracing::warn!(target: "orrery.mods", ext = %m.ext, "the state of [surface.{}] was not kept ({e})", m.id);
         }
     }
@@ -827,12 +501,8 @@ fn refuse_in_place(deps: &Deps, ext: &str, id: &str, why: &str) {
 /// put what came back at `/feeds/<fid>`.
 async fn run_feed(me: Weak<Mods>, m: Arc<Mod>, fid: String, feed: Feed) {
     let every = feed.http.as_ref().map_or(POLL, |h| {
-        let floor = if is_local_url(&h.url) {
-            LOCAL_FLOOR
-        } else {
-            me.upgrade().map_or(15, |x| x.deps.limits.feed_every_secs)
-        };
-        Duration::from_secs(feed.every.unwrap_or(EVERY).max(floor))
+        let floor = me.upgrade().map_or(15, |x| x.deps.limits.feed_every_secs);
+        orrery_mods::every(&feed, &h.url, floor)
     });
     let mut seen: Option<Vec<(PathBuf, SystemTime, u64)>> = None;
     let mut rows_before: Option<Value> = None;
@@ -887,14 +557,10 @@ async fn run_feed(me: Weak<Mods>, m: Arc<Mod>, fid: String, feed: Feed) {
                     .pointer(&format!("/feeds/{fid}"))
                     .cloned()
                     .unwrap_or(Value::Null);
-                let value = match got.and_then(|v| shape(&feed, v, mods.deps.limits.feed_rows)) {
-                    Ok(rows) => {
-                        json!({ "rows": rows, "count": rows.as_array().map_or(0, Vec::len), "status": "ok", "error": null, "at": now_ms() })
-                    }
-                    Err(why) => {
-                        json!({ "rows": before["rows"], "count": before["count"], "status": "error", "error": why, "at": before["at"] })
-                    }
-                };
+                let value = orrery_mods::feed_value(
+                    got.and_then(|v| shape(&feed, v, mods.deps.limits.feed_rows)),
+                    &before,
+                );
                 let rows = value["rows"].clone();
                 m.set(&ports, &format!("/feeds/{fid}"), value);
                 if rows_before.as_ref().is_some_and(|r| *r != rows)
@@ -918,42 +584,6 @@ async fn run_feed(me: Weak<Mods>, m: Arc<Mod>, fid: String, feed: Feed) {
     }
 }
 
-/// `select`, then `map` over each item, then `limit`.
-fn shape(feed: &Feed, v: Value, cap: u64) -> Result<Value, String> {
-    let picked = match &feed.select {
-        Some(p) if !p.is_empty() => v
-            .pointer(p)
-            .cloned()
-            .ok_or_else(|| format!("nothing is at `select` `{p}` in what came back"))?,
-        _ => v,
-    };
-    let mut items = match picked {
-        Value::Array(a) => a,
-        Value::Null => Vec::new(),
-        one => vec![one],
-    };
-    if feed.newest {
-        items.reverse();
-    }
-    let cap = usize::try_from(cap)
-        .unwrap_or(usize::MAX)
-        .min(feed.limit.unwrap_or(usize::MAX));
-    Ok(Value::Array(
-        items
-            .into_iter()
-            .take(cap)
-            .map(|item| match &feed.map {
-                Some(map) => Value::Object(
-                    map.iter()
-                        .map(|(k, e)| (k.clone(), orrery_bind::eval(e, &item, "", now_ms())))
-                        .collect(),
-                ),
-                None => item,
-            })
-            .collect(),
-    ))
-}
-
 /// A feed's GET, its body as JSON; refused for an address we do not take.
 async fn fetch(deps: &Deps, ext: &str, feed: &Feed) -> Result<Value, String> {
     let h = feed.http.as_ref().ok_or("not an http feed")?;
@@ -971,14 +601,7 @@ async fn fetch(deps: &Deps, ext: &str, feed: &Feed) -> Result<Value, String> {
             .map_err(|e| {
                 format!("`{host}` does not resolve ({e}): check the URL, or the network")
             })?;
-        for a in addrs {
-            if !public(a.ip()) {
-                return Err(format!(
-                    "`{host}` resolves to {}, a private or metadata address: a feed reaches public hosts only",
-                    a.ip()
-                ));
-            }
-        }
+        orrery_proto::mods::resolved_public(&host, addrs.map(|a| a.ip()))?;
     }
     let creds = crate::features::grant_store_for(&deps.state_dir, "", &[]);
     let url = place_settings(
@@ -1015,35 +638,6 @@ async fn fetch(deps: &Deps, ext: &str, feed: &Feed) -> Result<Value, String> {
         ));
     }
     serde_json::from_slice(&answer.body).map_err(|e| format!("{host} did not answer JSON ({e})"))
-}
-
-/// `url` with each `${/settings/<key>}` replaced by that key of `[extensions.<ext>]`,
-/// percent-encoded except `/` (so `repo = "owner/name"` stays a path). The host is
-/// literal (`check_feed`), so the reach card still names it.
-fn place_settings(url: &str, ext: &str, settings: Option<&Value>) -> Result<String, String> {
-    let mut out = url.to_owned();
-    for k in orrery_proto::mods::settings_in(url) {
-        let v = match settings.and_then(|s| s.get(&k)) {
-            Some(Value::String(v)) if !v.trim().is_empty() => v.clone(),
-            Some(v @ (Value::Number(_) | Value::Bool(_))) => v.to_string(),
-            _ => {
-                return Err(format!(
-                    "the feed needs the setting `{k}`: add `{k} = …` under [extensions.{ext}] in config.toml"
-                ));
-            }
-        };
-        let enc: String = v
-            .bytes()
-            .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
-                    (b as char).to_string()
-                }
-                _ => format!("%{b:02X}"),
-            })
-            .collect();
-        out = out.replace(&format!("${{/settings/{k}}}"), &enc);
-    }
-    Ok(out)
 }
 
 /// `text` with each `${/creds/<name>}` replaced by the stored credential.
@@ -1101,27 +695,6 @@ async fn matching(workspace: &Path, pattern: &str) -> Vec<PathBuf> {
     out
 }
 
-/// `*` matches any run of characters within a name.
-fn wildcard(pat: &str, name: &str) -> bool {
-    let parts: Vec<&str> = pat.split('*').collect();
-    let mut rest = name;
-    for (i, part) in parts.iter().enumerate() {
-        if i == 0 {
-            let Some(r) = rest.strip_prefix(part) else {
-                return false;
-            };
-            rest = r;
-        } else if i == parts.len() - 1 {
-            return rest.ends_with(part);
-        } else if let Some(at) = rest.find(part) {
-            rest = &rest[at + part.len()..];
-        } else {
-            return false;
-        }
-    }
-    rest.is_empty()
-}
-
 /// A file feed: one file's JSON, or a glob's files as rows.
 async fn read_files(deps: &Deps, ext: &str, pattern: &str) -> Result<Value, String> {
     let files = matching(&deps.workspace, pattern).await;
@@ -1140,35 +713,7 @@ async fn read_files(deps: &Deps, ext: &str, pattern: &str) -> Result<Value, Stri
     Ok(Value::Array(rows))
 }
 
-/// A Markdown note as a row: its file, its name without `.md`, its text, and each
-/// heading's bullets (`- ` or `* `) as `{text}` rows under the heading in lower case.
-pub(crate) fn note_row(file: &str, text: &str) -> Value {
-    let name = file
-        .rsplit('/')
-        .next()
-        .unwrap_or(file)
-        .trim_end_matches(".md");
-    let mut sections = serde_json::Map::new();
-    let mut at: Option<String> = None;
-    for line in text.lines() {
-        let l = line.trim();
-        if let Some(h) = l.strip_prefix('#') {
-            let h = h.trim_start_matches('#').trim().to_lowercase();
-            sections
-                .entry(h.clone())
-                .or_insert_with(|| Value::Array(Vec::new()));
-            at = Some(h);
-        } else if let (Some(item), Some(h)) =
-            (l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")), &at)
-            && let Some(Value::Array(rows)) = sections.get_mut(h)
-        {
-            rows.push(serde_json::json!({ "text": item.trim() }));
-        }
-    }
-    serde_json::json!({ "file": file, "name": name, "text": text, "sections": sections })
-}
-
-/// `file`, read as `ext` under the policy, as JSON (a `.md` note as [`note_row`]);
+/// `file`, read as `ext` under the policy, as JSON (a `.md` note as [`orrery_mods::note_row`]);
 /// else why not, with the fix.
 pub(crate) async fn read_json(
     deps: &Deps,
@@ -1197,11 +742,7 @@ pub(crate) async fn read_json(
     let bytes = tokio::fs::read(path)
         .await
         .map_err(|e| format!("`{file}` cannot be read ({e}): check its permissions"))?;
-    if file.ends_with(".md") {
-        return Ok(note_row(file, &String::from_utf8_lossy(&bytes)));
-    }
-    serde_json::from_slice(&bytes)
-        .map_err(|e| format!("`{file}` is not valid JSON ({e}): fix the file"))
+    orrery_mods::file_value(file, &String::from_utf8_lossy(&bytes))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1423,182 +964,6 @@ impl orrery_kernel::Interceptor<orrery_kernel::TurnEnd> for TurnRules {
 mod tests {
     use super::*;
 
-    fn file(v: Value) -> ModFile {
-        serde_json::from_value(v).unwrap()
-    }
-
-    fn surface() -> Value {
-        json!({"version": "1.0", "createSurface": {"surfaceId": "board", "catalogId": orrery_proto::a2ui::CATALOG_ID,
-            "components": [{"id": "root", "component": "Button", "child": "l",
-                            "action": {"event": {"name": "rerun", "context": {}}}},
-                           {"id": "l", "component": "Text", "text": "Rerun"}]}})
-    }
-
-    #[test]
-    fn a_note_is_a_row_with_its_sections_and_newest_puts_the_last_first() {
-        let row = note_row(
-            "notes/standup/2026-11-07.md",
-            "# 2026-11-07
-
-## Done
-- Decisions written
-* Mockups drawn
-
-## Next
-- Pane tabs
-
-## Blocked
-",
-        );
-        assert_eq!(row["name"], "2026-11-07");
-        assert_eq!(
-            row["sections"]["done"],
-            json!([{"text": "Decisions written"}, {"text": "Mockups drawn"}])
-        );
-        assert_eq!(row["sections"]["next"][0]["text"], "Pane tabs");
-        assert_eq!(row["sections"]["blocked"], json!([]));
-        let feed: Feed = serde_json::from_value(
-            json!({"file": "n/*.md", "newest": true, "map": {"day": {"@path": "name"}}}),
-        )
-        .unwrap();
-        let got = shape(&feed, json!([{"name": "a"}, {"name": "b"}]), 500).unwrap();
-        assert_eq!(got, json!([{"day": "b"}, {"day": "a"}]));
-    }
-
-    #[test]
-    fn a_mod_file_is_checked_naming_the_json_path() {
-        let limits = orrery_config::Limits::default();
-        let ok = file(json!({"place": "band", "a2ui": surface()}));
-        check(&ok, false, &limits).unwrap();
-        // With no process, an event of its own goes nowhere.
-        let (at, why) = check(&ok, true, &limits).unwrap_err();
-        assert_eq!(at, "/a2ui/createSurface/components/0/action/event/name");
-        assert!(why.contains("no process"), "{why}");
-        let cases = [
-            (
-                json!({"on": [{"event": "turn.end", "do": [{"event": {"name": "prompt.send", "context": {"text": "x"}}}]}]}),
-                "/on/0/do/0/event/name",
-            ),
-            (
-                json!({"a2ui": surface(), "feeds": {"x": {"http": {"url": "http://example.com/a"}}}}),
-                "/feeds/x/http/url",
-            ),
-            (
-                json!({"a2ui": surface(), "feeds": {"x": {"http": {"url": "https://169.254.169.254/latest"}}}}),
-                "/feeds/x/http/url",
-            ),
-            (
-                json!({"a2ui": surface(), "feeds": {"x": {"http": {"url": "https://u:p@x.dev/"}}}}),
-                "/feeds/x/http/url",
-            ),
-            (
-                json!({"a2ui": surface(), "feeds": {"x": {"http": {"url": "https://x.dev/"}, "every": 5}}}),
-                "/feeds/x/every",
-            ),
-            (
-                json!({"a2ui": surface(), "feeds": {"x": {"file": "../secrets.json"}}}),
-                "/feeds/x/file",
-            ),
-            (json!({"a2ui": surface(), "feeds": {"x": {}}}), "/feeds/x"),
-            (json!({"a2ui": surface(), "match": "bash"}), "/match"),
-            (json!({}), ""),
-        ];
-        for (v, want) in cases {
-            let (at, why) = check(&file(v.clone()), false, &limits).unwrap_err();
-            assert_eq!(at, want, "{v}: {why}");
-        }
-        // localhost over http, every 3s, is fine.
-        check(&file(json!({"a2ui": surface(), "feeds": {"x": {"http": {"url": "http://localhost:3000/a"}, "every": 3}}})), false, &limits).unwrap();
-    }
-
-    #[test]
-    fn a_feed_is_selected_mapped_and_capped() {
-        let feed: Feed = serde_json::from_value(json!({"http": {"url": "https://x.dev"}, "select": "/runs", "limit": 1,
-            "map": {"name": {"@path": "name"}, "label": {"@call": "formatString", "args": {"value": "${name}: ${status}"}}}})).unwrap();
-        let got = shape(
-            &feed,
-            json!({"runs": [{"name": "lint", "status": "ok"}, {"name": "e2e", "status": "bad"}]}),
-            500,
-        )
-        .unwrap();
-        assert_eq!(got, json!([{"name": "lint", "label": "lint: ok"}]));
-        assert!(shape(&feed, json!({}), 500).unwrap_err().contains("/runs"));
-    }
-
-    #[test]
-    fn addresses_and_globs() {
-        assert!(public("140.82.112.5".parse().unwrap()));
-        for ip in [
-            "10.0.0.1",
-            "192.168.1.1",
-            "127.0.0.1",
-            "169.254.169.254",
-            "100.64.0.1",
-            "::1",
-            "fd00::1",
-            "::ffff:10.0.0.1",
-        ] {
-            assert!(!public(ip.parse().unwrap()), "{ip}");
-        }
-        assert!(
-            wildcard("*.json", "a.json")
-                && !wildcard("*.json", "a.jsonl")
-                && wildcard("run-*-x.json", "run-7-x.json")
-        );
-    }
-
-    /// Every mod file we ship loads as the host loads it, and its reach card says what it reaches.
-    #[test]
-    fn the_shipped_mods_load_and_their_reach_is_worked_out() {
-        let ext = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
-        let limits = orrery_config::Limits::default();
-        let load_in = |dir: &str, id: &str, file: &str| {
-            load(
-                &ext.join(dir),
-                "x",
-                id,
-                file,
-                &RuntimeKind::Declared,
-                &limits,
-            )
-            .unwrap_or_else(|e| panic!("{dir}/{file}: {e}"))
-        };
-        let board = load_in("examples/pr-board", "board", "./pr_board.json");
-        let r = board.reach();
-        assert_eq!(r.hosts, ["api.github.com"]);
-        assert!(r.prompts && r.files.is_empty() && r.creds.is_empty());
-        let exit = load_in("examples/pr-board", "exit-code", "./exit_code.json");
-        assert_eq!(exit.place, Some(Placement::AfterTool));
-        assert_eq!(exit.matches.as_deref(), Some("bash"));
-        let ci = load_in("examples/ci-watch-toml", "ci", "./ci.json");
-        assert_eq!(ci.reach().files, [".ci/status.json"]);
-        load_in("fixtures/ci-watch-declared", "ci", "./ci.json");
-        let turns = load_in("fixtures/ci-watch-declared", "turns", "./turns.json");
-        assert_eq!(turns.on.len(), 1);
-        // A file that is not one names the JSON path.
-        let dir = std::env::temp_dir().join(format!("orrery-mods-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("bad.json"),
-            r#"{"place": "band", "feeds": {"x": {"http": {"url": 3}}}}"#,
-        )
-        .unwrap();
-        let why = load(
-            &dir,
-            "x",
-            "bad",
-            "bad.json",
-            &RuntimeKind::Declared,
-            &limits,
-        )
-        .unwrap_err();
-        assert!(
-            why.contains("[surface.bad]") && why.contains("/feeds/x/http/url"),
-            "{why}"
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
     #[test]
     fn git_porcelain_reads_as_the_git_value() {
         let clean = parse_git(
@@ -1614,108 +979,6 @@ mod tests {
         assert_eq!(
             dirty,
             json!({ "branch": null, "dirty": true, "ahead": 0, "behind": 0 })
-        );
-    }
-
-    #[test]
-    fn a_feed_url_takes_settings_in_its_path_and_says_which_one_is_missing() {
-        let url = "https://api.github.com/repos/${/settings/repo}/pulls?state=${/settings/state}";
-        let set = json!({ "repo": "rust-lang/rust", "state": "open & draft" });
-        assert_eq!(
-            place_settings(url, "pr-board", Some(&set)).unwrap(),
-            "https://api.github.com/repos/rust-lang/rust/pulls?state=open%20%26%20draft"
-        );
-        let err = place_settings(url, "pr-board", None).unwrap_err();
-        assert!(
-            err.contains("`repo`") && err.contains("[extensions.pr-board]"),
-            "{err}"
-        );
-        // The host stays literal: the reach card names it.
-        let bad = Feed {
-            http: Some(
-                serde_json::from_value(json!({ "url": "https://${/settings/host}/x" })).unwrap(),
-            ),
-            ..Feed::default()
-        };
-        assert!(check_feed(&bad).is_err());
-    }
-
-    #[test]
-    fn a_button_that_sends_a_prompt_needs_run_send_in_the_manifest() {
-        let dir = tempfile::tempdir().unwrap();
-        let surface = json!({ "a2ui": { "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": orrery_proto::a2ui::CATALOG_ID,
-            "components": [
-                { "id": "root", "component": "Button", "child": "l", "action": { "event": { "name": "prompt.send", "context": { "text": "go" } } } },
-                { "id": "l", "component": "Text", "text": "Go" } ] } } });
-        std::fs::write(dir.path().join("s.json"), surface.to_string()).unwrap();
-        let manifest = |requires: &str| {
-            format!(
-                "[extension]
-api = \"orrery-ext/2\"
-name = \"p\"
-version = \"0.1.0\"
-runtime = \"none\"
-
-{requires}[surface.s]
-path = \"./s.json\"
-"
-            )
-        };
-        std::fs::write(dir.path().join("orrery.toml"), manifest("")).unwrap();
-        let limits = orrery_config::Limits::default();
-        let err = load(
-            dir.path(),
-            "p",
-            "s",
-            "./s.json",
-            &RuntimeKind::Declared,
-            &limits,
-        )
-        .unwrap_err();
-        assert!(err.contains("run.send") && err.contains("/a2ui"), "{err}");
-        std::fs::write(
-            dir.path().join("orrery.toml"),
-            manifest(
-                "[requires]
-\"run.send\" = true
-
-",
-            ),
-        )
-        .unwrap();
-        assert!(
-            load(
-                dir.path(),
-                "p",
-                "s",
-                "./s.json",
-                &RuntimeKind::Declared,
-                &limits
-            )
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn a_mod_with_no_process_cannot_ask_for_a_secret() {
-        let dir = tempfile::tempdir().unwrap();
-        let surface = json!({ "a2ui": { "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": orrery_proto::a2ui::CATALOG_ID,
-            "components": [{ "id": "root", "component": "TextField", "label": "Key", "value": { "@path": "/key" },
-                "metadata": { "extensions": { "dev_getorrery": { "secret": true } } } }] } } });
-        std::fs::write(dir.path().join("s.json"), surface.to_string()).unwrap();
-        let limits = orrery_config::Limits::default();
-        let err = load(
-            dir.path(),
-            "p",
-            "s",
-            "./s.json",
-            &RuntimeKind::Declared,
-            &limits,
-        )
-        .unwrap_err();
-        assert!(
-            err.contains("secret") && err.contains("no process"),
-            "{err}"
         );
     }
 }

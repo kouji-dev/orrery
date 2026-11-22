@@ -42,6 +42,8 @@ export function OrreryTab(p: OrreryTabProps) {
     state.set(f.state);
   });
   const stopLost = on("session.lost", (f: any) => f?.key === p.id && failed.set(f.why));
+  // A JSON surface's `prompt.stage` (decision 0155): the input of the tab that shows.
+  const stopStage = on("surface.stage", (f: any) => visible() && typeof f?.text === "string" && draft.set(f.text));
   call<any>("session.open", { key: p.id, session: p.session ?? "new" })
     .then((ack) => {
       if (ack?.conn != null) conn.set(ack.conn);
@@ -73,6 +75,7 @@ export function OrreryTab(p: OrreryTabProps) {
   cleanup(() => {
     stopState();
     stopLost();
+    stopStage();
     call("session.close", { key: p.id }).catch(() => {});
   });
 
@@ -98,20 +101,38 @@ export function OrreryTab(p: OrreryTabProps) {
   );
 }
 
-/** One JSON surface as `orrery.surfaces` lists it: `{key, ext, surface, title, place, node | refused}`. */
-export function JsonSurface(p: { surface: any }) {
-  const s = p.surface;
-  if (s.refused) {
-    return (
-      <View style={col}>
-        <Text style={{ color: color("er"), fontWeight: "700" }}>◆ Refused</Text>
-        <Text>{s.refused}</Text>
-      </View>
-    );
-  }
-  if (!s.node) return <Text style={{ color: muted }}>{`${s.title ?? s.surface} · nothing to show`}</Text>;
-  // shortcut: a press in a JSON surface outside an Orrery tab has no session to reach; it is shown, not sent.
-  return <CatalogNode node={s.node} at={s.key} />;
+/**
+ * One JSON surface as `orrery.surfaces` lists it (decision 0155): `{key,
+ * title, detail: {node, refused, problems}}`, bound by the host. A press goes
+ * to the host (`orrery.surface.press`), which runs the host's events; each
+ * feed that failed says why and the fix under it. `onPressed` runs after
+ * every press, so the shell can give the keys back.
+ */
+export function JsonSurface(p: { surface: any; onPressed?: () => void }) {
+  const said = signal<string | null>(null);
+  const s = () => p.surface;
+  const d = () => s().detail ?? {};
+  const act = (action: string, value: unknown) => {
+    said.set(null);
+    call("surface.press", { key: s().key, action, value: value ?? null }).catch((e) => said.set(explain(e)));
+    p.onPressed?.();
+  };
+  return (
+    <View style={col}>
+      {d().refused ? (
+        <View style={col}>
+          <Text style={{ color: color("er"), fontWeight: "700" }}>◆ Refused</Text>
+          <Text>{d().refused}</Text>
+        </View>
+      ) : d().node ? (
+        <CatalogNode node={d().node} at={s().key} act={act} />
+      ) : (
+        <Text style={{ color: muted }}>{`${s().title ?? s().surface} · nothing to show`}</Text>
+      )}
+      <Each of={d().problems ?? []}>{(line: () => string) => <Text style={{ color: color("er") }}>{`✗ ${line()}`}</Text>}</Each>
+      {said() ? <Text style={{ color: color("er") }}>{`✗ ${said()}`}</Text> : null}
+    </View>
+  );
 }
 
 /** Every installed extension's JSON surfaces, bound by the host. */

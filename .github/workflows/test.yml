@@ -24,7 +24,6 @@ jobs:
       # own.
       - run: pnpm -C harness/clients/sdk-ts test
       # The same TypeScript suites local-harness.mjs runs, in its order.
-      - run: pnpm -C harness/clients/ink test
       - run: pnpm -C harness/clients/cells-ts test
       - run: pnpm -C harness/clients/chat-angular test
       - run: pnpm -C harness/clients/bind-ts test

@@ -700,7 +700,7 @@ impl Kinds {
     pub const WORKSPACE_SENTENCE: &'static str = "Works with every agent";
     /// What every list says of the Orrery agent group (decision 0144 §2).
     pub const AGENT_SENTENCE: &'static str =
-        "Only for Orrery's own agent. Does nothing for Claude Code or Codex.";
+        "Only for Orrery's own agent. Does nothing for the other agents in your tabs.";
 
     /// The groups set, as `extensions.json` spells them: `workspace`, `agent`.
     #[must_use]
@@ -1299,7 +1299,10 @@ impl ExtensionManifest {
             || p.router.is_some()
             || !self.surfaces.is_empty();
         Kinds {
-            workspace: !self.views.is_empty() || !p.launchers.is_empty(),
+            // A JSON surface draws in the ADE too since decision 0155, so it is in both groups.
+            workspace: !self.views.is_empty()
+                || !p.launchers.is_empty()
+                || !self.surfaces.is_empty(),
             agent,
         }
     }
@@ -1927,7 +1930,7 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
     for l in launchers {
         if !is_plain_id(&l.id) {
             return Err(bad(format!(
-                "launcher id `{}` is not usable: use lower-case letters, digits, `-`, `_` or `.`, like `id = \"claude\"`",
+                "launcher id `{}` is not usable: use lower-case letters, digits, `-`, `_` or `.`, like `id = \"my-cli\"`",
                 l.id
             )));
         }

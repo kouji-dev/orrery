@@ -51,7 +51,7 @@ under `harness/clients/conformance/streams/`; `$s` below is that folder.
 
 - [ ] `& $orrery serve --listen 127.0.0.1:0` → prints the endpoint, keeps
   running without a client.
-- [ ] `& $orrery attach <endpoint>` (and `--ui ink`) → draws the session.
+- [ ] `& $orrery attach <endpoint>` → draws the session.
 - [ ] Steer over the wire:
   `POST /control {"t":"run.send","session":"<id>","input":{"text":"use vitest"},"target":"steer"}`
   → `started` with no run going, `delivered` during one.

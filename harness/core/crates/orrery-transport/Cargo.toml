@@ -17,7 +17,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 ciborium = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["net"] }
 futures-util = { workspace = true }
 indexmap = { workspace = true }
 interprocess = { workspace = true }

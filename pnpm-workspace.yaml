@@ -4,7 +4,6 @@ packages:
   - harness/clients/cells-ts
   - harness/clients/bind-ts
   - harness/clients/anim-ts
-  - harness/clients/ink
   - harness/extensions/node/*
   # The node examples import the SDK as a person's extension would (`@getorrery/ext`).
   - harness/extensions/examples/node-*

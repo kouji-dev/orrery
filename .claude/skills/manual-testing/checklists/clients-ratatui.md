@@ -2,8 +2,8 @@
 
 Launch: `& $orrery` in a real terminal (Windows Terminal), in the scratch
 workspace. ratatui is the `ratatui` package (native, installed on first run;
-`00-setup.md` §3), so `& $orrery ext list` shows it. Steps marked **[both]** are the UI contract: they must pass in Ink
-too (`clients-ink.md`).
+`00-setup.md` §3), so `& $orrery ext list` shows it. Steps marked **[both]** are the UI contract the app's catalog is held to
+too (`harness/clients/app/tests/catalog.rs`); Ink is retired (decision 0154).
 
 ## 0 · Terminal and elements (plan 36 tasks 7, 8)
 
@@ -20,7 +20,7 @@ too (`clients-ink.md`).
 ## A · First frame
 
 - [ ] [both] Banner: pixel mark + "Orrery" wordmark, version with the client
-  beside it (`harness v0.0.0 · ratatui`, `· ink` in Ink; top right of the
+  beside it (`harness v0.0.0 · ratatui`; top right of the
   narrow box), workspace (and
   trusted or not), model in use. The mark traces itself as the session opens.
 - [ ] [ratatui] Animated mark (plan 38, decision 0043). ConPTY (no GUI):
@@ -53,7 +53,7 @@ too (`clients-ink.md`).
 
 - [ ] [both] Opens before extensions are up (decision 0071). ConPTY:
   `python harness/core/crates/orrery-cli/tests/conpty/startup.py --bin <orrery.exe>`
-  → 0 failure(s) (ratatui and Ink, 80 and 40 columns; `--ui rat|ink`). By hand, right after
+  → 0 failure(s) (80 and 40 columns). By hand, right after
   `cargo xtask dev-extensions --shipped` (fresh executables): the banner is up
   in ~2 s with `starting extensions… · messages wait` under the input; a
   message typed then shows `… · 1 waiting` and is answered once they are up;
@@ -92,7 +92,7 @@ too (`clients-ink.md`).
   there — its top row to the oldest; a drag follows the pointer; past
   the bottom it follows again. Shift+drag still selects text.
 - [ ] [both] Task manager (or `Get-CimInstance Win32_Process`): a tool's
-  shell, the Ink `node`, MCP servers sit under `orrery.exe`; killing
+  shell, MCP servers sit under `orrery.exe`; killing
   `orrery` (by its PID) ends them all.
 
 ## C · While busy (decision 0008)

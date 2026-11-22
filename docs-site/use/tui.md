@@ -89,7 +89,7 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 
 ### Input history
 
-`↑` and `ctrl+r` reach what you sent in earlier sessions too, in both the ratatui and the Ink TUI. Each workspace has its own history file, `history/<workspace>.jsonl` under `$ORRERY_HOME` (else `~/.orrery`), named from the workspace the banner shows: one JSON string per line, so a message over several lines comes back whole. Delete the file to forget it.
+`↑` and `ctrl+r` reach what you sent in earlier sessions too. Each workspace has its own history file, `history/<workspace>.jsonl` under `$ORRERY_HOME` (else `~/.orrery`), named from the workspace the banner shows: one JSON string per line, so a message over several lines comes back whole. Delete the file to forget it.
 
 **Limits**
 - **500 entries per folder.** Older ones are dropped when the next session starts.
@@ -163,7 +163,6 @@ Something shown with a placement (by an extension, by the agent, or by your conf
 
 - A pane hidden with `ctrl+p` is hidden for this session and this client only; a new session shows it again. `/ui hide <id>` hides one mod for good.
 - Dismissing is this client's own. Another client attached to the same session still draws the surface, and it comes back in a new session.
-- The Ink client focuses a pane, not each surface in it: `F6` does not step through a pane's tabs (← → does) and does not reach the band. It has no Delete key.
 - A pane takes its width from the thread, so the fold rule above decides how many screens get a pane at all.
 - A surface that stopped (its extension crashed) is drawn dimmed, labelled `stopped`, with the fix the screen names: `/ext restart <id>` ([CLI reference](../reference/cli.md#slash-commands)).
 - A terminal with no graphics protocol shows an image as its text alternative.
@@ -173,7 +172,7 @@ Something shown with a placement (by an extension, by the agent, or by your conf
 What a model, a tool, a feed or an extension prints is drawn, never obeyed. A control character
 (an escape code, a bell, a carriage return) shows as `�` and a tab as a space, on the screen, in the
 scrollback, in the window title and in a notification. A printed file cannot set your clipboard,
-move the cursor or redraw the permission prompt. Both terminal clients, ratatui and Ink, do the same.
+move the cursor or redraw the permission prompt.
 
 **Limits**
 
@@ -217,11 +216,9 @@ screenReader = true    # default false
 
 - Text still streams into the live turn as it arrives, and the input box is redrawn as you type. That is the content, not animation.
 - A redraw writes cells above the input; the cursor is hidden while it does and put back on the input line after every frame. A screen reader that follows writes rather than the cursor may still read a changed line of the live turn.
-- Under reduced motion Ink draws the mark as still half-block pixels on Kitty, iTerm2 and Sixel, where ratatui shows its still frame as an image.
 - In screen-reader mode a turn reaches scrollback in order: its prompt as soon as it starts, then each state, the answer, then `done · Ns`. A state that begins and ends between two screen updates (a turn faster than one frame) is not said.
 - Screen-reader mode has no fullscreen layout: no side panes, no placed bands, no scrollbar or mouse.
 - Not verified with every screen reader and terminal pair. One that reads the whole screen on every change still hears the live region.
-- Ink keeps the terminal's named colours on tool rows in screen-reader mode; set `NO_COLOR` too to drop them. The status glyphs (`✓`, `✗`) carry the meaning without colour.
 - `@getorrery/chat`, Cloud web and the ADE follow the system's reduced-motion setting (`prefers-reduced-motion`) and their own accessibility, not these keys.
 
 ## Down a pipe

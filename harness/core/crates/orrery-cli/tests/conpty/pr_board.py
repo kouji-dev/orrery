@@ -1,13 +1,12 @@
 """Plan 50 step 8: the PR-board mod example live in a real terminal (ConPTY),
-in ratatui and in Ink, against the real GitHub API. Its feed lists the open pull
+in ratatui, against the real GitHub API. Its feed lists the open pull
 requests of `--repo` in the right pane; `bash` runs once, and the exit-code
 line is attached under its row; `Review` sends a prompt as the mod's,
 `Mark reviewed` counts in `/state`. Then the same mod through `run -p --json`.
 
     pip install pywinpty pyte psutil
     cargo xtask dev-extensions --shipped --no-install
-    pnpm -C harness/clients/ink run build          # for --ui ink
-    python harness/core/crates/orrery-cli/tests/conpty/pr_board.py --bin <orrery.exe> [--ui rat|ink|both]
+    python harness/core/crates/orrery-cli/tests/conpty/pr_board.py --bin <orrery.exe>
 
 Needs the network: GitHub allows 60 unauthenticated requests an hour, and each
 scenario makes about two. Fixture provider only. Every process is stopped by
@@ -27,7 +26,6 @@ from bare_orrery import REPO, Tui
 F6 = "\x1b[17~"
 TAB = "\t"
 PR_BOARD = os.path.join(REPO, "harness", "extensions", "examples", "pr-board")
-INK = os.path.join(REPO, "harness", "clients", "ink")
 CALL = "0192f3a0-0000-7000-8000-0000000000b1"
 
 
@@ -62,12 +60,6 @@ def home_for(d, exe, shipped, repo, ui):
     for pkg in (os.path.join(shipped, "ratatui"), os.path.join(shipped, "fixture"), os.path.join(shipped, "builtin"), PR_BOARD):
         r = subprocess.run([exe, "install", pkg, "--yes"], env=env, capture_output=True, text=True, check=False)
         installed[os.path.basename(pkg)] = r
-    if ui == "ink":
-        ink = os.path.join(d, "ink-pkg")
-        os.makedirs(os.path.join(ink, "dist"))
-        shutil.copy2(os.path.join(INK, "orrery.toml"), ink)
-        shutil.copy2(os.path.join(INK, "dist", "index.js"), os.path.join(ink, "dist"))
-        subprocess.run([exe, "install", ink, "--yes"], env=env, capture_output=True, check=False)
     # The install wrote `[extensions.pr-board] source/version`: the setting goes in that table.
     cfg = os.path.join(home, ".orrery", "config.toml")
     text = open(cfg).read() if os.path.exists(cfg) else ""
@@ -116,7 +108,7 @@ def scenario(out, exe, shipped, repo, ui, fails):
     pr = installed["pr-board"]
     check("install prints the reach card", "api.github.com" in (pr.stdout + pr.stderr), pr.stdout + pr.stderr)
     base = [exe, "--workspace", ws, "--state-dir", os.path.join(d, "state")]
-    args = base + [f"--provider=fixture:{p}" for p in streams(d)] + (["--ui", "ink"] if ui == "ink" else [])
+    args = base + [f"--provider=fixture:{p}" for p in streams(d)]
     tui = Tui(args, env, 120, 40)
     try:
         check("the TUI opens", tui.wait_for("Ask anything", 40), tui.text())
@@ -162,11 +154,8 @@ def scenario(out, exe, shipped, repo, ui, fails):
         for _ in range(4):
             if "Today · 2026-11-08.md" in tui.text():
                 break
-            # ratatui: F6 walks the pane's mods; Ink focuses the pane, and → is its next tab.
-            if ui == "ink" and "F6 next" in tui.text():
-                tui.proc.write("\x1b[C")
-            else:
-                tui.proc.write(F6)
+            # F6 walks the pane's mods.
+            tui.proc.write(F6)
             tui.pump(0.6)
         check("Standup shows today's note: Done, Next, Blocked",
               tui.wait_for("Today · 2026-11-08.md", 10) and tui.wait_for("Plan 50 waits for", 5), tui.text())
@@ -196,7 +185,7 @@ def scenario(out, exe, shipped, repo, ui, fails):
         quit_cleanly(tui)
 
     # The count is kept for the workspace: a new session reads it back.
-    again = Tui(base + [f"--provider=fixture:{streams(d)[1]}"] + (["--ui", "ink"] if ui == "ink" else []), env, 120, 40)
+    again = Tui(base + [f"--provider=fixture:{streams(d)[1]}"], env, 120, 40)
     try:
         check("a new session in the workspace draws the board again", again.wait_for("need review", 40), again.text())
     finally:
@@ -258,7 +247,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", required=True)
     ap.add_argument("--repo", default="ratatui/ratatui")
-    ap.add_argument("--ui", default="both", choices=["rat", "ink", "both"])
     a = ap.parse_args()
     out = tempfile.mkdtemp(prefix="orrery-pr-board-")
     exe = os.path.join(out, "orrery.exe")
@@ -266,8 +254,7 @@ def main():
     shipped = os.path.join(os.path.dirname(a.bin), "extensions")
     fails = []
     consent(out, exe, fails)
-    for ui in (["rat", "ink"] if a.ui == "both" else [a.ui]):
-        scenario(out, exe, shipped, a.repo, ui, fails)
+    scenario(out, exe, shipped, a.repo, "rat", fails)
     print(f"\n{len(fails)} failure(s) · screens in {out}")
     sys.exit(len(fails))
 

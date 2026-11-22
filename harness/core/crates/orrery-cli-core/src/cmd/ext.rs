@@ -2383,7 +2383,9 @@ mod tests {
         assert!(at("Works with every agent") < at("changes "));
         assert!(
             at("changes ")
-                < at("Only for Orrery's own agent. Does nothing for Claude Code or Codex.")
+                < at(
+                    "Only for Orrery's own agent. Does nothing for the other agents in your tabs."
+                )
         );
         assert_eq!(
             lines.iter().filter(|l| l.starts_with("git ")).count(),

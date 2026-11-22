@@ -183,7 +183,7 @@ comes first to see the woken path.
 Driven by `scripts/sub_agents.py` (ConPTY, fixture: `spawn_agents` with three
 tasks, then one answer after 15 s for every pass; a second run spawns one
 agent whose pass fails). `python
-.claude/skills/manual-testing/scripts/sub_agents.py [--ui rat|ink|both]
+.claude/skills/manual-testing/scripts/sub_agents.py
 [--cols 40] [--mono] [--red-only]` prints `PASS`/`FAIL` per step and keeps
 each screen and the raw bytes.
 The CLI half is `orrery-cli/tests/sub_agent_scenarios.rs`; the case → test
@@ -223,7 +223,7 @@ table is `harness/docs/reference/sub-agent-scenarios.md`.
 - [ ] [both] No flashing cursor (the script reads the raw bytes up to quit):
   nothing written while the terminal cursor is visible; ratatui shows it
   only on the input box row (`│`, `┃` in mono), after each synchronized
-  frame; Ink never shows it (it draws its own caret).
+  frame.
 - [ ] Every check above at 100 columns colour, 40 columns colour, 40 columns
   `--mono`.
 

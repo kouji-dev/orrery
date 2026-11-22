@@ -1,7 +1,8 @@
 //! A view's machine calls, answered by the node (harness decision 0143):
 //! `view.exec`, `view.read`, `view.write`, `view.list`, `view.watch` and
-//! `view.unwatch`, and `view.call` (decision 0151), which reaches the
-//! extension's own process through [`ExtCalls`].
+//! `view.unwatch`, `view.call` (decision 0151), which reaches the
+//! extension's own process through [`ExtCalls`], and `view.fetch` (decision
+//! 0155), a JSON surface's `http` feed, sent out through [`Fetch`].
 //!
 //! Every call names its extension and surface. The node reads that
 //! extension's installed manifest ([`ManifestOf`]), checks the call with
@@ -20,6 +21,11 @@
 //! - A `call` waits for its method's answer, up to the call's ceiling.
 //! - Folders are watched recursively: a large tree (`node_modules`) costs
 //!   the node's file-watch handles.
+//! - `fetch` is a GET of JSON-ish text up to 4 MiB, `https` to a public host
+//!   or `http` to `localhost`. A host is resolved and refused when any
+//!   address is private; the request then dials by name, so DNS rebinding in
+//!   between is not caught. A URL or header still holding `${…}` is refused:
+//!   the node places no credential yet.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -57,6 +63,18 @@ pub trait ExtCalls: Send + Sync {
     ) -> CallFuture<'a>;
 }
 
+/// What a `view.fetch` GET goes out through: the node's network transport.
+pub trait Fetch: Send + Sync {
+    /// GET `url` with `headers`, keeping at most `ceiling` bytes of the body.
+    /// Answers `{ status, text, truncated }`. Policy has allowed it already.
+    fn get<'a>(
+        &'a self,
+        url: &'a str,
+        headers: &'a std::collections::BTreeMap<String, String>,
+        ceiling: u64,
+    ) -> CallFuture<'a>;
+}
+
 /// Why a view call did not run.
 #[derive(Debug)]
 pub enum ViewFailure {
@@ -83,6 +101,7 @@ impl From<Refused> for ViewFailure {
 pub struct Views {
     manifest_of: ManifestOf,
     calls: Option<Arc<dyn ExtCalls>>,
+    fetch: Option<Arc<dyn Fetch>>,
     /// Watch id → (the extension that holds it, the watcher).
     watches: Mutex<HashMap<String, (String, notify::RecommendedWatcher)>>,
     next: AtomicU64,
@@ -101,6 +120,7 @@ impl Views {
         Self {
             manifest_of,
             calls: None,
+            fetch: None,
             watches: Mutex::new(HashMap::new()),
             next: AtomicU64::new(0),
         }
@@ -111,6 +131,14 @@ impl Views {
     #[must_use]
     pub fn with_calls(mut self, calls: Arc<dyn ExtCalls>) -> Self {
         self.calls = Some(calls);
+        self
+    }
+
+    /// Answer `view.fetch` through `fetch`. Without it, every fetch is
+    /// refused with why.
+    #[must_use]
+    pub fn with_fetch(mut self, fetch: Arc<dyn Fetch>) -> Self {
+        self.fetch = Some(fetch);
         self
     }
 
@@ -192,6 +220,26 @@ impl Views {
                 Ok(calls
                     .call(&manifest, surface, method, params.clone(), workspaces)
                     .await?)
+            }
+            ViewRequest::Fetch { url, headers, .. } => {
+                check(ViewAccess::Net { url })?;
+                if let Some(why) = orrery_proto::mods::url_problem(url) {
+                    return Err(format!("`{url}` is refused: {why}").into());
+                }
+                if url.contains("${") || headers.values().any(|v| v.contains("${")) {
+                    return Err("a feed that sends a credential (`${/creds/…}`) runs in an Orrery tab only: the node does not place credentials yet".to_owned().into());
+                }
+                if !orrery_proto::mods::is_local_url(url) {
+                    let host = orrery_proto::mods::url_host(url).unwrap_or_default();
+                    let addrs = tokio::net::lookup_host((host, 443)).await.map_err(|e| {
+                        format!("`{host}` does not resolve ({e}): check the URL, or the network")
+                    })?;
+                    orrery_proto::mods::resolved_public(host, addrs.map(|a| a.ip()))?;
+                }
+                let fetch = self.fetch.as_ref().ok_or_else(|| {
+                    "this listener has no network transport, so `view.fetch` cannot run: connect to the node (`orrery node up`)".to_owned()
+                })?;
+                Ok(fetch.get(url, headers, VIEW_CAP_BYTES as u64).await?)
             }
             ViewRequest::Unwatch { watch, .. } => {
                 let mut watches = self.watches.lock().expect("watches");

@@ -12,6 +12,9 @@ import {
   current,
   extCommands,
   fromNode,
+  hostViews,
+  jsonViews,
+  refocus,
   innerTab,
   layoutMode,
   newFolder,
@@ -71,6 +74,7 @@ function AgentTerminal(p: { tab: () => Tab; visible: () => boolean }) {
     );
   });
   effect(() => {
+    refocus();
     if (p.visible() && !viewFocus()) term?.focus();
   });
   return (
@@ -125,12 +129,35 @@ function App() {
     );
   }
 
+  // The host's views and its JSON surfaces (decision 0155) lay out as one list.
+  const lay = () => {
+    views.set([...hostViews(), ...jsonViews()]);
+    syncHidden(views());
+  };
+  const gotSurfaces = (l: ViewInfo[] | null) => {
+    jsonViews.set(l ?? []);
+    lay();
+  };
   const gotViews = (v: ViewInfo[] | null) => {
-    views.set(v ?? []);
-    syncHidden(v ?? []);
+    hostViews.set(v ?? []);
+    lay();
+    // An install changes the list: the host reads the JSON surfaces again (running ones keep running).
+    call<ViewInfo[]>("surfaces").then(gotSurfaces, () => {});
   };
   call<ViewInfo[]>("views").then(gotViews, () => {});
   on("views", gotViews);
+  on("surfaces", gotSurfaces);
+  // A JSON surface's `prompt.stage`: an Orrery tab fills its input; anywhere else it is said.
+  on("surface.stage", (f) => {
+    if (current()?.kind !== "orrery") say(`${f?.ext}: ${f?.text}  (open an Orrery tab to send it)`);
+  });
+  // Its `prompt.send` from a press: typed into the agent only after yes (decision 0153).
+  on("surface.send", (f) => {
+    const t = current();
+    const text = String(f?.text ?? "");
+    if (t?.kind !== "agent" || t.status() === "exited") return say(`✗ ${f?.ext} wants to send a prompt: open an agent tab first`);
+    askToSend({ ext: String(f?.ext ?? "An extension"), agent: t.name, text, go: () => typeTo(t.machine, t.terminal, `\x1b[200~${text}\x1b[201~\r`), no: () => {} });
+  });
   on("view.focus", (f) => viewFocus.set(f?.key ?? null));
   trackMachines(on);
   on("node.lost", () => say("✗ The node went away: agents keep running there; start it with `orrery node up`, then reopen the app."));
@@ -256,6 +283,8 @@ function App() {
   effect(() => {
     // In layout mode the shell outlines the blocks and keeps the keys.
     const list = screen() || layoutMode() ? [] : blocks().flatMap((b) => {
+      // The shell draws a JSON surface itself: the host draws nothing there, and it takes no keys.
+      if (b.view.kind === "json") return [];
       if (b.side === "inner" && innerTab() !== b.view.key) return [];
       const a = viewArea(b);
       return a && a.w > 0 && a.h > 0 ? [{ key: b.view.key, ...a }] : [];

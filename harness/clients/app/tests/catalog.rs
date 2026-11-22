@@ -12,6 +12,12 @@
 //! more often than text, and ratatui's chrome uses the same words. The ones
 //! that do not yet are [`GAPS`], each with why; a gap that starts passing
 //! fails too, so the list stays true.
+//!
+//! A scenario whose own text that rule cannot pick (markdown drawn plain, a
+//! one-word answer, deltas joined, a label ratatui draws with its mark, or
+//! nothing drawn at all) has its lines written out in [`CHECKS`], read off
+//! ratatui's snapshot, with what must not show. No scenario is checked by
+//! nothing.
 
 use std::{
     collections::BTreeSet,
@@ -28,10 +34,46 @@ use ratatui_core::{backend::TestBackend, terminal::Terminal};
 use serde_json::{Value, json};
 
 /// Scenarios the app does not draw yet, and why. Kept exact.
-const GAPS: &[(&str, &str)] = &[(
-    "ui-agent-block",
-    "ratatui's scrollback keeps a line an earlier frame drew (`review the tests`); the app draws the store's last state",
-)];
+const GAPS: &[(&str, &str)] = &[];
+
+/// What a scenario's frames put on ratatui's screen that the line rule above
+/// cannot pick, as ratatui's snapshot shows it, and what must not show.
+const CHECKS: &[(&str, &[&str], &[&str])] = &[
+    // The markdown drawn, not its syntax.
+    (
+        "catalog-markdown",
+        &[
+            "Flaky tests",
+            "• webhooks.retry races the retry timer",
+            "• checkout.e2e times out on the preview host",
+        ],
+        &["**", "## "],
+    ),
+    // A turn the client never saw start still draws its answer, and not its placeholder id.
+    ("reattach-since", &["⏺ resumed"], &["(detached)"]),
+    // A gap is applied, not thrown away: the deltas either side of it, joined.
+    ("seq-gap", &["one four"], &[]),
+    // The channel re-pointed with one op: the new name, never the old.
+    ("stream-surface", &["stream stderr"], &["stdout"]),
+    // `core` opened by one op, `clients` still shut, the labels where they were.
+    (
+        "tree-surface",
+        &["▾ harness", "    core", "    clients"],
+        &["▸ core"],
+    ),
+    // The animation definition is kept, never drawn; the screen still draws.
+    (
+        "ui-anim",
+        &["Type a message, or / for commands"],
+        &["<svg", "viewBox", "graphite"],
+    ),
+    // An extension's model call is its own block, folded once finished: never the main loop's answer.
+    (
+        "ui-ext-segment",
+        &["▸ ✓ git · model"],
+        &["Retry webhooks on 5xx."],
+    ),
+];
 
 /// A bundle of the shell's modules whose entry mounts one `OrreryTab`.
 fn tab_bundle() -> Bundle {
@@ -144,21 +186,27 @@ fn ratatui_snapshot(name: &str) -> String {
     let text = std::fs::read_to_string(&file)
         .unwrap_or_default()
         .replace("\r\n", "\n");
-    text.split("\n---\n")
-        .nth(1)
-        .unwrap_or_default()
-        .to_owned()
+    text.split("\n---\n").nth(1).unwrap_or_default().to_owned()
 }
 
-/// What the host would send after the whole scenario: the store and `/data`, projected.
-fn projected(steps: &[Step], store: &orrery_client::SurfaceStore) -> Value {
-    let mut data = json!({});
+/// What the host would send after the whole scenario: each frame folded into
+/// a store and the host's thread as the tab's pump folds them, projected.
+fn projected(steps: &[Step]) -> Value {
+    let mut store = orrery_client::SurfaceStore::new();
+    let mut thread = orrery_app::session::Thread::default();
     for step in steps {
-        if let Step::Event(frame) = step {
-            orrery_app::session::fold_data(&mut data, frame.as_ref());
+        match step {
+            Step::Event(frame) => {
+                store.apply(frame);
+                thread.fold(&store, frame.as_ref());
+            }
+            Step::Unknown { seq, what } => {
+                store.apply_unknown(*seq, what);
+            }
+            Step::Expect(_) => {}
         }
     }
-    orrery_app::session::project(store, &data)
+    thread.project(&store)
 }
 
 #[test]
@@ -169,26 +217,44 @@ fn every_conformance_scenario_shows_what_ratatui_shows() {
         SCENARIO_COUNT,
         "the conformance set is the contract"
     );
+    for (name, _, _) in CHECKS {
+        assert!(
+            scenarios.iter().any(|s| s.name == *name),
+            "CHECKS names no scenario `{name}`"
+        );
+    }
     let mut passed = Vec::new();
     let mut failed = Vec::new();
     let (mut lines_checked, mut nothing_asked) = (0, Vec::new());
     for scenario in &scenarios {
-        let store = run(scenario).unwrap_or_else(|e| panic!("{e}"));
-        let state = projected(&scenario.steps, &store);
+        run(scenario).unwrap_or_else(|e| panic!("{e}"));
+        let state = projected(&scenario.steps);
         let mut data = String::new();
         let raw = std::fs::read_to_string(&scenario.path).unwrap();
         for line in raw.lines().filter(|l| l.starts_with("{\"ev\"")) {
             strings(&serde_json::from_str::<Value>(line).unwrap(), &mut data);
         }
         let snapshot = ratatui_snapshot(&scenario.name);
-        let want: BTreeSet<&str> = data
+        let (extra, absent) = CHECKS
+            .iter()
+            .find(|(n, _, _)| *n == scenario.name)
+            .map_or((&[][..], &[][..]), |(_, p, a)| (*p, *a));
+        for l in extra {
+            assert!(
+                snapshot.contains(l),
+                "{}: `{l}` is not in ratatui's snapshot",
+                scenario.name
+            );
+        }
+        let mut want: BTreeSet<&str> = data
             .lines()
             .map(str::trim)
             // A lone short word is an id or a key more often than text: ratatui's
             // chrome says "history" and "agent" too.
             .filter(|l| (l.contains(' ') || l.chars().count() >= 8) && snapshot.contains(*l))
             .collect();
-        lines_checked += want.len();
+        want.extend(extra.iter().copied());
+        lines_checked += want.len() + absent.len();
         if want.is_empty() {
             nothing_asked.push(scenario.name.clone());
         }
@@ -200,10 +266,14 @@ fn every_conformance_scenario_shows_what_ratatui_shows() {
 ",
         );
         let missing: Vec<&&str> = want.iter().filter(|w| !all.contains(**w)).collect();
-        if missing.is_empty() {
+        let shown: Vec<&&str> = absent.iter().filter(|a| all.contains(**a)).collect();
+        if missing.is_empty() && shown.is_empty() {
             passed.push(scenario.name.clone());
         } else {
-            failed.push((scenario.name.clone(), format!("{missing:?}")));
+            failed.push((
+                scenario.name.clone(),
+                format!("{missing:?}, shows {shown:?}"),
+            ));
         }
     }
     eprintln!(
@@ -214,6 +284,10 @@ fn every_conformance_scenario_shows_what_ratatui_shows() {
     for (name, missing) in &failed {
         eprintln!("  FAIL {name}: missing {missing}");
     }
+    assert!(
+        nothing_asked.is_empty(),
+        "these scenarios check nothing: give them CHECKS from ratatui's snapshot: {nothing_asked:?}"
+    );
     let gaps: BTreeSet<&str> = GAPS.iter().map(|(n, _)| *n).collect();
     let now: BTreeSet<&str> = failed.iter().map(|(n, _)| n.as_str()).collect();
     let fixed: Vec<&&str> = gaps.difference(&now).collect();
@@ -235,8 +309,8 @@ fn scenario_state(name: &str) -> Value {
         .into_iter()
         .find(|s| s.name == name)
         .unwrap_or_else(|| panic!("no scenario {name}"));
-    let store = run(&scenario).unwrap();
-    projected(&scenario.steps, &store)
+    run(&scenario).unwrap();
+    projected(&scenario.steps)
 }
 
 /// A state with one prompt still open: the first `consent-prompt` checkpoint's turn.

@@ -345,32 +345,6 @@ fn the_first_run_installs_nothing_and_the_shipped_ratatui_is_listed() {
     assert!(!home.path().join(".orrery/defaults-installed").exists());
 }
 
-/// Ink ships as a `node` package: a client only `--ui` or `[ui] default`
-/// picks, holding the terminal, over the `orrery-client/1` channel.
-#[test]
-fn ink_is_a_node_package_of_one_named_client() {
-    use orrery_ext_api::ExtensionManifest;
-    use orrery_ext_api::manifest::{ClientGrant, ClientRole, RuntimeKind};
-    let file =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/ink/orrery.toml");
-    let src = std::fs::read_to_string(&file).expect("clients/ink/orrery.toml exists");
-    let manifest =
-        ExtensionManifest::from_toml_str(&src, file.display().to_string()).expect("it parses");
-    assert_eq!(manifest.runtime, RuntimeKind::Node);
-    assert!(manifest.is_client_only());
-    let client = &manifest.provides.clients[0];
-    assert_eq!(
-        (client.id.as_str(), client.role),
-        ("ink", ClientRole::Named)
-    );
-    assert_eq!(client.entry, "dist/index.js");
-    assert!(manifest.grants.client.contains(&ClientGrant::Tty));
-    assert!(
-        !file.with_file_name("client.toml").exists(),
-        "client.toml became orrery.toml"
-    );
-}
-
 /// Bare `orrery` (or `--ui ratatui`) with stdin closed and no terminal used to
 /// wait for input that could never come. It says what is missing and exits.
 #[test]

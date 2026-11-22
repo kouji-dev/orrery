@@ -12,11 +12,11 @@ cursor shown only on an input-box row. Fixture provider only — no key, no
 paid call.
 
     pip install pywinpty pyte            # or PYTHONPATH=<dir holding both>
-    python .claude/skills/manual-testing/scripts/sub_agents.py            # ratatui and Ink
-    python .claude/skills/manual-testing/scripts/sub_agents.py --ui ink --cols 40 --mono
+    python .claude/skills/manual-testing/scripts/sub_agents.py
+    python .claude/skills/manual-testing/scripts/sub_agents.py --cols 40 --mono
 
 Options: `--bin <orrery.exe>` (default: `$CARGO_TARGET_DIR\\debug\\orrery.exe`,
-else the repo's shared target folder, never `<worktree>\\target`), `--ui rat|ink|both`, `--cols N`, `--mono`
+else the repo's shared target folder, never `<worktree>\\target`), `--cols N`, `--mono`
 (`ORRERY_THEME=mono`), `--red-only` (only the failed-agent scenario),
 `--out <dir>` (default: a temp dir, printed).
 
@@ -24,8 +24,7 @@ The binary is copied into `--out` first, so a rebuild is never blocked by the
 run, and the process is only ever stopped by its own handle. Each step's
 screen goes to `<out>/<ui>-<cols>[-mono][-red]-screens.txt` and the main
 scenario's raw output to `…-raw.txt`; each check prints `PASS` / `FAIL`,
-and the exit code is the number of failures. Ink needs its package
-(`pnpm -C harness/clients/ink run package`) and Node ≥ 20.19.
+and the exit code is the number of failures.
 
 Every model pass after the spawn is the same slow answer (the fixture is one
 queue that main, the briefs and the agents race for, so no order of the race
@@ -49,7 +48,6 @@ import pyte
 from winpty import PtyProcess
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
-INK = os.path.join(REPO, "harness", "clients", "ink")
 # The one target folder every worktree of this repo builds into (CLAUDE.md).
 SHARED_TARGET = r"C:\Users\narut\AppData\Roaming\com.kouji.orrery\worktrees\.cache\cargo\orrery-838ed4c6\target"
 PASS_MS = 15000
@@ -126,15 +124,8 @@ def setup(out, binary, passes):
     shutil.copytree(os.path.join(os.path.dirname(binary), "extensions"), os.path.join(home, ".orrery", "extensions"))  # ours live in the home's .orrery/extensions (decision 0069)
     with open(os.path.join(ws, "notes.txt"), "w") as f:
         f.write("hello\n")
-    # Both clients are packages (plan 36 task 6): ratatui is the shipped one,
-    # Ink is installed from `pnpm -C harness/clients/ink run package`'s `pkg/`.
-    # No `[ui.ink]` table.
+    # ratatui is the shipped client (plan 36 task 6).
     open(os.path.join(home, ".orrery", "config.toml"), "w").close()
-    env0 = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"))
-    for source in ([os.path.join(INK, "pkg")],):
-        r = subprocess.run([exe, "install", *source], env=env0, capture_output=True, text=True, check=False)
-        if r.returncode != 0:
-            sys.exit(f"orrery install {source[0]} failed: {r.stderr or r.stdout}")
     args = [exe, "--workspace", ws, "--state-dir", os.path.join(ws, ".orrery")]
     for name, lines in passes.items():
         path = os.path.join(ws, name + ".jsonl")
@@ -329,7 +320,7 @@ def run(ui, args, env, cols, mono, out):
     env = dict(env, COLUMNS=str(cols))
     if mono:
         env["ORRERY_THEME"] = "mono"
-    argv = args + (["--ui", "ink"] if ui == "ink" else [])
+    argv = args
     name = f"{ui}-{cols}{'-mono' if mono else ''}"
     log = open(os.path.join(out, name + "-screens.txt"), "w", encoding="utf-8")
     tui = Tui(argv, env, cols, rows, log)
@@ -475,7 +466,7 @@ def run_red(ui, args, env, cols, mono, out):
     env = dict(env, COLUMNS=str(cols))
     if mono:
         env["ORRERY_THEME"] = "mono"
-    argv = args + (["--ui", "ink"] if ui == "ink" else [])
+    argv = args
     name = f"{ui}-{cols}{'-mono' if mono else ''}-red"
     log = open(os.path.join(out, name + "-screens.txt"), "w", encoding="utf-8")
     tui = Tui(argv, env, cols, rows, log)
@@ -509,7 +500,6 @@ def run_red(ui, args, env, cols, mono, out):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--bin", default=default_bin())
-    p.add_argument("--ui", choices=["rat", "ink", "both"], default="both")
     p.add_argument("--cols", type=int, default=100)
     p.add_argument("--mono", action="store_true")
     p.add_argument("--out", default=None)
@@ -519,7 +509,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     print(f"screens in {out}")
     fails = 0
-    for ui in (["rat", "ink"] if a.ui == "both" else [a.ui]):
+    for ui in ["rat"]:
         if not a.red_only:
             args, env = setup(out, a.bin, passes_main())
             fails += len(run(ui, args, env, a.cols, a.mono, out))

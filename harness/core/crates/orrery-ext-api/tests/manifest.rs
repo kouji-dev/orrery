@@ -866,12 +866,12 @@ fn kinds_follow_what_is_provided() {
             agent: false
         }
     );
-    // A JSON surface shows inside Orrery's agent only (decision 0144, Limits).
+    // A JSON surface draws in Orrery's agent and, since decision 0155, in the ADE: both groups.
     let j = ExtensionManifest::from_toml_str(DECLARED, "ci-board/orrery.toml").unwrap();
     assert_eq!(
         j.kinds(),
         Kinds {
-            workspace: false,
+            workspace: true,
             agent: true
         }
     );
@@ -890,7 +890,7 @@ fn kinds_follow_what_is_provided() {
     );
     let c = ExtensionManifest::from_toml_str(&cmd, "changes/orrery.toml").unwrap();
     assert!(c.kinds().agent, "a command is Orrery agent");
-    assert!(Kinds::AGENT_SENTENCE.ends_with("Does nothing for Claude Code or Codex."));
+    assert!(Kinds::AGENT_SENTENCE.ends_with("Does nothing for the other agents in your tabs."));
     assert_eq!(Kinds::WORKSPACE_SENTENCE, "Works with every agent");
 }
 

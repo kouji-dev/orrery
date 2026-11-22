@@ -9,20 +9,22 @@
 //! host's own (decisions 0091, 0142 §5). The host fills `id` and `session`
 //! and checks the request is one a tab may send.
 //!
-//! JSON surfaces (decision 0124, plan 53 F6) are bound here too:
-//! `orrery.surfaces` answers every installed extension's `[surface.<id>]
-//! path`, bound against its starting model, for the catalog to draw.
+//! JSON surfaces beside an agent are `surfaces.rs`'s (decision 0155); in an
+//! Orrery tab the harness runs them and they arrive placed in the UI document.
 //!
 //! # Limits
 //!
 //! - Every redraw sends the whole store: frames that arrive together are
 //!   folded first and sent once, but a very long session costs its size per
 //!   redraw.
-//! - A JSON surface's `feeds` and `on` rules are not run by the app: its
-//!   feeds show `loading`, its state is the file's `state`. In an Orrery tab
-//!   the harness runs them and the surface arrives placed in the UI document.
 //! - `/data` deltas apply `add`, `replace` and `remove`; other ops are
 //!   dropped until the next snapshot.
+//! - Without a `layout` root a settled turn is drawn as it was when it
+//!   settled, as ratatui's scrollback is: a block republished in a later
+//!   turn (decision 0025) keeps its earlier text there. Each settled turn is
+//!   kept twice (store and scrollback) for the tab's life.
+//! - Extension segments are grouped by the host from the frames it saw: a
+//!   tab attached after a segment started draws its messages loose.
 
 use std::{
     collections::HashMap,
@@ -60,8 +62,8 @@ type Tabs = Arc<Mutex<HashMap<String, Tab>>>;
 
 /// The shell's session calls: `orrery.session.open {key, session?}` (an id,
 /// `new` by default), `orrery.session.send {key, request}`,
-/// `orrery.session.close {key}`, and `orrery.surfaces`. `node` and `token`
-/// are the app's `--node` and `--token`.
+/// and `orrery.session.close {key}`. `node` and `token` are the app's
+/// `--node` and `--token`.
 pub fn serve(core: &Core, node: Option<String>, token: Option<String>) {
     let tabs: Tabs = Arc::default();
     let ch = &core.shell;
@@ -122,25 +124,6 @@ pub fn serve(core: &Core, node: Option<String>, token: Option<String>) {
             tab.pump.abort();
         }
         call.resolve(Value::Null);
-    });
-
-    let workspace = core.workspace.clone();
-    ch.handle("orrery.surfaces", move |call| {
-        let (list, _) = crate::extensions::scan(&workspace);
-        let mut out = Vec::new();
-        for ext in &list {
-            for (id, decl) in &ext.manifest.surfaces {
-                let mut entry = match json_surface(&ext.dir, &decl.path) {
-                    Ok(v) => v,
-                    Err(why) => json!({ "refused": why }),
-                };
-                entry["key"] = json!(format!("{}:{id}", ext.id));
-                entry["ext"] = json!(ext.id);
-                entry["surface"] = json!(id);
-                out.push(entry);
-            }
-        }
-        call.resolve(Value::Array(out));
     });
 }
 
@@ -204,23 +187,242 @@ async fn open(
 /// Frames in, `session.state` out: what arrived together is drawn once.
 async fn pump(mut frames: ws::WsFrames, shell: HostChannel, key: String, conn: Value) {
     let mut store = SurfaceStore::new();
-    let mut data = json!({});
+    let mut thread = Thread::default();
     while let Some(frame) = frames.next_frame().await {
         store.apply(&frame);
-        fold_data(&mut data, &frame);
+        thread.fold(&store, &frame);
         while let Some(Some(more)) = frames.next_frame().now_or_never() {
             store.apply(&more);
-            fold_data(&mut data, &more);
+            thread.fold(&store, &more);
         }
         let _ = shell.send(
             "session.state",
-            json!({ "key": key, "conn": conn, "state": project(&store, &data) }),
+            json!({ "key": key, "conn": conn, "state": thread.project(&store) }),
         );
     }
     let _ = shell.send(
         "session.lost",
         json!({ "key": key, "why": "the session's connection closed: open the tab again, or check `orrery node status`" }),
     );
+}
+
+/// An extension's own model call or agent (decision 0076 §3): AG-UI's
+/// sub-agent. The store keeps its messages flat; the host groups them, as
+/// ratatui's `App` does.
+struct Segment {
+    id: String,
+    /// The run it opened in.
+    turn: Option<String>,
+    /// `git.model` → `git · model`.
+    label: String,
+    description: Option<String>,
+    /// The call that caused it.
+    parent: Option<String>,
+    /// `running`, `done` or `error`.
+    state: &'static str,
+    failed: Option<String>,
+    /// `220 in · 7 out tokens`.
+    usage: Option<String>,
+}
+
+/// What a tab's host keeps beside the store, folded frame by frame: the
+/// `/data` carrier, each extension segment and which messages and calls are
+/// its, and every settled turn as it was drawn when it settled. That last is
+/// the thread's scrollback, as ratatui's inline screen writes it once: a
+/// later replace of one of its blocks (decision 0025) does not redraw it.
+/// Under a `layout` root the thread is live throughout, as ratatui's
+/// fullscreen is.
+#[derive(Default)]
+pub struct Thread {
+    data: Value,
+    segments: Vec<Segment>,
+    member: HashMap<String, String>,
+    printed: HashMap<String, Value>,
+}
+
+impl Thread {
+    /// Take in one frame, after `store` has applied it.
+    pub fn fold(&mut self, store: &SurfaceStore, frame: &impl serde::Serialize) {
+        let Ok(f) = serde_json::to_value(frame) else {
+            return;
+        };
+        fold_data(&mut self.data, &f);
+        let s = |k: &str| f[k].as_str().map(str::to_owned);
+        let seg = s("subagentRunId");
+        match f["type"].as_str() {
+            Some("SUBAGENT_STARTED") => self.segments.push(Segment {
+                id: seg.unwrap_or_default(),
+                turn: store.live().map(|t| t.id.clone()),
+                label: f["name"].as_str().map_or_else(String::new, |n| {
+                    n.rsplit_once('.')
+                        .map_or_else(|| n.to_owned(), |(ext, what)| format!("{ext} · {what}"))
+                }),
+                description: s("description"),
+                parent: s("parentToolCallId"),
+                state: "running",
+                failed: None,
+                usage: None,
+            }),
+            Some("TEXT_MESSAGE_START" | "TOOL_CALL_START") => {
+                if let (Some(seg), Some(id)) = (seg, s("messageId").or_else(|| s("toolCallId"))) {
+                    self.member.insert(id, seg);
+                }
+            }
+            Some(t @ ("SUBAGENT_FINISHED" | "SUBAGENT_ERROR")) => {
+                if let Some(g) = self
+                    .segments
+                    .iter_mut()
+                    .find(|g| Some(&g.id) == seg.as_ref())
+                {
+                    g.state = if t == "SUBAGENT_FINISHED" {
+                        "done"
+                    } else {
+                        "error"
+                    };
+                    g.failed = (t == "SUBAGENT_ERROR").then(|| s("message").unwrap_or_default());
+                    let n = |k: &str| f["result"][k].as_u64();
+                    g.usage = n("input_tokens")
+                        .zip(n("output_tokens"))
+                        .map(|(i, o)| format!("{i} in · {o} out tokens"));
+                }
+            }
+            _ => {}
+        }
+        if !inline(store) {
+            return;
+        }
+        for t in store.settled() {
+            if !self.printed.contains_key(&t.id) {
+                let mut v = serde_json::to_value(t).unwrap_or(Value::Null);
+                self.segment(&mut v);
+                self.printed.insert(t.id.clone(), v);
+            }
+        }
+    }
+
+    /// What TSX draws: [`project`], each segment folded into one block, and
+    /// every turn already written to the scrollback as it was written.
+    #[must_use]
+    pub fn project(&self, store: &SurfaceStore) -> Value {
+        let mut state = project(store, &self.data);
+        let inline = inline(store);
+        for turn in state["turns"].as_array_mut().into_iter().flatten() {
+            match turn["id"].as_str().and_then(|id| self.printed.get(id)) {
+                Some(printed) if inline => turn.clone_from(printed),
+                _ => self.segment(turn),
+            }
+        }
+        state
+    }
+
+    /// The turn as drawn: each segment's messages and calls folded into one
+    /// nested block under the call that caused it, never loose among the
+    /// main loop's answer.
+    fn segment(&self, turn: &mut Value) {
+        if self.segments.is_empty() {
+            return;
+        }
+        let surfaces: Vec<Value> = turn["surfaces"].as_array().cloned().unwrap_or_default();
+        let member = |s: &Value| {
+            s["id"]
+                .as_str()
+                .and_then(|i| self.member.get(i))
+                .map(String::as_str)
+        };
+        let id = turn["id"].as_str();
+        let mine: Vec<&Segment> = self
+            .segments
+            .iter()
+            .filter(|g| {
+                g.turn.as_deref() == id || surfaces.iter().any(|s| member(s) == Some(&g.id))
+            })
+            .collect();
+        if mine.is_empty() {
+            return;
+        }
+        let view = |g: &Segment| {
+            let members: Vec<&Value> = surfaces
+                .iter()
+                .filter(|s| member(s) == Some(&g.id))
+                .collect();
+            segment_view(g, &members)
+        };
+        let has_members = |g: &Segment| surfaces.iter().any(|s| member(s) == Some(&g.id));
+        let mut placed: Vec<&str> = Vec::new();
+        let mut out = Vec::with_capacity(surfaces.len());
+        for s in &surfaces {
+            if let Some(seg) = member(s) {
+                if let Some(g) = mine.iter().find(|g| g.id == seg)
+                    && !placed.contains(&seg)
+                {
+                    placed.push(&g.id);
+                    out.push(view(g));
+                }
+                continue;
+            }
+            out.push(s.clone());
+            // A segment with nothing said yet sits under its call.
+            for g in mine
+                .iter()
+                .filter(|g| g.parent.as_deref() == s["id"].as_str())
+            {
+                if !placed.contains(&g.id.as_str()) && !has_members(g) {
+                    placed.push(&g.id);
+                    out.push(view(g));
+                }
+            }
+        }
+        for g in &mine {
+            if !placed.contains(&g.id.as_str()) {
+                out.push(view(g));
+            }
+        }
+        turn["surfaces"] = Value::Array(out);
+    }
+}
+
+/// Whether the thread is written to a scrollback (no `layout` root), as ratatui's inline screen.
+fn inline(store: &SurfaceStore) -> bool {
+    !store.ui().is_some_and(|doc| {
+        matches!(
+            doc.nodes.get(&doc.root).map(|n| &n.kind),
+            Some(NodeKind::Layout { .. })
+        )
+    })
+}
+
+/// One segment as a sub-agent's block (`orrery.agent-result`): `<ext> ·
+/// model` over what it was asked, what it answered and what it used; folded
+/// to its header once it ended. A failed one is its header alone, in red.
+fn segment_view(g: &Segment, members: &[&Value]) -> Value {
+    let said = |s: &Value| match s["kind"]["t"].as_str() {
+        Some("markdown" | "text") => s["kind"]["value"].as_str().map(|v| v.trim().to_owned()),
+        Some("stack") => s["kind"]["title"].as_str().map(str::to_owned),
+        _ => None,
+    };
+    let mut text: Vec<String> = g.description.iter().cloned().collect();
+    text.extend(members.iter().filter_map(|s| said(s)));
+    text.extend(g.failed.clone());
+    text.extend(g.usage.clone());
+    let status = match g.state {
+        "running" => "running",
+        "done" => "done",
+        _ => "failed",
+    };
+    let muted = |v: &String| json!({ "kind": { "t": "text", "value": v, "style": "muted" } });
+    let fallback = match &g.failed {
+        Some(message) => json!({ "status": "failed", "kind": {
+            "t": "text", "value": format!("✗ {} · {message}", g.label), "style": "error" } }),
+        None => {
+            let mut children: Vec<Value> = g.description.iter().map(muted).collect();
+            children.extend(members.iter().map(|s| (*s).clone()));
+            children.extend(g.usage.iter().map(muted));
+            json!({ "status": status, "kind": { "t": "stack", "dir": "column", "title": g.label,
+                "collapsed": g.state != "running", "children": children } })
+        }
+    };
+    json!({ "id": g.id, "status": status, "kind": { "t": "custom", "kind": "orrery.agent-result",
+        "payload": { "name": g.label, "state": g.state, "text": text.join("\n") }, "fallback": fallback } })
 }
 
 /// Fold a frame's `/data` into the carrier (decision 0092 §4): a UI snapshot
@@ -348,58 +550,15 @@ fn request(mut v: Value, session: &str) -> Result<orrery_proto::Request, String>
 }
 
 /// An extension's JSON surface (decision 0124), bound against its starting
-/// model as the harness builds it: `{title, place, node}`, `node` null when
-/// the file only reacts or its root is hidden.
+/// model: `{title, place, node}`, `node` null when the file only reacts or
+/// its root is hidden. [`crate::surfaces::preview`], kept by this name.
 ///
 /// # Errors
 ///
-/// The file cannot be read, is not JSON, leaves its package, or does not
-/// bind: each with the fix.
+/// The file cannot be read, is not JSON, leaves its package, is refused, or
+/// does not bind: each with the fix.
 pub fn json_surface(dir: &Path, path: &str) -> Result<Value, String> {
-    let rel = Path::new(path.trim_start_matches("./"));
-    if rel.is_absolute()
-        || rel
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(format!(
-            "`{path}` leaves the extension's folder: fix `path` under [surface] in its orrery.toml"
-        ));
-    }
-    let text = std::fs::read_to_string(dir.join(rel)).map_err(|e| {
-        format!("`{path}` could not be read ({e}): fix `path` under [surface] in its orrery.toml")
-    })?;
-    let file: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("`{path}` is not JSON ({e}): fix the file"))?;
-    let mut out = json!({ "title": file["title"], "place": file["place"], "node": null });
-    let Some(create) = file.pointer("/a2ui/createSurface") else {
-        return Ok(out);
-    };
-    let structure = json!({ "catalogId": create["catalogId"], "components": create["components"] });
-    let feeds: Map<String, Value> = file["feeds"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, _)| {
-            (
-                k.clone(),
-                json!({ "rows": [], "count": 0, "status": "loading", "error": null, "at": null }),
-            )
-        })
-        .collect();
-    let model = json!({
-        "state": file.get("state").cloned().unwrap_or_else(|| json!({})),
-        "feeds": feeds,
-        "settings": {},
-        "host": {},
-    });
-    match orrery_bind::bind_checked(&structure, &model, &BindCtx::new(now_ms())) {
-        Ok(node) => {
-            out["node"] = serde_json::to_value(node).unwrap_or(Value::Null);
-            Ok(out)
-        }
-        Err(e) => Err(format!("`{path}` does not bind: {e}")),
-    }
+    crate::surfaces::preview(dir, path)
 }
 
 #[cfg(test)]

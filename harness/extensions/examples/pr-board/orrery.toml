@@ -23,6 +23,8 @@ description = "Open pull requests and your standup notes in a pane, and exit cod
 
 [requires]
 read = ["$WORKSPACE/notes/standup/**"]
+# The ADE fetches its feeds through the node, which checks this (decision 0155).
+net = ["api.github.com"]
 "run.send" = true
 
 [surface.board]

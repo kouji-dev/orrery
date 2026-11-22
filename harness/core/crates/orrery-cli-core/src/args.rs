@@ -753,10 +753,9 @@ pub enum UiCommand {
 /// The libraries a client is built from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ClientFrom {
-    /// `orrery-client-ratatui`, in Rust.
+    /// `orrery-client-ratatui`, in Rust. The Ink library is retired
+    /// (decision 0154).
     Ratatui,
-    /// `@getorrery/client-ink`, in TypeScript (React/Ink).
-    Ink,
 }
 
 /// `orrery ext ...`

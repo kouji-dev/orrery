@@ -175,6 +175,30 @@ above. `cooldown` is seconds before it fires again. A rule never sends a prompt 
 only) and never decides a tool call: allowing and refusing stay with `[permissions]` and
 interceptors.
 
+## Beside an agent in the ADE
+
+The [ADE](../use/ade.md) (`orrery --ade`) draws a mod's surface in a block beside the agent, with
+the same catalog as an Orrery tab, and runs its feeds and rules itself:
+
+- **Where:** `pane.left` and `pane.right` are side blocks; `band`, `footer` and `inline` go
+  `below`. `[layout]` in `config-ade.toml` moves or hides it by `<extension>:<surface>`
+  (`pr-board:board`), as it does a view. `after.tool` and `after.message` are not drawn there.
+- **Feeds go through the node** of the machine the focused agent runs on, so a mod works on
+  another machine too. A `file` feed is read with the extension's `[requires] read` (write
+  `read = ["$WORKSPACE/.ci/**"]`) and read again when the node says the file changed. An `http`
+  feed is fetched by the node, which checks its host against `[requires] net`
+  (`net = ["api.github.com"]`) and the address rules above. A refusal is the feed's `error`, and
+  the block draws it under the surface with the fix.
+- **State** is kept in the same file a session keeps it in, so the ADE and `orrery` in the same
+  folder share it.
+- **Rules** run with the same limits: the host's events only, never `prompt.send`, never a
+  verdict on a tool call. `feed.updated` and `file.changed` fire from the feeds; `turn.start` and
+  `turn.end` when the focused agent CLI starts working and is done.
+- **A press** runs the host's events. `prompt.stage` fills an Orrery tab's input, or is said on
+  the status row; `prompt.send` asks you before it types into the agent, as a view's
+  `agent.send` does.
+- **The keys stay yours:** a press on a mod, used or not, never takes the keys from the agent.
+
 ## Reach
 
 What a mod can reach is worked out from its file and shown at install and by `orrery ui preview`:
@@ -197,7 +221,8 @@ prompts       sends prompts to the agent, labelled as its own
 - **`orrery run -p` ends with its turn,** often before a feed's first fetch: its `--json` carries the
   surface, `/state` and `/settings`, and the feed as `loading`. A session (`orrery`, `serve`) fetches.
 - **A refused file names the JSON path and the fix,** is shown as a notice, and draws its reason
-  where the surface would have been. The rest of the extension still loads.
+  where the surface would have been. The rest of the extension still loads. A `path` that leaves
+  the extension's folder (`..`, an absolute path) is refused.
 - **The file is read once,** at session start: edit it, then start a new session.
 - **Files are polled,** once a second per file feed; a change shows up to about 1.2 s late.
 - **`file.changed`** fires for the files the mod's own file feeds read, not any file in the
@@ -221,6 +246,23 @@ prompts       sends prompts to the agent, labelled as its own
 - **Staged text arrives once per stage;** a client that attaches later puts the last one in its
   input.
 - **At most `limits.rulesPerExtension` rules** (32) across one extension's mods.
+- **In the ADE beside an agent:**
+  - `[requires] net` is needed there for an `http` feed, though a session fetches without it:
+    the node checks every fetch as it checks a view's calls. Declare the hosts the file names.
+  - A feed that sends a credential (`${/creds/…}`) is refused there for now: it runs in an
+    Orrery tab.
+  - `/settings` is your `~/.orrery/config.toml` `[extensions.<id>]` only, not the workspace's.
+  - `/host` holds the focused tab (`session.id`, `session.title`), `machine` and `cwd`: no cost,
+    git or turns. `tool.after` never fires, as an agent CLI does not report its tool calls; an
+    agent's state, replayed when the ADE attaches, can fire `turn.end` again (use `cooldown`).
+  - Feeds follow the focused tab: a new folder or machine reads them again. With no tab, this
+    computer and the ADE's folder. A hidden block still fetches; `surface.close` pauses it.
+  - A file whose feed is missing is looked at every 2 s until it appears.
+  - A press on an action of the extension's own process is refused with the fix: it reaches
+    the process in an Orrery tab only. Links (`openUrl`) do not open yet.
+  - State for another machine's folder is kept on this computer.
+  - The mod file is read when the ADE starts and again when its views change (an install): an
+    edit shows then, and only a changed mod starts again.
 - **`@getorrery/chat`** (Cloud web, the ADE) draws every place, as the TUI does. A pane of tabs
   switches by a click or ← → on its tabs, and remembers the pick for that chat only. An attached
   line is one line, its mod's badge first, cut rather than wrapped; under a folded tool card the

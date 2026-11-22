@@ -1,0 +1,20 @@
+[package]
+name = "orrery-mods"
+version = "0.1.0"
+description = "JSON surfaces (decision 0124) without a session: the file's checks, feed shaping, state events and rules, shared by the harness and the app."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+orrery-proto = { workspace = true }
+orrery-bind = { path = "../orrery-bind" }
+orrery-ext-api = { workspace = true }
+orrery-config = { path = "../orrery-config" }
+serde_json = { workspace = true }
+serde_path_to_error = "0.1"
+
+[dev-dependencies]
+tempfile = { workspace = true }

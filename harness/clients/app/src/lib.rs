@@ -9,6 +9,7 @@ pub mod layout;
 pub mod machines;
 pub mod node;
 pub mod session;
+pub mod surfaces;
 pub mod tui;
 pub mod views;
 pub mod window;

@@ -83,17 +83,7 @@ pub trait ModEvents: Send + Sync {
 }
 
 /// The host's own events, run by the host whoever owns the surface.
-pub const HOST_EVENTS: &[&str] = &[
-    "state.set",
-    "state.inc",
-    "state.append",
-    "prompt.stage",
-    "prompt.send",
-    "feed.refresh",
-    "surface.open",
-    "surface.close",
-    "notify",
-];
+pub use orrery_mods::HOST_EVENTS;
 
 struct Instance {
     placed: Placed,
@@ -263,92 +253,7 @@ pub(crate) fn first_ops(surface: &Surface) -> Option<Vec<UiOp>> {
     }])
 }
 
-/// `value` set at JSON Pointer `path` in `doc` (`""` or `/` is the whole),
-/// making the objects on the way; `None` removes it.
-pub(crate) fn set_at(doc: &mut Value, path: &str, value: Option<Value>) -> Result<(), String> {
-    let path = if path == "/" { "" } else { path };
-    if path.is_empty() {
-        *doc = value.unwrap_or_else(|| json!({}));
-        return Ok(());
-    }
-    if !path.starts_with('/') {
-        return Err(format!("`{path}` is not a JSON Pointer: start it with `/`"));
-    }
-    let tokens: Vec<String> = path[1..]
-        .split('/')
-        .map(|t| t.replace("~1", "/").replace("~0", "~"))
-        .collect();
-    let (last, parents) = tokens.split_last().ok_or("an empty path")?;
-    let mut at = doc;
-    for t in parents {
-        if at.is_null() {
-            *at = json!({});
-        }
-        at = match at {
-            Value::Object(m) => m.entry(t.clone()).or_insert(Value::Null),
-            Value::Array(a) => {
-                let i: usize = t
-                    .parse()
-                    .map_err(|_| format!("`{t}` in `{path}` is not an index of that list"))?;
-                a.get_mut(i)
-                    .ok_or_else(|| format!("`{path}`: the list has no item {i}"))?
-            }
-            _ => {
-                return Err(format!(
-                    "`{path}` goes through a value that is not an object"
-                ));
-            }
-        };
-    }
-    if at.is_null() {
-        *at = json!({});
-    }
-    match (at, value) {
-        (Value::Object(m), Some(v)) => {
-            m.insert(last.clone(), v);
-        }
-        (Value::Object(m), None) => {
-            m.remove(last);
-        }
-        (Value::Array(a), v) => {
-            let i = if last == "-" {
-                a.len()
-            } else {
-                last.parse()
-                    .map_err(|_| format!("`{last}` in `{path}` is not an index of that list"))?
-            };
-            match v {
-                Some(v) if i < a.len() => a[i] = v,
-                Some(v) if i == a.len() => a.push(v),
-                None if i < a.len() => {
-                    a.remove(i);
-                }
-                _ => return Err(format!("`{path}`: the list has no item {i}")),
-            }
-        }
-        _ => {
-            return Err(format!(
-                "`{path}` goes through a value that is not an object"
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Where a host event's `path` lands: under `/state` (`/reviewed` or
-/// `/state/reviewed` are the same).
-fn state_path(context: &Value) -> Result<String, String> {
-    let p = context
-        .get("path")
-        .and_then(Value::as_str)
-        .ok_or("a state event needs `path`, like {\"path\": \"/reviewed\"}")?;
-    let p = p.strip_prefix("/state").unwrap_or(p);
-    Ok(if p.starts_with('/') || p.is_empty() {
-        format!("/state{p}")
-    } else {
-        format!("/state/{p}")
-    })
-}
+pub(crate) use orrery_mods::set_at;
 
 impl Ports {
     /// A declared surface (`[surface.<id>]`, decision 0124), by `<ext>.<id>`:
@@ -942,29 +847,10 @@ impl Ports {
         name: &str,
         context: &Value,
     ) -> Result<(), String> {
-        let path = state_path(context)?;
         let mut data = self
             .surface_data(owner, id)
             .ok_or_else(|| format!("`{id}` is not shown"))?;
-        let now = data.pointer(&path).cloned().unwrap_or(Value::Null);
-        let next = match name {
-            "state.set" => context.get("value").cloned().unwrap_or(Value::Null),
-            "state.inc" => {
-                let by = context.get("by").and_then(Value::as_f64).unwrap_or(1.0);
-                let n = now.as_f64().unwrap_or(0.0) + by;
-                if n.fract() == 0.0 && n.abs() < 9e15 {
-                    json!(n as i64)
-                } else {
-                    json!(n)
-                }
-            }
-            _ => {
-                let mut list = now.as_array().cloned().unwrap_or_default();
-                list.push(context.get("value").cloned().unwrap_or(Value::Null));
-                Value::Array(list)
-            }
-        };
-        set_at(&mut data, &path, Some(next))?;
+        let path = orrery_mods::state_event(&mut data, name, context)?;
         self.set_surface_data(
             owner,
             id,

@@ -90,6 +90,15 @@ fn add(name: &str, ssh: &str, no_check: bool) -> ! {
 }
 
 /// Whether `ssh <address> orrery --version` answers, or what to do.
+/// Whether `orrery --version`'s output names Orrery. Its first line is
+/// `orrery <version>`; a fresh install prints setup hints after it, so the
+/// last line is not the one to read.
+fn answers_orrery(stdout: &[u8]) -> bool {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .any(|l| l.trim_start().starts_with("orrery "))
+}
+
 fn check(name: &str, ssh: &str) -> Result<(), Report> {
     let skip = format!("orrery machine add {name} {ssh} --no-check");
     let out = Command::new("ssh")
@@ -129,7 +138,7 @@ fn check(name: &str, ssh: &str) -> Result<(), Report> {
             .trim()
             .to_owned()
     };
-    if out.status.success() && said(&out.stdout).starts_with("orrery") {
+    if out.status.success() && answers_orrery(&out.stdout) {
         return Ok(());
     }
     let why = said(&out.stderr);
@@ -227,5 +236,24 @@ mod tests {
     fn a_name_is_letters_digits_dashes() {
         assert!(is_name("box") && is_name("lab-2") && is_name("my_box"));
         assert!(!is_name("") && !is_name("a.b") && !is_name("a b") && !is_name("a:b"));
+    }
+
+    #[test]
+    fn the_version_line_counts_wherever_the_hints_go() {
+        assert!(super::answers_orrery(
+            b"orrery 0.5.0
+  providers          orrery providers
+  add one  orrery install <source>
+"
+        ));
+        assert!(super::answers_orrery(
+            b"orrery 0.5.0
+"
+        ));
+        assert!(!super::answers_orrery(
+            b"bash: orrery: command not found
+"
+        ));
+        assert!(!super::answers_orrery(b""));
     }
 }

@@ -293,7 +293,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         const names = meta.packages.filter((p) => p.manifest_path.replaceAll('\\', '/').startsWith(`${root}/harness/`)).map((p) => p.name);
         const pkgs = names.flatMap((n) => ['-p', n]);
         // Every client with a test script; sdk-ts first, as it always ran.
-        for (const dir of ['harness/clients/sdk-ts', 'harness/clients/ink', 'harness/clients/cells-ts', 'harness/clients/chat-angular', 'harness/clients/bind-ts', 'harness/clients/anim-ts', 'harness/clients/app-sdk-ts']) {
+        for (const dir of ['harness/clients/sdk-ts', 'harness/clients/cells-ts', 'harness/clients/chat-angular', 'harness/clients/bind-ts', 'harness/clients/anim-ts', 'harness/clients/app-sdk-ts']) {
           if (JSON.parse(readFileSync(join(WORKTREE, dir, 'package.json'), 'utf8')).scripts?.test) await run('pnpm', ['-C', dir, 'test']);
         }
         // One package at a time: cargo fmt lists every file, past Windows' command-line limit.

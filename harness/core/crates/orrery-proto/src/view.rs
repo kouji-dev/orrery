@@ -12,7 +12,8 @@
 //! ```
 //!
 //! `view.call` reaches the extension's own process (decision 0151): its reply
-//! `value` is what the method returned.
+//! `value` is what the method returned. `view.fetch` is a JSON surface's
+//! `http` feed, fetched by the node (decision 0155).
 //!
 //! `ext` and `surface` are filled in by the app's host, never by the view.
 
@@ -138,6 +139,21 @@ pub enum ViewRequest {
         #[serde(default)]
         params: serde_json::Value,
     },
+    /// A GET for a JSON surface's `http` feed (decision 0155), checked
+    /// against `[requires] net` and the feed's address rules. Answers
+    /// `{ status, text, truncated }`.
+    #[serde(rename = "view.fetch")]
+    Fetch {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The URL, settings already placed; no `${/creds/…}`.
+        url: String,
+        /// Request headers.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        headers: std::collections::BTreeMap<String, String>,
+    },
     /// Stop a watch. Answers `{}`.
     #[serde(rename = "view.unwatch")]
     Unwatch {
@@ -161,6 +177,7 @@ impl ViewRequest {
             | Self::List { ext, surface, .. }
             | Self::Watch { ext, surface, .. }
             | Self::Call { ext, surface, .. }
+            | Self::Fetch { ext, surface, .. }
             | Self::Unwatch { ext, surface, .. } => (ext, surface),
         }
     }

@@ -12,7 +12,7 @@
 
 Rule for all of these: `ask = ["write(./docs/**)"]` in a `[permissions]`
 table (user layer), fixture provider `tool-call-write-docs.jsonl`.
-Automated: `python scripts/consent.py --bin <orrery.exe> [--ui rat|ink]
+Automated: `python scripts/consent.py --bin <orrery.exe>
 [--cols 40 --mono] [--expiry]`.
 
 - [ ] A write into `docs/` → consent bar above the input: who, the rule, the

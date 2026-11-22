@@ -16,12 +16,12 @@ Fixture provider only - no key, no paid call.
 
     pip install pywinpty pyte
     python .claude/skills/manual-testing/scripts/consent.py --bin <orrery.exe>
-    python .claude/skills/manual-testing/scripts/consent.py --ui ink --cols 40 --mono
+    python .claude/skills/manual-testing/scripts/consent.py --cols 40 --mono
 
-Options: `--ui rat|ink|both`, `--cols N`, `--mono`, `--expiry`, `--out <dir>`.
+Options: `--cols N`, `--mono`, `--expiry`, `--out <dir>`.
 The binary is copied into `--out` first; the process is only ever stopped by
 its own handle. Each check prints PASS / FAIL, the exit code is the number of
-failures. Ink needs its bundle (`pnpm -C harness/clients/ink run build`).
+failures.
 """
 import argparse
 import json
@@ -32,7 +32,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sub_agents import INK, Tui, default_bin  # noqa: E402
+from sub_agents import Tui, default_bin  # noqa: E402
 
 WROTE = "Wrote it."
 RULES = (
@@ -64,12 +64,7 @@ def text_pass():
 
 
 def setup(d, binary, passes):
-    """A sandbox home and workspace, the fixture passes, both clients installed.
-
-    Plan 36 made clients packages: ratatui is installed by name, Ink from a
-    staged copy of its bundle and manifest (a plain install copies, and needs no
-    symlink privilege).
-    """
+    """A sandbox home and workspace, the fixture passes, ratatui installed."""
     exe = os.path.join(d, "orrery-consent.exe")
     shutil.copy2(binary, exe)
     home, ws = os.path.join(d, "home"), os.path.join(d, "ws")
@@ -80,14 +75,6 @@ def setup(d, binary, passes):
     with open(os.path.join(home, ".orrery", "config.toml"), "w") as f:
         f.write(RULES)
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"))
-    pkg = os.path.join(d, "ink-pkg")
-    os.makedirs(os.path.join(pkg, "dist"))
-    shutil.copy2(os.path.join(INK, "orrery.toml"), pkg)
-    shutil.copy2(os.path.join(INK, "dist", "index.js"), os.path.join(pkg, "dist"))
-    for source in ([pkg],):
-        done = subprocess.run([exe, "install", *source], env=env, capture_output=True, text=True, check=False)
-        if done.returncode != 0:
-            print("install", source[0], "->", (done.stderr or done.stdout).strip()[:300])
     args = [exe, "--workspace", ws, "--state-dir", os.path.join(ws, ".orrery")]
     for name, lines in passes.items():
         path = os.path.join(ws, name + ".jsonl")
@@ -121,7 +108,7 @@ def scenario(ui, cols, mono, out, binary, key, turns, steps, timeout=15):
     env = dict(env, COLUMNS=str(cols))
     if mono:
         env["ORRERY_THEME"] = "mono"
-    argv = args + (["--ui", "ink"] if ui == "ink" else [])
+    argv = args
     name = f"{ui}-{cols}{'-mono' if mono else ''}-{key}"
     log = open(os.path.join(out, name + "-screens.txt"), "w", encoding="utf-8")
     tui = Tui(argv, env, cols, rows, log)
@@ -244,7 +231,6 @@ SCENARIOS = {
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--bin", default=default_bin())
-    p.add_argument("--ui", choices=["rat", "ink", "both"], default="both")
     p.add_argument("--cols", type=int, default=100)
     p.add_argument("--mono", action="store_true")
     p.add_argument("--expiry", action="store_true", help="include the 60 s expiry scenario")
@@ -255,7 +241,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     print(f"screens in {out}")
     fails = 0
-    for ui in ["rat", "ink"] if a.ui == "both" else [a.ui]:
+    for ui in ["rat"]:
         for key, (turns, steps) in SCENARIOS.items():
             if a.only and key != a.only:
                 continue

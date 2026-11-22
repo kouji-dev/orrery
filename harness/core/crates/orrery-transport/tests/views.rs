@@ -340,3 +340,135 @@ async fn call_on_an_extension_with_no_process_is_refused() {
     let refused = reply.refused.expect("a refusal");
     assert!(refused.why.contains("has no process"), "{refused:?}");
 }
+
+/// A GET over a plain socket to `localhost`: what the node's transport does, without TLS.
+struct LocalGet;
+
+impl orrery_transport::view::Fetch for LocalGet {
+    fn get<'a>(
+        &'a self,
+        url: &'a str,
+        _headers: &'a std::collections::BTreeMap<String, String>,
+        _ceiling: u64,
+    ) -> orrery_transport::view::CallFuture<'a> {
+        Box::pin(async move {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let rest = url
+                .strip_prefix("http://localhost:")
+                .ok_or("localhost only")?;
+            let (port, path) = rest.split_once('/').unwrap_or((rest, ""));
+            let port: u16 = port.parse().map_err(|_| "a port".to_owned())?;
+            let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .map_err(|e| e.to_string())?;
+            let ask = format!("GET /{path} HTTP/1.0\r\nHost: localhost\r\n\r\n");
+            s.write_all(ask.as_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut buf = Vec::new();
+            s.read_to_end(&mut buf).await.map_err(|e| e.to_string())?;
+            let text = String::from_utf8_lossy(&buf).into_owned();
+            let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+            let status: u16 = head
+                .split_whitespace()
+                .nth(1)
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            Ok(json!({ "status": status, "text": body, "truncated": false }))
+        })
+    }
+}
+
+/// A local server answering every GET with `body`.
+async fn serve_json(body: &'static str) -> u16 {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let answer = format!(
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+/// `board`, a JSON surface, asking for `net`.
+fn board_table(net: &str) -> Sessions {
+    let manifest = ExtensionManifest::from_toml_str(
+        &format!(
+            r#"
+[extension]
+api = "orrery-ext/2"
+id = "board"
+version = "0.1.0"
+runtime = "none"
+
+[surface.board]
+path = "./board.json"
+
+[requires]
+net = {net}
+"#
+        ),
+        "board/orrery.toml",
+    )
+    .expect("a manifest");
+    let views =
+        Views::new(Arc::new(move |_: &str| Ok(manifest.clone()))).with_fetch(Arc::new(LocalGet));
+    Sessions::new().with_views(Arc::new(views))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fetch_reaches_a_host_requires_net_names_and_nothing_else() {
+    let port = serve_json(r#"{"runs":[{"name":"lint"}]}"#).await;
+    let fetch = |url: String| json!({ "t": "view.fetch", "id": "f1", "ext": "board", "surface": "board", "url": url });
+    let url = format!("http://localhost:{port}/runs");
+
+    let reply = board_table(r#"["localhost"]"#)
+        .node_request(&fetch(url.clone()))
+        .await
+        .expect("answered");
+    assert!(reply.ok, "{reply:?}");
+    let value = reply.value.unwrap();
+    assert_eq!(value["status"], 200);
+    assert!(value["text"].as_str().unwrap().contains("lint"), "{value}");
+
+    let reply = board_table(r#"["api.github.com"]"#)
+        .node_request(&fetch(url.clone()))
+        .await
+        .expect("answered");
+    let refused = reply.refused.expect("an undeclared host is refused");
+    assert_eq!(
+        refused.why,
+        "`board` may not fetch from `localhost`: its [requires] net lists api.github.com only"
+    );
+    assert!(
+        refused.fix.contains("add \"localhost\" to [requires] net"),
+        "{refused:?}"
+    );
+
+    // Declared or not, the feed's address rules hold, and no credential is placed.
+    let any = board_table("true");
+    let reply = any
+        .node_request(&fetch("http://example.com/x".into()))
+        .await
+        .expect("answered");
+    assert!(reply.error.unwrap().contains("`localhost` only"));
+    let reply = any
+        .node_request(&fetch(format!("{url}?key=${{/creds/gh}}")))
+        .await
+        .expect("answered");
+    assert!(reply.error.unwrap().contains("credential"));
+    // A surface the manifest does not declare is refused before anything runs.
+    let raw =
+        json!({ "t": "view.fetch", "id": "f2", "ext": "board", "surface": "nope", "url": url });
+    assert!(any.node_request(&raw).await.unwrap().refused.is_some());
+}

@@ -75,6 +75,8 @@ pub struct Core {
     pub shell: HostChannel,
     pub shared: Arc<Mutex<Shared>>,
     pub workspace: PathBuf,
+    /// JSON surfaces, their feeds and rules (decision 0155).
+    pub surfaces: Arc<crate::surfaces::Runner>,
 }
 
 impl Core {
@@ -85,6 +87,7 @@ impl Core {
             shell: HostChannel::new(),
             shared: Arc::default(),
             workspace,
+            surfaces: Arc::default(),
         }
     }
 
@@ -97,6 +100,7 @@ impl Core {
     pub fn listener(&self) -> Listener {
         let shell = self.shell.clone();
         let shared = Arc::clone(&self.shared);
+        let core = self.clone();
         Arc::new(move |frame: Value| {
             let t = frame["t"].as_str().unwrap_or_default().to_owned();
             match t.as_str() {
@@ -118,11 +122,20 @@ impl Core {
                 }
                 // `terminal.state` (decision 0151): what the CLI is doing, also after a replay.
                 "terminal.exit" | "terminal.state" | "node.lost" => {
+                    // An agent's `working` and `done` are JSON surfaces' `turn.start` and `turn.end`.
+                    if t == "terminal.state"
+                        && let Some(state) = frame["state"].as_str()
+                    {
+                        core.surfaces.agent_state(&core, state);
+                    }
                     let _ = shell.send(t, frame);
                 }
                 "view.changed" => {
-                    let s = shared.lock().expect("shared");
                     let watch = frame["watch"].as_str().unwrap_or_default();
+                    if core.surfaces.changed(watch) {
+                        return;
+                    }
+                    let s = shared.lock().expect("shared");
                     if let Some(channel) = s.watches.get(watch).and_then(|k| s.channels.get(k)) {
                         let _ = channel.send("view.changed", frame.clone());
                     }
@@ -242,6 +255,7 @@ impl Core {
         crate::layout::serve(self);
         crate::views::serve(self);
         crate::machines::serve(self);
+        crate::surfaces::serve(self);
     }
 
     /// A view's channel (decision 0143): machine calls with its own ids, and

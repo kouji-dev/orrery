@@ -9,7 +9,7 @@ import { Panel } from "./panels.js";
 const muted = mono ? undefined : "#8b949e";
 /** Decision 0144 §2, word for word. */
 const WORKSPACE = "Works with every agent";
-const AGENT = "Only for Orrery's own agent. Does nothing for Claude Code or Codex.";
+const AGENT = "Only for Orrery's own agent. Does nothing for the other agents in your tabs.";
 
 interface Row {
   id: string;

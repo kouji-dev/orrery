@@ -1236,6 +1236,31 @@ impl ColdReplay for StoreHistory {
     }
 }
 
+/// `view.fetch` (decision 0155): a JSON surface's GET, through the transport
+/// the harness dials with. `None` when TLS could not start: every fetch says so.
+struct NodeFetch(Option<orrery_harness::net::HttpTransport>);
+
+impl orrery_transport::view::Fetch for NodeFetch {
+    fn get<'a>(
+        &'a self,
+        url: &'a str,
+        headers: &'a std::collections::BTreeMap<String, String>,
+        ceiling: u64,
+    ) -> orrery_transport::view::CallFuture<'a> {
+        Box::pin(async move {
+            let t = self.0.as_ref().ok_or(
+                "this node could not start its TLS stack, so it fetches nothing: see its log",
+            )?;
+            let (status, body, truncated) = t.get(url, headers, ceiling).await?;
+            Ok(serde_json::json!({
+                "status": status,
+                "text": String::from_utf8_lossy(&body),
+                "truncated": truncated,
+            }))
+        })
+    }
+}
+
 /// Where a view's extension is read from: `~/.orrery/extensions/<id>` (a
 /// `orrery ext dev` link included), then the node's workspace's
 /// `.orrery/extensions/<id>`.
@@ -1417,6 +1442,9 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
                 orrery_transport::view::Views::new(installed_manifests(&hosting.setup.workspace))
                     .with_calls(Arc::new(crate::ext_calls::ExtProcesses::new(
                         extension_roots(&hosting.setup.workspace),
+                    )))
+                    .with_fetch(Arc::new(NodeFetch(
+                        orrery_harness::net::HttpTransport::new().ok(),
                     ))),
             ))
             .with_stop({

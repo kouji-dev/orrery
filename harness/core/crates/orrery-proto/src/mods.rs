@@ -208,6 +208,102 @@ pub fn url_host(url: &str) -> Option<&str> {
     (!host.is_empty()).then_some(host)
 }
 
+/// Whether `url`'s host is this machine by name: `localhost`, `127.0.0.1`, `::1`.
+#[must_use]
+pub fn is_local_url(url: &str) -> bool {
+    matches!(url_host(url), Some("localhost" | "127.0.0.1" | "::1"))
+}
+
+/// A public address: not private, loopback, link-local, metadata,
+/// unspecified, multicast or shared (CGNAT).
+#[must_use]
+pub fn public(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || v.is_broadcast()
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+                || o[0] == 0)
+        }
+        std::net::IpAddr::V6(v) => {
+            let s = v.segments();
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                || v.to_ipv4_mapped()
+                    .is_some_and(|m| !public(std::net::IpAddr::V4(m))))
+        }
+    }
+}
+
+/// Why a feed may not fetch `url` as written (decision 0124 §6), or `None`:
+/// `https://` to any host, `http://` to `localhost` only, no credential in
+/// the user part, a literal host, no private or metadata address.
+#[must_use]
+pub fn url_problem(url: &str) -> Option<String> {
+    let local = is_local_url(url);
+    if !(url.starts_with("https://") || (url.starts_with("http://") && local)) {
+        return Some(
+            "a feed fetches `https://` from any host, or `http://` from `localhost` only".into(),
+        );
+    }
+    let authority = url
+        .split_once("://")
+        .map(|x| x.1)
+        .unwrap_or_default()
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    if authority.contains('@') {
+        return Some(
+            "no credential in the URL's user part: put `${/creds/<name>}` in a header instead"
+                .into(),
+        );
+    }
+    let host = url_host(url).unwrap_or_default();
+    if host.contains("${") || host.is_empty() {
+        return Some(
+            "the feed's host is written out literally, so the reach card can name it".into(),
+        );
+    }
+    if host
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| !public(ip) && !local)
+    {
+        return Some(format!(
+            "`{host}` is a private or metadata address: a feed reaches public hosts and `localhost` only"
+        ));
+    }
+    None
+}
+
+/// Why `host`, resolved to `addrs`, may not be fetched: one private or
+/// metadata address refuses it (a `localhost` URL is not resolved).
+///
+/// # Errors
+///
+/// The first address that is not public, in words.
+pub fn resolved_public(
+    host: &str,
+    addrs: impl IntoIterator<Item = std::net::IpAddr>,
+) -> Result<(), String> {
+    for ip in addrs {
+        if !public(ip) {
+            return Err(format!(
+                "`{host}` resolves to {ip}, a private or metadata address: a feed reaches public hosts only"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The credential names a text places (`${/creds/<name>}`), in order.
 #[must_use]
 pub fn creds_in(text: &str) -> Vec<String> {
@@ -335,6 +431,12 @@ mod tests {
         );
         assert_eq!(url_host("http://[::1]:3000/"), Some("::1"));
         assert_eq!(url_host("nope"), None);
+        assert!(url_problem("https://api.github.com/x").is_none());
+        assert!(url_problem("http://localhost:3000/x").is_none());
+        assert!(url_problem("http://example.com/").is_some());
+        assert!(url_problem("https://u:p@x.dev/").is_some());
+        assert!(url_problem("https://10.0.0.1/").is_some());
+        assert!(resolved_public("x", ["169.254.169.254".parse().unwrap()]).is_err());
         assert_eq!(
             creds_in("a ${/creds/x} b ${/creds/y} ${/creds/x}"),
             ["x", "y"]

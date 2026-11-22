@@ -70,6 +70,11 @@ export interface ViewInfo {
   hidden?: boolean;
   state: "ready" | "stopped" | "stale" | "refused" | "consent";
   detail: any;
+  /**
+   * `json`: an extension's JSON surface (decision 0155), drawn by the shell
+   * itself from `detail` (`{ node, refused, problems }`); it never takes the keys.
+   */
+  kind?: "json";
 }
 
 export type Screen = null | "start" | "new-agent" | "extensions" | "close" | "quit" | "commands" | "keys" | "machines" | "machine-add" | "send";
@@ -78,6 +83,11 @@ export const tabs = signal<Tab[]>([]);
 export const active = signal(0);
 export const screen = signal<Screen>(null);
 export const views = signal<ViewInfo[]>([]);
+/** The views the host runs, and the JSON surfaces it binds: `views` is both. */
+export const hostViews = signal<ViewInfo[]>([]);
+export const jsonViews = signal<ViewInfo[]>([]);
+/** Rises after a press in a JSON surface: the agent's terminal takes the keys back. */
+export const refocus = signal(0);
 export const viewsHidden = signal(false);
 export const leaderPending = signal(false);
 /** A line for the status row: what just happened, or what failed. */

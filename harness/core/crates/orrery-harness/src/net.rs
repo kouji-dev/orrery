@@ -61,6 +61,24 @@ impl HttpTransport {
         }
     }
 
+    /// A GET of at most `ceiling` bytes: `(status, body, truncated)`, or why
+    /// not (a JSON surface's feed, fetched by the node for the app).
+    ///
+    /// # Errors
+    ///
+    /// The request could not be made, in words without its query.
+    pub async fn get(
+        &self,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        ceiling: u64,
+    ) -> Result<(u16, Vec<u8>, bool), String> {
+        let r = NetTransport::send(self, "GET", url, headers, &[], ceiling)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok((r.status, r.body, r.truncated))
+    }
+
     async fn open(
         &self,
         method: &str,

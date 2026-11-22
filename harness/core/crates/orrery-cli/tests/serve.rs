@@ -321,44 +321,6 @@ fn an_unregistered_client_lists_what_is_registered() {
     );
 }
 
-/// The Ink client reaches the same kernel over the endpoint `serve` printed,
-/// with nothing but `ORRERY_ENDPOINT` and `ORRERY_SESSION` to go on.
-///
-/// What is asserted is the **attach**, not the drawing: Ink puts stdin into raw
-/// mode as it mounts, so a client spawned without a terminal refuses at the
-/// render and not at the connection. Reaching that refusal means
-/// `session.attach` was accepted — which is the half of the contract this
-/// command owns. Skipped when Node or the built bundle is absent.
-#[test]
-fn the_ink_client_reaches_the_kernel() {
-    let bundle =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/ink/dist/index.js");
-    if !bundle.exists() || Command::new("node").arg("--version").output().is_err() {
-        eprintln!("skipped: no node, or `pnpm -C harness/clients/ink build` has not been run");
-        return;
-    }
-
-    let dir = common::workspace();
-    let served = serve(dir.path(), &["text-turn.jsonl"]);
-    let out = Command::new("node")
-        .arg(&bundle)
-        .env("ORRERY_ENDPOINT", &served.http)
-        .env("ORRERY_SESSION", &served.session)
-        .stdin(Stdio::null())
-        .output()
-        .expect("node runs");
-
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        !stderr.contains("cannot reach the kernel"),
-        "the Ink client could not attach: {stderr}"
-    );
-    assert!(
-        stderr.is_empty() || stderr.contains("Raw mode"),
-        "the only thing left in its way is the missing terminal: {stderr}"
-    );
-}
-
 /// A client that attaches after `serve` started still gets the screen the host
 /// declared (decision 0002): the handshake re-sends the UI document as a
 /// `STATE_SNAPSHOT`, whatever the replay ring still holds. Over the pipe and

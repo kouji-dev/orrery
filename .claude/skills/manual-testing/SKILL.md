@@ -1,6 +1,6 @@
 ---
 name: manual-testing
-description: Step-by-step manual test checklists for the Orrery harness — every client (ratatui, Ink, json), provider (fixture, Gemini, Ollama), extension and flow, in interactive and non-interactive mode. Use when asked to manually test, smoke-test, verify a feature by hand, prepare a test session, or after a change that alters what a person sees or types (then update the matching checklist in the same change).
+description: Step-by-step manual test checklists for the Orrery harness — every client (ratatui, json), provider (fixture, Gemini, Ollama), extension and flow, in interactive and non-interactive mode. Use when asked to manually test, smoke-test, verify a feature by hand, prepare a test session, or after a change that alters what a person sees or types (then update the matching checklist in the same change).
 ---
 
 # Manual testing — Orrery harness
@@ -12,7 +12,7 @@ should see**. Automated tests prove the pieces; these prove the product.
 ## How to use
 
 1. **Setup once per session:** [checklists/00-setup.md](checklists/00-setup.md)
-   (build, binary path, providers, the Ink client). Every checklist assumes it.
+   (build, binary path, providers, the clients). Every checklist assumes it.
 2. **Pick the area** from the index below and walk its steps in order. Each
    step is `- [ ] action → expected`.
 3. **Record the run** in [LOG.md](LOG.md): date, commit, client, provider, and
@@ -35,9 +35,8 @@ deleted, not left to rot. Say in the reply which checklist was updated.
 
 | Checklist | Covers |
 | --- | --- |
-| [00-setup.md](checklists/00-setup.md) | Build, binary path, providers (fixture / Gemini / Ollama), registering the Ink client |
+| [00-setup.md](checklists/00-setup.md) | Build, binary path, providers (fixture / Gemini / Ollama), the clients as packages |
 | [clients-ratatui.md](checklists/clients-ratatui.md) | The in-binary TUI: banner, onboarding, prompt, dock, keys, overlays, themes, resize, colourless |
-| [clients-ink.md](checklists/clients-ink.md) | The Node/Ink TUI: the same contract, plus what is Ink-specific (launch, Node probe, standalone attach) |
 | [non-interactive.md](checklists/non-interactive.md) | `run -p`, `--json`, the stdin pipe, exit codes, `serve` + `attach`, `replay` |
 | [providers.md](checklists/providers.md) | `/providers`, `/model`, `providers add/status/remove`, keys and variables |
 | [runs-agents.md](checklists/runs-agents.md) | Steer / queue / cancel, sub-agents and the agents panel, caps, `--continue` / `--resume` |
@@ -52,11 +51,10 @@ printing `PASS`/`FAIL` per step and keeping every screen:
 
 | Script | Drives |
 | --- | --- |
-| [scripts/consent.py](scripts/consent.py) | `permissions-trust.md` Consent: once / always / deny / never / queued / expiry — `--ui rat\|ink\|both`, `--cols`, `--mono`, `--expiry` |
+| [scripts/consent.py](scripts/consent.py) | `permissions-trust.md` Consent: once / always / deny / never / queued / expiry — `--cols`, `--mono`, `--expiry` |
 | [scripts/attach_picker.py](scripts/attach_picker.py) | `non-interactive.md` / running-locally §12: `orrery attach <url>` on a node holding no session — picker, `new`, a second terminal joins, `q`, `-p`/`--json` refusals — `<orrery.exe> [cols]` |
-| [scripts/mark.py](scripts/mark.py) | `clients-ink.md` §E: the banner and status mark in Ink — pixel (100 / 40 columns), mono glyph, forced Sixel and Kitty bytes, `ORRERY_GRAPHICS=none` |
 | [`scripts/stack/walkthrough.py`](../../../scripts/stack/walkthrough.py) | The whole platform: real `orrery-cloud` + `orrery-relay` + a joined node (`scripts/stack/up.ps1`), consent held and answered across four terminals, git commit/push asks, a container session hibernating and resuming — `host` / `container`; results in `docs/stack-walkthrough.md` |
-| [scripts/sub_agents.py](scripts/sub_agents.py) | `runs-agents.md` §B6: three sub-agents, talk to main, indicator, a view, steer, stop from `/tasks` — `--ui rat\|ink\|both`, `--cols`, `--mono` |
+| [scripts/sub_agents.py](scripts/sub_agents.py) | `runs-agents.md` §B6: three sub-agents, talk to main, indicator, a view, steer, stop from `/tasks` — `--cols`, `--mono` |
 
 ## Conventions
 
@@ -67,9 +65,6 @@ printing `PASS`/`FAIL` per step and keeping every screen:
   from `<worktree>\target`; a script's default binary is
   `$CARGO_TARGET_DIR\debug\orrery.exe`, else that folder. Extensions are
   not there: they load from `$HOME\.orrery\extensions` (decision 0069).
-- **Parity:** every step in `clients-ratatui.md` marked `[both]` must also
-  pass in Ink. A difference is a bug in one of them (the UI contract, decision
-  0007), unless the step says otherwise.
 - Test at **80 and 40 columns** and with `NO_COLOR=1` where a step says
   `[narrow]` / `[mono]`.
 - Never kill a stuck `orrery` by image name — by PID only, one you started

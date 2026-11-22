@@ -71,12 +71,14 @@ shows:
 
 - **Workspace**: "Works with every agent". It adds views, commands or a launcher to the ADE (Changes, a CI board,
   Claude Code).
-- **Orrery agent**: "Only for Orrery's own agent. Does nothing for Claude Code or Codex." It adds tools, providers,
+- **Orrery agent**: "Only for Orrery's own agent. Does nothing for the other agents in your tabs." It adds tools, providers,
   MCP servers or skills to Orrery's agent.
 
 An extension that does both is in both groups. Installing asks one consent, drawn by the ADE and never by the
 extension: its kind, what it may do, and what it adds to the screen. Writing a view of your own is
-[Views](../extend/views.md).
+[Views](../extend/views.md). A [mod](../extend/mods.md) (a JSON surface, no code) draws in a block
+beside the agent too, its feeds read through the node and its rules run by the ADE
+([Beside an agent in the ADE](../extend/mods.md#beside-an-agent-in-the-ade)).
 
 ## `config-ade.toml`
 
@@ -177,8 +179,9 @@ lost the tab stays, with one line that says the agent keeps running there and wh
 - **Images, video and web views** draw as empty boxes in a terminal.
 - **The window** (`--window`) has no installer, updater or tray yet: it is the same binary, started with a flag.
   It draws the ADE's own screens; extensions' views draw in the terminal only for now.
-- **Orrery's own agent** runs in a tab drawn by its terminal client, as `orrery` draws it; its chat is not yet drawn
-  by the ADE itself.
+- **Orrery's own agent** is drawn by the ADE itself, with the same catalog `orrery` draws. A turn that has finished
+  stays as it was drawn when it finished, as `orrery`'s scrollback does: a block a later turn updates keeps its
+  earlier state there. A harness that declares a full-screen layout keeps every turn live instead. An extension's own model call is one folded block, `<ext> · model`.
 - **No colour** (`NO_COLOR`, or a terminal without it): every state keeps its shape and its word.
 - **The older ADE** (the desktop app in [ADE](../ade/agent-mode.md)) stays installable at its last version while
   its features come back as extensions.

@@ -1,7 +1,10 @@
 //! A view's machine call against its extension's `[requires]` (harness
 //! decision 0143 §3): `spawn` for `exec`, `read` for read, list and watch,
-//! `write` for write. Anything undeclared is refused with the fix, and the
-//! caller runs nothing.
+//! `write` for write, `net` for a JSON surface's fetch (decision 0155).
+//! Anything undeclared is refused with the fix, and the caller runs nothing.
+//!
+//! A call may come from a view (`[surface.<id>] entry`) or from a JSON
+//! surface (`[surface.<id>] path`), whose feeds the app runs through the node.
 //!
 //! # What a `[requires]` entry matches
 //!
@@ -53,6 +56,11 @@ pub enum ViewAccess<'a> {
         /// One of its `[provides] calls`, or refused.
         method: &'a str,
     },
+    /// GET `url` (a JSON surface's `http` feed): `[requires] net`.
+    Net {
+        /// The URL as it will be fetched.
+        url: &'a str,
+    },
 }
 
 /// One view call, as [`check_view_call`] takes it.
@@ -73,8 +81,13 @@ pub struct ViewCall<'a> {
 /// [`Refused`], saying why and what to change in its `orrery.toml`.
 pub fn check_view_call(manifest: &ExtensionManifest, call: &ViewCall<'_>) -> Result<(), Refused> {
     let ext = manifest.name.as_str();
-    if !manifest.views.contains_key(call.surface) {
-        let have: Vec<&str> = manifest.views.keys().map(String::as_str).collect();
+    if !manifest.views.contains_key(call.surface) && !manifest.surfaces.contains_key(call.surface) {
+        let have: Vec<&str> = manifest
+            .views
+            .keys()
+            .chain(manifest.surfaces.keys())
+            .map(String::as_str)
+            .collect();
         return Err(Refused::new(
             format!("`{ext}` has no view `{}`", call.surface),
             if have.is_empty() {
@@ -114,6 +127,14 @@ pub fn check_access(
     };
     let (aspect, what, allowed) = match call.access {
         ViewAccess::Call { method } => return check_call(manifest, method),
+        ViewAccess::Net { url } => {
+            let host = orrery_proto::mods::url_host(url).unwrap_or(url);
+            (
+                Aspect::Net,
+                format!("fetch from `{host}`"),
+                manifest.declares_net(url),
+            )
+        }
         ViewAccess::Spawn { cmd, args } => {
             let program = strip_exe(cmd);
             let line = std::iter::once(program)
@@ -180,6 +201,9 @@ pub fn check_access(
     };
     let add = match call.access {
         ViewAccess::Spawn { cmd, .. } => format!("\"{}\"", strip_exe(cmd)),
+        ViewAccess::Net { url } => {
+            format!("\"{}\"", orrery_proto::mods::url_host(url).unwrap_or(url))
+        }
         ViewAccess::Call { .. } | ViewAccess::Read(_) | ViewAccess::Write(_) => {
             format!("the path (or \"{WORKSPACE}\", the folders agents work in)")
         }
@@ -246,6 +270,7 @@ fn aspect_key(aspect: Aspect) -> &'static str {
     match aspect {
         Aspect::Spawn => "spawn",
         Aspect::Write => "write",
+        Aspect::Net => "net",
         _ => "read",
     }
 }
@@ -442,6 +467,41 @@ entry = \"views/panel.tsx\"
         );
         let why = call(&with(""), "summary").unwrap_err();
         assert!(why.why.contains("lists no [provides] calls"), "{why}");
+    }
+
+    #[test]
+    fn a_json_surface_fetches_only_what_requires_net_names() {
+        let m = ExtensionManifest::from_toml_str(
+            "[extension]
+api = \"orrery-ext/2\"
+id = \"pr-board\"
+version = \"0.1.0\"
+runtime = \"none\"
+
+[surface.board]
+path = \"./board.json\"
+
+[requires]
+net = [\"api.github.com\"]
+",
+            "orrery.toml",
+        )
+        .expect("a manifest");
+        let fetch = |url| ViewCall {
+            surface: "board",
+            access: ViewAccess::Net { url },
+            workspaces: &[],
+        };
+        check_view_call(&m, &fetch("https://api.github.com/repos/a/b/pulls")).expect("declared");
+        let why = check_view_call(&m, &fetch("https://example.com/x")).unwrap_err();
+        assert_eq!(
+            why.why,
+            "`pr-board` may not fetch from `example.com`: its [requires] net lists api.github.com only"
+        );
+        assert_eq!(
+            why.fix,
+            "add \"example.com\" to [requires] net in its orrery.toml, then accept the consent again"
+        );
     }
 
     #[test]

@@ -742,8 +742,7 @@ async fn asked_for(limits: Option<orrery_kernel::WindowOf>, window: u64) -> u64 
         kernel.set_output_limits(limits);
     }
     run(&rig, &kernel).await;
-    let first = asked.lock()[0];
-    first
+    asked.lock()[0]
 }
 
 /// Audit item 74: a request asks for what `set_output_limits` names for the

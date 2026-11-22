@@ -7,11 +7,10 @@ the input says `starting extensions…`, a message typed then waits and is sent
 once the session exists, and ^D while starting quits at once.
 
     pip install pywinpty pyte
-    python harness/core/crates/orrery-cli/tests/conpty/startup.py --bin <orrery.exe> [--ui rat|ink|both]
+    python harness/core/crates/orrery-cli/tests/conpty/startup.py --bin <orrery.exe>
 
 Needs `node`, the shipped set staged beside the binary
-(`cargo xtask dev-extensions --shipped --no-install`), and for Ink its bundle
-(`pnpm -C harness/clients/ink run build`). Fixture provider only.
+(`cargo xtask dev-extensions --shipped --no-install`). Fixture provider only.
 The binary is copied first; the TUI is stopped by its own handle, never by
 image name. Exit code = number of failures.
 """
@@ -26,7 +25,6 @@ import time
 from bare_orrery import STREAMS, TAIL, Tui
 
 SLOW_MS = 4000
-INK = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", "clients", "ink"))
 
 
 class Term(Tui):
@@ -71,13 +69,6 @@ def scenario(out, exe, staged, ui, cols, fails):
     subprocess.run([exe, "trust", "grant", ws], env=env, capture_output=True, check=False)
     args = [exe, "--workspace", ws, "--state-dir", os.path.join(d, "state"),
             "--provider", "fixture:" + os.path.join(STREAMS, "text-turn.jsonl")]
-    if ui == "ink":
-        ink = os.path.join(d, "ink-pkg")
-        os.makedirs(os.path.join(ink, "dist"))
-        shutil.copy2(os.path.join(INK, "orrery.toml"), ink)
-        shutil.copy2(os.path.join(INK, "dist", "index.js"), os.path.join(ink, "dist"))
-        subprocess.run([exe, "install", ink], env=env, capture_output=True, check=False)
-        args += ["--ui", "ink"]
 
     def check(label, ok, detail=""):
         print(f"{'PASS' if ok else 'FAIL'}  {ui} {cols} cols  {label}")
@@ -150,7 +141,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", required=True)
     ap.add_argument("--out", default=None)
-    ap.add_argument("--ui", choices=["rat", "ink", "both"], default="both")
     a = ap.parse_args()
     if shutil.which("node") is None:
         print("skipped: no `node` on PATH")
@@ -164,12 +154,8 @@ def main():
     exe = os.path.join(out, "orrery-startup.exe")
     shutil.copy2(a.bin, exe)
     fails = []
-    for ui in ["rat", "ink"] if a.ui == "both" else [a.ui]:
-        if ui == "ink" and not os.path.exists(os.path.join(INK, "dist", "index.js")):
-            print("no Ink bundle: run `pnpm -C harness/clients/ink run build`")
-            sys.exit(1)
-        for cols in (80, 40):
-            scenario(out, exe, staged, ui, cols, fails)
+    for cols in (80, 40):
+        scenario(out, exe, staged, "rat", cols, fails)
     print(f"{len(fails)} failure(s); screens in {out}")
     sys.exit(len(fails))
 

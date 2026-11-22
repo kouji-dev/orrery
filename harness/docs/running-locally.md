@@ -35,7 +35,7 @@ The step-by-step checklists per area are the `manual-testing` skill
 
 - **Rust** (the toolchain `rust-toolchain.toml` pins). Nothing else for the
   default build.
-- **pnpm and Node ≥ 20.19** only for the Ink client and Node extensions.
+- **pnpm and Node ≥ 20.19** only for Node extensions.
 - **Python with `pywinpty` and `pyte`** only to drive the TUI from a script (§6).
 - **[Ollama](https://ollama.com)** only for a real model (§4). No API key, ever:
   development and tests use the fixture or a local model.
@@ -229,8 +229,8 @@ Every turn is stored; nothing below needs the model again:
 
 ## 6 · Interactive
 
-Bare `orrery` is the TUI (the shipped `ratatui` client; `--ui ink` for Ink
-once it is installed with `orrery install ./harness/clients/ink/pkg`):
+Bare `orrery` is the TUI (the shipped `ratatui` client; Ink is retired,
+decision 0154):
 
 ```powershell
 & $orrery --provider fixture:$streams\tool-call.jsonl --provider fixture:$streams\text-turn.jsonl
@@ -248,11 +248,10 @@ screen it touches, check:
 - at **80 and 40 columns** (resize the window), and without colour
   (`$env:NO_COLOR = 1`, or `$env:ORRERY_THEME = "mono"`);
 - no flicker, no jump, no lost scroll position;
-- the same in Ink when the change reaches the wire.
+- the same in the app (`orrery --ade`) when the change reaches the catalog.
 
 The keys, overlays and themes are [`docs-site/use/tui.md`](../../docs-site/use/tui.md);
-the checklists are `clients-ratatui.md` and `clients-ink.md` in the
-`manual-testing` skill.
+the checklist is `clients-ratatui.md` in the `manual-testing` skill.
 
 ### Driving it through ConPTY
 

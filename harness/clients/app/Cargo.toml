@@ -31,6 +31,8 @@ orrery-registry = { path = "../../core/crates/orrery-registry" }
 orrery-transport = { workspace = true }
 orrery-client = { path = "../../core/crates/orrery-client" }
 orrery-bind = { path = "../../core/crates/orrery-bind" }
+# JSON surfaces' checks, feeds' shaping, state and rules, as the harness runs them (decision 0155).
+orrery-mods = { path = "../../core/crates/orrery-mods" }
 orrery-proto = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }

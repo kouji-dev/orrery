@@ -17,6 +17,7 @@ import {
   innerTab,
   label,
   layoutMode,
+  refocus,
   layoutPick,
   leaderPending,
   machineOf,
@@ -37,6 +38,7 @@ import { bodyTop, inner, type Block } from "./geometry.js";
 import { Outline, placeWords } from "./layout.js";
 import { machineDots, reconnect } from "./machines.js";
 import { asksLines } from "./extensions.js";
+import { JsonSurface } from "./catalog/index.js";
 
 const row = { height: CH, flexDirection: "row" as const };
 const muted = mono ? undefined : "#8b949e";
@@ -253,6 +255,8 @@ export function BlockFrame(p: { block: () => Block }) {
   const body = () => {
     const s = v().state;
     if (layoutMode()) return <Outline w={side() === "right" || side() === "left" ? b().w - 1 : b().w} h={b().h - 1} />;
+    // A JSON surface is drawn here by the shell (decision 0155); a press gives the keys back to the agent.
+    if (v().kind === "json") return <JsonSurface surface={v()} onPressed={() => refocus.update((n) => n + 1)} />;
     // A linked view asks for more (decision 0147 §4): the app asks, the view waits.
     if (s === "consent")
       return (
@@ -308,7 +312,7 @@ export function BlockFrame(p: { block: () => Block }) {
         {side() === "below" ? <Text style={{ color: muted }}>{"─".repeat(b().w)}</Text> : null}
         {side() === "tab" || side() === "inner" ? null : (
           <View style={row}>
-            <Text numberOfLines={1} style={{ flexGrow: 1, fontWeight: focused() ? "700" : "400" }} onPress={() => post("viewFocus", { key: v().key })}>
+            <Text numberOfLines={1} style={{ flexGrow: 1, fontWeight: focused() ? "700" : "400" }} onPress={() => v().kind !== "json" && post("viewFocus", { key: v().key })}>
               {header().slice(0, -2)}
             </Text>
             {layoutMode() ? (

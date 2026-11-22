@@ -1,6 +1,6 @@
 # Plan 53 · One product on Native Shell: the app, views, terminals
 
-**Status.** Written 2026-11-22. Waves 0–3 built and tested 2026-11-22; F2 in part (Ink not retired). Notes on each step.
+**Status.** Written 2026-11-22. Waves 0–3 built and tested 2026-11-22; F2 done (Ink retired, decision 0154). Notes on each step.
 **Tested.** Rust: policy, ext-api, proto 396; node terminals 5; transport 75; config, registry, xtask 319;
 cli-core 234; cli `ext` 38; ratatui and cells 394 (no snapshot changed by ratatui 0.30); app 18 headless and unit.
 TypeScript: `@getorrery/app` 8, `changes` 9, `ci-board` 8. End to end on the real binaries
@@ -128,23 +128,32 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
 ## Wave 3 · After the first ship
 
 - [x] F1 Machines over SSH in the app (A3 + the Machines screen and Add a machine). *Built 2026-11-22: list, add,
-  remove, `orrery machine …`, reconnect with backoff, remote tabs `@machine`; tested headless and in `ade.py` with an
-  unreachable address, not yet against a real remote machine.*
-- [~] F2 The catalog drawn on nsh: Orrery's own agent as a native tab; the 79 conformance scenarios pass; Ink retired.
-  *Built in part 2026-11-22: all 33 components in JSX; 68 of 69 scenarios pass (61 of 62 that check something;
-  `ui-agent-block` fails on scrollback). Ink stays frozen, not retired, until every scenario passes (0141 §6).*
+  remove, `orrery machine …`, reconnect with backoff, remote tabs `@machine`; tested headless, in `ade.py` with an
+  unreachable address, and over real SSH in `conpty/ade_ssh.py` (a Linux machine in a Docker container running
+  `sshd`: `orrery machine add`, the node over `ssh … node --stdio`, a terminal on Linux, the Machines screen shows
+  it connected; 9 of 9). That run found and fixed the version check reading the wrong line.*
+- [x] F2 The catalog drawn on nsh: Orrery's own agent as a native tab; the 69 conformance scenarios pass; Ink retired.
+  *Built 2026-11-22: all 33 components in JSX; 69 of 69 scenarios pass, each checked against ratatui's snapshot
+  (`tests/catalog.rs`; the seven whose text the line rule cannot pick have `CHECKS`). The host keeps settled turns
+  as ratatui's scrollback writes them and groups extension segments (`session.rs` `Thread`). Ink retired by
+  decision 0154.*
 - [x] F3 Orrery's own agent drawn natively in its ADE tab (follows F2); the bare `orrery` stays the harness.
   *Built 2026-11-22: on this computer New agent → Orrery opens a session tab, no terminal (`ade.py`); on another
   machine it runs in a terminal tab.*
 - [x] F4 The window: `--window` packaging, installer, updater (`nsh-updater`), tray; ADE users pointed here.
   *Built 2026-11-22 (decision 0152): views as child windows, nsh's tray, updates by the harness installer (no
-  `nsh-updater`), `orrery-app.exe` in the Windows archive; never launched in a test (no window may take the screen).*
+  `nsh-updater`), `orrery-app.exe` in the Windows archive. Opened for real in `conpty/ade_window.py` on an invisible desktop of
+  its own (never the person's screen): the window appears titled, sized 1216×839, stays up and closes on
+  WM_CLOSE. Not checked by a script: what it draws inside, because nsh presents through DirectComposition, which
+  Windows composes only on the visible desktop; that needs a person to open `orrery --ade --window` once.*
 - [x] F5 The ADE's features as extensions: files, review, editor with language servers, git graph, pull requests,
   search, worktrees; per-CLI state (Claude Code's hooks).
   *Built 2026-11-22: files, review, git-graph, pull-requests, search, worktrees in `harness/extensions/views/`;
   the Editor inside `lsp` with diagnostics (decision 0149); per-CLI state from bell, OSC or hooks (0151); sending
   to an agent asks first (0153).*
-- [x] F6 JSON surfaces (decision 0124) drawn by the app. *Built 2026-11-22; their feeds and rules are not run yet.*
+- [x] F6 JSON surfaces (decision 0124) drawn by the app. *Built 2026-11-22. Feeds through the node (`view.read`,
+  `view.watch`, `view.fetch` against `[requires] net`), rules and presses run by the app, drawn by the shell so a
+  surface never takes the keys (decision 0155); credentials in a feed are refused there for now.*
 
 ## Risks
 
