@@ -26,6 +26,10 @@ The Machines page groups machines by host. Power controls name the machines they
 orrery node join https://<relay>        # device code, then approve in the browser
 ```
 
+A joined machine lists itself in every ADE signed in to the same relay (`orrery login <relay>`), with its agents
+as tabs; its row there reads `relay <the relay's name>` ([Machines](ade.md#machines)). A joined machine is not also
+added over SSH. `orrery node leave` on the machine forgets the enrolment.
+
 A computer is joined once. Joining again with a valid enrolment changes nothing:
 
 ```text

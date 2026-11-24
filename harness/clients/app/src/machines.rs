@@ -7,9 +7,13 @@
 //! two machines' `t-01` never meet; requests go back with the node's own id
 //! (`orrery.machineRequest`). A lost connection retries with backoff; the
 //! terminals keep running there, and attaching again replays what they kept.
+//!
+//! A machine joined to the relay is reached the same way through
+//! `<harness> node --stdio --machine <id>` (decision 0161): one route per
+//! machine; an SSH entry the relay also lists is kept, unused.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap, HashSet},
     process::Stdio,
     sync::{Arc, LazyLock, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -92,6 +96,8 @@ pub enum Check {
     Missing { os: String, install: String },
     /// SSH (or Orrery there) failed: its own words, and the check to make.
     Failed { error: String, fix: String },
+    /// Orrery there is joined to a relay: refused over SSH (decision 0161 rule 2).
+    Joined { error: String, fix: String },
 }
 
 impl Check {
@@ -102,6 +108,7 @@ impl Check {
                 json!({ "state": "missing", "os": os, "install": install })
             }
             Self::Failed { error, fix } => json!({ "state": "failed", "error": error, "fix": fix }),
+            Self::Joined { error, fix } => json!({ "state": "joined", "error": error, "fix": fix }),
         }
     }
 }
@@ -143,7 +150,9 @@ pub async fn check(ssh: &Ssh, address: &str) -> Check {
             .unwrap_or_else(|| text.trim())
             .trim()
             .to_owned();
-        return Check::Ready { version };
+        return joined(ssh, address)
+            .await
+            .unwrap_or(Check::Ready { version });
     }
     let error = said(&out);
     // 255 is ssh's own failure: the connection, the key, the host key.
@@ -173,6 +182,24 @@ pub async fn check(ssh: &Ssh, address: &str) -> Check {
         install: install_command(&os).to_owned(),
         os,
     }
+}
+
+/// `Joined` when `orrery node status --json` there names a relay; an older
+/// Orrery that cannot say counts as not joined.
+async fn joined(ssh: &Ssh, address: &str) -> Option<Check> {
+    let out = ssh
+        .output(address, &["orrery", "node", "status", "--json"])
+        .await
+        .ok()?;
+    let status: Value = serde_json::from_slice(&out.stdout).ok()?;
+    let relay = status["joined"]["relay"].as_str()?;
+    let machine = status["joined"]["machine"].as_str().unwrap_or(address);
+    Some(Check::Joined {
+        error: format!(
+            "{address} is joined to the relay {relay} as {machine}: sign in to it here (`orrery login {relay}`) and it is listed by itself."
+        ),
+        fix: format!("To reach it over SSH instead, run `orrery node leave` on {machine}."),
+    })
 }
 
 /// The install line for `os` as `uname -sm` names it (docs-site install page).
@@ -215,17 +242,39 @@ pub async fn connect(ssh: &Ssh, address: &str, listen: Listener) -> Result<Node,
             said(&up)
         ));
     }
-    let mut child = ssh
-        .command(address, &["orrery", "node", "--stdio"])
+    stdio(ssh.command(address, &["orrery", "node", "--stdio"]), listen).await
+}
+
+/// One connection through the relay: `<harness> node --stdio --machine <id>`,
+/// with the harness's own sign-in and errors (decision 0161 rule 5).
+///
+/// # Errors
+///
+/// The harness's own words.
+pub async fn relay_connect(id: &str, listen: Listener) -> Result<Node, String> {
+    let mut c = tokio::process::Command::new(crate::node::harness_bin());
+    c.args(["node", "--stdio", "--machine", id])
+        .kill_on_drop(true);
+    stdio(c, listen).await
+}
+
+/// Runs `command`, then speaks the node's wire over its stdio, the hello first.
+async fn stdio(mut command: tokio::process::Command, listen: Listener) -> Result<Node, String> {
+    let program = command
+        .as_std()
+        .get_program()
+        .to_string_lossy()
+        .into_owned();
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("`{}` could not be started: {e}", ssh.program))?;
+        .map_err(|e| format!("`{program}` could not be started: {e}"))?;
     let (Some(out), Some(input), Some(mut err)) =
         (child.stdout.take(), child.stdin.take(), child.stderr.take())
     else {
-        return Err("ssh's pipes could not be opened".into());
+        return Err(format!("`{program}`'s pipes could not be opened"));
     };
     let hello =
         tokio::time::timeout(Duration::from_secs(30), Node::lines(out, input, listen)).await;
@@ -283,9 +332,27 @@ pub fn validate(name: &str, address: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Default)]
+/// How a machine is reached: one route each (decision 0161 rule 1).
+#[derive(Clone)]
+enum Route {
+    Ssh(Ssh, String),
+    /// The relay's id for it, and the relay's host.
+    Relay { id: String, host: String },
+}
+
+impl Route {
+    async fn connect(&self, listen: Listener) -> Result<Node, String> {
+        match self {
+            Self::Ssh(ssh, address) => connect(ssh, address, listen).await,
+            Self::Relay { id, .. } => relay_connect(id, listen).await,
+        }
+    }
+}
+
 struct Machine {
-    ssh: String,
+    route: Route,
+    /// A keeper connects it; an offline relayed machine is only listed.
+    dialled: bool,
     /// `connecting`, `connected`, `lost` (retrying) or `offline`.
     state: &'static str,
     since: Option<u64>,
@@ -296,6 +363,18 @@ struct Machine {
 }
 
 static MACHINES: LazyLock<Mutex<HashMap<String, Machine>>> = LazyLock::new(Mutex::default);
+/// SSH entries the relay also lists, by name: kept, not dialled (rule 3).
+static UNUSED: LazyLock<Mutex<BTreeMap<String, String>>> = LazyLock::new(Mutex::default);
+/// One reading of the relay's list at a time: two would enter a machine twice.
+static REFRESH: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(tokio::sync::Mutex::default);
+
+fn is_relayed(name: &str) -> bool {
+    MACHINES
+        .lock()
+        .expect("machines")
+        .get(name)
+        .is_some_and(|m| matches!(m.route, Route::Relay { .. }))
+}
 
 /// The connected node of `name`, for a request routed there.
 pub fn node(name: &str) -> Option<Node> {
@@ -313,14 +392,19 @@ fn now_ms() -> u64 {
 }
 
 fn describe(name: &str, m: &Machine) -> Value {
+    let (how, detail, ssh) = match &m.route {
+        Route::Ssh(_, address) => ("ssh", address, Some(address)),
+        Route::Relay { host, .. } => ("relay", host, None),
+    };
     json!({
-        "name": name, "ssh": m.ssh, "local": false, "state": m.state,
+        "name": name, "ssh": ssh, "how": how, "detail": detail, "unused": false,
+        "local": false, "state": m.state,
         "since": m.since, "retryIn": m.retry_in, "error": m.error,
     })
 }
 
 /// This computer, then every machine, as the Machines screen lists them.
-fn list(core: &Core) -> Value {
+pub fn list(core: &Core) -> Value {
     let local = if core.node.lock().expect("node").is_some() {
         "connected"
     } else {
@@ -329,8 +413,18 @@ fn list(core: &Core) -> Value {
     let machines = MACHINES.lock().expect("machines");
     let mut names: Vec<&String> = machines.keys().collect();
     names.sort();
-    let mut out = vec![json!({ "name": LOCAL, "ssh": null, "local": true, "state": local })];
+    let mut out = vec![json!({
+        "name": LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false,
+        "local": true, "state": local,
+    })];
     out.extend(names.into_iter().map(|n| describe(n, &machines[n])));
+    // Last, so a lookup by name finds the relayed twin first.
+    out.extend(UNUSED.lock().expect("unused").iter().map(|(name, address)| {
+        json!({
+            "name": name, "ssh": address, "how": "ssh", "detail": address, "unused": true,
+            "local": false, "state": "offline",
+        })
+    }));
     Value::Array(out)
 }
 
@@ -368,7 +462,7 @@ fn listener(core: &Core, name: &str, lost: Arc<Notify>) -> Listener {
 
 /// Keeps `name` connected: connects, waits for the loss, retries with
 /// backoff; a machine that never answered waits for Reconnect.
-async fn keep(core: Core, ssh: Ssh, name: String, address: String, wake: Arc<Notify>) {
+async fn keep(core: Core, route: Route, name: String, wake: Arc<Notify>) {
     let mut failures = 0usize;
     let mut was_connected = false;
     loop {
@@ -379,7 +473,10 @@ async fn keep(core: Core, ssh: Ssh, name: String, address: String, wake: Arc<Not
             return;
         }
         let lost = Arc::new(Notify::new());
-        match connect(&ssh, &address, listener(&core, &name, Arc::clone(&lost))).await {
+        match route
+            .connect(listener(&core, &name, Arc::clone(&lost)))
+            .await
+        {
             Ok(node) => {
                 failures = 0;
                 was_connected = true;
@@ -430,23 +527,126 @@ async fn keep(core: Core, ssh: Ssh, name: String, address: String, wake: Arc<Not
 }
 
 fn start(core: &Core, ssh: &Ssh, name: &str, address: &str) {
+    enter(core, name, Route::Ssh(ssh.clone(), address.to_owned()), true);
+}
+
+/// Puts `name` in the list, in place of an entry of that name, and keeps it
+/// connected when `dial`.
+fn enter(core: &Core, name: &str, route: Route, dial: bool) {
     let wake = Arc::new(Notify::new());
-    MACHINES.lock().expect("machines").insert(
-        name.to_owned(),
-        Machine {
-            ssh: address.to_owned(),
-            state: "connecting",
-            wake: Arc::clone(&wake),
-            ..Machine::default()
-        },
-    );
-    core.rt.spawn(keep(
-        core.clone(),
-        ssh.clone(),
-        name.to_owned(),
-        address.to_owned(),
-        wake,
-    ));
+    let entry = Machine {
+        route: route.clone(),
+        dialled: dial,
+        state: if dial { "connecting" } else { "offline" },
+        since: None,
+        retry_in: None,
+        error: None,
+        node: None,
+        wake: Arc::clone(&wake),
+    };
+    let _ = core.shell.send("machine.state", describe(name, &entry));
+    let old = MACHINES
+        .lock()
+        .expect("machines")
+        .insert(name.to_owned(), entry);
+    if let Some(old) = old {
+        // Its keeper finds the entry replaced and stops; dropping the node ends its connection.
+        old.wake.notify_one();
+    }
+    if dial {
+        core.rt
+            .spawn(keep(core.clone(), route, name.to_owned(), wake));
+    }
+}
+
+/// What `<harness> machines --json` lists: the relay's host and its machines
+/// but this one (rule 4). `None` when it fails (not signed in, or a harness
+/// without the relay): then there are no relayed machines, and no error.
+pub async fn relay_machines() -> Option<(String, Vec<Value>)> {
+    let run = tokio::process::Command::new(crate::node::harness_bin())
+        .args(["machines", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(Duration::from_secs(20), run)
+        .await
+        .ok()?
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
+    let host = v["relay"].as_str().unwrap_or("the relay").to_owned();
+    let machines = v["machines"]
+        .as_array()?
+        .iter()
+        .filter(|m| m["this"] != true && m["name"].as_str().is_some_and(|n| !n.is_empty()))
+        .cloned()
+        .collect();
+    Some((host, machines))
+}
+
+/// Reads the relay's list and brings the machines in line with it: new ones
+/// entered (dialled when online), gone ones dropped, SSH twins set aside
+/// (rule 3) and dialled again once the relay no longer lists them. Then
+/// `configured`, the SSH entries read at start: each dialled, or set aside.
+pub async fn refresh(core: &Core, ssh: &Ssh, configured: Vec<(String, String)>) {
+    let _one = REFRESH.lock().await;
+    let (host, listed) = relay_machines().await.unwrap_or_default();
+    let names: HashSet<&str> = listed.iter().filter_map(|m| m["name"].as_str()).collect();
+    let gone: Vec<String> = MACHINES
+        .lock()
+        .expect("machines")
+        .iter()
+        .filter(|(n, m)| matches!(m.route, Route::Relay { .. }) && !names.contains(n.as_str()))
+        .map(|(n, _)| n.clone())
+        .collect();
+    for name in gone {
+        if let Some(m) = MACHINES.lock().expect("machines").remove(&name) {
+            m.wake.notify_one();
+        }
+        if let Some(address) = UNUSED.lock().expect("unused").remove(&name) {
+            start(core, ssh, &name, &address);
+        }
+    }
+    for m in &listed {
+        let (Some(name), Some(id)) = (m["name"].as_str(), m["id"].as_str()) else {
+            continue;
+        };
+        let online = m["presence"] == "online";
+        let (twin, skip) = match MACHINES.lock().expect("machines").get(name) {
+            Some(Machine {
+                route: Route::Ssh(_, address),
+                ..
+            }) => (Some(address.clone()), false),
+            // A keeper already holds it, or it is listed and still offline.
+            Some(m) => (None, m.dialled || !online),
+            None => (None, false),
+        };
+        if skip {
+            continue;
+        }
+        if let Some(address) = twin {
+            UNUSED
+                .lock()
+                .expect("unused")
+                .insert(name.to_owned(), address);
+        }
+        let route = Route::Relay {
+            id: id.to_owned(),
+            host: host.clone(),
+        };
+        enter(core, name, route, online);
+    }
+    for (name, address) in configured {
+        if is_relayed(&name) {
+            UNUSED.lock().expect("unused").insert(name, address);
+        } else {
+            start(core, ssh, &name, &address);
+        }
+    }
 }
 
 /// The files that may hold `[machines.<name>]`: the person's, then the
@@ -465,14 +665,29 @@ pub fn serve(core: &Core) {
 
 /// As [`serve`], with `ssh` run as given.
 pub fn serve_with(core: &Core, ssh: Ssh) {
-    if let Ok(config) = crate::layout::AdeConfig::load(&core.workspace) {
-        for (name, m) in &config.file.machines {
-            start(core, &ssh, name, &m.ssh);
-        }
-    }
+    let configured: Vec<(String, String)> = crate::layout::AdeConfig::load(&core.workspace)
+        .map(|c| {
+            c.file
+                .machines
+                .iter()
+                .map(|(n, m)| (n.clone(), m.ssh.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let (c, s) = (core.clone(), ssh.clone());
+    // The relay first: an SSH entry it also lists is never dialled (rule 3).
+    core.rt
+        .spawn(async move { refresh(&c, &s, configured).await });
     let ch = &core.shell;
-    let c = core.clone();
-    ch.handle("orrery.machines", move |call| call.resolve(list(&c)));
+    let (c, s) = (core.clone(), ssh.clone());
+    // The shell asks at start and while the Machines screen is open: the relay's list is read, not pushed.
+    ch.handle("orrery.machines", move |call| {
+        let (core, ssh) = (c.clone(), s.clone());
+        c.rt.spawn(async move {
+            refresh(&core, &ssh, Vec::new()).await;
+            call.resolve(list(&core));
+        });
+    });
 
     let (c, s) = (core.clone(), ssh.clone());
     ch.handle("orrery.machineCheck", move |call| {
@@ -537,11 +752,17 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
     let c = core.clone();
     ch.handle("orrery.machineRemove", move |call| {
         let name = call.data()["name"].as_str().unwrap_or_default().to_owned();
+        let unused = call.data()["unused"] == true;
+        if !unused && is_relayed(&name) {
+            return call.reject(format!(
+                "{name} is the relay's: run `orrery node leave` on {name} to take it off the list."
+            ));
+        }
         let c = c.clone();
         let rt = c.rt.clone();
         rt.spawn(async move {
             // Its running agents first: removing would strand them (decision 0146 §5).
-            if let Some(node) = node(&name) {
+            if let Some(node) = node(&name).filter(|_| !unused) {
                 let listed = node.request(json!({ "t": "terminal.list" })).await;
                 let running: Vec<String> = listed
                     .ok()
@@ -567,7 +788,9 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
                     return call.reject(e.to_string());
                 }
             }
-            if let Some(m) = MACHINES.lock().expect("machines").remove(&name) {
+            if unused {
+                UNUSED.lock().expect("unused").remove(&name);
+            } else if let Some(m) = MACHINES.lock().expect("machines").remove(&name) {
                 // Dropping the node ends its ssh; the keeper finds the entry gone.
                 m.wake.notify_one();
             }

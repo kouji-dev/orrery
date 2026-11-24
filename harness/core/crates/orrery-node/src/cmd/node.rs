@@ -11,6 +11,8 @@
 //! orrery node status [--json]  whether it runs, where, and its sessions
 //! orrery node token --name <n> a token for a client on another machine
 //! orrery node join <relay>     enrol with Orrery Cloud; dial the relay when running
+//! orrery node leave            forget that enrolment; stop the node and its start at login
+//! orrery node --stdio [--machine <m>]  one connection on stdin/stdout, to this node or one relayed
 //! orrery node run              the node in the foreground: what `up` starts
 //! ```
 //!
@@ -173,6 +175,10 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
         NodeCommand::Notify { terminal, state } => notify(terminal.as_deref(), *state),
         #[cfg(not(feature = "cloud"))]
         NodeCommand::Join { .. } => orrery_cli_core::cmd::no_cloud("orrery node join"),
+        #[cfg(not(feature = "cloud"))]
+        NodeCommand::Leave => orrery_cli_core::cmd::no_cloud("orrery node leave"),
+        #[cfg(feature = "cloud")]
+        NodeCommand::Leave => crate::cmd::cloud::leave(),
         #[cfg(feature = "cloud")]
         NodeCommand::Join {
             relay,
@@ -1319,7 +1325,19 @@ pub fn manifest_in(
 /// One JSON message per line each way, as on a WebSocket: a `Hello`, then
 /// requests; the `HelloAck`, frames and replies come back. A `Hello` asking
 /// for CBOR is answered in JSON: a line carries text.
-pub fn stdio() -> ! {
+///
+/// `machine`: the same line protocol to another machine through the relay
+/// (`--machine`, decision 0161 §5).
+pub fn stdio(machine: Option<&str>) -> ! {
+    if let Some(machine) = machine {
+        #[cfg(feature = "cloud")]
+        crate::cmd::cloud::stdio_to(machine);
+        #[cfg(not(feature = "cloud"))]
+        {
+            let _ = machine;
+            orrery_cli_core::cmd::no_cloud("orrery node --stdio --machine");
+        }
+    }
     let exe = std::env::current_exe().unwrap_or_else(|e| {
         fail(
             Exit::Usage,
@@ -1387,7 +1405,7 @@ async fn bridge_stdio(name: &str) -> Result<(), String> {
 }
 
 /// The first line, a `Hello`, held to JSON: a line cannot carry CBOR.
-fn json_hello(body: &[u8]) -> Vec<u8> {
+pub(crate) fn json_hello(body: &[u8]) -> Vec<u8> {
     match serde_json::from_slice::<serde_json::Value>(body) {
         Ok(serde_json::Value::Object(mut hello)) => {
             hello.insert("format".into(), "json".into());
@@ -2063,7 +2081,7 @@ fn spawn_detached_env(
 }
 
 /// `orrery node down`.
-fn down(uninstall: bool) -> ! {
+pub(crate) fn down(uninstall: bool) -> ! {
     let dir = node_dir();
     if uninstall {
         uninstall_service(&dir);
@@ -2226,6 +2244,9 @@ struct Status {
     sessions: Vec<orrery_transport::node::SessionInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unreachable: Option<String>,
+    /// `{ "relay", "machine" }` when this home joined a relay (decision 0161 §2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    joined: Option<serde_json::Value>,
 }
 
 /// `orrery node status`.
@@ -2246,11 +2267,16 @@ fn status(cli: &Cli) -> ! {
         },
         None => (Vec::new(), None),
     };
+    #[cfg(feature = "cloud")]
+    let joined = crate::cmd::cloud::node_cloud(&dir).map(|c| crate::cmd::cloud::joined_of(&c));
+    #[cfg(not(feature = "cloud"))]
+    let joined = None;
     let report = Status {
         running: node.is_some(),
         node,
         sessions,
         unreachable,
+        joined,
     };
     // `--json` exits 0 either way: its readers (the ADE's probe, the install
     // script) look at `running`. Without it, a stopped node is exit 1, so a

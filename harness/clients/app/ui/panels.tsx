@@ -80,6 +80,9 @@ export function addTab(t: { terminal: string; name: string; command: string; cwd
   const id = machine === LOCAL ? t.terminal : `${machine}/${t.terminal}`;
   const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, gen: signal(0) };
   tabs.update((list) => [...list, tab]);
+  // An agent to show ends the first run's question: one found on another machine arrives after it opened, and
+  // the panel has no esc, so it stayed over those agents.
+  if (screen() === "start") screen.set(null);
   return tab;
 }
 
@@ -238,13 +241,14 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
       {!p.first || machines().length > 1 ? (
         <View>
           <Text style={{ color: C.d }}> Where</Text>
-          <Each of={machines()}>
+          {/* Not an SSH entry the relay shadows (decision 0161 §3): that machine is listed once. */}
+          <Each of={machines().filter((m) => !m.unused)}>
             {(m: () => any) => (
               <Choice
                 on={on() === m().name}
                 off={!ready(m())}
                 title={m().local ? LOCAL : m().name}
-                tail={m().local ? undefined : "ssh  "}
+                tail={m().local ? undefined : `${m().how ?? "ssh"}  `}
                 badge={m().local ? undefined : badge(m(), true)}
                 onPress={() => (ready(m()) ? goTo(m().name) : undefined)}
               />

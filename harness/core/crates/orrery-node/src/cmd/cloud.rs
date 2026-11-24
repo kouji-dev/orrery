@@ -4,6 +4,8 @@
 //! ```text
 //! orrery node join <relay>   enrol this machine: device code, then the node
 //!                            dials the relay whenever it runs
+//! orrery node leave          forget that enrolment, stop the node
+//! orrery node --stdio --machine <m>   one connection to `m` through the relay
 //! orrery login <relay>       sign this terminal in: device code
 //! orrery machines [--json]   the machines on your account
 //! orrery sessions [--json]   the sessions on them
@@ -1006,7 +1008,8 @@ pub fn machines(cli: &Cli) -> ! {
         .block_on(list_machines(&login))
         .unwrap_or_else(|e| person_call(&e));
     if cli.json {
-        println!("{body}");
+        let this = node_cloud(&crate::cmd::node::node_dir()).map(|c| c.machine_id);
+        println!("{}", marked(body, this.as_deref(), &login.relay_url));
         Exit::Ok.exit()
     }
     let rows = body["machines"].as_array().cloned().unwrap_or_default();
@@ -1031,6 +1034,163 @@ pub fn machines(cli: &Cli) -> ! {
         );
     }
     Exit::Ok.exit()
+}
+
+/// `machines --json` as Cloud answered, plus `"this": true` on the row this
+/// home joined as and the relay's host at the top (decision 0161: the ADE
+/// leaves itself out and names the route).
+fn marked(mut body: serde_json::Value, this: Option<&str>, relay_url: &str) -> serde_json::Value {
+    if let (Some(this), Some(rows)) = (this, body["machines"].as_array_mut()) {
+        for row in rows.iter_mut().filter(|r| r["id"].as_str() == Some(this)) {
+            row["this"] = true.into();
+        }
+    }
+    body["relay"] = orrery_ext_api::endpoint::host_of(relay_url)
+        .unwrap_or_else(|| relay_url.trim().to_owned())
+        .into();
+    body
+}
+
+/// What `node status --json` says of this home's enrolment.
+#[must_use]
+pub fn joined_of(saved: &NodeCloud) -> serde_json::Value {
+    serde_json::json!({
+        "relay": saved.relay_url,
+        "machine": saved.machine_name.as_deref().unwrap_or(&saved.machine_id),
+    })
+}
+
+/// `orrery node leave`: forget what `node join` saved, then stop the node
+/// and its start at login as `node down --uninstall` does (decision 0161 §2).
+pub fn leave() -> ! {
+    let dir = crate::cmd::node::node_dir();
+    let Some(saved) = node_cloud(&dir) else {
+        Report::success("this machine is not joined to a relay: nothing to leave").eprint();
+        Exit::Ok.exit()
+    };
+    for file in [
+        node_cloud_file(&dir),
+        cloud_keys_file(&dir),
+        push_queue_file(&dir),
+    ] {
+        if let Err(e) = std::fs::remove_file(&file)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            fail(
+                Exit::Kernel,
+                format!(
+                    "could not delete {}: {e}; delete it by hand, then run `orrery node leave` again",
+                    file.display()
+                ),
+            );
+        }
+    }
+    let name = saved.machine_name.unwrap_or(saved.machine_id);
+    Report::success(format!("left the relay {} (was `{name}`)", saved.relay_url))
+        .note("the configuration it delivered stays in ~/.orrery/config.toml")
+        .step(
+            "take it off your account too",
+            "remove it on the web app's Machines page",
+        )
+        .step(
+            "reach it over SSH, from the other computer",
+            "orrery machine add <name> <ssh-address>",
+        )
+        .step("start the node again, unjoined", "orrery node up")
+        .eprint();
+    crate::cmd::node::down(true)
+}
+
+/// `orrery node --stdio --machine <m>`: stdin and stdout carried to `m`'s
+/// node through the relay, one JSON message a line each way, on no session
+/// (decision 0161 §5). Exit 0 when stdin closes.
+pub fn stdio_to(machine: &str) -> ! {
+    let login = signed_in();
+    let rt = runtime();
+    let machines = rt
+        .block_on(list_machines(&login))
+        .unwrap_or_else(|e| person_call(&e));
+    let found = pick_machine(&machines, machine).unwrap_or_else(|e| fail(Exit::Usage, e));
+    if found["presence"].as_str() == Some("offline") {
+        fail_with(
+            Exit::Kernel,
+            &Report::failure(format!(
+                "`{machine}` is offline: its node is not connected to the relay"
+            ))
+            .step("start its node there", "orrery node up")
+            .step("see which are online", "orrery machines"),
+        );
+    }
+    let id = found["id"].as_str().unwrap_or(machine);
+    let url = format!(
+        "{}/client/{id}",
+        orrery_relay::cloud::ws_url(&login.relay_url)
+    );
+    match rt.block_on(relay_lines(&url, &login.token)) {
+        Ok(()) => std::process::exit(0),
+        // The relay's own words, which carry the fix.
+        Err(orrery_transport::TransportError::Refused(why)) => fail(Exit::Usage, why),
+        Err(e) => fail_with(
+            Exit::Kernel,
+            &Report::failure(format!(
+                "could not reach the relay {} ({e})",
+                login.relay_url
+            ))
+            .step("check it runs and this machine reaches it", "orrery machines")
+            .step("or sign in to another relay", "orrery login https://<relay>"),
+        ),
+    }
+}
+
+/// One WebSocket to `url`, as lines on stdin and stdout; the first line (a
+/// `Hello`) held to JSON as `node --stdio` does.
+async fn relay_lines(url: &str, token: &str) -> Result<(), orrery_transport::TransportError> {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
+    let mut socket = orrery_transport::listener::ws::open(url, Some(token)).await?;
+    let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+    let mut out = tokio::io::stdout();
+    let mut first = true;
+    loop {
+        tokio::select! {
+            line = lines.next_line() => {
+                let Ok(Some(line)) = line else {
+                    let _ = socket.close(None).await;
+                    return Ok(());
+                };
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let text = if std::mem::take(&mut first) {
+                    String::from_utf8(crate::cmd::node::json_hello(line.as_bytes())).unwrap_or(line)
+                } else {
+                    line
+                };
+                if socket.send(text.into()).await.is_err() {
+                    return Ok(());
+                }
+            }
+            message = socket.next() => {
+                // The relay hanging up is the connection over, as the node's pipe is.
+                let Some(Ok(message)) = message else {
+                    return Ok(());
+                };
+                if message.is_close() {
+                    return Ok(());
+                }
+                if !(message.is_text() || message.is_binary()) {
+                    continue;
+                }
+                let body = message.into_data();
+                if out.write_all(&body).await.is_err()
+                    || out.write_all(b"\n").await.is_err()
+                    || out.flush().await.is_err()
+                {
+                    return Ok(());
+                }
+            }
+        }
+    }
 }
 
 /// `orrery sessions`.
@@ -2051,6 +2211,39 @@ pub fn notice(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machines_json_marks_this_machine_and_names_the_relay_host() {
+        let body = serde_json::json!({ "machines": [
+            { "id": "m1", "name": "box", "presence": "online" },
+            { "id": "m2", "name": "lap", "presence": "offline" },
+        ]});
+        let out = marked(body.clone(), Some("m2"), "https://relay.example:8443/");
+        assert_eq!(out["relay"], "relay.example");
+        assert_eq!(out["machines"][1]["this"], true);
+        assert!(out["machines"][0].get("this").is_none());
+        let out = marked(body, None, "not a url");
+        assert_eq!(out["relay"], "not a url");
+        assert!(out["machines"][1].get("this").is_none());
+    }
+
+    #[test]
+    fn joined_names_the_relay_and_the_machine_or_its_id() {
+        let mut saved = NodeCloud {
+            cloud_url: "https://cloud".into(),
+            relay_url: "https://relay".into(),
+            machine_id: "m1".into(),
+            account_id: None,
+            token: "t".into(),
+            machine_name: Some("box".into()),
+        };
+        assert_eq!(
+            joined_of(&saved),
+            serde_json::json!({ "relay": "https://relay", "machine": "box" })
+        );
+        saved.machine_name = None;
+        assert_eq!(joined_of(&saved)["machine"], "m1");
+    }
 
     /// Platform decision 0007 §4: a hand key wins, and the node says so once
     /// per change, by key name, with the way out.

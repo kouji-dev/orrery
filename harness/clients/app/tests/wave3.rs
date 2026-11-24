@@ -378,6 +378,66 @@ fn a_lost_machine_keeps_its_tab_and_offers_retry() {
     assert!(attaches() > before, "no attach after the reconnect");
 }
 
+/// devbox through the relay, and its SSH entry left unused (decision 0161 rule 3).
+fn relayed_devbox() -> Value {
+    json!([
+        { "name": "this computer", "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+        { "name": DEVBOX, "ssh": null, "how": "relay", "detail": "relay.example.dev", "unused": false, "local": false, "state": "connected" },
+        { "name": DEVBOX, "ssh": "me@devbox.example", "how": "ssh", "detail": "me@devbox.example", "unused": true, "local": false, "state": "offline" },
+    ])
+}
+
+#[test]
+fn a_relayed_machine_names_its_route_and_its_unused_ssh_entry_says_how_to_remove_it() {
+    let (ch, log) = host(json!([]), relayed_devbox(), devbox);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/claude · shop/").unwrap();
+    // Connected when the shell asked: its agent comes back as a tab.
+    app.wait_for("text:/codex · api @devbox/").unwrap();
+    leader(&mut app, "m");
+    app.wait_for("text:/relay relay.example.dev/").unwrap();
+    app.wait_for("text:/ssh me@devbox.example/").unwrap();
+    app.wait_for("text:/unused: reached through the relay/")
+        .unwrap();
+    app.wait_for("text:/remove it: orrery machine remove devbox/")
+        .unwrap();
+    // `x` on the two rows is pressed in a real terminal (`conpty/ade_machines.py`): headless the agent's
+    // terminal keeps the focus, so a screen's keys are not heard.
+    assert!(calls(&log, "orrery.machineRemove").is_empty());
+}
+
+/// Orrery on that machine is joined to a relay: the check refuses it.
+fn joined_box(name: &str, _: &Value) -> Result<Value, String> {
+    match name {
+        "orrery.machineCheck" => Ok(json!({
+            "state": "joined",
+            "error": "me@devbox.example is joined to the relay relay.example.dev as devbox: sign in to it here (`orrery login relay.example.dev`) and it is listed by itself.",
+            "fix": "To reach it over SSH instead, run `orrery node leave` on devbox.",
+        })),
+        _ => Ok(json!({})),
+    }
+}
+
+#[test]
+fn adding_a_machine_joined_to_a_relay_is_refused_with_the_reason() {
+    let (ch, log) = host(json!([]), this_computer(), joined_box);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/claude · shop/").unwrap();
+    leader(&mut app, "m");
+    app.press("text:/\\+ Add a machine/").unwrap();
+    app.wait_for("text:Add a machine").unwrap();
+    app.type_text("label:Name", DEVBOX).unwrap();
+    app.type_text("label:SSH address", "me@devbox.example")
+        .unwrap();
+    app.press("text:Connect").unwrap();
+    app.wait_for("text:/✗ Joined to a relay/").unwrap();
+    app.wait_for("text:/is joined to the relay relay.example.dev/")
+        .unwrap();
+    app.wait_for("text:/run `orrery node leave` on devbox/")
+        .unwrap();
+    assert!(calls(&log, "orrery.machineAdd").is_empty());
+}
+
 #[test]
 fn new_agent_lists_the_machines_under_where() {
     let (ch, _) = host(json!([]), three_machines(), devbox);

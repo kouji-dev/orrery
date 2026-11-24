@@ -136,7 +136,8 @@ export function TabHeader() {
   const where = () => {
     const tab = t();
     if (!tab || cols() < 60) return "";
-    return `    ${tab.machine === LOCAL ? LOCAL : `${tab.machine} (ssh)`} · ${home(tab.cwd)}`;
+    // The route beside the machine's name (decision 0161): `(ssh)` or `(relay)`.
+    return `    ${tab.machine === LOCAL ? LOCAL : `${tab.machine} (${machineOf(tab.machine)?.how ?? "ssh"})`} · ${home(tab.cwd)}`;
   };
   const word = () => (away(t()) ? "reconnecting" : statusWord(t()!.status()));
   return (

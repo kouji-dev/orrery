@@ -158,8 +158,8 @@ def port_free(port):
 
 def lan_problem(a):
     """Why `--lan <address>` cannot be used, or None: it must be an address of this computer."""
-    if a.tls:
-        return "--lan with --tls: the development certificate names this machine only; leave --tls out on your own network"
+    if a.advertise:
+        return "--lan and --advertise: one of the two (an address others reach, or a name that is this computer here)"
     if a.container or a.fake_cloud or a.real_hetzner:
         return "--lan goes with the host node only: leave --container, --fake-cloud and --real-hetzner out"
     probe = socket.socket()
@@ -172,6 +172,21 @@ def lan_problem(a):
         probe.close()
     if a.lan.startswith("127.") or a.lan in ("localhost", "0.0.0.0"):
         return f"--lan {a.lan}: another computer cannot reach that; use this computer's address on the network"
+    return None
+
+
+def advertise_problem(a):
+    """Why `--advertise <name>` cannot be used, or None: the name must be this computer, here."""
+    if a.container or a.fake_cloud or a.real_hetzner:
+        return "--advertise goes with the host node only: leave --container, --fake-cloud and --real-hetzner out"
+    try:
+        addresses = {i[4][0] for i in socket.getaddrinfo(a.advertise, None)}
+    except OSError as e:
+        return (f"--advertise {a.advertise}: this computer does not resolve it ({e}). A name ending in `.localhost` "
+                "resolves to this computer without any setup, e.g. orrery-relay.localhost")
+    if not all(x.startswith("127.") or x == "::1" for x in addresses):
+        return (f"--advertise {a.advertise}: here it is {', '.join(sorted(addresses))}, not this computer's loopback, "
+                "where the two servers listen. Use a `.localhost` name, or --lan <address> to listen on the network")
     return None
 
 
@@ -478,6 +493,10 @@ class Stack:
             why = lan_problem(a)
             if why:
                 die(why)
+        elif a.advertise:
+            why = advertise_problem(a)
+            if why:
+                die(why)
         if self.state.get("pids"):
             alive = [p for p in self.state["pids"].values() if exe_of(p)]
             if alive:
@@ -516,15 +535,20 @@ class Stack:
         relay_port = free_port(a.relay_port)
         # `--lan <address>`: another computer on this network reaches the cloud and the relay at that address;
         # both then listen on every interface. Without it nothing listens off this machine.
-        host, bind = (a.lan, "0.0.0.0") if a.lan else ("127.0.0.1", "127.0.0.1")
+        # `--advertise <name>`: a name that is this computer here (a `*.localhost` name resolves to loopback) and that
+        # another machine maps to this computer's address (a container: `--add-host <name>:host-gateway`). The two
+        # servers stay on loopback; every URL a client is told carries the name, as a real relay's would.
+        host, bind = (a.lan, "0.0.0.0") if a.lan else (a.advertise or "127.0.0.1", "127.0.0.1")
         cloud_url = f"http://{host}:{cloud_port}"
         scheme = "https" if a.tls else "http"
         relay_url = f"{scheme}://{host}:{relay_port}"
         tls_dir = os.path.join(self.dir, "tls")
         tls_args, ca = [], None
         if a.tls:
-            r = subprocess.run([os.path.join(self.bin, "orrery-relay-stack" + EXE), "gen-dev-cert", "--out", tls_dir],
-                               capture_output=True, text=True, check=False)
+            # The certificate names what clients dial: the advertised name or address, beside this machine's own.
+            names = ",".join(dict.fromkeys([host, "localhost", "127.0.0.1"]))
+            r = subprocess.run([os.path.join(self.bin, "orrery-relay-stack" + EXE), "gen-dev-cert", "--out", tls_dir,
+                                "--host", names], capture_output=True, text=True, check=False)
             if r.returncode != 0:
                 die(f"orrery-relay gen-dev-cert failed: {r.stderr[-400:]}")
             ca = os.path.join(tls_dir, "ca.pem")
@@ -995,6 +1019,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["up", "down", "status", "restart-node", "instance", "approve"])
     ap.add_argument("code", nargs="?", default=None, help="approve: the device code the other computer printed")
+    ap.add_argument("--advertise", default=None, metavar="NAME",
+                    help="up: the name clients are told for the cloud and the relay, when it is this computer here "
+                         "(e.g. orrery-relay.localhost) and another machine maps it to this computer")
     ap.add_argument("--lan", default=None, metavar="ADDRESS",
                     help="up: this computer's address on your network; the cloud and the relay then listen for "
                          "other computers (plain http: a network you trust only)")

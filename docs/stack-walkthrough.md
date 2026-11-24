@@ -67,8 +67,14 @@ and `.stack/bin/orrery… machines` here lists both. `orrery attach <machine>/<s
   http, with `CLOUD_DEV=1` (sign-in links in a log). Run `down` when done.
 - **The firewall.** The first time, Windows asks whether the two programs may accept connections; say yes for
   private networks, or add the rule `up` prints. On macOS allow incoming connections for them.
-- **`--lan` is refused** with `--tls` (the development certificate names this machine only), `--container`,
-  `--fake-cloud` and `--real-hetzner`, and for an address that is not this computer's.
+- **`--lan` is refused** with `--container`, `--fake-cloud` and `--real-hetzner`, and for an address that is not
+  this computer's. With `--tls` the development certificate names that address too: give the other computer
+  `.stack/tls/ca.pem` and `[cloud] tls_ca = "<its path>"` in its `config.toml`.
+- **A container as the second computer** (`harness/core/crates/orrery-cli/tests/conpty/relay_docker.py`,
+  `ade_machines.py`): `up --tls --advertise orrery-relay.localhost` keeps the two servers on loopback and tells
+  clients that name, which is this computer here and, in a container started with `--add-host
+  orrery-relay.localhost:host-gateway`, this computer's address on the container's own network. No firewall is
+  asked and nothing listens on your network.
 - **The other computer needs an `orrery` of this version.** The released one may be older than this checkout:
   build it there (`cargo build -p orrery-cli`) when a command is refused.
 - **The stack's own node never starts at login**: `up` sets `ORRERY_NO_AUTOSTART=1` for everything it runs.

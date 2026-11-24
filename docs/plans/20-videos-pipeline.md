@@ -405,6 +405,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - `ui-ink` (extend/clients.md, `orrery --ui ink`): Ink must be in the staged build, with Node.
 - `ade-editor`, `ade-git-graph`, `ade-search` (use/ade-extensions.md): wait for `ade-files` and `ade-review` to prove
   a take's world with views installed; each is a tab that reads once, so one clip of the pair shows the pattern.
+- `ade-machines` (use/ade.md, Machines: one machine over SSH and one through the relay): the ADE is not
+  recordable yet, and it needs a second machine in the recorded world.
 - `ade-performance` (use/ade-extensions.md, the line over the key bar and its popup; pane tabs with it): waits
   for the same world with views installed, and for Performance in it (it starts only once installed).
 - `ade-worktrees` (use/ade-extensions.md): needs `agent.new` (plan 53 F5, the shell's half) in the staged build.

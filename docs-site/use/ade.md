@@ -183,9 +183,25 @@ Done writes to `<workspace>/.orrery/config-ade.toml` when that file already plac
 ## Machines
 
 A machine is a label on a tab, not a separate place. `ctrl+space m` (or **Machines**) lists this computer and
-every `[machines.<name>]`, each with how it is reached, its state (`● connected`, `◌ reconnecting`, `○ offline`),
-its agents, and **Open**, **Reconnect** and **Remove**. Its agents sit in the tab bar beside the local ones, marked
-`@<name>`, and the key bar shows every machine with its state.
+every other machine, each with how it is reached (`local`, `ssh <address>`, `relay <the relay's name>`), its state
+(`● connected`, `◌ reconnecting`, `○ offline`), its agents, and **Open**, **Reconnect** and **Remove**. Its agents sit
+in the tab bar beside the local ones, marked `@<name>`, and the key bar shows every machine with its state. An
+agent started on a machine by anyone (another ADE there, a person) shows here as a tab: agents live on the
+machine, not in the ADE.
+
+**Two ways to reach a machine, one per machine:**
+
+| | SSH | The relay |
+|---|---|---|
+| Use it when | the machine's agents need not be seen anywhere else | its agents are to be seen in every ADE you sign in, the web and the phone |
+| You do | **Add a machine** here, or `orrery machine add <name> <address>` | on that machine: `orrery node join <relay>`, once; here: `orrery login <relay>`, once |
+| It needs | an SSH server there that takes your key | a relay you can both reach; nothing open on the machine |
+| Who sees the traffic | the two computers | the relay can read it |
+
+A machine joined to a relay is not added over SSH: Add a machine and `orrery machine add` ask it, and refuse with
+the reason and the two ways out (sign in here to see it listed, or `orrery node leave` there to use SSH). A machine
+that is in both lists anyway (it joined after you added it) is shown once, as relayed; its SSH entry is marked
+`unused`, with the command that removes it.
 
 **Add a machine** takes a name and the address you give `ssh` (`me@devbox.example`, or a `Host` from your SSH
 config). The ADE runs `ssh <address> orrery --version` with your own SSH setup and stores no password:
@@ -200,7 +216,8 @@ config). The ADE runs `ssh <address> orrery --version` with your own SSH setup a
 lost the tab stays, with one line that says the agent keeps running there and when the ADE tries again (after 1, 2,
 5, 10, then 30 s), and **Retry now**. When it is back, the terminal replays what the machine kept.
 
-**Remove** deletes `[machines.<name>]`. It is refused while that machine has running agents, and names them.
+**Remove** deletes `[machines.<name>]`. It is refused while that machine has running agents, and names them. A
+relayed machine has no Remove here: it is the relay's (`orrery node leave` on that machine takes it off).
 
 ## Limits
 
@@ -229,6 +246,12 @@ lost the tab stays, with one line that says the agent keeps running there and wh
 - **Extensions:** one in both groups is listed in each, and its consent says both groups' sentences; a group's
   filter shows that group alone. Update reinstalls the extension. A list without groups shows its extensions
   under Other.
+- **Relayed machines:** the list is read when the ADE starts, when Machines opens and every 30 seconds while it
+  is open, so a machine that joins shows up to 30 seconds late. Without a sign-in, or with an `orrery` built
+  without the relay, only SSH machines are listed, with no message. This computer is never listed through the
+  relay. A relayed machine next to you still goes through the relay.
+- **Not checked across two real computers**: both routes are proved from this computer to Linux containers set up
+  as separate machines (`conpty/ade_machines.py`), not to a Mac, and not over a real network or firewall.
 - **A popup closes** when a screen or Layout mode opens; while it is open, clicks outside it only close it. One
   popup at a time. Under 40 columns or 8 rows it does not open. In a window (`--window`) nothing dims
   behind it.

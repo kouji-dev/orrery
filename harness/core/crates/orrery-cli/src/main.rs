@@ -126,7 +126,11 @@ fn main() {
             *since,
             submit.as_deref(),
         ),
-        Some(Command::Node { stdio: true, .. }) => orrery_node::cmd::node::stdio(),
+        Some(Command::Node {
+            stdio: true,
+            machine,
+            ..
+        }) => orrery_node::cmd::node::stdio(machine.as_deref()),
         Some(Command::Node {
             command: Some(command),
             ..

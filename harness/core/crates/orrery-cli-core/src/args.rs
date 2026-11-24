@@ -201,6 +201,9 @@ pub enum NodeCommand {
         #[arg(long)]
         no_autostart: bool,
     },
+    /// Leave the relay this machine joined: forget its enrolment, stop the
+    /// node and its start at login. To reach it over SSH instead (decision 0161).
+    Leave,
     /// Run the node in the foreground: what `up` starts, and what a service
     /// runs.
     Run {
@@ -235,7 +238,8 @@ pub enum MachineCommand {
         /// `ssh://me@box:2222`.
         #[arg(value_name = "SSH-ADDRESS")]
         ssh: String,
-        /// Save it without connecting first.
+        /// Save it even when the check fails. A machine that answers is
+        /// still refused when it joined a relay (decision 0161 §2).
         #[arg(long)]
         no_check: bool,
     },
@@ -438,6 +442,10 @@ pub enum Command {
         /// (`ssh <host> orrery node --stdio`, decision 0146 §5).
         #[arg(long)]
         stdio: bool,
+        /// With `--stdio`: carry it to another machine of your account through
+        /// the relay instead, by its name or id (`orrery machines`, decision 0161).
+        #[arg(long, value_name = "MACHINE", requires = "stdio")]
+        machine: Option<String>,
         /// What to do with it.
         #[command(subcommand)]
         command: Option<NodeCommand>,
@@ -1288,10 +1296,36 @@ mod tests {
             cli.command,
             Some(super::Command::Node {
                 stdio: true,
+                machine: None,
                 command: None
             })
         ));
         assert!(super::Cli::try_parse_from(["orrery", "node", "--stdio", "up"]).is_err());
+    }
+
+    #[test]
+    fn node_stdio_takes_a_machine_and_the_machine_needs_stdio() {
+        use clap::Parser;
+        let cli = super::Cli::try_parse_from(["orrery", "node", "--stdio", "--machine", "box"])
+            .unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(super::Command::Node { stdio: true, machine: Some(ref m), command: None }) if m == "box"
+        ));
+        assert!(super::Cli::try_parse_from(["orrery", "node", "--machine", "box"]).is_err());
+    }
+
+    #[test]
+    fn node_leave_parses() {
+        use clap::Parser;
+        let cli = super::Cli::try_parse_from(["orrery", "node", "leave"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(super::Command::Node {
+                command: Some(super::NodeCommand::Leave),
+                ..
+            })
+        ));
     }
 
     /// `orrery ade import` beside `orrery --ade`, which stays a flag.

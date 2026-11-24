@@ -61,6 +61,11 @@ export interface Tab {
 export interface MachineInfo {
   name: string;
   ssh: string | null;
+  /** The route (decision 0161): `detail` is the SSH address or the relay's host. */
+  how?: "local" | "ssh" | "relay";
+  detail?: string | null;
+  /** An SSH entry the relay also lists: kept, never dialled (rule 3). */
+  unused?: boolean;
   local: boolean;
   state: "connected" | "connecting" | "lost" | "offline";
   since?: number | null;

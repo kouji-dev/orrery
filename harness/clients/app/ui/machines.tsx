@@ -43,7 +43,9 @@ export function trackMachines(on: (event: string, cb: (payload: any) => void) =>
   on("machine.state", (m: MachineInfo) => {
     if (!m?.name) return;
     const was = machines().find((x) => x.name === m.name)?.state;
-    machines.update((l) => (l.some((x) => x.name === m.name) ? l.map((x) => (x.name === m.name ? { ...x, ...m } : x)) : [...l, m]));
+    // Events are never about an unused SSH row, which shares its name with the relayed one.
+    const same = (x: MachineInfo) => x.name === m.name && !x.unused;
+    machines.update((l) => (l.some(same) ? l.map((x) => (same(x) ? { ...x, ...m } : x)) : [...l, m]));
     if (m.state === "connected" && was !== "connected") restore(m.name);
   });
 }
@@ -52,12 +54,20 @@ export function reconnect(name: string) {
   call("machineConnect", { name }).catch((e) => say(`✗ ${explain(e)}`));
 }
 
+/** `ssh me@devbox.example`, `relay relay.example.dev`, `local` in `width` cells: the detail is what is cut. */
+function route(m: MachineInfo, width: number): string {
+  const how = m.local ? "local" : (m.how ?? "ssh");
+  const detail = m.local ? "" : (m.detail ?? m.ssh ?? "");
+  return detail && width > how.length + 2 ? `${how} ${clip(detail, width - how.length - 1)}` : how;
+}
+
 function agentsOn(name: string): Tab[] {
   return tabs().filter((t) => t.kind === "agent" && t.machine === name);
 }
 
 /** Open: the machine's first tab, or New agent there. */
 function open(m: MachineInfo) {
+  if (m.unused) return;
   const first = tabs().findIndex((t) => t.kind === "agent" && t.machine === m.name);
   if (first >= 0) {
     active.set(first);
@@ -89,12 +99,21 @@ export function Machines() {
   const pick = signal(0);
   const failed = signal<string | null>(null);
   const chosen = () => machines()[pick()];
+  // Opening reads the relay's list again, then every 30 s while open (decision 0161).
+  let timer: number | undefined;
+  const poll = () => {
+    call<MachineInfo[]>("machines").then((l) => Array.isArray(l) && l.length && machines.set(l), () => {});
+    timer = setTimeout(poll, 30_000);
+  };
+  poll();
+  cleanup(() => clearTimeout(timer));
   const remove = (m: MachineInfo) => {
     if (m.local) return;
+    if (m.how === "relay") return failed.set(`${m.name} is the relay's: run \`orrery node leave\` on ${m.name} to take it off the list.`);
     failed.set(null);
-    call("machineRemove", { name: m.name }).then(
+    call("machineRemove", m.unused ? { name: m.name, unused: true } : { name: m.name }).then(
       () => {
-        machines.update((l) => l.filter((x) => x.name !== m.name));
+        machines.update((l) => l.filter((x) => x.name !== m.name || !!x.unused !== !!m.unused));
         pick.set(0);
         say(`✓ ${m.name} removed from config-ade.toml.`);
       },
@@ -107,7 +126,7 @@ export function Machines() {
       down: () => pick.update((i) => Math.min(machines().length - 1, i + 1)),
       enter: () => chosen() && open(chosen()!),
       a: () => screen.set("machine-add"),
-      r: () => chosen() && !chosen()!.local && reconnect(chosen()!.name),
+      r: () => chosen() && !chosen()!.local && !chosen()!.unused && reconnect(chosen()!.name),
       x: () => chosen() && remove(chosen()!),
       escape: () => screen.set(null),
     },
@@ -135,25 +154,28 @@ export function Machines() {
                   {clip(m().name, 17).padEnd(18)}
                 </Text>
                 <Text numberOfLines={1} style={{ color: C.d }}>
-                  {clip(m().local ? "local" : `ssh ${m().ssh}`, 30).padEnd(31)}
+                  {route(m(), Math.max(5, Math.min(30, cols() - 50))).padEnd(Math.max(5, Math.min(30, cols() - 50)) + 1)}
                 </Text>
-                <Badge {...badge(m())} />
-                <Text style={{ flexGrow: 1, color: C.d2 }} numberOfLines={1}>
-                  {`   ${m().state === "offline" || m().state === "lost" ? clock(m().since) : count(m())}`}
+                {m().unused ? null : <Badge {...badge(m())} />}
+                <Text style={{ flexGrow: 1, color: m().unused ? C.d : C.d2 }} numberOfLines={1}>
+                  {m().unused ? "unused: reached through the relay" : `   ${m().state === "offline" || m().state === "lost" ? clock(m().since) : count(m())}`}
                 </Text>
                 {on() && !m().local ? (
                   <View style={{ height: CH, flexDirection: "row" }}>
-                    {m().state === "connected" ? (
+                    {m().unused ? null : m().state === "connected" ? (
                       <Button text="Open" kind="primary" onPress={() => open(m())} />
                     ) : (
                       <Button text="Reconnect" onPress={() => reconnect(m().name)} />
                     )}
                     <Gap />
-                    <Button text="Remove" onPress={() => remove(m())} />
+                    {m().how === "relay" ? null : <Button text="Remove" onPress={() => remove(m())} />}
                     <Gap />
                   </View>
                 ) : null}
               </View>
+              {m().unused ? (
+                <Text numberOfLines={1} style={{ color: C.d }}>{`      remove it: orrery machine remove ${m().name}`}</Text>
+              ) : null}
               {on() ? (
                 <Each of={agentsOn(m().name)}>
                   {(t: () => Tab) => (
@@ -188,7 +210,7 @@ type Step =
   | { s: "checking" }
   | { s: "missing"; os: string; install: string }
   | { s: "installing"; os: string }
-  | { s: "failed"; error: string; fix: string };
+  | { s: "failed"; error: string; fix: string; joined?: boolean };
 
 /** A step of the check: `  ✓ Connected over SSH`, its mark in its colour. */
 function Check(p: { mark: string; color?: string; text: string }) {
@@ -225,7 +247,7 @@ export function AddMachine() {
       (c) => {
         if (c?.state === "ready") return add();
         if (c?.state === "missing") return step.set({ s: "missing", os: c.os, install: c.install });
-        step.set({ s: "failed", error: String(c?.error ?? "it failed"), fix: String(c?.fix ?? "") });
+        step.set({ s: "failed", error: String(c?.error ?? "it failed"), fix: String(c?.fix ?? ""), joined: c?.state === "joined" });
       },
       (e) => step.set({ s: "failed", error: explain(e), fix: "" }),
     );
@@ -274,7 +296,7 @@ export function AddMachine() {
           <View>
             <View style={{ height: CH, flexDirection: "row" }}>
               <Text> </Text>
-              <Badge text="✗ Could not connect" fg={C.er} bg={C.bgErP} />
+              <Badge text={(st() as any).joined ? "✗ Joined to a relay" : "✗ Could not connect"} fg={C.er} bg={C.bgErP} />
             </View>
             <Text numberOfLines={3} style={{ color: C.d }}>{` ${(st() as any).error}`}</Text>
             {(st() as any).fix ? <Text numberOfLines={2}>{` ${(st() as any).fix}`}</Text> : null}
@@ -300,6 +322,7 @@ export function machineDots(width: number): { on: boolean; name: string }[] {
   const out: { on: boolean; name: string }[] = [];
   let used = 0;
   for (const m of machines()) {
+    if (m.unused) continue;
     used += [...m.name].length + 4;
     if (used > width) break;
     out.push({ on: m.local || m.state === "connected", name: m.name });

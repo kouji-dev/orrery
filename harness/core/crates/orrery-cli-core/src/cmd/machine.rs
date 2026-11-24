@@ -10,6 +10,9 @@
 //! - The check runs `ssh` with `BatchMode=yes`: a machine that asks for a
 //!   password fails it; set up a key, or save it with `--no-check`.
 //! - It waits up to 10 seconds for the connection.
+//! - A machine joined to a relay is refused (decision 0161 §2), `--no-check`
+//!   or not, whenever it answers; an `orrery` there too old to say `joined`
+//!   in `node status --json` is let through.
 //! - `add` and `remove` write the person's file (`~/.orrery/config-ade.toml`)
 //!   only; a machine in a workspace's file is edited there.
 
@@ -72,8 +75,16 @@ fn add(name: &str, ssh: &str, no_check: bool) -> ! {
             ),
         );
     }
-    if !no_check && let Err(report) = check(name, ssh) {
-        fail_with(Exit::Usage, &report);
+    match check(name, ssh) {
+        Ok(()) => {
+            if let Err(report) = not_joined(name, ssh) {
+                fail_with(Exit::Usage, &report);
+            }
+        }
+        Err(report) if !no_check => fail_with(Exit::Usage, &report),
+        // `--no-check` saves a machine it could not ask; one that answers is
+        // still asked whether it joined a relay (decision 0161 §2).
+        Err(_) => {}
     }
     let file = user_file();
     if let Err(e) = ade::set_machine(&file, name, ssh) {
@@ -100,20 +111,53 @@ fn answers_orrery(stdout: &[u8]) -> bool {
         .any(|l| l.trim_start().starts_with("orrery "))
 }
 
+/// `ssh <address> <command…>`, with no prompt and a 10 s connect timeout.
+fn over_ssh(ssh: &str, command: &[&str]) -> std::io::Result<std::process::Output> {
+    Command::new("ssh")
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ssh])
+        .args(command)
+        .stdin(Stdio::null())
+        .output()
+}
+
+/// The relay and the machine name `orrery node status --json` says this
+/// home joined as; `None` when it did not, or the output is not that JSON.
+fn joined(stdout: &[u8]) -> Option<(String, String)> {
+    let status: serde_json::Value = String::from_utf8_lossy(stdout)
+        .lines()
+        .find_map(|l| serde_json::from_str(l.trim()).ok())?;
+    let joined = status.get("joined")?;
+    Some((
+        joined["relay"].as_str()?.to_owned(),
+        joined["machine"].as_str().unwrap_or("?").to_owned(),
+    ))
+}
+
+/// Refuse a machine joined to a relay (decision 0161 §2): why, and the two
+/// ways on. A status that cannot be read lets it through.
+fn not_joined(name: &str, ssh: &str) -> Result<(), Report> {
+    let Some((relay, machine)) = over_ssh(ssh, &["orrery", "node", "status", "--json"])
+        .ok()
+        .and_then(|out| joined(&out.stdout))
+    else {
+        return Ok(());
+    };
+    Err(Report::failure(format!(
+        "`{ssh}` is joined to the relay {relay} as `{machine}`: a machine is reached over SSH or through the relay, never both"
+    ))
+    .step(
+        "sign in here: it is listed with its agents",
+        format!("orrery login {relay}"),
+    )
+    .step(
+        "or leave the relay there, then add it over SSH",
+        format!("ssh {ssh} orrery node leave && orrery machine add {name} {ssh}"),
+    ))
+}
+
 fn check(name: &str, ssh: &str) -> Result<(), Report> {
     let skip = format!("orrery machine add {name} {ssh} --no-check");
-    let out = Command::new("ssh")
-        .args([
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            ssh,
-            "orrery",
-            "--version",
-        ])
-        .stdin(Stdio::null())
-        .output();
+    let out = over_ssh(ssh, &["orrery", "--version"]);
     let out = match out {
         Ok(out) => out,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -256,5 +300,18 @@ mod tests {
 "
         ));
         assert!(!super::answers_orrery(b""));
+    }
+
+    #[test]
+    fn a_joined_status_names_the_relay_and_the_machine() {
+        let out = br#"{"running":true,"sessions":[],"joined":{"relay":"https://relay.example","machine":"box"}}
+"#;
+        assert_eq!(
+            super::joined(out),
+            Some(("https://relay.example".into(), "box".into()))
+        );
+        assert_eq!(super::joined(br#"{"running":false,"sessions":[]}"#), None);
+        assert_eq!(super::joined(b"bash: orrery: command not found"), None);
+        assert_eq!(super::joined(b""), None);
     }
 }
