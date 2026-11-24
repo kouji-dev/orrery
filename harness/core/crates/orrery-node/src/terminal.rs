@@ -34,7 +34,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use indexmap::IndexMap;
 use orrery_proto::terminal::{
-    StateRoute, TERMINAL_KEPT_BYTES, TerminalFrame, TerminalInfo, TerminalRequest, TerminalState,
+    NODE_PROCESSES, StateRoute, TERMINAL_KEPT_BYTES, TerminalFrame, TerminalInfo, TerminalRequest,
+    TerminalState,
 };
 use orrery_transport::node::{Push, Terminals};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -175,6 +176,8 @@ struct Term {
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Box<dyn std::io::Write + Send>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// Its process, for `node.processes`; `None` when the platform did not say.
+    pid: Option<u32>,
 }
 
 impl Term {
@@ -238,6 +241,8 @@ impl Term {
 pub struct TerminalTable {
     table: Mutex<IndexMap<String, Arc<Term>>>,
     next: AtomicU64,
+    /// The machine's processes between two `node.processes`.
+    sampler: Mutex<crate::processes::Sampler>,
 }
 
 impl std::fmt::Debug for TerminalTable {
@@ -312,6 +317,22 @@ impl TerminalTable {
         cmd.cwd(&cwd);
         // What its hooks name it by (`orrery node notify`, decision 0151).
         cmd.env(TERMINAL_ENV, &id);
+        // `orrery` in that hook is this node's own program, whatever else of that name the machine has: on
+        // Windows the terminal's PATH is read again from the registry, where an older `orrery` may come
+        // first; it refuses `node notify`, and the CLI takes that for "block this prompt".
+        if let Some(dir) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(PathBuf::from))
+        {
+            let base = cmd
+                .get_env("PATH")
+                .map(std::ffi::OsStr::to_os_string)
+                .or_else(|| std::env::var_os("PATH"))
+                .unwrap_or_default();
+            if let Some(path) = own_first(&dir, &base) {
+                cmd.env("PATH", path);
+            }
+        }
         if std::env::var_os("TERM").is_none() {
             cmd.env("TERM", "xterm-256color");
         }
@@ -328,7 +349,9 @@ impl TerminalTable {
             .master
             .take_writer()
             .map_err(|e| format!("could not write to the terminal: {e}"))?;
+        let pid = child.process_id();
         let term = Arc::new(Term {
+            pid,
             route,
             info: TerminalInfo {
                 terminal: id.clone(),
@@ -380,6 +403,39 @@ impl TerminalTable {
             .expect("terminals")
             .insert(id.clone(), term);
         Ok(id)
+    }
+
+    /// `node.processes` (decision 0160 §8): `app` is `raw`'s `app` pid (or
+    /// null) with this node's own process; see [`crate::processes`].
+    fn processes(&self, raw: &Value) -> Result<Value, String> {
+        let app =
+            match raw.get("app") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(
+                    || format!("{NODE_PROCESSES}: `app` is a process id or null, not {v}"),
+                )?),
+            };
+        let terminals: Vec<crate::processes::TermProc> = self
+            .table
+            .lock()
+            .expect("terminals")
+            .values()
+            .filter(|t| t.live.lock().expect("terminal").exit.is_none())
+            .filter_map(|t| {
+                Some(crate::processes::TermProc {
+                    terminal: t.info.terminal.clone(),
+                    name: t.info.name.clone(),
+                    pid: t.pid?,
+                })
+            })
+            .collect();
+        let procs = self.sampler.lock().expect("sampler").read();
+        Ok(crate::processes::answer(
+            &procs,
+            app,
+            std::process::id(),
+            &terminals,
+        ))
     }
 
     fn attach(&self, id: &str, push: Push) -> Result<Value, String> {
@@ -458,6 +514,9 @@ impl TerminalTable {
 impl Terminals for TerminalTable {
     fn answer(&self, raw: &Value, push: Option<Push>) -> Result<Value, String> {
         let t = raw.get("t").and_then(Value::as_str).unwrap_or_default();
+        if t == NODE_PROCESSES {
+            return self.processes(raw);
+        }
         let request: TerminalRequest = serde_json::from_value(raw.clone())
             .map_err(|e| format!("{t}: {e}; see decision 0145 for its fields"))?;
         match request {
@@ -569,6 +628,13 @@ fn size(cols: u16, rows: u16) -> PtySize {
     }
 }
 
+/// `base` (a `PATH`) with `dir` first, once; `None` when it cannot be joined (a folder holding the separator).
+fn own_first(dir: &std::path::Path, base: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+    // An empty entry (an empty PATH, a doubled separator) names the current folder: left out.
+    let rest = std::env::split_paths(base).filter(|d| d != dir && !d.as_os_str().is_empty());
+    std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(rest)).ok()
+}
+
 /// The program to start. On Windows a bare name is looked up with `PATHEXT`
 /// first: npm puts an extensionless shell script beside `claude.cmd`, and
 /// that script is no program Windows can start.
@@ -600,6 +666,24 @@ fn unix_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An agent's hooks run this node's `orrery`: its folder leads the terminal's PATH, listed once.
+    #[test]
+    fn the_nodes_own_folder_leads_a_terminals_path() {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let (old, own, other) = if cfg!(windows) {
+            (r"C:\old\bin", r"C:\orrery", r"C:\tools")
+        } else {
+            ("/old/bin", "/opt/orrery", "/usr/bin")
+        };
+        let base = std::ffi::OsString::from([old, own, other].join(sep));
+        let got = own_first(std::path::Path::new(own), &base).expect("joins");
+        assert_eq!(got, std::ffi::OsString::from([own, old, other].join(sep)));
+        assert_eq!(
+            own_first(std::path::Path::new(own), std::ffi::OsStr::new("")).expect("joins"),
+            std::ffi::OsString::from(own)
+        );
+    }
 
     fn scan(chunks: &[&[u8]]) -> Vec<Signal> {
         let (mut scan, mut out) = (Scan::default(), Vec::new());

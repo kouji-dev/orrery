@@ -337,6 +337,10 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | `layout.size.below` | The block's height in rows. |
 | `keys.leader` | The leader key, `"ctrl+space"` by default. Pressed twice, it goes to the agent. |
 | `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. `orrery machine add <name> <ssh-address>` writes it after checking the machine answers; `orrery machine remove <name>` removes it. |
+| `migration.old-ade` | `"imported"` or `"skipped"`: your answer to bringing over the old ADE. Set, the ADE never asks again; `orrery ade import` writes the first, `orrery ade import --skip` the second. |
+| `[[projects]]` `name` · `path` | A saved project: a unique name and its folder. |
+| `[[agents]]` `name` · `launcher` · `folder` | A saved agent: a unique name, a launcher's id (`claude`, `codex`, …) and the folder it runs in. |
+| `[[agents]]` `project` · `branch` · `session` | Optional: a `[[projects]]` name; the branch, shown only; the CLI's session id, reopened through the launcher's [`resume`](../extend/launchers.md#resume). |
 
 ```toml
 [layout]
@@ -350,6 +354,21 @@ leader = "ctrl+space"
 
 [machines.devbox]
 ssh = "me@devbox"
+
+[migration]
+old-ade = "imported"
+
+[[projects]]
+name = "shop"
+path = "/home/me/projects/shop"
+
+[[agents]]
+name = "checkout-fix"
+project = "shop"
+launcher = "claude"
+folder = "/home/me/worktrees/checkout-fix"
+branch = "feat/checkout-fix"
+session = "0b6c1f2e"
 ```
 
 **Limits of `config-ade.toml`:**
@@ -357,8 +376,12 @@ ssh = "me@devbox"
 - An unknown key fails at load, naming the file, the line and the keys that exist, as in `config.toml`.
 - A view named in `[layout]` that is not installed draws nothing; install the extension, or remove the name.
 - Under 100 columns a side block becomes an inner tab of the agent's tab, whatever its size.
-- `machines.<name>.ssh`: the ADE does not reach machines over SSH yet; the key is read and checked.
+- `machines.<name>.ssh`: what `ssh` takes (`me@box`, a `Host` of your SSH config). The ADE connects with your own
+  `ssh`, runs `orrery node up` there, and says SSH's own words when that fails.
 - A leader the terminal does not send (some terminals swallow `ctrl+space`) never fires: pick another.
+- `[[projects]]` and `[[agents]]`: a name twice in one file fails at load. A workspace's list replaces yours
+  rather than adding to it. An agent's `project` is not checked against `[[projects]]`.
+- An agent's `launcher` that is not installed is listed and cannot be opened until it is.
 
 ## `[cloud]` and `[handoff]`
 

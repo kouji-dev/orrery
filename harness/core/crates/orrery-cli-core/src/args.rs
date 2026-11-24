@@ -249,6 +249,25 @@ pub enum MachineCommand {
     },
 }
 
+/// `orrery ade …`.
+#[derive(Debug, Subcommand)]
+pub enum AdeCommand {
+    /// Bring the old ADE's projects and agents into your `config-ade.toml`
+    /// (decision 0159). Reads its database only; running it again brings what
+    /// is new. `--json` for a script.
+    Import {
+        /// Count what would come over, and change nothing.
+        #[arg(long, conflicts_with = "skip")]
+        check: bool,
+        /// The old ADE's `orrery.db`, when it is not in its usual place.
+        #[arg(long, value_name = "FILE")]
+        from: Option<std::path::PathBuf>,
+        /// Bring nothing, and record the no: the ADE stops asking.
+        #[arg(long)]
+        skip: bool,
+    },
+}
+
 /// What `orrery node notify --state` takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum AgentState {
@@ -384,6 +403,12 @@ pub enum Command {
         /// What to do.
         #[command(subcommand)]
         command: MachineCommand,
+    },
+    /// The ADE's saved setup. `orrery --ade` opens the ADE itself.
+    Ade {
+        /// What to do.
+        #[command(subcommand)]
+        command: AdeCommand,
     },
     /// The sessions on your machines, from Orrery Cloud. `--json` for a
     /// script.
@@ -839,20 +864,26 @@ pub enum ExtCommand {
         out: std::path::PathBuf,
     },
     /// Link an extension folder into this home instead of copying it, to work
-    /// on it: checked and asked like `orrery install`, listed `dev`.
+    /// on it: checked and asked like `orrery install`, listed `dev`. A view
+    /// with `rust = "<crate>"` is built for wasm32-wasip2 first.
     /// `--off <id>` removes the link and leaves the folder alone.
     Dev {
         /// The folder holding `orrery.toml`.
-        #[arg(value_name = "PATH", required_unless_present = "off")]
+        #[arg(value_name = "PATH", required_unless_present_any = ["off", "rebuild"])]
         path: Option<std::path::PathBuf>,
         /// Unlink this extension; its folder is not touched.
-        #[arg(long, value_name = "ID", conflicts_with = "path")]
+        #[arg(long, value_name = "ID", conflicts_with_all = ["path", "rebuild"])]
         off: Option<String>,
+        /// Build a linked extension's Rust views again, without linking: the
+        /// ADE reloads a changed `.wasm`. A failed build keeps the last good one.
+        #[arg(long, value_name = "ID", conflicts_with = "path")]
+        rebuild: Option<String>,
         /// Grant everything it asks for without asking.
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Scaffold an extension in `./<NAME>`: a manifest, one tool, a test and a README.
+    /// Scaffold an extension in `./<NAME>`: a manifest, one tool, a test and a
+    /// README; with `--view`, a Workspace extension with one view instead.
     New {
         /// The extension's id, and the folder it is written to.
         #[arg(value_name = "NAME")]
@@ -860,6 +891,9 @@ pub enum ExtCommand {
         /// The language it is written in.
         #[arg(long, value_name = "LANG", default_value = "node", value_parser = ["node", "rust", "python"])]
         lang: String,
+        /// One view for the ADE, in Rust (a WebAssembly component) or TSX.
+        #[arg(long, value_name = "LANG", value_parser = ["rust", "tsx"], conflicts_with = "lang")]
+        view: Option<String>,
     },
 }
 
@@ -1258,5 +1292,28 @@ mod tests {
             })
         ));
         assert!(super::Cli::try_parse_from(["orrery", "node", "--stdio", "up"]).is_err());
+    }
+
+    /// `orrery ade import` beside `orrery --ade`, which stays a flag.
+    #[test]
+    fn ade_import_parses_beside_the_ade_flag() {
+        use clap::Parser;
+        let cli =
+            super::Cli::try_parse_from(["orrery", "ade", "import", "--check", "--json"]).unwrap();
+        assert!(!cli.ade && cli.json);
+        assert!(matches!(
+            cli.command,
+            Some(super::Command::Ade {
+                command: super::AdeCommand::Import {
+                    check: true,
+                    skip: false,
+                    from: None
+                }
+            })
+        ));
+        assert!(super::Cli::try_parse_from(["orrery", "--ade"]).unwrap().ade);
+        assert!(
+            super::Cli::try_parse_from(["orrery", "ade", "import", "--check", "--skip"]).is_err()
+        );
     }
 }

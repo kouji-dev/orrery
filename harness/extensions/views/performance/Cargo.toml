@@ -1,0 +1,25 @@
+# Performance (plan 56 P3, decision 0160 §10): the views' logic, tested natively with `cargo test` here. The two
+# views are crates of their own (`views/line`, `views/processes`) because a crate exports one view. Outside the
+# repository's workspace on purpose, like changes-rs: the views build for wasm32-wasip2 with the profile below.
+[package]
+name = "performance"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+members = ["views/line", "views/processes"]
+
+[workspace.dependencies]
+orrery-view = { path = "../../../core/crates/orrery-view" }
+performance = { path = "." }
+
+[dependencies]
+orrery-view = { workspace = true }
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"
+codegen-units = 1

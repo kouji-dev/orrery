@@ -190,14 +190,44 @@ fn run_shipped(
     let stage_root = options.out_dir(target).join("extensions");
 
     let mut failed = Vec::new();
-    let mut staged = Vec::new();
+    let mut staged: Vec<(String, PathBuf)> = Vec::new();
     for ext in exts {
         match stage(target, &stage_root, options, ext) {
-            Ok(stage) => staged.push((&ext.id, stage)),
+            Ok(stage) => staged.push((ext.id.clone(), stage)),
             Err(e) => {
                 eprintln!("dev-extensions: {} not built: {e}", ext.id);
                 failed.push(ext.id.clone());
             }
+        }
+    }
+    // The data-only packages that come with Orrery (decision 0148 §2): the
+    // launchers, copied as written; nothing to build.
+    match stage_data_only(&root.join("harness/extensions/launchers"), &stage_root) {
+        Ok(mut more) => staged.append(&mut more),
+        Err(e) => {
+            eprintln!("dev-extensions: launchers not staged: {e}");
+            failed.push("launchers".to_owned());
+        }
+    }
+    // The Projects panel comes with Orrery too (decision 0159 §8): its manifest and its views.
+    match stage_view(&root.join("harness/extensions/views/projects"), &stage_root) {
+        Ok(one) => staged.push(one),
+        Err(e) => {
+            eprintln!("dev-extensions: projects not staged: {e}");
+            failed.push("projects".to_owned());
+        }
+    }
+    // Performance too (decision 0160 §10): its Rust views built into the shared target, their `.wasm` staged.
+    let wasm_target = target.join("wasm-views");
+    match stage_rust_view(
+        &root.join("harness/extensions/views/performance"),
+        &stage_root,
+        &|krate| build_wasm(krate, &wasm_target),
+    ) {
+        Ok(one) => staged.push(one),
+        Err(e) => {
+            eprintln!("dev-extensions: performance not staged: {e}");
+            failed.push("performance".to_owned());
         }
     }
 
@@ -222,7 +252,7 @@ fn run_shipped(
             ),
             Err(e) => {
                 eprintln!("dev-extensions: {id} not copied: {e}");
-                failed.push((*id).clone());
+                failed.push(id.clone());
             }
         }
     }
@@ -234,6 +264,168 @@ fn run_shipped(
         );
     }
     finish(failed)
+}
+
+/// Every folder under `dir` with an `orrery.toml` (a data-only package: no
+/// process, nothing to build), copied whole into `stage_root/<id>`. A folder
+/// without a manifest is skipped; a manifest without an id is an error.
+fn stage_data_only(dir: &Path, stage_root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Ok(out);
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("orrery.toml").is_file())
+        .collect();
+    dirs.sort();
+    for src in dirs {
+        let manifest = src.join("orrery.toml");
+        let text = std::fs::read_to_string(&manifest)
+            .map_err(|e| format!("could not read {}: {e}", manifest.display()))?;
+        let doc: DocumentMut = text
+            .parse()
+            .map_err(|e| format!("{}: does not parse: {e}", manifest.display()))?;
+        let id = doc
+            .get("extension")
+            .and_then(|e| e.get("id"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| format!("{}: no `[extension] id`; add one", manifest.display()))?
+            .to_owned();
+        let dest = stage_root.join(&id);
+        copy_package(&src, &dest)?;
+        out.push((id, dest));
+    }
+    Ok(out)
+}
+
+/// A JSX view's package at `src` (no process, nothing to build), staged in
+/// `stage_root/<id>`: its `orrery.toml` and its `views/`, nothing else of the
+/// folder (`node_modules`, tests, `package.json` stay in the repository).
+fn stage_view(src: &Path, stage_root: &Path) -> Result<(String, PathBuf), String> {
+    let manifest = src.join("orrery.toml");
+    let text = std::fs::read_to_string(&manifest)
+        .map_err(|e| format!("could not read {}: {e}", manifest.display()))?;
+    let doc: DocumentMut = text
+        .parse()
+        .map_err(|e| format!("{}: does not parse: {e}", manifest.display()))?;
+    let id = doc
+        .get("extension")
+        .and_then(|e| e.get("id"))
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| format!("{}: no `[extension] id`; add one", manifest.display()))?
+        .to_owned();
+    let dest = stage_root.join(&id);
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)
+            .map_err(|e| format!("could not clear {}: {e}", dest.display()))?;
+    }
+    std::fs::create_dir_all(&dest)
+        .map_err(|e| format!("could not create {}: {e}", dest.display()))?;
+    std::fs::write(dest.join("orrery.toml"), text)
+        .map_err(|e| format!("could not write the manifest into {}: {e}", dest.display()))?;
+    copy_views(&src.join("views"), &dest.join("views"))?;
+    Ok((id, dest))
+}
+
+/// A package whose views are Rust (decision 0157), staged as [`stage_view`] does, then each `[surface.<id>] rust`
+/// crate built by `build` (which answers the `.wasm`) and copied to the surface's `entry` in the stage. Nothing is
+/// built into the repository.
+fn stage_rust_view(
+    src: &Path,
+    stage_root: &Path,
+    build: &dyn Fn(&Path) -> Result<PathBuf, String>,
+) -> Result<(String, PathBuf), String> {
+    let (id, dest) = stage_view(src, stage_root)?;
+    let text = std::fs::read_to_string(dest.join("orrery.toml"))
+        .map_err(|e| format!("could not read the staged manifest of {id}: {e}"))?;
+    let doc: DocumentMut = text
+        .parse()
+        .map_err(|e| format!("{id}'s orrery.toml does not parse: {e}"))?;
+    let Some(surfaces) = doc.get("surface").and_then(Item::as_table_like) else {
+        return Ok((id, dest));
+    };
+    for (surface, s) in surfaces.iter() {
+        let (Some(rust), Some(entry)) = (
+            s.get("rust").and_then(Item::as_str),
+            s.get("entry").and_then(Item::as_str),
+        ) else {
+            continue;
+        };
+        let wasm = build(&src.join(rust))
+            .map_err(|e| format!("the Rust view `{id}:{surface}` did not build: {e}"))?;
+        let to = dest.join(entry);
+        to.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::copy(&wasm, &to).map(drop))
+            .map_err(|e| format!("could not copy {} into the stage: {e}", wasm.display()))?;
+    }
+    Ok((id, dest))
+}
+
+/// The target a Rust view is built for (decision 0157).
+const WASM_TARGET: &str = "wasm32-wasip2";
+
+/// Build the view crate at `krate` for [`WASM_TARGET`] in release, into `target_dir`; the `.wasm` it made. The
+/// same build as `orrery ext dev` (`orrery-cli-core`'s `rust_view`), into the shared target instead of the crate's.
+fn build_wasm(krate: &Path, target_dir: &Path) -> Result<PathBuf, String> {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let installed = Command::new(rustc)
+        .args(["--print", "sysroot"])
+        .current_dir(krate)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| {
+            Path::new(String::from_utf8_lossy(&o.stdout).trim())
+                .join("lib/rustlib")
+                .join(WASM_TARGET)
+                .is_dir()
+        });
+    if !installed {
+        return Err(format!(
+            "the {WASM_TARGET} target is not installed; run `rustup target add {WASM_TARGET}`, then stage again"
+        ));
+    }
+    let out = Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "--target",
+            WASM_TARGET,
+            "--release",
+            "--message-format=json-render-diagnostics",
+        ])
+        .current_dir(krate)
+        .env("CARGO_TARGET_DIR", target_dir)
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|e| format!("could not run cargo in {}: {e}", krate.display()))?;
+    if !out.status.success() {
+        return Err(format!(
+            "cargo's error is above; run `cargo build --target {WASM_TARGET} --release` in {} to see it again",
+            krate.display()
+        ));
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact")
+        .flat_map(|m| {
+            m["filenames"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| f.as_str().map(PathBuf::from))
+                .collect::<Vec<_>>()
+        })
+        .rfind(|f| f.extension().is_some_and(|e| e == "wasm"))
+        .ok_or_else(|| {
+            format!(
+                "built, but no .wasm came out of {}; a view's crate needs `[lib] crate-type = [\"cdylib\"]`",
+                krate.display()
+            )
+        })
 }
 
 /// `Ok` when every id made it; otherwise one error listing the ones that did not.
@@ -532,7 +724,7 @@ fn stage(
     let text = std::fs::read_to_string(ext.dir.join("orrery.toml"))
         .map_err(|e| format!("could not read orrery.toml: {e}"))?;
     let manifest = if ext.client {
-        text
+        text.clone()
     } else {
         rewrite_manifest(&text, &exe_name)?
     };
@@ -549,9 +741,71 @@ fn stage(
     // copied as written. Their tests and packages stay in the repository.
     let views = ext.dir.join("views");
     if views.is_dir() {
-        copy_dir(&views, &stage.join("views"))?;
+        copy_views(&views, &stage.join("views"))?;
     }
+    stage_wasm_entries(&text, &ext.dir, &stage)?;
     Ok(stage)
+}
+
+/// `views/` without a Rust view's crate (decision 0157): a folder holding a
+/// `Cargo.toml`, a `target/` or a `Cargo.lock` stays in the repository; only
+/// its built `.wasm` ships, through [`stage_wasm_entries`].
+fn copy_views(src: &Path, dest: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dest)
+        .map_err(|e| format!("could not create {}: {e}", dest.display()))?;
+    let entries =
+        std::fs::read_dir(src).map_err(|e| format!("could not read {}: {e}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("could not read {}: {e}", src.display()))?;
+        let from = entry.path();
+        let name = entry.file_name();
+        if from.is_dir() {
+            if name != "target" && !from.join("Cargo.toml").is_file() {
+                copy_views(&from, &dest.join(&name))?;
+            }
+        } else if name != "Cargo.lock" {
+            std::fs::copy(&from, dest.join(&name))
+                .map_err(|e| format!("could not copy {} into the stage: {e}", from.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Every `[surface.<id>] entry` that is a `.wasm` (decision 0157), copied to the
+/// same path in the stage, wherever it sits (inside a crate's folder too).
+///
+/// # Errors
+///
+/// A `.wasm` entry that is not built, with the command that builds it.
+fn stage_wasm_entries(manifest: &str, dir: &Path, stage: &Path) -> Result<(), String> {
+    let doc: DocumentMut = manifest
+        .parse()
+        .map_err(|e| format!("orrery.toml does not parse: {e}"))?;
+    let Some(surfaces) = doc.get("surface").and_then(Item::as_table_like) else {
+        return Ok(());
+    };
+    for (id, s) in surfaces.iter() {
+        let Some(entry) = s.get("entry").and_then(Item::as_str) else {
+            continue;
+        };
+        if !entry.ends_with(".wasm") {
+            continue;
+        }
+        let from = dir.join(entry);
+        if !from.is_file() {
+            return Err(format!(
+                "`[surface.{id}] entry = \"{entry}\"` is not built in {}; run `orrery ext dev {}` (or `cargo build --target wasm32-wasip2 --release` in its crate and copy the .wasm there), then stage again",
+                dir.display(),
+                dir.display()
+            ));
+        }
+        let to = stage.join(entry);
+        to.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::copy(&from, &to).map(drop))
+            .map_err(|e| format!("could not copy {} into the stage: {e}", from.display()))?;
+    }
+    Ok(())
 }
 
 /// The staged `orrery.toml`: the crate's own manifest, with `[process] command`
@@ -856,5 +1110,239 @@ channel = \"pipe\"
         );
         assert!(staged.join("skills").join("SKILL.md").is_file());
         assert!(staged.join(&exe).is_file());
+    }
+
+    /// Decision 0157: a Rust view ships its built `.wasm`, never its crate.
+    #[test]
+    fn a_rust_view_ships_its_wasm_and_not_its_crate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        let options = Options {
+            only: vec![],
+            no_install: true,
+            shipped: false,
+            release: false,
+            target: None,
+            zig: false,
+            features: vec![],
+            packages: vec![],
+            locked: false,
+        };
+        let exe = format!("orrery-ext-x{}", exe_suffix(&options));
+        let built = options.out_dir(&target);
+        std::fs::create_dir_all(&built).unwrap();
+        std::fs::write(built.join(&exe), "exe").unwrap();
+        let dir = tmp.path().join("crate");
+        let krate = dir.join("views").join("panel");
+        for d in ["src", "target/release"] {
+            std::fs::create_dir_all(krate.join(d)).unwrap();
+        }
+        let manifest = "api = \"orrery-ext/2\"
+runtime = \"process\"
+
+[extension]
+id = \"x\"
+version = \"0.1.0\"
+
+[process]
+command = \"./x\"
+channel = \"pipe\"
+
+[surface.panel]
+entry = \"views/panel.wasm\"
+rust = \"views/panel\"
+
+[surface.inner]
+entry = \"views/panel/inner.wasm\"
+rust = \"views/panel\"
+
+[surface.board]
+entry = \"views/board.tsx\"
+";
+        std::fs::write(dir.join("orrery.toml"), manifest).unwrap();
+        let views = dir.join("views");
+        for (rel, text) in [
+            ("panel.wasm", "\0asm"),
+            ("board.tsx", "export default () => null;"),
+            ("Cargo.lock", "lock"),
+            ("panel/Cargo.toml", "[package]"),
+            ("panel/src/lib.rs", "// view"),
+            ("panel/target/release/big.rlib", "rlib"),
+            ("panel/inner.wasm", "\0asm"),
+        ] {
+            std::fs::write(views.join(rel), text).unwrap();
+        }
+        let ext = DevExt {
+            id: "x".into(),
+            package: "orrery-ext-x".into(),
+            bin: "orrery-ext-x".into(),
+            dir: dir.clone(),
+            client: false,
+        };
+        let stage_root = tmp.path().join("stage");
+        let staged = stage(&target, &stage_root, &options, &ext).unwrap();
+        let v = staged.join("views");
+        assert!(v.join("panel.wasm").is_file() && v.join("board.tsx").is_file());
+        assert!(
+            v.join("panel").join("inner.wasm").is_file(),
+            "an entry inside its crate"
+        );
+        for gone in [
+            "Cargo.lock",
+            "panel/Cargo.toml",
+            "panel/src",
+            "panel/target",
+        ] {
+            assert!(!v.join(gone).exists(), "{gone} stays in the repository");
+        }
+
+        std::fs::remove_file(views.join("panel.wasm")).unwrap();
+        let err = stage(&target, &stage_root, &options, &ext).unwrap_err();
+        assert!(
+            err.contains("is not built") && err.contains("orrery ext dev"),
+            "{err}"
+        );
+    }
+
+    /// Decision 0148 §2: the launchers come with Orrery, so they are staged as
+    /// written beside the built packages; a folder without a manifest is not.
+    #[test]
+    fn launchers_are_staged_as_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("launchers");
+        std::fs::create_dir_all(src.join("codex")).unwrap();
+        std::fs::create_dir_all(src.join("notes")).unwrap();
+        std::fs::write(
+            src.join("codex").join("orrery.toml"),
+            "api = \"orrery-ext/2\"
+runtime = \"none\"
+
+[extension]
+id = \"codex\"
+version = \"0.1.0\"
+",
+        )
+        .unwrap();
+        let stage = tmp.path().join("stage");
+        let staged = stage_data_only(&src, &stage).unwrap();
+        assert_eq!(staged.len(), 1);
+        assert_eq!(staged[0].0, "codex");
+        assert!(stage.join("codex").join("orrery.toml").is_file());
+        assert!(!stage.join("notes").exists(), "no manifest: not a package");
+        assert!(
+            stage_data_only(&tmp.path().join("missing"), &stage)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// Decision 0159 §8: the Projects panel ships as its manifest and its views, without what only the
+    /// repository needs.
+    #[test]
+    fn a_view_package_is_staged_as_its_manifest_and_views() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("projects");
+        std::fs::create_dir_all(src.join("views")).unwrap();
+        std::fs::create_dir_all(src.join("node_modules/x")).unwrap();
+        std::fs::create_dir_all(src.join("test")).unwrap();
+        std::fs::write(
+            src.join("orrery.toml"),
+            "api = \"orrery-ext/2\"
+runtime = \"none\"
+
+[extension]
+id = \"projects\"
+version = \"0.1.0\"
+",
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("views/panel.tsx"),
+            "export default () => null;
+",
+        )
+        .unwrap();
+        std::fs::write(src.join("package.json"), "{}").unwrap();
+        let stage = tmp.path().join("stage");
+        let (id, dest) = stage_view(&src, &stage).unwrap();
+        assert_eq!(id, "projects");
+        assert!(dest.join("orrery.toml").is_file() && dest.join("views/panel.tsx").is_file());
+        assert!(!dest.join("node_modules").exists() && !dest.join("test").exists());
+        assert!(!dest.join("package.json").exists());
+    }
+
+    /// Decision 0160 §10: Performance ships as its manifest and each Rust view's built `.wasm` at its `entry`;
+    /// its crates stay in the repository, and a view that does not build fails the package.
+    #[test]
+    fn a_rust_view_package_ships_each_built_wasm_at_its_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("performance");
+        for d in ["views/line/src", "views/processes/src", "src"] {
+            std::fs::create_dir_all(src.join(d)).unwrap();
+        }
+        std::fs::write(
+            src.join("orrery.toml"),
+            "api = \"orrery-ext/2\"
+runtime = \"none\"
+
+[extension]
+id = \"performance\"
+version = \"0.1.0\"
+
+[surface.line]
+entry = \"views/line.wasm\"
+rust = \"views/line\"
+place = \"footer\"
+
+[surface.processes]
+entry = \"views/processes.wasm\"
+rust = \"views/processes\"
+place = \"popup\"
+",
+        )
+        .unwrap();
+        for f in [
+            "Cargo.toml",
+            "views/line/Cargo.toml",
+            "views/processes/Cargo.toml",
+        ] {
+            std::fs::write(src.join(f), "[package]").unwrap();
+        }
+        let built = tmp.path().join("built");
+        std::fs::create_dir_all(&built).unwrap();
+        let build = |krate: &Path| -> Result<PathBuf, String> {
+            let name = krate.file_name().unwrap().to_string_lossy().into_owned();
+            let wasm = built.join(format!("{name}.wasm"));
+            std::fs::write(&wasm, format!("\0asm {name}")).map_err(|e| e.to_string())?;
+            Ok(wasm)
+        };
+        let stage = tmp.path().join("stage");
+        let (id, dest) = stage_rust_view(&src, &stage, &build).unwrap();
+        assert_eq!(id, "performance");
+        assert!(dest.join("orrery.toml").is_file());
+        assert_eq!(
+            std::fs::read_to_string(dest.join("views/line.wasm")).unwrap(),
+            "\0asm line"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dest.join("views/processes.wasm")).unwrap(),
+            "\0asm processes"
+        );
+        for gone in ["Cargo.toml", "src", "views/line", "views/processes"] {
+            assert!(!dest.join(gone).exists(), "{gone} stays in the repository");
+        }
+        assert!(
+            !src.join("views/line.wasm").exists(),
+            "nothing is built into the repository"
+        );
+
+        let err = stage_rust_view(&src, &stage, &|_: &Path| -> Result<PathBuf, String> {
+            Err(format!("run `rustup target add {WASM_TARGET}`"))
+        })
+        .unwrap_err();
+        assert!(
+            err.contains("performance:line") && err.contains("rustup target add wasm32-wasip2"),
+            "{err}"
+        );
     }
 }

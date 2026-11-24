@@ -17,4 +17,5 @@ declare module "nsh/base" {
 }
 
 declare function setTimeout(fn: () => void, ms?: number): number;
+declare function setInterval(fn: () => void, ms?: number): number;
 declare function clearTimeout(id: number | undefined): void;

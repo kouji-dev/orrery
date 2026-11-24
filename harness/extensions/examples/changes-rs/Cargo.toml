@@ -1,0 +1,22 @@
+# The Changes view in Rust (plan 54 R1.2). Outside the workspace on purpose, like wasm-hello-rs: it builds for
+# wasm32-wasip2, with its own profile.
+[package]
+name = "changes-rs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+orrery-view = { path = "../../../core/crates/orrery-view" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"
+codegen-units = 1

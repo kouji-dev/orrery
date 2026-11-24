@@ -6322,7 +6322,9 @@ dependencies = [
  "orrery-client",
  "orrery-config",
  "orrery-ext-api",
+ "orrery-host-wasm",
  "orrery-mods",
+ "orrery-policy",
  "orrery-proto",
  "orrery-registry",
  "orrery-transport",
@@ -6335,6 +6337,8 @@ dependencies = [
  "tokio-tungstenite 0.24.0",
  "toml 0.8.23",
  "toml_edit 0.22.27",
+ "wasmtime",
+ "wasmtime-wasi",
 ]
 
 [[package]]
@@ -6499,6 +6503,7 @@ dependencies = [
  "orrery-tools",
  "orrery-transport",
  "ring",
+ "rusqlite",
  "semver",
  "serde",
  "serde_json",
@@ -7680,6 +7685,15 @@ dependencies = [
  "tokio-tungstenite 0.24.0",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "orrery-view"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen 0.51.0",
 ]
 
 [[package]]

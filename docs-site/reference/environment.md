@@ -15,6 +15,8 @@ A variable and the config key it stands for are the same setting. Where both exi
 | `HOME` · `USERPROFILE` | Where `~/.orrery` is: your user layer, trust answers, extensions, skills and agents. |
 | `ORRERY_THEME` | The palette the TUI starts in. |
 | `NO_COLOR` · `TERM=dumb` | Draw in mono. |
+| `NSH_TUI_COLORS` | For `orrery --ade` in a terminal: `truecolor`, `256`, `16` or `mono`, instead of what the terminal says it shows (`COLORTERM`, Windows Terminal's `WT_SESSION`, a `256color` `TERM`; a Windows console that says nothing is taken as true colour). In true colour the ADE draws its own theme; `256` or `16` keeps your terminal's (a light theme, say). |
+| `ORRERY_ADE_STATS` | A file `orrery --ade` appends a line to each second it draws or reads input: frames drawn, what asked for them (`shell`, a view's key), a frame's mean and worst time, input events read, and what the shell holds (`js_heap` in bytes, `js_objects`, `nodes`, `node_ids`: read after an idle collection, so it can be seconds old; the views' own are not read). For finding what makes the ADE slow or large; without it nothing is counted. While it is set, Native Shell's frame monitor is on too. Terminal only, not `--window`. |
 | `ORRERY_GRAPHICS` | How the animated mark is drawn: `kitty`, `iterm2`, `sixel` or `none`. Overrides the terminal probe. |
 | `ORRERY_REDUCED_MOTION` | `1` (or `true`): nothing on screen animates. For a shell that cannot edit config; `ui.motion` wins when set. See [Motion and screen readers](../use/tui.md#motion-and-screen-readers). |
 | `ORRERY_SCREEN_READER` | `1` (or `true`): screen-reader mode, inline and mono, each state change one new line. Implies reduced motion. `ui.screenReader` wins when set. |
@@ -64,11 +66,21 @@ Read these in a client or extension; do not set them yourself.
 
 ## The ADE, in development
 
-Read by the ADE (`orrery-ade.exe`). `pnpm dev` in `orrery-ade` sets the first two for a development build ("Orrery Dev"); setting `ORRERY_HARNESS_HOME` also makes the ADE behave as a development build.
+Read by `orrery-app`, the program `orrery --ade` runs. `orrery --ade` sets the first three itself; set them only
+when you start `orrery-app` directly.
 
 | Variable | Effect |
 |---|---|
-| `ORRERY_HARNESS_BIN` | The `orrery` the ADE runs, instead of finding one. |
+| `ORRERY_NODE` | The node `orrery-app` connects to (`http://127.0.0.1:<port>`), instead of this machine's. Same as `--node`. |
+| `ORRERY_WORKSPACE` | The folder agents start in, instead of the current one. Same as `--workspace`. |
+| `ORRERY_HARNESS_BIN` | The `orrery` it runs (the node, installs), instead of the one beside it or on `PATH`. |
+| `ORRERY_NODE_TOKEN` | The token a node on another machine issued (`orrery node token`). Same as `--token`. |
+
+The old ADE (`orrery-ade.exe`, frozen) reads these. `pnpm dev` in `orrery-ade` sets the first two for a development build ("Orrery Dev"); setting `ORRERY_HARNESS_HOME` also makes the ADE behave as a development build.
+
+| Variable | Effect |
+|---|---|
+| `ORRERY_HARNESS_BIN` | The `orrery` the old ADE runs, instead of finding one. |
 | `ORRERY_HARNESS_HOME` | The harness home for the dev app (node, config, sessions); `pnpm dev` sets `<orrery-ade>/.dev/orrery-home`. |
 | `ORRERY_DEV_CLOUD` | `1`: a dev build may use a stored sign-in to a Cloud on this computer (`localhost`, `127.0.0.1`). Without it, a dev build ignores such a sign-in and makes no Cloud connection. |
 

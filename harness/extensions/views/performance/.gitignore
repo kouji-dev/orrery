@@ -1,0 +1,5 @@
+# Built by `orrery ext dev` or `cargo xtask dev-extensions --shipped`: never checked in.
+target/
+views/*.wasm
+# The crates build on demand, for another target. The lockfile is a build artifact here, as in changes-rs.
+Cargo.lock

@@ -38,20 +38,91 @@ pub fn scan(workspace: &Path) -> (Vec<Installed>, Vec<Broken>) {
             .join(orrery_config::layer::CONFIG_DIR)
             .join("extensions"),
     );
+    read(&roots)
+}
+
+/// Orrery's own extensions (decision 0148 §2: the launchers come with
+/// Orrery): `extensions/` beside the harness binary, where the release puts
+/// them and `cargo xtask dev-extensions --shipped` stages them.
+///
+/// shortcut: a harness found only on `PATH` (no `ORRERY_HARNESS_BIN`, none
+/// beside this app) has no folder here, so New agent lists installed ones
+/// alone; resolve `PATH` if a setup needs it.
+pub fn shipped() -> Vec<Installed> {
+    let bin = crate::node::harness_bin();
+    match bin.parent().filter(|_| bin.is_file()) {
+        Some(dir) => shipped_in(&dir.join("extensions")),
+        None => Vec::new(),
+    }
+}
+
+/// The extensions whose views the app runs: the installed (or linked) ones,
+/// then Orrery's shipped ones that declare views (decision 0159 §8: Projects).
+pub fn with_views(workspace: &Path) -> Vec<Installed> {
+    let (mut list, _) = scan(workspace);
+    add_shipped_views(&mut list, shipped());
+    list
+}
+
+/// Adds the shipped extensions of `shipped` that declare views to `list`; an
+/// installed one of the same id wins. One asking for `[requires]` would run
+/// with a consent nobody gave: it is skipped, said in the log.
+pub fn add_shipped_views(list: &mut Vec<Installed>, shipped: Vec<Installed>) {
+    for ext in shipped {
+        if ext.manifest.views.is_empty() || list.iter().any(|i| i.id == ext.id) {
+            continue;
+        }
+        if !ext.manifest.requires.is_empty() {
+            log::warn!(
+                "the shipped extension `{}` asks for [requires]: its views need a consent, so they do not start until it is installed (`orrery install {}`)",
+                ext.id, ext.id
+            );
+            continue;
+        }
+        list.push(ext);
+    }
+}
+
+/// The extensions of a shipped folder (`<dir>/<id>/orrery.toml`); one that
+/// does not load is left out (the harness says why on `orrery ext list`).
+pub fn shipped_in(dir: &Path) -> Vec<Installed> {
+    read(&[dir.to_path_buf()]).0
+}
+
+fn read(roots: &[PathBuf]) -> (Vec<Installed>, Vec<Broken>) {
     let (mut found, mut broken): (Vec<Installed>, Vec<Broken>) = (Vec::new(), Vec::new());
     for root in roots {
-        let Ok(entries) = std::fs::read_dir(&root) else {
-            continue;
+        let entries = match std::fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("{}: not listed ({e})", root.display());
+                }
+                continue;
+            }
         };
         let mut entries: Vec<_> = entries.flatten().collect();
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
             let dir = entry.path();
             let file = dir.join("orrery.toml");
-            if !file.is_file() {
-                continue;
-            }
             let id = entry.file_name().to_string_lossy().into_owned();
+            match there(&file) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => {
+                    // Not silently: a launcher was once in neither of New agent's lists for one scan (plan 53, Open).
+                    log::warn!("{}: not read ({e})", file.display());
+                    broken.push(Broken {
+                        id,
+                        why: format!(
+                            "its orrery.toml could not be read ({e}): press Look again, or check who holds {}",
+                            file.display()
+                        ),
+                    });
+                    continue;
+                }
+            }
             let (dev, dir) = linked(&dir);
             let file = dir.join("orrery.toml");
             match ExtensionManifest::from_path(&file) {
@@ -72,6 +143,20 @@ pub fn scan(workspace: &Path) -> (Vec<Installed>, Vec<Broken>) {
         }
     }
     (found, broken)
+}
+
+/// Whether a manifest is at `file`. A folder without one is not an extension (`Ok(false)`); any other failure
+/// (the file held by another program, a link that does not resolve yet) is tried once more, then said.
+fn there(file: &Path) -> std::io::Result<bool> {
+    let look = || match std::fs::metadata(file) {
+        Ok(m) => Ok(m.is_file()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    };
+    look().or_else(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        look()
+    })
 }
 
 /// Whether `dir` is a development link (`orrery ext dev`, decision 0147), and
@@ -152,18 +237,26 @@ pub fn title_case(id: &str) -> String {
         .join(" ")
 }
 
-/// New agent's list (decision 0148 §3): every launcher with whether its
-/// `detect` succeeded within 2 s, found ones first.
-pub fn launchers(list: &[Installed]) -> Vec<Value> {
-    let checks: Vec<_> = list
+/// New agent's list (decision 0148 §3): every launcher of the installed (or
+/// linked) extensions and of Orrery's shipped ones (an installed one wins for
+/// the same id), with whether its `detect` succeeded within 2 s, found ones
+/// first.
+pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
+    let shipped = shipped
         .iter()
-        .flat_map(|ext| {
+        .filter(|s| installed.iter().all(|i| i.id != s.id))
+        .map(|s| (s, true));
+    let checks: Vec<_> = installed
+        .iter()
+        .map(|i| (i, false))
+        .chain(shipped)
+        .flat_map(|(ext, with_orrery)| {
             ext.manifest
                 .launchers()
                 .iter()
-                .map(move |l| (ext, l.clone()))
+                .map(move |l| (ext, with_orrery, l.clone()))
         })
-        .map(|(ext, l)| {
+        .map(|(ext, with_orrery, l)| {
             let dir = ext.dir.clone();
             let id = ext.id.clone();
             std::thread::spawn(move || {
@@ -177,7 +270,11 @@ pub fn launchers(list: &[Installed]) -> Vec<Value> {
                     "install": l.install,
                     // How the node reads its state (decision 0151), for `terminal.open`.
                     "state": l.state,
+                    // How it reopens a saved agent's session (decision 0159 §5); empty: it cannot.
+                    "resume": l.resume,
                     "found": found,
+                    // It came with Orrery, nothing was installed for it.
+                    "shipped": with_orrery,
                 })
             })
         })
@@ -196,12 +293,32 @@ fn program(command: &str, dir: &Path) -> String {
     }
 }
 
+/// The program `detect` runs. On Windows a bare name is looked up with
+/// `PATHEXT`, as the node does when it starts the agent: npm installs
+/// `claude.cmd`, which `Command` alone never finds. Only for `detect`: New
+/// agent keeps the name as written (the shell knows `orrery` by it).
+fn on_path(command: &str) -> String {
+    #[cfg(windows)]
+    if Path::new(command).extension().is_none() && Path::new(command).components().count() == 1 {
+        let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        for d in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+            for ext in exts.split(';').filter(|e| !e.is_empty()) {
+                let candidate = d.join(format!("{command}{ext}"));
+                if candidate.is_file() {
+                    return candidate.to_string_lossy().into_owned();
+                }
+            }
+        }
+    }
+    command.to_owned()
+}
+
 /// Runs `detect` for at most 2 s (decision 0148 Limits); empty is installed.
 fn detect(l: &LauncherDecl, dir: &Path) -> bool {
     let Some((first, rest)) = l.detect.split_first() else {
         return true;
     };
-    let Ok(mut child) = Command::new(program(first, dir))
+    let Ok(mut child) = Command::new(on_path(&program(first, dir)))
         .args(rest)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -227,6 +344,39 @@ fn detect(l: &LauncherDecl, dir: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// npm's `claude` is `claude.cmd` on Windows: detect must find it on `PATH`.
+    #[cfg(windows)]
+    #[test]
+    fn a_cmd_on_path_is_detected() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("fakeagent.cmd"), "@exit /b 0\r\n").unwrap();
+        let path = std::env::join_paths(
+            std::iter::once(tmp.path().to_path_buf())
+                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
+        )
+        .unwrap();
+        // SAFETY: this test alone reads `fakeagent`; PATH only gains a folder.
+        unsafe { std::env::set_var("PATH", path) };
+        let p = super::on_path("fakeagent");
+        assert_eq!(super::program("fakeagent", tmp.path()), "fakeagent", "New agent keeps the name");
+        assert!(p.to_lowercase().ends_with("fakeagent.cmd"), "{p}");
+        assert!(std::process::Command::new(p).status().unwrap().success());
+    }
+
+    #[test]
+    fn a_folder_without_a_manifest_is_skipped_and_one_that_cannot_be_read_is_said() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("notes")).unwrap();
+        std::fs::create_dir(tmp.path().join("bad")).unwrap();
+        std::fs::write(tmp.path().join("bad").join("orrery.toml"), "not a manifest").unwrap();
+        let (found, broken) = super::read(&[tmp.path().to_path_buf()]);
+        assert!(found.is_empty());
+        assert_eq!(broken.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["bad"]);
+        assert_eq!(super::there(&tmp.path().join("notes").join("orrery.toml")).ok(), Some(false));
+        // Not "not found": an error of another kind is an error, never "no extension here".
+        assert!(super::there(std::path::Path::new("bad\0name")).is_err());
+    }
+
     #[test]
     fn an_id_reads_as_a_title() {
         assert_eq!(super::title_case("git-graph"), "Git Graph");

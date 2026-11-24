@@ -4,11 +4,17 @@
 //! Writes `<name>/` in the current directory: an `orrery.toml` with its
 //! `[listing]`, one tool `hello`, a test the way the examples test and a README.
 //! Nothing is built or installed; the README and the report say how.
+//!
+//! `--view rust|tsx` writes a Workspace extension with one view for the ADE
+//! instead (decisions 0142, 0157): no process, one `[surface.panel]`.
 
 use std::path::{Path, PathBuf};
 
 use crate::exit::{Exit, fail_with};
 use crate::style::Report;
+
+mod view;
+pub use view::dispatch as dispatch_view;
 
 /// The SDK's own `Cargo.toml`: its version is what a Rust scaffold asks for.
 const SDK_CARGO: &str = include_str!("../../../../orrery-ext-sdk/Cargo.toml");
@@ -94,6 +100,11 @@ pub fn scaffold(dir: &Path, name: &str, lang: &str) -> Result<Vec<PathBuf>, Repo
             ("README.md", readme),
         ],
     };
+    write_all(dir, files)
+}
+
+/// Write each `(path, text)` under `dir`. Every file written, in order.
+fn write_all(dir: &Path, files: Vec<(&str, String)>) -> Result<Vec<PathBuf>, Report> {
     let mut written = Vec::new();
     for (rel, text) in files {
         let path = dir.join(rel);
@@ -249,7 +260,12 @@ test("hello greets by name", () => {
 "#;
 
 fn sdk_version() -> String {
-    SDK_CARGO
+    crate_version(SDK_CARGO, "0.4.0")
+}
+
+/// `[package] version` of a `Cargo.toml`, or `fallback`.
+fn crate_version(cargo: &str, fallback: &str) -> String {
+    cargo
         .parse::<toml::Table>()
         .ok()
         .and_then(|t| {
@@ -258,7 +274,7 @@ fn sdk_version() -> String {
                 .as_str()
                 .map(str::to_owned)
         })
-        .unwrap_or_else(|| "0.4.0".to_owned())
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 fn cargo_toml(name: &str) -> String {

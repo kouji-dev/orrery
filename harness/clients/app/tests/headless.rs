@@ -238,6 +238,17 @@ fn frame(cols: u16, rows: u16, colors: ColorDepth, want: &str) -> Vec<String> {
 
 /// As [`frame`], with the host listing `views`.
 fn frame_with(cols: u16, rows: u16, colors: ColorDepth, want: &str, views: Value) -> Vec<String> {
+    frame_cells(cols, rows, colors, want, views).0
+}
+
+/// As [`frame_with`], with the cells too (their colours).
+fn frame_cells(
+    cols: u16,
+    rows: u16,
+    colors: ColorDepth,
+    want: &str,
+    views: Value,
+) -> (Vec<String>, ratatui_core::buffer::Buffer) {
     let channel = HostChannel::new();
     fake_node(
         &channel,
@@ -248,6 +259,11 @@ fn frame_with(cols: u16, rows: u16, colors: ColorDepth, want: &str, views: Value
     channel.handle("orrery.views", move |call| call.resolve(views.clone()));
     let mut caps = TerminalCapabilities::default();
     caps.colors = colors;
+    // As the app in true colour: its own page as the terminal's surfaces (`tui::capabilities`).
+    if colors == ColorDepth::TrueColor {
+        caps.background_color = Some([0x0d, 0x0e, 0x10]);
+        caps.foreground_color = Some([0xde, 0xe0, 0xe2]);
+    }
     let mut options = AppOptions::default();
     options.capabilities = caps;
     options.host = channel;
@@ -258,7 +274,10 @@ fn frame_with(cols: u16, rows: u16, colors: ColorDepth, want: &str, views: Value
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         term.draw(|f| view.render(f, f.area())).unwrap();
-        let buf = term.backend().buffer().clone();
+        let mut buf = term.backend().buffer().clone();
+        if colors == ColorDepth::TrueColor {
+            orrery_app::tui::graphite(&mut buf);
+        }
         let lines: Vec<String> = (0..rows)
             .map(|y| {
                 (0..cols)
@@ -268,7 +287,7 @@ fn frame_with(cols: u16, rows: u16, colors: ColorDepth, want: &str, views: Value
             .collect();
         if lines.iter().any(|l| l.contains(want)) || Instant::now() > deadline {
             view.stop();
-            return lines;
+            return (lines, buf);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -289,6 +308,45 @@ fn a_terminal_tab_shows_the_commands_output() {
         "{}",
         lines[1]
     );
+}
+
+#[test]
+fn the_chrome_draws_the_boards_colours() {
+    use ratatui_core::style::Color;
+    let (lines, buf) = frame_cells(120, 28, ColorDepth::TrueColor, "12 passed", json!([]));
+    // The cell where `text` starts on row `y`.
+    let at = |y: u16, text: &str| {
+        let s = &lines[y as usize];
+        let byte = s.find(text).unwrap_or_else(|| panic!("{text} not in {s}"));
+        (s[..byte].chars().count() as u16, y)
+    };
+    // In true colour the ADE draws the boards' graphite itself (`tui::graphite`): the page, the ink and the
+    // accents exactly; nsh's grays are steps over the page, within one of the tokens.
+    let near = |c: Color, [r, g, b]: [u8; 3]| match c {
+        Color::Rgb(x, y, z) => x.abs_diff(r) <= 1 && y.abs_diff(g) <= 1 && z.abs_diff(b) <= 1,
+        _ => false,
+    };
+    let accent = Color::Rgb(0xc3, 0x9a, 0xfc);
+    // `.pri`: + New agent, --accent-on on --accent-fill.
+    let new_agent = &buf[at(0, "New agent")];
+    assert_eq!(new_agent.bg, Color::Rgb(0xb0, 0x82, 0xf7));
+    assert_eq!(new_agent.fg, Color::Rgb(0x0d, 0x0d, 0x0f));
+    // `.bgp`: the title and key bars on --panel-2; `.b2`: a secondary button on --panel-3.
+    let bar = buf[at(0, "orrery")].bg;
+    assert!(near(bar, [0x1d, 0x1e, 0x20]), "the bar: {bar:?}");
+    assert_eq!(buf[at(27, "new agent")].bg, bar);
+    let button = buf[at(0, "Extensions")].bg;
+    assert!(near(button, [0x23, 0x24, 0x27]), "a secondary button: {button:?}");
+    // The body: --ink on --term-bg.
+    let body = &buf[at(1, "claude · shop")];
+    assert_eq!((body.fg, body.bg), (Color::Rgb(0xde, 0xe0, 0xe2), Color::Rgb(0x0d, 0x0e, 0x10)));
+    // `.tabon`: the shown tab's name in the accent, with its ✕; `.ac`: the key in the key bar.
+    assert_eq!(buf[at(0, "claude · shop")].fg, accent, "the shown tab");
+    assert!(lines[0].contains("claude · shop ✕"), "{}", lines[0]);
+    assert_eq!(buf[at(27, "t new agent")].fg, accent, "a key of the key bar");
+    // `.bg-lv`: the tab's state on its tint, --sem-live on the boards' teal (a tint keeps its hue).
+    let state = &buf[at(1, "running")];
+    assert_eq!((state.fg, state.bg), (Color::Rgb(0x3f, 0xb6, 0xc4), Color::Rgb(0x16, 0x2c, 0x30)));
 }
 
 #[test]
@@ -352,4 +410,237 @@ export default function Panel() {
     });
     let mut app = view_app(dir.path(), channel);
     app.wait_for("text:keys bound").unwrap();
+}
+
+#[test]
+fn a_linked_rust_view_being_built_says_so_over_the_last_good_one() {
+    let changes = json!([{
+        "key": "changes-rs:panel", "ext": "changes-rs", "surface": "panel", "title": "Changes",
+        "place": "pane.right", "dev": true, "state": "building", "detail": null,
+    }]);
+    let lines = frame_with(120, 28, ColorDepth::TrueColor, "building…", changes);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("│ ◌ building… (the last good")),
+        "{lines:#?}"
+    );
+}
+
+/// A data-only launcher extension in `root/<id>`, as Orrery ships codex and pi.
+fn launcher(root: &std::path::Path, id: &str, title: &str, detect: &str) {
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("orrery.toml"),
+        format!(
+            "api = \"orrery-ext/2\"\nruntime = \"none\"\n\n[extension]\nid = \"{id}\"\nversion = \"0.1.0\"\n\n[[provides.launchers]]\nid = \"{id}\"\ntitle = \"{title}\"\ncommand = \"{id}\"\nargs = []\ndetect = [{detect}]\ninstall = \"https://example.test/{id}\"\n\n[requires]\nspawn = [\"{id}\"]\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn new_agent_lists_the_launchers_that_come_with_orrery() {
+    use orrery_app::extensions::{launchers, shipped_in};
+    let shipped = tempfile::tempdir().unwrap();
+    launcher(shipped.path(), "claude-code", "Claude Code", "");
+    launcher(shipped.path(), "codex", "Codex", "\"orrery-no-such-program-xyz\"");
+    let list = launchers(&[], &shipped_in(shipped.path()));
+    let titles: Vec<_> = list.iter().map(|l| (l["title"].clone(), l["found"].clone(), l["shipped"].clone())).collect();
+    assert_eq!(
+        titles,
+        vec![(json!("Claude Code"), json!(true), json!(true)), (json!("Codex"), json!(false), json!(true))]
+    );
+
+    // An installed (or linked) extension of the same id wins over the shipped one.
+    let mine = tempfile::tempdir().unwrap();
+    launcher(mine.path(), "codex", "My Codex", "");
+    let both = launchers(&shipped_in(mine.path()), &shipped_in(shipped.path()));
+    assert_eq!(both.len(), 2, "{both:#?}");
+    assert!(both.iter().any(|l| l["title"] == "My Codex" && l["shipped"] == false));
+    assert!(both.iter().all(|l| l["title"] != "Codex"));
+
+    // New agent shows them with nothing installed: found first, the missing one with its link, then any command.
+    let channel = HostChannel::new();
+    fake_node(&channel, json!([]), "", false);
+    channel.handle("orrery.launchers", move |call| call.resolve(json!(list)));
+    let mut app = shell(channel, 120.0, 28.0);
+    app.wait_for("text:/Claude Code +found on this computer/").unwrap();
+    app.wait_for("text:/Codex +not installed · https:.*example.test.codex/").unwrap();
+    app.wait_for("text:/Other command/").unwrap();
+}
+
+/// Typing reaches the agent (nsh 0.6.1's Terminal takes no typing in a
+/// terminal, so the terminal client sends the keys as `typed`): the shell says
+/// when the agent has the keys (`keysToAgent`), for an agent already running and
+/// for one just started from New agent, and passes `typed` to its terminal as its
+/// program reads it (application cursor keys, bracketed paste).
+#[test]
+fn typing_reaches_the_agents_terminal() {
+    for start in [false, true] {
+        let channel = HostChannel::new();
+        let running = if start { json!([]) } else { serde_json::from_str(ONE_AGENT).unwrap() };
+        fake_node(&channel, running, "prompt> ", false);
+        let typed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&typed);
+        channel.handle("orrery.input", move |call| {
+            log.lock().unwrap().push(call.data()["text"].as_str().unwrap_or_default().to_owned());
+        });
+        let keys = Arc::new(Mutex::new(Vec::<bool>::new()));
+        let log = Arc::clone(&keys);
+        channel.handle("orrery.keysToAgent", move |call| log.lock().unwrap().push(call.data()["on"] == true));
+        let events = channel.clone();
+        let mut options = AppOptions::default();
+        options.host = channel;
+        let mut view = AppView::new(options);
+        let mut term = Terminal::new(TestBackend::new(120, 28)).unwrap();
+        term.draw(|f| view.render(f, f.area())).unwrap();
+        view.load(orrery_app::bundles::shell()).unwrap();
+        let text = |term: &Terminal<TestBackend>| {
+            let buf = term.backend().buffer();
+            (0..28u16)
+                .map(|y| (0..120u16).map(|x| buf[(x, y)].symbol().to_owned()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let until = |view: &mut AppView, term: &mut Terminal<TestBackend>, done: &dyn Fn(&str) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                term.draw(|f| view.render(f, f.area())).unwrap();
+                if done(&text(term)) || Instant::now() > deadline {
+                    return done(&text(term));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        if start {
+            assert!(until(&mut view, &mut term, &|t| t.contains("found on this computer")), "{}", text(&term));
+            view.handle(nsh_platform_tui::Input::Key {
+                key: "Enter".into(),
+                modifiers: nsh_platform_tui::Modifiers::default(),
+                release: false,
+            });
+        }
+        assert!(until(&mut view, &mut term, &|t| t.contains("prompt>")), "start={start}\n{}", text(&term));
+        let on = || keys.lock().unwrap().last().copied();
+        assert!(until(&mut view, &mut term, &|_| on() == Some(true)), "start={start}: keysToAgent {:?}", keys.lock().unwrap());
+        let terminal = if start { "t-02" } else { "t-01" };
+        let send = |text: &str, paste: bool| {
+            let _ = events.send("typed", json!({ "text": text, "paste": paste }));
+        };
+        let count = || typed.lock().unwrap().len();
+        send("ls\r", false);
+        assert!(until(&mut view, &mut term, &|_| count() >= 1), "start={start}: nothing typed");
+        // The program asks for application cursor keys and bracketed paste.
+        let _ = events.send("terminal.output", json!({ "terminal": terminal, "seq": 2, "text": "\x1b[?1h\x1b[?2004h" }));
+        until(&mut view, &mut term, &|_| false);
+        send("\x1b[A", false);
+        send("a\rb", true);
+        assert!(until(&mut view, &mut term, &|_| count() >= 3), "start={start}: {:?}", typed.lock().unwrap());
+        view.stop();
+        assert_eq!(
+            *typed.lock().unwrap(),
+            ["ls\r", "\x1bOA", "\x1b[200~a\rb\x1b[201~"],
+            "start={start}"
+        );
+    }
+}
+
+/// A block's state badges sit on the boards' tints: `.bg-at` (refused) and `.bg-er` (stopped), each in its
+/// own colour. (`the_chrome_draws_the_boards_colours` has `.bg-lv`.)
+#[test]
+fn a_blocks_badges_draw_the_boards_tints() {
+    use ratatui_core::style::Color;
+    for (state, text, detail, fg, bg) in [
+        ("refused", "Refused", json!({ "why": "it may not run gh", "fix": "add gh" }), [0xd9, 0xa4, 0x41], [0x32, 0x29, 0x19]),
+        ("stopped", "This view stopped", json!("it panicked"), [0xe0, 0x6c, 0x7a], [0x33, 0x1f, 0x23]),
+    ] {
+        let views = json!([{
+            "key": "changes:panel", "ext": "changes", "surface": "panel", "title": "Changes",
+            "place": "pane.right", "dev": false, "state": state, "detail": detail,
+        }]);
+        let (lines, buf) = frame_cells(120, 28, ColorDepth::TrueColor, text, views);
+        let (y, l) = lines.iter().enumerate().find(|(_, l)| l.contains(text)).unwrap_or_else(|| panic!("{state}: {lines:#?}"));
+        let cell = &buf[(l[..l.find(text).unwrap()].chars().count() as u16, y as u16)];
+        let rgb = |[r, g, b]: [u8; 3]| Color::Rgb(r, g, b);
+        assert_eq!((cell.fg, cell.bg), (rgb(fg), rgb(bg)), "{state}");
+    }
+}
+
+/// The boards' greys: muted text is `--ink-3` (`.d`), a block's edge and its ✕ `--ink-4` (`.dd`).
+#[test]
+fn the_greys_are_the_boards() {
+    use ratatui_core::style::Color;
+    let views = json!([{
+        "key": "changes:panel", "ext": "changes", "surface": "panel", "title": "Changes",
+        "place": "pane.right", "dev": false, "state": "ready", "detail": null,
+    }]);
+    let (lines, buf) = frame_cells(120, 28, ColorDepth::TrueColor, "12 passed", views);
+    let at = |y: usize, text: &str| {
+        let s = &lines[y];
+        let byte = s.find(text).unwrap_or_else(|| panic!("{text} not in {s}"));
+        (s[..byte].chars().count() as u16, y as u16)
+    };
+    assert_eq!(buf[at(1, "this computer")].fg, Color::Rgb(0x8a, 0x8b, 0x8c), "muted text");
+    assert_eq!(buf[at(27, "new agent")].fg, Color::Rgb(0x8a, 0x8b, 0x8c), "muted text on a bar");
+    let edge = lines.iter().position(|l| l.contains('│')).unwrap_or_else(|| panic!("{lines:#?}"));
+    assert_eq!(buf[at(edge + 1, "│")].fg, Color::Rgb(0x68, 0x69, 0x6b), "a block's edge: {}", lines[edge + 1]);
+}
+
+/// The tints a person reaches by using the shell, on the boards' colours: the layout bar (`.bg-ac`), the
+/// notice after Done (`.bg-ok`) and the filter shown in Extensions (`.sel`).
+#[test]
+fn the_shells_tints_draw_the_boards_colours() {
+    use nsh_platform_tui::{Input, Modifiers};
+    use ratatui_core::style::Color;
+    let channel = HostChannel::new();
+    fake_node(&channel, serde_json::from_str(ONE_AGENT).unwrap(), "  12 passed\r\n", false);
+    channel.handle("orrery.views", |call| {
+        call.resolve(json!([{
+            "key": "changes:panel", "ext": "changes", "surface": "panel", "title": "Changes",
+            "place": "pane.right", "dev": false, "state": "ready", "detail": null,
+        }]))
+    });
+    channel.handle("orrery.layout", |call| call.resolve(json!({ "file": "config-ade.toml" })));
+    let events = channel.clone();
+    let mut options = AppOptions::default();
+    options.capabilities = orrery_app::tui::capabilities(|k| (k == "WT_SESSION").then(|| "1".to_owned()));
+    options.host = channel;
+    let mut view = AppView::new(options);
+    let mut term = Terminal::new(TestBackend::new(120, 28)).unwrap();
+    term.draw(|f| view.render(f, f.area())).unwrap();
+    view.load(orrery_app::bundles::shell()).unwrap();
+    let mut cell = |view: &mut AppView, text: &str| -> Option<(Color, Color)> {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            term.draw(|f| view.render(f, f.area())).unwrap();
+            let mut buf = term.backend().buffer().clone();
+            orrery_app::tui::graphite(&mut buf);
+            for y in 0..28u16 {
+                let line: String = (0..120u16).map(|x| buf[(x, y)].symbol().to_owned()).collect();
+                if let Some(byte) = line.find(text) {
+                    let c = &buf[(line[..byte].chars().count() as u16, y)];
+                    return Some((c.fg, c.bg));
+                }
+            }
+            if Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let leader = |k: &str| {
+        let _ = events.send("leader", json!({ "key": null }));
+        let _ = events.send("leader", json!({ "key": k }));
+    };
+    let rgb = |n: u32| Color::Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8);
+    cell(&mut view, "12 passed");
+    leader("l");
+    assert_eq!(cell(&mut view, "Layout "), Some((rgb(0xc39afc), rgb(0x2c1c3e))), "the layout bar");
+    view.handle(Input::Key { key: "Enter".into(), modifiers: Modifiers::default(), release: false });
+    assert_eq!(cell(&mut view, "✓ Layout saved"), Some((rgb(0x57c98a), rgb(0x192c24))), "the notice");
+    leader("e");
+    assert_eq!(cell(&mut view, " All "), Some((rgb(0xdee0e2), rgb(0x20172c))), "the filter shown");
+    view.stop();
 }

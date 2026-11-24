@@ -21,6 +21,8 @@ args    = ["--settings", '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"comma
 detect  = ["claude", "--version"]
 install = "https://code.claude.com/docs/en/setup"
 state   = "hooks"
+# A saved agent reopens its session (decision 0159 §5): added after `args`.
+resume  = ["--resume", "{session}"]
 
 # The `claude` program, shown at install. No `net` and no `creds`: `claude` owns
 # its login and its network; this extension holds neither (decision 0114).

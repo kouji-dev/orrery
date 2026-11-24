@@ -15,6 +15,8 @@
 //!   node knows as a workspace (a terminal's or a session's folder);
 //!   `"$WORKSPACE/src/**"`: a glob over the path inside one. Any other entry is
 //!   a glob over the absolute path, or over the path inside a workspace.
+//! - `read = ["processes"]`: `processes()`, checked by [`check_processes`];
+//!   never a path.
 //! - `true`: everything; `false` or absent: nothing.
 //!
 //! A path naming `..` is refused outright: it is checked as written.
@@ -36,6 +38,39 @@ pub const WORKSPACE: &str = "workspace";
 /// The same folders as a prefix, as other `[requires]` write them:
 /// `"$WORKSPACE/**"`, `"$WORKSPACE/.ci/**"`.
 pub const WORKSPACE_VAR: &str = "$WORKSPACE";
+
+/// The `read` entry that lets a view call `processes()` (decision 0160 §9): the
+/// list of Orrery's processes, which names every command an agent runs. It is
+/// no path: it never grants a file read, even of a file named `processes`.
+pub const PROCESSES: &str = "processes";
+
+/// How install and consent say [`PROCESSES`].
+pub const PROCESSES_SENTENCE: &str = "read the list of Orrery's processes";
+
+/// Whether `manifest`'s views may call `processes()`: `[requires] read` holds
+/// `"processes"` (or is `true`, which grants every read).
+///
+/// # Errors
+///
+/// [`Refused`], with the line to add.
+pub fn check_processes(manifest: &ExtensionManifest) -> Result<(), Refused> {
+    if granted(manifest, Aspect::Read, |entry| entry == PROCESSES) {
+        return Ok(());
+    }
+    let ext = manifest.name.as_str();
+    let lists = match manifest.requires.get(&Aspect::Read) {
+        Some(Requirement::Scoped(entries)) if !entries.is_empty() => {
+            format!("its [requires] read lists {} only", entries.join(", "))
+        }
+        _ => "it asks for no [requires] read".to_owned(),
+    };
+    Err(Refused::new(
+        format!("`{ext}` may not {PROCESSES_SENTENCE}: {lists}"),
+        format!(
+            "add read = [\"{PROCESSES}\"] under [requires] in its orrery.toml (or \"{PROCESSES}\" to the read list it has), then accept the consent again"
+        ),
+    ))
+}
 
 /// What a call does, as policy sees it.
 #[derive(Clone, Copy, Debug)]
@@ -175,6 +210,9 @@ pub fn check_access(
                 .filter_map(|root| relative_to(path, root))
                 .collect();
             let allowed = granted(manifest, aspect, |entry| {
+                if entry == PROCESSES {
+                    return false;
+                }
                 if entry == WORKSPACE || entry == WORKSPACE_VAR {
                     return !inside.is_empty();
                 }
@@ -502,6 +540,32 @@ net = [\"api.github.com\"]
             why.fix,
             "add \"example.com\" to [requires] net in its orrery.toml, then accept the consent again"
         );
+    }
+
+    #[test]
+    fn processes_needs_its_read_entry_and_is_no_path() {
+        check_processes(&manifest("read = [\"workspace\", \"processes\"]")).expect("declared");
+        check_processes(&manifest("read = true")).expect("every read");
+        let why = check_processes(&manifest("read = [\"workspace\"]")).unwrap_err();
+        assert_eq!(
+            why.why,
+            "`changes` may not read the list of Orrery's processes: its [requires] read lists workspace only"
+        );
+        assert!(
+            why.fix.contains("read = [\"processes\"] under [requires]"),
+            "{why}"
+        );
+        let why = check_processes(&manifest("")).unwrap_err();
+        assert!(why.why.contains("asks for no [requires] read"), "{why}");
+        let m = manifest("read = [\"processes\"]");
+        let ws = [root()];
+        let file = root().join("processes");
+        let call = ViewCall {
+            surface: "panel",
+            access: ViewAccess::Read(&file),
+            workspaces: &ws,
+        };
+        assert!(check_view_call(&m, &call).is_err(), "not a file read");
     }
 
     #[test]

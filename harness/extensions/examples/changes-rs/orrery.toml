@@ -1,0 +1,24 @@
+# Changes in Rust (plan 54 step R1.2; decisions 0142, 0143, 0157): the `changes` example's view, written with the
+# `orrery-view` crate and built to a WebAssembly component. The view runs git through `exec` on the node of the
+# focused agent's machine, which checks every run against [requires] below.
+# Link it while you work on it: `orrery ext dev harness/extensions/examples/changes-rs`.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "changes-rs"
+version = "0.1.0"
+
+[listing]
+title       = "Changes (Rust)"
+description = "The changed files of the agent's folder beside its tab, staged and unstaged, and stage one with a key."
+
+[requires]
+spawn = ["git"]
+read  = ["workspace"]
+
+[surface.panel]
+entry = "views/panel.wasm"
+rust  = "."
+place = "pane.right"
+title = "Changes"

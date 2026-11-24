@@ -1,0 +1,166 @@
+//! Coming from the old ADE (decision 0159): the first run's question asks the
+//! harness (`orrery ade import --check --json`), the answer runs it; the saved
+//! projects and agents of `config-ade.toml` go to the views' state, their
+//! session ids stay here.
+
+use std::{collections::HashMap, path::Path};
+
+use orrery_config::ade;
+use serde_json::{Value, json};
+
+use crate::host::Core;
+
+/// What `config-ade.toml` saved: the views' part, and the sessions they never see.
+#[derive(Clone, Debug, Default)]
+pub struct Saved {
+    /// `[{ name, path }]`.
+    pub projects: Value,
+    /// `[{ name, project?, launcher, folder, branch?, session, missing }]`.
+    pub agents: Value,
+    /// Agent name -> its session id.
+    pub sessions: HashMap<String, String>,
+}
+
+/// Both layers of `config-ade.toml`; nothing when they do not read (the app
+/// has said why at start).
+pub fn read(workspace: &Path) -> Saved {
+    let Ok(c) = ade::AdeConfig::load(Some(workspace)) else {
+        return Saved::default();
+    };
+    Saved {
+        projects: c
+            .projects
+            .iter()
+            .map(|p| json!({ "name": p.name, "path": p.path }))
+            .collect(),
+        agents: c
+            .agents
+            .iter()
+            .map(|a| {
+                let mut v = json!({
+                    "name": a.name,
+                    "launcher": a.launcher,
+                    "folder": a.folder,
+                    "session": a.session.is_some(),
+                    "missing": !Path::new(&a.folder).is_dir(),
+                });
+                if let Some(p) = &a.project {
+                    v["project"] = json!(p);
+                }
+                if let Some(b) = &a.branch {
+                    v["branch"] = json!(b);
+                }
+                v
+            })
+            .collect(),
+        sessions: c
+            .agents
+            .iter()
+            .filter_map(|a| Some((a.name.clone(), a.session.clone()?)))
+            .collect(),
+    }
+}
+
+/// A `terminal.open` from New agent with a saved agent (`saved`, the
+/// launcher's `resume`): the resume arguments after `args`, `{session}`
+/// replaced, when the agent has a session. The two fields never reach the node.
+pub fn resume(mut request: Value, sessions: &HashMap<String, String>) -> Value {
+    let Some(o) = request.as_object_mut() else {
+        return request;
+    };
+    let saved = o.remove("saved");
+    let template = o.remove("resume");
+    let session = saved.as_ref().and_then(Value::as_str).and_then(|n| sessions.get(n));
+    if let (Some(id), Some(Value::Array(template))) = (session, template) {
+        let extra = template
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|a| json!(a.replace("{session}", id)));
+        let mut args = o.get("args").and_then(Value::as_array).cloned().unwrap_or_default();
+        args.extend(extra);
+        o.insert("args".into(), Value::Array(args));
+    }
+    request
+}
+
+/// `orrery ade import --check --json`, once: what the first run asks about.
+pub fn check(core: &Core) -> Result<Value, String> {
+    if let Some(v) = core.shared.lock().expect("shared").migration.clone() {
+        return Ok(v);
+    }
+    let v = import(&["--check"])?;
+    core.shared.lock().expect("shared").migration = Some(v.clone());
+    Ok(v)
+}
+
+fn import(extra: &[&str]) -> Result<Value, String> {
+    let mut args = vec!["ade", "import", "--json"];
+    args.extend_from_slice(extra);
+    let out = crate::host::run_harness(&args)?;
+    serde_json::from_str(&out)
+        .map_err(|e| format!("`orrery ade import --json` printed something else ({e}): update Orrery"))
+}
+
+/// Reads `config-ade.toml` again and tells every view (`app.state`).
+pub fn refresh(core: &Core) {
+    let saved = read(&core.workspace);
+    let mut s = core.shared.lock().expect("shared");
+    s.saved = saved;
+    let state = crate::host::app_state(&s);
+    for channel in s.channels.values() {
+        let _ = channel.send("app.state", state.clone());
+    }
+}
+
+/// The shell's `orrery.migration` (`{ op: "check" | "import" | "skip" }`, each
+/// answered with the harness's JSON) and `orrery.saved` (the agents, no sessions).
+pub fn serve(core: &Core) {
+    core.shared.lock().expect("shared").saved = read(&core.workspace);
+    let c = core.clone();
+    core.shell.handle("orrery.migration", move |call| {
+        let op = call.data()["op"].as_str().unwrap_or_default().to_owned();
+        let core = c.clone();
+        std::thread::spawn(move || {
+            let r = match op.as_str() {
+                "check" => check(&core),
+                "import" | "skip" => {
+                    let r = import(if op == "skip" { &["--skip"] } else { &[] });
+                    // What is asked now: the answer, recorded.
+                    core.shared.lock().expect("shared").migration = r.as_ref().ok().cloned();
+                    refresh(&core);
+                    r
+                }
+                other => Err(format!("`{other}` is not a migration op: check, import or skip")),
+            };
+            call.reply(r);
+        });
+    });
+    let c = core.clone();
+    core.shell.handle("orrery.saved", move |call| {
+        let s = c.shared.lock().expect("shared");
+        call.resolve(json!({ "projects": s.saved.projects, "savedAgents": s.saved.agents }));
+    });
+    // Asked at start, so the first run's question is ready when the shell asks.
+    let c = core.clone();
+    std::thread::spawn(move || {
+        let _ = check(&c);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_agent_with_a_session_opens_with_its_resume() {
+        let sessions = HashMap::from([("checkout-fix".to_owned(), "0b6c".to_owned())]);
+        let r = resume(
+            json!({ "t": "terminal.open", "command": "claude", "args": ["--x"], "saved": "checkout-fix", "resume": ["--resume", "{session}"] }),
+            &sessions,
+        );
+        assert_eq!(r["args"], json!(["--x", "--resume", "0b6c"]));
+        assert!(r.get("saved").is_none() && r.get("resume").is_none());
+        let fresh = resume(json!({ "t": "terminal.open", "saved": "other", "resume": ["--resume", "{session}"] }), &sessions);
+        assert!(fresh.get("args").is_none() && fresh.get("saved").is_none());
+    }
+}

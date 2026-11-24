@@ -2,10 +2,10 @@
 // cells. One store, read by every part of the shell.
 import { computed, signal, windowSize, type Signal } from "nsh";
 import { params } from "./orrery.js";
+import { CH, CW, palette } from "./sdk/ui.js";
 
 /** One Cell is 8 × 16 points (nsh's terminal default). */
-export const CW = 8;
-export const CH = 16;
+export { CH, CW };
 
 /**
  * An agent's state (decision 0151): `running` (its process runs, nothing said
@@ -43,6 +43,18 @@ export interface Tab {
   last?: Status;
   /** Rises when its machine connects again: the terminal attaches anew. */
   gen: Signal<number>;
+  /** What the program asked for in its output: bracketed paste (`?2004`), application cursor keys (`?1`). */
+  paste?: boolean;
+  appCursor?: boolean;
+  /** It asked for mouse reports (`?1000`, `?1002` or `?1003`), in SGR (`?1006`). */
+  mouse?: boolean;
+  sgr?: boolean;
+  /** The moves its program reads: 0 none, 1 with a button held (`?1002`), 2 all (`?1003`). */
+  motion?: number;
+  /** Each mouse mode as last set (`?1000`, `?1002`, `?1003`). */
+  mouseModes?: Record<string, boolean | undefined>;
+  /** Faint text being rewritten for a terminal (`faint` in main.tsx). */
+  faint?: { on: boolean; fg: string; grey: boolean; carry: string };
 }
 
 /** What `machines.rs` says of a machine. */
@@ -64,11 +76,12 @@ export interface ViewInfo {
   ext: string;
   surface: string;
   title: string;
-  place: "pane.left" | "pane.right" | "below" | "tab";
+  /** `footer`: one row over the key bar; `popup`: over the workspace when opened (decision 0160 §6, §7). */
+  place: "pane.left" | "pane.right" | "below" | "tab" | "footer" | "popup";
   dev: boolean;
   /** `[layout] hidden` lists it. */
   hidden?: boolean;
-  state: "ready" | "stopped" | "stale" | "refused" | "consent";
+  state: "ready" | "stopped" | "stale" | "refused" | "consent" | "building";
   detail: any;
   /**
    * `json`: an extension's JSON surface (decision 0155), drawn by the shell
@@ -77,7 +90,7 @@ export interface ViewInfo {
   kind?: "json";
 }
 
-export type Screen = null | "start" | "new-agent" | "extensions" | "close" | "quit" | "commands" | "keys" | "machines" | "machine-add" | "send";
+export type Screen = null | "migrate" | "start" | "new-agent" | "extensions" | "close" | "quit" | "commands" | "keys" | "machines" | "machine-add" | "send";
 
 export const tabs = signal<Tab[]>([]);
 export const active = signal(0);
@@ -100,12 +113,28 @@ export const innerTab = signal<string>("terminal");
 export const machines = signal<MachineInfo[]>([{ name: LOCAL, ssh: null, local: true, state: "connected" }]);
 /** New agent's Folder, preset by a view's `run("agent.new", [folder])`. */
 export const newFolder = signal<string | null>(null);
+/** A saved agent (`[[agents]]`, decision 0159 §7): its session id stays the host's. */
+export interface SavedAgent {
+  name: string;
+  project?: string;
+  launcher: string;
+  folder: string;
+  branch?: string;
+  session: boolean;
+  missing: boolean;
+}
+/** New agent filled in with a saved agent, by `run("new-agent", ["saved:<name>"])`. */
+export const newSaved = signal<SavedAgent | null>(null);
 /** New agent's Where, preset by the Machines screen's Open. */
 export const where = signal<string>(LOCAL);
 /** Layout mode (decision 0146 §2): on, the view it moves, the views hidden for now. */
 export const layoutMode = signal(false);
 export const layoutPick = signal<string | null>(null);
 export const hiddenViews = signal<string[]>([]);
+/** The view each pane shows, by region (decision 0160 §3): not configuration, it lasts while the app runs. */
+export const paneShown = signal<Record<string, string>>({});
+/** The open popup's view key (decision 0160 §7): one at a time, never open at start. */
+export const popup = signal<string | null>(null);
 /** Columns (sides) and rows (below) of the blocks: `[layout.size]`, or layout mode's draft. */
 export const sizes = signal<{ right: number; left: number; below: number }>({ ...params.sizes });
 /** Commands extensions added: (view key, name). */
@@ -124,13 +153,35 @@ export function away(t: Tab | undefined): boolean {
   return machineOf(t.machine)?.state !== "connected";
 }
 
+/** The board's colours (`./sdk/ui.js`'s `palette`, which every view shares). */
+export const GRAPHITE = palette;
+/** The palette in use: empty without colour (NO_COLOR), so every colour reads `undefined`. */
+export const C: Partial<typeof GRAPHITE> = mono ? {} : GRAPHITE;
+
+/** A machine's badge, `● connected`, `○ offline`: the shape reads without colour. `panel`: tinted over a panel. */
+export function badge(m: MachineInfo, panel = false): { text: string; fg?: string; bg?: string } {
+  switch (m.state) {
+    case "connected":
+      return { text: "● connected", fg: C.ok, bg: panel ? C.bgOkP : C.bgOk };
+    case "connecting":
+      return { text: "◌ connecting", fg: C.at, bg: panel ? C.bgAtP : C.bgAt };
+    case "lost":
+      return { text: "◌ reconnecting", fg: C.at, bg: panel ? C.bgAtP : C.bgAt };
+    default:
+      return { text: "○ offline", fg: C.d, bg: C.chip };
+  }
+}
+
 export function shape(s: Status): string {
   // The board's shapes; each reads without colour (`running` and `working` share ●, the word tells them apart).
   return s === "working" || s === "running" ? "●" : s === "needs-you" ? "◆" : s === "done" ? "✓" : s === "exited" ? "■" : "○";
 }
+/** A state's colour and its badge's background (`.lv`/`.bg-lv`, `.at`/`.bg-at`, `.ok`/`.bg-ok`, `.d`/`.bg-d`). */
 export function statusColor(s: Status): string | undefined {
-  if (mono) return undefined;
-  return s === "working" ? "#22c55e" : s === "needs-you" ? "#f59e0b" : s === "running" ? "#58a6ff" : "#8b949e";
+  return s === "working" || s === "running" ? C.lv : s === "needs-you" ? C.at : s === "done" ? C.ok : C.d;
+}
+export function statusBg(s: Status): string | undefined {
+  return s === "working" || s === "running" ? C.bgLv : s === "needs-you" ? C.bgAt : s === "done" ? C.bgOk : C.chip;
 }
 export function statusWord(s: Status): string {
   return s === "needs-you" ? "needs you" : s;

@@ -156,6 +156,25 @@ def port_free(port):
         s.close()
 
 
+def lan_problem(a):
+    """Why `--lan <address>` cannot be used, or None: it must be an address of this computer."""
+    if a.tls:
+        return "--lan with --tls: the development certificate names this machine only; leave --tls out on your own network"
+    if a.container or a.fake_cloud or a.real_hetzner:
+        return "--lan goes with the host node only: leave --container, --fake-cloud and --real-hetzner out"
+    probe = socket.socket()
+    try:
+        probe.bind((a.lan, 0))
+    except OSError as e:
+        return (f"--lan {a.lan}: not an address of this computer ({e}). Use the IPv4 address `ipconfig` "
+                "(Windows) or `ipconfig getifaddr en0` (macOS) shows for your network")
+    finally:
+        probe.close()
+    if a.lan.startswith("127.") or a.lan in ("localhost", "0.0.0.0"):
+        return f"--lan {a.lan}: another computer cannot reach that; use this computer's address on the network"
+    return None
+
+
 def free_port(preferred):
     if port_free(preferred):
         return preferred
@@ -323,7 +342,10 @@ class Stack:
     def env(self, **extra):
         e = dict(os.environ, HOME=self.home, USERPROFILE=self.home,
                  ProgramData=os.path.join(self.home, "ProgramData"), COMPUTERNAME="stack-node",
-                 HOSTNAME="stack-node", NO_COLOR="1")
+                 # `node join` starts the node and registers it at login unless told not to: the registration is
+                 # the person's account's (a scheduled task on Windows), not this home's, and `up` starts the node
+                 # itself. Without this the stack left a logon task behind and its own `node run` found a node.
+                 HOSTNAME="stack-node", NO_COLOR="1", ORRERY_NO_AUTOSTART="1")
         for k in ("ORRERY_ENDPOINT", "ORRERY_NODE_TOKEN", "ORRERY_TOKEN", "ORRERY_CLOUD_TOKEN"):
             e.pop(k, None)
         e.update(extra)
@@ -431,11 +453,31 @@ class Stack:
         rest = [json.loads(l) for l in out.splitlines() if l.strip().startswith("{")]
         return code, (rest[-1] if rest else {})
 
+    def approve(self, code):
+        """Approve a device code another computer printed (`orrery node join`, `orrery login`), as the web app's
+        Approve does, with this script's own session."""
+        if not self.state.get("cloud_url") or not self.state.get("web_token"):
+            die("no stack is up here: run `up` first (with --lan <this computer's address> for another computer)")
+        if not code:
+            die("approve which code? python scripts/stack/stack.py approve <CODE>")
+        st, body, _ = self.api("GET", f"/pair/code/{code}")
+        if st != 200:
+            die(f"the cloud does not know the code {code} (HTTP {st} {body}): it expires after a few minutes, "
+                "run the command on the other computer again")
+        st, body, _ = self.api("POST", "/pair/approve", {"user_code": code})
+        if st >= 300:
+            die(f"approve answered {st} {body}")
+        say(f"approved {code}: {body if body else 'ok'}")
+
     # -------------------------------------------------------------- up
 
     def up(self, a):
         if a.real_hetzner:
             self.real_guard(a)  # before anything is built or started
+        if a.lan:
+            why = lan_problem(a)
+            if why:
+                die(why)
         if self.state.get("pids"):
             alive = [p for p in self.state["pids"].values() if exe_of(p)]
             if alive:
@@ -472,9 +514,12 @@ class Stack:
 
         cloud_port = free_port(a.cloud_port)
         relay_port = free_port(a.relay_port)
-        cloud_url = f"http://127.0.0.1:{cloud_port}"
+        # `--lan <address>`: another computer on this network reaches the cloud and the relay at that address;
+        # both then listen on every interface. Without it nothing listens off this machine.
+        host, bind = (a.lan, "0.0.0.0") if a.lan else ("127.0.0.1", "127.0.0.1")
+        cloud_url = f"http://{host}:{cloud_port}"
         scheme = "https" if a.tls else "http"
-        relay_url = f"{scheme}://127.0.0.1:{relay_port}"
+        relay_url = f"{scheme}://{host}:{relay_port}"
         tls_dir = os.path.join(self.dir, "tls")
         tls_args, ca = [], None
         if a.tls:
@@ -499,13 +544,13 @@ class Stack:
         say(f"orrery-cloud  {cloud_url}")
         # A real master key (not the dev one) and a metrics token: the vault
         # walkthrough rotates the key and drains the server (walkthrough.py vault).
-        cloud_vars = dict(CLOUD_DEV="1", CLOUD_BIND=f"127.0.0.1:{cloud_port}",
+        cloud_vars = dict(CLOUD_DEV="1", CLOUD_BIND=f"{bind}:{cloud_port}",
                           CLOUD_BASE_URL=a.web_url or cloud_url,
                           CLOUD_DATABASE_URL=os.path.join(self.dir, "data", "orrery-cloud.db"),
                           CLOUD_MASTER_KEY=kept.get("CLOUD_MASTER_KEY") or base64.b64encode(secrets.token_bytes(32)).decode(),
                           CLOUD_METRICS_TOKEN=kept.get("CLOUD_METRICS_TOKEN") or "stack-" + secrets.token_hex(12),
                           RELAY_TOKEN=RELAY_TOKEN,
-                          CLOUD_RELAY_URL=f"{'wss' if a.tls else 'ws'}://127.0.0.1:{relay_port}",
+                          CLOUD_RELAY_URL=f"{'wss' if a.tls else 'ws'}://{host}:{relay_port}",
                           CLOUD_RELAY_HTTP_URL=relay_url, CLOUD_RATE_LIMIT="1000",
                           RUST_LOG="orrery_cloud=info,info", NO_COLOR="1")
         if ca:
@@ -526,7 +571,7 @@ class Stack:
         self.start_cloud()
 
         say(f"orrery-relay  {relay_url}")
-        relay = spawn([os.path.join(self.bin, "orrery-relay-stack" + EXE), "--listen", f"127.0.0.1:{relay_port}",
+        relay = spawn([os.path.join(self.bin, "orrery-relay-stack" + EXE), "--listen", f"{bind}:{relay_port}",
                        "--cloud", cloud_url, "--relay-token", RELAY_TOKEN, *tls_args],
                       dict(os.environ, RUST_LOG="orrery_relay=debug,info", NO_COLOR="1"),
                       os.path.join(self.logs, "relay.log"))
@@ -580,6 +625,19 @@ class Stack:
         say(f"  orrery    {self.orrery}   (HOME={self.home})")
         say(f"  logs      {self.logs}")
         say(f"  down      python scripts/stack/stack.py down --dir {self.dir}")
+        if a.lan:
+            say("")
+            say(f"  ON THE OTHER COMPUTER (same network), with `orrery` installed:")
+            say(f"    orrery node join {relay_url} --cloud {cloud_url} --name <a name>")
+            say(f"  it prints a code; approve it here:")
+            say(f"    python scripts/stack/stack.py approve <CODE> --dir {self.dir}")
+            say(f"  the join then starts the node there and registers it at login (`--no-autostart` skips both;")
+            say(f"  `orrery node down --uninstall` undoes it). Here: {self.orrery} machines")
+            say(f"  If it cannot connect, this computer's firewall is closed for the two ports. As administrator:")
+            say(f'    netsh advfirewall firewall add rule name="orrery stack" dir=in action=allow protocol=TCP '
+                f"localport={cloud_port},{relay_port} profile=private")
+            say(f"  While it is up, anyone on this network reaches this development cloud (no TLS, sign-in links in a")
+            say(f"  log): a network you trust only, and `down` when done.")
 
     def cloud_cmd(self, *args, **overrides):
         """`orrery-cloud-stack <args>` with the stack's environment (and overrides)."""
@@ -935,7 +993,11 @@ class Stack:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["up", "down", "status", "restart-node", "instance"])
+    ap.add_argument("cmd", choices=["up", "down", "status", "restart-node", "instance", "approve"])
+    ap.add_argument("code", nargs="?", default=None, help="approve: the device code the other computer printed")
+    ap.add_argument("--lan", default=None, metavar="ADDRESS",
+                    help="up: this computer's address on your network; the cloud and the relay then listen for "
+                         "other computers (plain http: a network you trust only)")
     ap.add_argument("--dir", default=os.path.join(REPO, ".stack"))
     ap.add_argument("--cloud-port", type=int, default=8787)
     ap.add_argument("--relay-port", type=int, default=8790)
@@ -988,6 +1050,8 @@ def main():
         s.up(a)
     elif a.cmd == "down":
         s.down()
+    elif a.cmd == "approve":
+        s.approve(a.code)
     elif a.cmd == "instance":
         s.instance(a)
     elif a.cmd == "restart-node":

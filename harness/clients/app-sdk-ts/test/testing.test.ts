@@ -8,6 +8,7 @@ import {
   listDir,
   notify,
   openTab,
+  processes,
   readTextFile,
   run,
   setShared,
@@ -15,7 +16,7 @@ import {
   watch,
   writeTextFile,
 } from "../src/index";
-import { createDouble, execOk, fail, refuse, type Double } from "../src/testing";
+import { createDouble, execOk, fail, noProcesses, refuse, type Double } from "../src/testing";
 
 let app: Double | undefined;
 afterEach(() => app?.uninstall());
@@ -125,5 +126,19 @@ describe("the double", () => {
     expect(await openTab("board")).toEqual({ ok: true, value: { tab: "tab-board" } });
     app.setState({ focused: undefined });
     expect(focused()).toBeUndefined();
+  });
+});
+
+describe("processes()", () => {
+  it("answers empty by default, then what the test sets, refusals included", async () => {
+    app = createDouble().install();
+    expect(await processes()).toEqual({ ok: true, value: noProcesses() });
+    const set = { ...noProcesses(), extensions: [{ name: "lsp", pid: 18344, cpu: 0.3, memory: 92274688 }] };
+    app.setProcesses(set);
+    expect(await processes()).toEqual({ ok: true, value: set });
+    app.setProcesses(refuse("no", 'add read = ["processes"] under [requires]'));
+    const r = await processes();
+    expect(r.ok).toBe(false);
+    expect(app.calls).toContainEqual({ fn: "run", args: ["processes", []] });
   });
 });

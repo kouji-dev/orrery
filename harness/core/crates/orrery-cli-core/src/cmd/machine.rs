@@ -44,7 +44,8 @@ pub fn is_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn user_file() -> std::path::PathBuf {
+/// The person's `config-ade.toml`, or the failure that says what to set.
+pub(crate) fn user_file() -> std::path::PathBuf {
     ade::user_path().unwrap_or_else(|| {
         fail(
             Exit::Usage,

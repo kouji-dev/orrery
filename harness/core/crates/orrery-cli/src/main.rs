@@ -171,6 +171,7 @@ fn main() {
         #[cfg(not(feature = "cloud"))]
         Some(Command::Handoff { .. }) => cmd::no_cloud("orrery handoff"),
         Some(Command::Machine { command }) => cmd::machine::dispatch(&cli, command),
+        Some(Command::Ade { command }) => cmd::ade_import::dispatch(&cli, command),
         Some(Command::Replay { session }) => cmd::replay::dispatch(&cli, session),
         Some(Command::Session { command }) => cmd::session::dispatch(&cli, command),
         Some(Command::Context { session }) => cmd::context::dispatch(&cli, session.as_deref()),

@@ -30,6 +30,11 @@ The same way a user's does: by installing them. The build only builds; nothing i
 | `pnpm orrery:build` | `orrery` and every shipped extension (debug), staged in `<target>/debug/extensions` |
 | `pnpm orrery:build:release` | the same, release profile (slower, closer to a release) |
 | `pnpm orrery:where` | the dev home, the target folder, and whether each binary is built |
+| `pnpm ade:try` | the ADE by hand: builds what is missing, copies `orrery`, `orrery-app` and the shipped extensions aside, links the launcher, the Changes (JSX and Rust), Files and Performance views into the dev home, and opens `orrery --ade` in this checkout (`-Scratch`: a throwaway git folder with one change; `-Workspace <folder>`: any folder). `-Build` rebuilds, `-Window` opens the window, `-Clean` stops the dev node and removes the copies |
+
+`pnpm ade:try` limits: PowerShell 7 (`pwsh`); the Rust views (Changes in Rust, Performance) need `rustup target add wasm32-wasip2`; it honours
+`NO_COLOR`, so a shell that sets it shows no colours; it builds where `CARGO_TARGET_DIR` points, else into the
+repository's `target/`.
 
 A build is never stale: cargo recompiles whatever changed since the last one. `pnpm orrery:dev` warns
 when the binary is older than your latest change to a `.rs`, `Cargo.toml`, `Cargo.lock` or
@@ -69,9 +74,10 @@ the fix:
 
 `--link` uses a folder in place instead of copying it.
 
-## The ADE on the dev build
+## The old ADE on the dev build
 
-In `orrery-ade`, before `pnpm dev`:
+The ADE built here is `orrery --ade`: `pnpm ade:try` (see Build). This section is for the old ADE (`orrery-ade`,
+frozen). In `orrery-ade`, before `pnpm dev`:
 
 ```powershell
 $env:ORRERY_HOME = "$HOME\.orrery-dev"
@@ -80,7 +86,7 @@ $env:ORRERY_HARNESS_BIN = "<target>\debug\orrery.exe"     # pnpm orrery:where pr
 
 Run `pnpm orrery:dev` once first, so the dev home has its `extensionSources`.
 
-### The ADE on this checkout's packages
+### The old ADE on this checkout's packages
 
 The ADE draws with `@getorrery/chat`, `@getorrery/ui` and the rest. To run it on this checkout's
 copies rather than the published ones, link them, from here:

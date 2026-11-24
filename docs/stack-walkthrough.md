@@ -37,6 +37,48 @@ link read off the cloud's log (the session cookie kept as a bearer); `orrery nod
 reads the device code, approves it with `POST /pair/approve`; `orrery login <relay>`, approved the same
 way; `orrery node run` with the fixture streams; waits for the machine to be `online`.
 
+## Two computers on one network
+
+No server to rent: this computer runs the cloud and the relay, another one on the same network joins it.
+
+```powershell
+scripts/stack/up.ps1 --lan 192.168.1.20        # this computer's address on the network (ipconfig)
+```
+
+`up` then prints the three lines for the other computer:
+
+```bash
+orrery node join http://192.168.1.20:8790 --cloud http://192.168.1.20:8787 --name mac   # there: prints a code
+python scripts/stack/stack.py approve <CODE>                                            # here, not there
+```
+
+Once approved, the join starts the node there and registers it to start at login (`--no-autostart` skips both;
+`orrery node down --uninstall` undoes it).
+
+and `.stack/bin/orrery… machines` here lists both. `orrery attach <machine>/<session>` then goes through the relay.
+
+**Limits**
+
+- **Not run across two computers yet** (written 2026-11-24). Checked that day on one computer: the option's
+  refusals; `up` on loopback (the node `online`); a second home joining through the relay with `node join`, its
+  code approved with `approve`, and `machines` listing both `online`. Listening on a network address was not
+  run: it makes Windows ask about the firewall.
+- **A network you trust only.** `--lan` makes the cloud and the relay listen on every interface, in plain
+  http, with `CLOUD_DEV=1` (sign-in links in a log). Run `down` when done.
+- **The firewall.** The first time, Windows asks whether the two programs may accept connections; say yes for
+  private networks, or add the rule `up` prints. On macOS allow incoming connections for them.
+- **`--lan` is refused** with `--tls` (the development certificate names this machine only), `--container`,
+  `--fake-cloud` and `--real-hetzner`, and for an address that is not this computer's.
+- **The other computer needs an `orrery` of this version.** The released one may be older than this checkout:
+  build it there (`cargo build -p orrery-cli`) when a command is refused.
+- **The stack's own node never starts at login**: `up` sets `ORRERY_NO_AUTOSTART=1` for everything it runs.
+  Before 2026-11-24 its `node join` left a logon task for the stack's home on the person's account, and `up`
+  then failed on "a node is already running".
+- **Approval is by this script** (`approve <CODE>`), as the web app's Approve does; the web app
+  (`pnpm -C cloud/web dev:stack`) is not needed.
+- **The ADE (`orrery --ade`) does not use the relay**: it reaches another computer over SSH
+  (`orrery machine add`). This is for `orrery machines`, `orrery sessions` and `orrery attach`.
+
 ## Host node: results (30 / 30 pass)
 
 | # | Step | Result |

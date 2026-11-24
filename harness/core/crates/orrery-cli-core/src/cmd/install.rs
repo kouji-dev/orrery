@@ -816,6 +816,7 @@ pub fn dev_link(cli: &Cli, path: &Path, yes: bool) -> ! {
             )
         });
     let id = manifest.name.to_string();
+    build_rust_views(&dir, &manifest, false);
     let dest = layout(cli).dir_for(Target::User, &id);
     let relink = is_link(&dest);
     if dest.symlink_metadata().is_ok() && !relink {
@@ -841,6 +842,60 @@ pub fn dev_link(cli: &Cli, path: &Path, yes: bool) -> ! {
         relink,
         None,
     )
+}
+
+/// Build the package's Rust views (decision 0157 §5). A failed build stops a
+/// link only when it leaves a view with no `.wasm` at all; otherwise the last
+/// good one is linked and the failure is a warning. `strict` (a rebuild) exits
+/// on any failure.
+fn build_rust_views(dir: &Path, manifest: &orrery_ext_api::ExtensionManifest, strict: bool) {
+    match crate::cmd::ext::rust_view::build_all(dir, manifest) {
+        Ok(built) => {
+            for entry in built {
+                println!(
+                    "{} {}",
+                    style::good("built"),
+                    style::path(&entry.display().to_string())
+                );
+            }
+        }
+        Err(report) => {
+            let unbuilt = manifest
+                .views
+                .values()
+                .any(|v| v.rust.is_some() && !dir.join(&v.entry).is_file());
+            if strict || unbuilt {
+                fail_with(Exit::Usage, &report);
+            }
+            report.eprint();
+        }
+    }
+}
+
+/// `orrery ext dev --rebuild <id>`: a linked extension's Rust views built again,
+/// nothing relinked; the ADE reloads a `.wasm` that changed.
+pub fn dev_rebuild(cli: &Cli, id: &str) -> ! {
+    let dest = layout(cli).dir_for(Target::User, id);
+    if !is_link(&dest) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!(
+                "`{id}` is not linked by `orrery ext dev` in this home"
+            ))
+            .step("link its folder first", "orrery ext dev ./my-extension"),
+        );
+    }
+    let manifest = orrery_ext_api::ExtensionManifest::from_path(dest.join("orrery.toml"))
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    if !manifest.views.values().any(|v| v.rust.is_some()) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("`{id}` has no Rust view to build"))
+                .note("a Rust view names its crate: `[surface.<id>] rust = \"views/<id>\"` beside `entry = \"views/<id>.wasm\"`"),
+        );
+    }
+    build_rust_views(&dest, &manifest, true);
+    Exit::Ok.exit()
 }
 
 /// `orrery ext dev --off <id>`: the link removed, the folder left as it is.

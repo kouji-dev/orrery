@@ -60,6 +60,7 @@ spawn = ["aider"]
 | `detect` | A command run to tell whether the CLI is installed: exit code 0 means it is. Left out, the launcher is taken as installed. |
 | `install` | An `https://` page that says how to install it, shown when `detect` fails. Any other address is refused at load. |
 | `state` | How the ADE learns what the agent is doing: `bell`, `osc` (the default) or `hooks`. See [State](#state). Any other word is refused at load. |
+| `resume` | How the CLI reopens a saved session: arguments added after `args`, `{session}` replaced by the session's id (`["--resume", "{session}"]`). See [Resume](#resume). Without `{session}` in it, it is refused at load. |
 
 `[requires] spawn` names the program: install shows it in the consent. Several `[[provides.launchers]]` may sit in
 one extension (a CLI with two modes, say). A launcher puts the extension in the **Workspace** group: "Works with
@@ -99,6 +100,22 @@ state   = "hooks"
 (Trimmed to one hook here; the shipped one has four.) A client of the node sees the state in `terminal.list` and in
 `{"t":"terminal.state","terminal":"t-01","state":"working"}` frames on an attached connection.
 
+## Resume
+
+A saved agent (`[[agents]]` in `config-ade.toml`, brought over from the old ADE by `orrery ade import`) can carry
+its CLI's `session`. Opened from New agent, it runs `command`, then `args`, then `resume` with `{session}` replaced:
+
+```toml
+[[provides.launchers]]
+id      = "claude"
+title   = "Claude Code"
+command = "claude"
+resume  = ["--resume", "{session}"]
+```
+
+runs `claude --resume 0b6c1f2e` in the agent's folder. A launcher without `resume`, or an agent without a
+`session`, opens the CLI fresh in its folder, and New agent says so. Claude Code's launcher has it.
+
 ## What New agent lists
 
 1. The launchers whose `detect` succeeds, by title.
@@ -112,13 +129,21 @@ A launcher never opens a terminal by itself: the person picks it in New agent, a
 - **`detect` runs a process** on each opening of New agent, once per launcher, and gets 2 seconds. A slow CLI may
   show as not installed.
 - **A wrong `command`** shows as not installed, with its `install` link: nothing says the name is misspelt.
+- **On Windows**, a bare name in `detect` and `command` is looked up on `PATH` with `PATHEXT`, so npm's
+  `claude.cmd` is found as `claude`.
 - **States are what the CLI says.** A CLI that never rings, prints no OSC and has no hooks shows running; one that
-  never clears its OSC progress stays working. Sessions and resume come later, as more fields on the same table.
+  never clears its OSC progress stays working.
+- **A session resumes only while the CLI still has it.** Claude Code keeps its own sessions; one it has lost opens
+  as the CLI decides, usually fresh. `{session}` is replaced as a whole argument's text, never split, so an id
+  holds no shell quoting.
 - **A BEL that ends an escape sequence** (a title change) is not a bell; an OSC sequence over 1 KiB is read as far
   as 1 KiB.
-- **Hooks need `orrery` on the agent's `PATH`.** An older `orrery` without `node notify` fails the hook with exit
-  code 2, which Claude Code's `Stop` hook reads as "keep going": update Orrery on that machine.
+- **Hooks run the node's own `orrery`.** The node puts its own folder first on the `PATH` of every terminal it
+  starts, so `orrery node notify` is the program that hosts the terminal, whatever other `orrery` the machine
+  holds (an old `cargo install`, an earlier release). A CLI that rebuilds its `PATH` before it runs a hook would
+  find another one: an `orrery` without `node notify` fails the hook with exit code 2, which Claude Code reads
+  as "block this prompt" on `UserPromptSubmit` and "keep going" on `Stop`. Remove or update that copy.
 - **Hooks passed with `--settings` add to your own Claude Code hooks**; they do not replace them.
 - **On Windows**, `claude.cmd` passes the settings through `cmd.exe`, so a launcher's JSON must hold no `|`, `&`,
   `<`, `>` or `^`.
-- **On another machine**, `detect` runs there, against that machine's `PATH`.
+- **On another machine** `detect` is not run: New agent offers every launcher there, found or not.

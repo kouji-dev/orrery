@@ -4,27 +4,9 @@
 import { cleanup, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { ask, call, explain } from "./orrery.js";
-import { CH, CW, LOCAL, active, clip, cols, label, machines, mono, say, screen, shape, statusWord, tabs, where, type MachineInfo, type Tab } from "./state.js";
-import { Panel, addTab } from "./panels.js";
-
-const muted = mono ? undefined : "#8b949e";
-const red = mono ? undefined : "#f85149";
-const amber = mono ? undefined : "#f59e0b";
-const green = mono ? undefined : "#22c55e";
-
-/** `● connected`, `○ offline`: the shape reads without colour. */
-export function badge(m: MachineInfo): { text: string; color?: string } {
-  switch (m.state) {
-    case "connected":
-      return { text: "● connected", color: green };
-    case "connecting":
-      return { text: "◌ connecting", color: amber };
-    case "lost":
-      return { text: "◌ reconnecting", color: amber };
-    default:
-      return { text: "○ offline", color: muted };
-  }
-}
+import { C, CH, CW, LOCAL, active, badge, clip, cols, machines, say, screen, shape, statusBg, statusColor, statusWord, tabs, where, type MachineInfo, type Tab } from "./state.js";
+import { Buttons, Gap, Panel, addTab } from "./panels.js";
+import { Badge, Button } from "./sdk/ui.js";
 
 function clock(ms?: number | null): string {
   if (!ms) return "";
@@ -86,6 +68,23 @@ function open(m: MachineInfo) {
   screen.set("new-agent");
 }
 
+/** ` Machines    every computer Orrery runs agents on        + Add a machine `, then the rule. */
+function MachinesHeader() {
+  return (
+    <View>
+      <View style={{ height: CH, flexDirection: "row", width: cols() * CW }}>
+        <Text style={{ fontWeight: "700" }}> Machines</Text>
+        <Text style={{ flexGrow: 1, color: C.d }} numberOfLines={1}>
+          {cols() >= 80 ? "    every computer Orrery runs agents on" : ""}
+        </Text>
+        <Button text="+ Add a machine" kind="primary" onPress={() => screen.set("machine-add")} />
+        <Gap />
+      </View>
+      <Text style={{ color: C.dd }}>{"─".repeat(cols())}</Text>
+    </View>
+  );
+}
+
 export function Machines() {
   const pick = signal(0);
   const failed = signal<string | null>(null);
@@ -122,54 +121,63 @@ export function Machines() {
   };
   return (
     <View style={{ flexGrow: 1 }}>
-      <View style={{ height: CH, flexDirection: "row", width: cols() * CW }}>
-        <Text style={{ fontWeight: "700" }}> Machines</Text>
-        <Text style={{ flexGrow: 1, color: muted }} numberOfLines={1}>
-          {cols() >= 80 ? "    every computer Orrery runs agents on" : ""}
-        </Text>
-        <Text onPress={() => screen.set("machine-add")}>{label("+ Add a machine")}  </Text>
-      </View>
-      <Text style={{ color: muted }}>{"─".repeat(cols())}</Text>
+      <MachinesHeader />
       <Each of={machines()}>
-        {(m: () => MachineInfo, i: () => number) => (
-          <View>
-            <View style={{ height: CH, flexDirection: "row", width: cols() * CW }}>
-              <Text onPress={() => pick.set(i())} numberOfLines={1} style={{ fontWeight: pick() === i() ? "700" : "400" }}>
-                {`${pick() === i() ? " ▌ " : "   "}${clip(m().name, 17).padEnd(18)}${clip(m().local ? "local" : `ssh ${m().ssh}`, 30).padEnd(31)}`}
-              </Text>
-              <Text style={{ color: badge(m()).color }}>{badge(m()).text.padEnd(15)}</Text>
-              <Text style={{ flexGrow: 1 }} numberOfLines={1}>
-                {m().state === "offline" || m().state === "lost" ? clock(m().since) : count(m())}
-              </Text>
-              {pick() === i() && !m().local ? (
-                <View style={{ height: CH, flexDirection: "row" }}>
-                  {m().state === "connected" ? (
-                    <Text onPress={() => open(m())}>{label("Open")}   </Text>
-                  ) : (
-                    <Text onPress={() => reconnect(m().name)}>{label("Reconnect")}   </Text>
+        {(m: () => MachineInfo, i: () => number) => {
+          const on = () => pick() === i();
+          return (
+            <View>
+              <View style={{ height: CH, flexDirection: "row", width: cols() * CW, backgroundColor: on() ? C.sel : undefined }}>
+                <Text onPress={() => pick.set(i())} style={{ color: C.ac }}>
+                  {on() ? " ▌ " : "   "}
+                </Text>
+                <Text onPress={() => pick.set(i())} numberOfLines={1} style={{ fontWeight: "700" }}>
+                  {clip(m().name, 17).padEnd(18)}
+                </Text>
+                <Text numberOfLines={1} style={{ color: C.d }}>
+                  {clip(m().local ? "local" : `ssh ${m().ssh}`, 30).padEnd(31)}
+                </Text>
+                <Badge {...badge(m())} />
+                <Text style={{ flexGrow: 1, color: C.d2 }} numberOfLines={1}>
+                  {`   ${m().state === "offline" || m().state === "lost" ? clock(m().since) : count(m())}`}
+                </Text>
+                {on() && !m().local ? (
+                  <View style={{ height: CH, flexDirection: "row" }}>
+                    {m().state === "connected" ? (
+                      <Button text="Open" kind="primary" onPress={() => open(m())} />
+                    ) : (
+                      <Button text="Reconnect" onPress={() => reconnect(m().name)} />
+                    )}
+                    <Gap />
+                    <Button text="Remove" onPress={() => remove(m())} />
+                    <Gap />
+                  </View>
+                ) : null}
+              </View>
+              {on() ? (
+                <Each of={agentsOn(m().name)}>
+                  {(t: () => Tab) => (
+                    <Text numberOfLines={1}>
+                      <Text style={{ color: C.d }}>{`      ${tabs().indexOf(t()) + 1} `}</Text>
+                      <Text style={{ color: statusColor(t().status()) }}>{shape(t().status())}</Text>
+                      {` ${clip(t().name, 18).padEnd(20)}`}
+                      <Text style={{ color: statusColor(t().status()), backgroundColor: statusBg(t().status()) }}>
+                        {` ${shape(t().status())} ${statusWord(t().status())} `}
+                      </Text>
+                    </Text>
                   )}
-                  <Text onPress={() => remove(m())}>{label("Remove")}  </Text>
-                </View>
+                </Each>
+              ) : null}
+              {on() && m().error && m().state !== "connected" ? (
+                <Text numberOfLines={2} style={{ color: C.d }}>{`        ${clip(String(m().error), cols() * 2 - 10)}`}</Text>
               ) : null}
             </View>
-            {pick() === i() ? (
-              <Each of={agentsOn(m().name)}>
-                {(t: () => Tab) => (
-                  <Text numberOfLines={1} style={{ color: muted }}>
-                    {`        ${tabs().indexOf(t()) + 1} ${shape(t().status())} ${clip(t().name, 18).padEnd(20)}${shape(t().status())} ${statusWord(t().status())}`}
-                  </Text>
-                )}
-              </Each>
-            ) : null}
-            {pick() === i() && m().error && m().state !== "connected" ? (
-              <Text numberOfLines={2} style={{ color: muted }}>{`        ${clip(String(m().error), cols() * 2 - 10)}`}</Text>
-            ) : null}
-          </View>
-        )}
+          );
+        }}
       </Each>
-      {failed() ? <Text numberOfLines={3} style={{ color: red }}>{` ✗ ${failed()}`}</Text> : null}
+      {failed() ? <Text numberOfLines={3} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
       {machines().length === 1 ? (
-        <Text style={{ color: muted }}>{"   Run agents on another computer: Add a machine, with the address you give ssh."}</Text>
+        <Text style={{ color: C.d }}>{"   Run agents on another computer: Add a machine, with the address you give ssh."}</Text>
       ) : null}
     </View>
   );
@@ -181,6 +189,16 @@ type Step =
   | { s: "missing"; os: string; install: string }
   | { s: "installing"; os: string }
   | { s: "failed"; error: string; fix: string };
+
+/** A step of the check: `  ✓ Connected over SSH`, its mark in its colour. */
+function Check(p: { mark: string; color?: string; text: string }) {
+  return (
+    <View style={{ height: CH, flexDirection: "row" }}>
+      <Text style={{ color: p.color }}>{`  ${p.mark} `}</Text>
+      <Text>{p.text}</Text>
+    </View>
+  );
+}
 
 /**
  * Add a machine: a name and the address ssh takes. Orrery checks the other
@@ -229,54 +247,62 @@ export function AddMachine() {
   });
   const st = () => step();
   return (
-    <Panel title="Add a machine" hint="esc" width={64}>
-      <Text style={{ fontWeight: "700" }}> Name</Text>
-      <Input value={name()} onChange={({ value }: any) => name.set(value)} placeholder="devbox" accessibilityLabel="Name" autoFocus />
-      <Text style={{ fontWeight: "700" }}> SSH address</Text>
-      <Input value={address()} onChange={({ value }: any) => address.set(value)} onSubmit={connect} placeholder="me@devbox.example" accessibilityLabel="SSH address" />
-      <Text style={{ color: muted }}> Uses your ssh config and keys. Orrery stores no password.</Text>
-      {st().s === "checking" ? <Text style={{ color: muted }}>  ⠋ Connecting over SSH…</Text> : null}
-      {st().s === "installing" ? <Text style={{ color: muted }}>{`  ⠋ Installing Orrery on ${name()}…`}</Text> : null}
-      {st().s === "missing" || st().s === "installing" ? (
-        <View>
-          <Text style={{ color: green }}>  ✓ Connected over SSH</Text>
-          <Text style={{ color: green }}>{`  ✓ ${(st() as any).os}`}</Text>
-          <Text style={{ color: amber }}>  ◆ Orrery is not installed there</Text>
-        </View>
-      ) : null}
-      {st().s === "missing" ? (
-        <View>
-          <Text>{` Install it on ${name() || "that machine"}? It runs there:`}</Text>
-          <Text numberOfLines={2} style={{ color: muted }}>{`  ${(st() as any).install}`}</Text>
-        </View>
-      ) : null}
-      {st().s === "failed" ? (
-        <View>
-          <Text style={{ color: red }}>  ✗ Could not connect</Text>
-          <Text numberOfLines={3}>{` ${(st() as any).error}`}</Text>
-          {(st() as any).fix ? <Text numberOfLines={2} style={{ color: muted }}>{` ${(st() as any).fix}`}</Text> : null}
-        </View>
-      ) : null}
-      <View style={{ height: CH, flexDirection: "row", justifyContent: "flex-end" }}>
-        <Text onPress={back}>{label("Cancel")}   </Text>
+    <View style={{ flexGrow: 1 }}>
+      <MachinesHeader />
+      <Panel title="Add a machine" hint="esc" width={64}>
+        <Text style={{ color: C.d }}> Name</Text>
+        <Input value={name()} onChange={({ value }: any) => name.set(value)} placeholder="devbox" accessibilityLabel="Name" autoFocus />
+        <Text style={{ color: C.d }}> SSH address</Text>
+        <Input value={address()} onChange={({ value }: any) => address.set(value)} onSubmit={connect} placeholder="me@devbox.example" accessibilityLabel="SSH address" />
+        <Text style={{ color: C.d }}> Uses your ssh config and keys. Orrery stores no password.</Text>
+        {st().s === "checking" ? <Text style={{ color: C.d }}>  ⠋ Connecting over SSH…</Text> : null}
+        {st().s === "installing" ? <Text style={{ color: C.d }}>{`  ⠋ Installing Orrery on ${name()}…`}</Text> : null}
+        {st().s === "missing" || st().s === "installing" ? (
+          <View>
+            <Check mark="✓" color={C.ok} text="Connected over SSH" />
+            <Check mark="✓" color={C.ok} text={String((st() as any).os)} />
+            <Check mark="◆" color={C.at} text="Orrery is not installed there" />
+          </View>
+        ) : null}
         {st().s === "missing" ? (
-          <Text onPress={install} style={{ fontWeight: "700" }}>{label("Install and connect")} </Text>
-        ) : (
-          <Text onPress={connect} style={{ fontWeight: "700" }}>{label(st().s === "failed" ? "Try again" : "Connect")} </Text>
-        )}
-      </View>
-    </Panel>
+          <View>
+            <Text>{` Install it on ${name() || "that machine"}? It runs there:`}</Text>
+            <Text numberOfLines={2} style={{ color: C.d }}>{`  ${(st() as any).install}`}</Text>
+          </View>
+        ) : null}
+        {st().s === "failed" ? (
+          <View>
+            <View style={{ height: CH, flexDirection: "row" }}>
+              <Text> </Text>
+              <Badge text="✗ Could not connect" fg={C.er} bg={C.bgErP} />
+            </View>
+            <Text numberOfLines={3} style={{ color: C.d }}>{` ${(st() as any).error}`}</Text>
+            {(st() as any).fix ? <Text numberOfLines={2}>{` ${(st() as any).fix}`}</Text> : null}
+          </View>
+        ) : null}
+        <Buttons>
+          <Button text="Cancel" onPress={back} />
+          <Gap />
+          {st().s === "missing" ? (
+            <Button text="Install and connect" kind="primary" onPress={install} />
+          ) : (
+            <Button text={st().s === "failed" ? "Try again" : "Connect"} kind="primary" onPress={connect} />
+          )}
+          <Gap />
+        </Buttons>
+      </Panel>
+    </View>
   );
 }
 
-/** The machines in the key bar: `● this computer  ● devbox  ○ gpu-box`. */
-export function machineDots(width: number): string {
-  const dots = machines().map((m) => `${m.local || m.state === "connected" ? "●" : "○"} ${m.name}`);
-  let out = "";
-  for (const d of dots) {
-    if ([...out].length + [...d].length + 2 > width) break;
-    out += `${d}  `;
+/** The machines in the key bar, as many as fit `width`: `● this computer  ● devbox  ○ gpu-box`. */
+export function machineDots(width: number): { on: boolean; name: string }[] {
+  const out: { on: boolean; name: string }[] = [];
+  let used = 0;
+  for (const m of machines()) {
+    used += [...m.name].length + 4;
+    if (used > width) break;
+    out.push({ on: m.local || m.state === "connected", name: m.name });
   }
-  return out || `● ${LOCAL}  `;
+  return out.length ? out : [{ on: true, name: LOCAL }];
 }
-

@@ -20,6 +20,21 @@
 //!
 //! [machines.box]
 //! ssh = "me@box"
+//!
+//! [migration]
+//! old-ade = "imported"          # or "skipped" (decision 0159)
+//!
+//! [[projects]]
+//! name = "shop"
+//! path = "/home/me/shop"
+//!
+//! [[agents]]
+//! name = "checkout-fix"         # unique
+//! project = "shop"              # a [[projects]] name; optional
+//! launcher = "claude"
+//! folder = "/home/me/worktrees/checkout-fix"
+//! branch = "feat/checkout-fix"  # optional, shown only
+//! session = "0b6c..."           # optional, resumed through the launcher's `resume`
 //! ```
 //!
 //! # Limits
@@ -30,6 +45,10 @@
 //! - [`set`] keeps the file's comments and order, and refuses a value that
 //!   would make the file invalid; two writers at once are serialised by
 //!   [`crate::atomic::locked`].
+//! - `[[projects]]` and `[[agents]]` are not merged across layers: the closer
+//!   file's list, when it has one, replaces the farther one's.
+//! - A project's or agent's name is unique in its file; an agent's `project`
+//!   is not checked against the projects (a view shows it without one).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -56,6 +75,76 @@ pub struct AdeConfig {
     /// `[machines.<name>]`: other computers, reached over SSH.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub machines: BTreeMap<String, Machine>,
+    /// `[migration]`: what the person said to bringing over the old ADE.
+    #[serde(default)]
+    pub migration: Migration,
+    /// `[[projects]]`: saved projects (decision 0159 §4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<Project>,
+    /// `[[agents]]`: saved agents (decision 0159 §4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<SavedAgent>,
+}
+
+/// `[migration]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Migration {
+    /// `old-ade`: unset until the person answers; then never asked again.
+    #[serde(default, rename = "old-ade", skip_serializing_if = "Option::is_none")]
+    pub old_ade: Option<OldAde>,
+}
+
+/// `[migration] old-ade`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OldAde {
+    /// Brought over.
+    Imported,
+    /// The person said not now.
+    Skipped,
+}
+
+impl OldAde {
+    /// The file's word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            OldAde::Imported => "imported",
+            OldAde::Skipped => "skipped",
+        }
+    }
+}
+
+/// `[[projects]]`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    /// Unique in the file.
+    pub name: String,
+    /// Its folder.
+    pub path: String,
+}
+
+/// `[[agents]]`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedAgent {
+    /// Unique in the file.
+    pub name: String,
+    /// A `[[projects]]` name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// A launcher's id: `claude`.
+    pub launcher: String,
+    /// The folder it runs in.
+    pub folder: String,
+    /// Shown, not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The CLI's session id, resumed through the launcher's `resume`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 /// `[layout]`: each block's views, as `"<extension>:<surface>"`, in order.
@@ -122,7 +211,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below and hidden, [layout.size] left, right and below, [keys] leader, and [machines.<name>] ssh";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below and hidden, [layout.size] left, right and below, [keys] leader, [machines.<name>] ssh, [migration] old-ade, [[projects]] name and path, and [[agents]] name, project, launcher, folder, branch and session";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -145,6 +234,13 @@ impl AdeConfig {
         l.size.below = c.size.below.or(l.size.below);
         self.keys.leader = closer.keys.leader.or(self.keys.leader);
         self.machines.extend(closer.machines);
+        self.migration.old_ade = closer.migration.old_ade.or(self.migration.old_ade);
+        if !closer.projects.is_empty() {
+            self.projects = closer.projects;
+        }
+        if !closer.agents.is_empty() {
+            self.agents = closer.agents;
+        }
         self
     }
 
@@ -208,6 +304,35 @@ impl AdeConfig {
             if m.ssh.trim().is_empty() {
                 return Err(bad(format!(
                     "[machines.{name}] ssh is empty: write what `ssh` takes, like ssh = \"me@{name}\""
+                )));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for p in &config.projects {
+            if p.name.trim().is_empty() || p.path.trim().is_empty() {
+                return Err(bad(
+                    "a [[projects]] needs a `name` and a `path`, like name = \"shop\" and path = \"/home/me/shop\"".to_owned(),
+                ));
+            }
+            if !seen.insert(p.name.as_str()) {
+                return Err(bad(format!(
+                    "[[projects]] `{}` is there twice: give each project its own name",
+                    p.name
+                )));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for a in &config.agents {
+            if a.name.trim().is_empty() || a.launcher.trim().is_empty() || a.folder.trim().is_empty()
+            {
+                return Err(bad(
+                    "an [[agents]] needs a `name`, a `launcher` and a `folder`, like launcher = \"claude\"".to_owned(),
+                ));
+            }
+            if !seen.insert(a.name.as_str()) {
+                return Err(bad(format!(
+                    "[[agents]] `{}` is there twice: give each agent its own name, like `{}-2`",
+                    a.name, a.name
                 )));
             }
         }
@@ -276,15 +401,39 @@ pub fn workspace_path(workspace: &Path) -> PathBuf {
 /// [`AdeError`] for a file that does not parse before or after, or one that
 /// cannot be written.
 pub fn set(path: &Path, key: &[&str], value: impl Into<toml_edit::Item>) -> Result<(), AdeError> {
+    let Some((last, tables)) = key.split_last() else {
+        return Err(AdeError {
+            file: path.display().to_string(),
+            message: "no key given to set".to_owned(),
+        });
+    };
+    let value = value.into();
+    edit(path, |doc| {
+        let mut at: &mut toml_edit::Table = doc.as_table_mut();
+        for t in tables {
+            at = at
+                .entry(t)
+                .or_insert(toml_edit::table())
+                .as_table_mut()
+                .ok_or_else(|| format!("`{t}` is not a table: fix the file, then try again"))?;
+        }
+        at.insert(last, value);
+        Ok(())
+    })
+}
+
+/// Read the file at `path` (empty when missing), change it with `f`, check it
+/// still parses and write it, holding its lock throughout. Nothing is written
+/// when `f` or the check fails.
+fn edit(
+    path: &Path,
+    f: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<(), String>,
+) -> Result<(), AdeError> {
     let file = path.display().to_string();
     let bad = |message: String| AdeError {
         file: file.clone(),
         message,
     };
-    let Some((last, tables)) = key.split_last() else {
-        return Err(bad("no key given to set".to_owned()));
-    };
-    let value = value.into();
     crate::atomic::locked(path, || {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
@@ -294,24 +443,170 @@ pub fn set(path: &Path, key: &[&str], value: impl Into<toml_edit::Item>) -> Resu
         let mut doc: toml_edit::DocumentMut = text
             .parse()
             .map_err(|e: toml_edit::TomlError| bad(format!("{e}: fix the file, then try again")))?;
-        let mut at: &mut toml_edit::Table = doc.as_table_mut();
-        for t in tables {
-            at = at
-                .entry(t)
-                .or_insert(toml_edit::table())
-                .as_table_mut()
-                .ok_or_else(|| {
-                    bad(format!(
-                        "`{t}` is not a table: fix the file, then try again"
-                    ))
-                })?;
-        }
-        at.insert(last, value);
+        f(&mut doc).map_err(bad)?;
         let out = doc.to_string();
         AdeConfig::parse(&out, file.clone())?;
         crate::atomic::write(path, out).map_err(|e| bad(format!("could not be written: {e}")))
     })
     .map_err(|e| bad(format!("could not be locked: {e}")))?
+}
+
+/// `want`, or `want-2`, `want-3`…: the first that `taken` refuses.
+#[must_use]
+pub fn unique_name(want: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(want) {
+        return want.to_owned();
+    }
+    (2u32..)
+        .map(|n| format!("{want}-{n}"))
+        .find(|n| !taken(n))
+        .unwrap_or_default()
+}
+
+/// What [`merge`] finds new: only what the file does not have yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Additions {
+    /// Projects whose `path` the file does not have, under unique names.
+    pub projects: Vec<Project>,
+    /// Agents whose `folder` the file does not have, under unique names, their
+    /// `project` the name that project has in the file.
+    pub agents: Vec<SavedAgent>,
+}
+
+/// What of `projects` and `agents` is new to `existing` (decision 0159 §2): a
+/// project is known by its `path`, an agent by its `folder`; names are made
+/// unique (`-2`). An agent's `project` names one of `projects` (whose names
+/// the caller keeps unique) and becomes that project's name in the file.
+/// Writes nothing: `--check` counts with it.
+#[must_use]
+pub fn merge(existing: &AdeConfig, projects: &[Project], agents: &[SavedAgent]) -> Additions {
+    let mut out = Additions::default();
+    let mut renamed = BTreeMap::new();
+    for p in projects {
+        let name = if let Some(e) = existing.projects.iter().find(|e| e.path == p.path) {
+            e.name.clone()
+        } else if let Some(e) = out.projects.iter().find(|e| e.path == p.path) {
+            e.name.clone()
+        } else {
+            let name = unique_name(&p.name, |n| {
+                existing.projects.iter().any(|e| e.name == n)
+                    || out.projects.iter().any(|e| e.name == n)
+            });
+            out.projects.push(Project {
+                name: name.clone(),
+                path: p.path.clone(),
+            });
+            name
+        };
+        renamed.insert(p.name.clone(), name);
+    }
+    for a in agents {
+        let known = |list: &[SavedAgent]| list.iter().any(|e| e.folder == a.folder);
+        if known(&existing.agents) || known(&out.agents) {
+            continue;
+        }
+        let name = unique_name(&a.name, |n| {
+            existing.agents.iter().any(|e| e.name == n) || out.agents.iter().any(|e| e.name == n)
+        });
+        let project = a
+            .project
+            .as_ref()
+            .map(|p| renamed.get(p).cloned().unwrap_or_else(|| p.clone()));
+        out.agents.push(SavedAgent {
+            name,
+            project,
+            ..a.clone()
+        });
+    }
+    out
+}
+
+/// Bring `projects` and `agents` into the file at `path` ([`merge`] against
+/// what it holds now, under its lock) and, when `migration` is given, set
+/// `[migration] old-ade`. Keeps the file's comments. Returns what was added.
+///
+/// # Errors
+///
+/// [`AdeError`] as [`set`] gives it.
+pub fn import(
+    path: &Path,
+    projects: &[Project],
+    agents: &[SavedAgent],
+    migration: Option<OldAde>,
+) -> Result<Additions, AdeError> {
+    let mut added = Additions::default();
+    edit(path, |doc| {
+        let existing = AdeConfig::parse(&doc.to_string(), "")
+            .map_err(|e| format!("{}: fix the file, then try again", e.message))?;
+        added = merge(&existing, projects, agents);
+        let row = |pairs: &[(&str, Option<&str>)]| {
+            let mut t = toml_edit::Table::new();
+            for (k, v) in pairs {
+                if let Some(v) = v {
+                    t.insert(k, toml_edit::value(*v));
+                }
+            }
+            t
+        };
+        let projects: Vec<_> = added
+            .projects
+            .iter()
+            .map(|p| row(&[("name", Some(&p.name)), ("path", Some(&p.path))]))
+            .collect();
+        let agents: Vec<_> = added
+            .agents
+            .iter()
+            .map(|a| {
+                row(&[
+                    ("name", Some(&a.name)),
+                    ("project", a.project.as_deref()),
+                    ("launcher", Some(&a.launcher)),
+                    ("folder", Some(&a.folder)),
+                    ("branch", a.branch.as_deref()),
+                    ("session", a.session.as_deref()),
+                ])
+            })
+            .collect();
+        for (key, rows) in [("projects", projects), ("agents", agents)] {
+            if rows.is_empty() {
+                continue;
+            }
+            let list = doc
+                .entry(key)
+                .or_insert(toml_edit::Item::ArrayOfTables(
+                    toml_edit::ArrayOfTables::new(),
+                ))
+                .as_array_of_tables_mut()
+                .ok_or_else(|| {
+                    format!("`{key}` is not a list of [[{key}]]: fix the file, then try again")
+                })?;
+            for t in rows {
+                list.push(t);
+            }
+        }
+        if let Some(m) = migration {
+            doc.entry("migration")
+                .or_insert(toml_edit::table())
+                .as_table_mut()
+                .ok_or("`migration` is not a table: fix the file, then try again")?
+                .insert("old-ade", toml_edit::value(m.as_str()));
+        }
+        Ok(())
+    })?;
+    Ok(added)
+}
+
+/// `[migration] old-ade = "<answer>"` in the file at `path`.
+///
+/// # Errors
+///
+/// [`AdeError`] as [`set`] gives it.
+pub fn set_migration(path: &Path, answer: OldAde) -> Result<(), AdeError> {
+    set(
+        path,
+        &["migration", "old-ade"],
+        toml_edit::value(answer.as_str()),
+    )
 }
 
 /// `[machines.<name>] ssh = "<ssh>"` in the file at `path` (what `orrery
@@ -546,5 +841,80 @@ leader = \"ctrl+b\"
         let err = set(&path, &["layout", "top"], toml_edit::value(1)).unwrap_err();
         assert!(err.message.contains("unknown field"), "{err}");
         assert_eq!(AdeConfig::read(&path).unwrap(), c, "nothing written");
+    }
+
+    #[test]
+    fn projects_agents_and_migration_parse_and_are_checked() {
+        let c = AdeConfig::parse(
+            "[migration]\nold-ade = \"imported\"\n\n[[projects]]\nname = \"shop\"\npath = \"/p/shop\"\n\n[[agents]]\nname = \"fix\"\nproject = \"shop\"\nlauncher = \"claude\"\nfolder = \"/w/fix\"\nsession = \"s1\"\n",
+            "f",
+        )
+        .unwrap();
+        assert_eq!(c.migration.old_ade, Some(OldAde::Imported));
+        assert_eq!(c.projects[0].name, "shop");
+        assert_eq!(c.agents[0].session.as_deref(), Some("s1"));
+        assert!(c.agents[0].branch.is_none());
+        let err = |t: &str| AdeConfig::parse(t, "f").unwrap_err().message;
+        assert!(err("[migration]\nold-ade = \"maybe\"\n").contains("unknown variant"));
+        assert!(
+            err("[[projects]]\nname = \"a\"\npath = \"/a\"\n[[projects]]\nname = \"a\"\npath = \"/b\"\n")
+                .contains("twice")
+        );
+        assert!(
+            err("[[agents]]\nname = \"a\"\nlauncher = \"\"\nfolder = \"/a\"\n")
+                .contains("needs a `name`")
+        );
+        assert!(
+            err("[[agents]]\nname = \"a\"\nlauncher = \"x\"\nfolder = \"/a\"\nmodel = \"m\"\n")
+                .contains("remove it")
+        );
+    }
+
+    #[test]
+    fn names_are_made_unique() {
+        let taken = ["a", "a-2"];
+        assert_eq!(unique_name("b", |n| taken.contains(&n)), "b");
+        assert_eq!(unique_name("a", |n| taken.contains(&n)), "a-3");
+    }
+
+    #[test]
+    fn import_adds_only_what_is_new_and_keeps_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            "# mine\n[[agents]]\nname = \"fix\"\nlauncher = \"codex\"\nfolder = \"/w/other\"\n",
+        )
+        .unwrap();
+        let projects = [Project {
+            name: "shop".into(),
+            path: "/p/shop".into(),
+        }];
+        let agent = |name: &str, folder: &str| SavedAgent {
+            name: name.into(),
+            project: Some("shop".into()),
+            launcher: "claude".into(),
+            folder: folder.into(),
+            branch: Some("feat/x".into()),
+            session: None,
+        };
+        let agents = [agent("fix", "/w/fix"), agent("other", "/w/other")];
+        let added = import(&path, &projects, &agents, Some(OldAde::Imported)).unwrap();
+        assert_eq!(added.projects.len(), 1);
+        assert_eq!(added.agents.len(), 1, "/w/other is there already");
+        assert_eq!(added.agents[0].name, "fix-2");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\n"), "{text}");
+        let c = AdeConfig::read(&path).unwrap();
+        assert_eq!(c.migration.old_ade, Some(OldAde::Imported));
+        assert_eq!(c.agents[1].project.as_deref(), Some("shop"));
+        let again = import(&path, &projects, &agents, None).unwrap();
+        assert_eq!(again, Additions::default(), "a second run adds nothing");
+        assert_eq!(AdeConfig::read(&path).unwrap(), c);
+        set_migration(&path, OldAde::Skipped).unwrap();
+        assert_eq!(
+            AdeConfig::read(&path).unwrap().migration.old_ade,
+            Some(OldAde::Skipped)
+        );
     }
 }

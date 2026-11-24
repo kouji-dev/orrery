@@ -26,7 +26,7 @@ import tempfile
 import time
 
 from bare_orrery import Tui
-from ade import ESC, LEADER, Stdio
+from ade import ESC, LEADER, Stdio, tidy
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", ".."))
 IMAGE = "orrery-ade-ssh-test"
@@ -136,7 +136,10 @@ def main():
     shim = ssh_shim(os.path.join(out, "shim"))
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"),
                PATH=shim + os.pathsep + os.environ.get("PATH", ""),
-               ORRERY_TEST_SSH_CONFIG=os.path.join(sshdir, "config"), ORRERY_TEST_SSH_REAL=real_ssh)
+               ORRERY_TEST_SSH_CONFIG=os.path.join(sshdir, "config"), ORRERY_TEST_SSH_REAL=real_ssh,
+               # The old ADE's database is looked for under APPDATA (decision 0159): never a person's.
+               APPDATA=os.path.join(home, "AppData", "Roaming"))
+    os.makedirs(env["APPDATA"], exist_ok=True)
     for var in ("ORRERY_ENDPOINT", "ORRERY_HOME", "ORRERY_NODE", "ORRERY_WORKSPACE", "NO_COLOR"):
         env.pop(var, None)
     try:
@@ -194,6 +197,7 @@ def main():
     finally:
         subprocess.run(["docker", "rm", "-f", container], capture_output=True)
     print(f"\n{len(fails)} failed")
+    tidy(out, fails)
     sys.exit(len(fails))
 
 

@@ -30,6 +30,10 @@ use orrery_proto::{
 
 use crate::index::render_requirement;
 
+// As `orrery_policy::view::{PROCESSES, PROCESSES_SENTENCE}`: neither crate depends on the other.
+const PROCESSES: &str = "processes";
+const PROCESSES_SENTENCE: &str = "read the list of Orrery's processes";
+
 /// What is being asked about one capability.
 #[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -64,6 +68,22 @@ impl GrantRow {
     #[must_use]
     pub fn text(&self) -> String {
         render_requirement(&self.capability)
+    }
+
+    /// What a person reads: as [`Self::text`], but the one `read` scope that is not a path is said in words
+    /// (decision 0160 §9: `processes` names every command an agent runs).
+    #[must_use]
+    pub fn shown(&self) -> String {
+        let c = &self.capability;
+        if c.aspect != orrery_proto::Aspect::Read || !c.scope.iter().any(|s| s == PROCESSES) {
+            return self.text();
+        }
+        let rest: Vec<String> = c.scope.iter().filter(|s| *s != PROCESSES).cloned().collect();
+        if rest.is_empty() {
+            return PROCESSES_SENTENCE.to_owned();
+        }
+        let rest = Capability { aspect: c.aspect, scope: rest };
+        format!("{}, and {PROCESSES_SENTENCE}", render_requirement(&rest))
     }
 
     /// The key an answer comes back under.
@@ -233,11 +253,11 @@ impl GrantDiff {
         for row in &self.rows {
             children.push(match row.state {
                 RowState::AlreadyAllowed => Surface::new(SurfaceKind::Text {
-                    value: format!("  {}   (already allowed)", row.text()),
+                    value: format!("  {}   (already allowed)", row.shown()),
                     style: None,
                 }),
                 RowState::Requested => Surface::new(SurfaceKind::Question {
-                    prompt: format!("  {}", row.text()),
+                    prompt: format!("  {}", row.shown()),
                     choices: vec![
                         choice(Decision::Allow, "allow"),
                         choice(Decision::AllowOnce, "allow once"),
@@ -251,7 +271,7 @@ impl GrantDiff {
                 RowState::New => Surface::new(SurfaceKind::Question {
                     // The marker is in the prompt, not in a style a renderer
                     // might drop: `+` and `NEW` survive a plain-text client.
-                    prompt: format!("+ {}   ← NEW", row.text()),
+                    prompt: format!("+ {}   ← NEW", row.shown()),
                     choices: vec![
                         choice(Decision::Allow, "allow"),
                         choice(Decision::Deny, "deny"),
@@ -434,4 +454,31 @@ pub fn recorded_wants(
                 .collect()
         });
     granted_wants(declared, record.as_deref())
+}
+
+#[cfg(test)]
+mod shown_tests {
+    use super::*;
+
+    fn row(aspect: orrery_proto::Aspect, scope: &[&str]) -> GrantRow {
+        GrantRow {
+            capability: Capability { aspect, scope: scope.iter().map(|s| (*s).to_owned()).collect() },
+            state: RowState::Requested,
+        }
+    }
+
+    #[test]
+    fn reading_processes_is_said_in_words_and_paths_stay_as_written() {
+        use orrery_proto::Aspect::{Read, Spawn};
+        assert_eq!(row(Read, &["processes"]).shown(), "read the list of Orrery's processes");
+        assert_eq!(
+            row(Read, &["workspace", "processes"]).shown(),
+            "read(workspace), and read the list of Orrery's processes"
+        );
+        assert_eq!(row(Read, &["workspace"]).shown(), "read(workspace)");
+        // Only `read`: a program named `processes` is a program.
+        assert_eq!(row(Spawn, &["processes"]).shown(), "spawn(processes)");
+        // The answer's key is unchanged.
+        assert_eq!(row(Read, &["processes"]).field(), "read(processes)");
+    }
 }

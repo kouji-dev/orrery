@@ -4,12 +4,14 @@
 // host's `orrery.layout`), Esc puts everything back as it was.
 import { cleanup, keymap, Text, View } from "nsh";
 import { call, explain, post } from "./orrery.js";
-import { CH, CW, cols, hiddenViews, label, layoutMode, layoutPick, mono, say, sizes, viewFocus, views, type ViewInfo } from "./state.js";
-import { shown } from "./geometry.js";
+import { C, CH, CW, cols, hiddenViews, layoutMode, layoutPick, paneShown, say, sizes, viewFocus, views, type ViewInfo } from "./state.js";
+import { paneView, paneViews, shown } from "./geometry.js";
+import { Gap } from "./panels.js";
+import { Button } from "./sdk/ui.js";
 
 type Region = "left" | "right" | "below";
+const PANES: Region[] = ["right", "left", "below"];
 const PLACE: Record<Region, ViewInfo["place"]> = { left: "pane.left", right: "pane.right", below: "below" };
-const accent = mono ? undefined : "#58a6ff";
 
 let before: { views: ViewInfo[]; sizes: { right: number; left: number; below: number }; hidden: string[] } | null = null;
 
@@ -66,7 +68,8 @@ function next() {
 
 /** Writes the layout as drawn now: every view beside a tab, by region, in order; the hidden ones too. */
 function save(said: string) {
-  const placed = views().filter((v) => v.place !== "tab");
+  // Only the panes are the layout's: a tab, footer or popup view keeps its manifest's place.
+  const placed = views().filter((v) => v.place === "pane.left" || v.place === "pane.right" || v.place === "below");
   const draft = {
     right: placed.filter((v) => region(v) === "right").map((v) => v.key),
     left: placed.filter((v) => region(v) === "left").map((v) => v.key),
@@ -91,6 +94,58 @@ export function showView(key: string) {
   const v = views().find((x) => x.key === key);
   hiddenViews.update((h) => h.filter((k) => k !== key));
   save(`${v?.title ?? key} shown again; saved to`);
+}
+
+/** A block's ✕: that view alone off screen, into `[layout] hidden`; `ctrl+space g` brings it back. */
+export function hideView(key: string) {
+  const v = views().find((x) => x.key === key);
+  // The pane shows its next view in place of the hidden one (decision 0160 §1).
+  if (v) {
+    const r = region(v);
+    const list = paneViews(r);
+    const i = list.findIndex((x) => x.key === key);
+    if (list.length > 1 && paneView(r, list)?.key === key) showInPane(r, list[(i + 1) % list.length].key);
+  }
+  if (viewFocus() === key) {
+    viewFocus.set(null);
+    post("viewFocus", { key: null });
+  }
+  hiddenViews.update((h) => (h.includes(key) ? h : [...h, key]));
+  save(`${v?.title ?? key} hidden (ctrl+space g shows every view); saved to`);
+}
+
+/** A pane's tab pressed, or `]` / `[`: that view shown; the keys follow it when the one put away had them. */
+export function showInPane(r: Region, key: string) {
+  const was = paneView(r);
+  paneShown.update((m) => ({ ...m, [r]: key }));
+  if (was && was.key !== key && viewFocus() === was.key) {
+    viewFocus.set(key);
+    post("viewFocus", { key });
+  }
+}
+
+/** `ctrl+space ]` / `[` (decision 0160 §2): the pane whose view has the keys, else the first that holds several. */
+export function cyclePane(by: number) {
+  const r = PANES.find((p) => paneViews(p).some((v) => v.key === viewFocus())) ?? PANES.find((p) => paneViews(p).length > 1);
+  const list = r ? paneViews(r) : [];
+  if (!r || list.length < 2) return say("No pane here holds more than one view: ctrl+space ] and [ switch between them.");
+  const i = Math.max(0, list.findIndex((v) => v.key === paneView(r, list)?.key));
+  showInPane(r, list[(i + by + list.length) % list.length].key);
+}
+
+/** `ctrl+space g`: every view back when any is hidden; else all of them off screen for now. */
+export function toggleViews(allHidden: { (): boolean; set(v: boolean): void }) {
+  if (allHidden() || hiddenViews().length) {
+    const some = hiddenViews().length > 0;
+    allHidden.set(false);
+    if (some) {
+      hiddenViews.set([]);
+      save("Every view shown again; saved to");
+    }
+    return;
+  }
+  allHidden.set(true);
+  say("Views hidden: ctrl+space g shows them again.");
 }
 
 /** The views `[layout] hidden` lists, as the host says (not while layout mode drafts). */
@@ -137,35 +192,42 @@ export function LayoutKeys() {
   return null;
 }
 
-/** ` Layout   Changes: right, 39 columns      Left   Below   Narrower   Wider   Hide   Done`. */
+/** ` Layout   Changes: right, 39 columns      Left   Below   Narrower   Wider   Hide   Done` on the accent's tint (`.bg-ac`). */
 export function LayoutBar() {
   const v = () => picked();
   const moves = () => (["left", "right", "below"] as Region[]).filter((r) => !v() || region(v()!) !== r);
   const word = (r: Region) => (r === "below" ? "Below" : r === "left" ? "Left" : "Right");
   return (
-    <View style={{ height: CH, flexDirection: "row", width: cols() * CW }}>
-      <Text style={{ flexGrow: 1, fontWeight: "700" }} numberOfLines={1}>
-        {v() ? ` Layout   ${v()!.title}: ${placeWords(v()!)}` : " Layout"}
+    <View style={{ height: CH, flexDirection: "row", width: cols() * CW, backgroundColor: C.bgAc }}>
+      <Text style={{ color: C.ac }}> Layout   </Text>
+      <Text style={{ color: C.ac, fontWeight: "700" }} numberOfLines={1}>
+        {v() ? v()!.title : ""}
+      </Text>
+      <Text style={{ flexGrow: 1, color: C.ac }} numberOfLines={1}>
+        {v() ? `: ${placeWords(v()!)}` : ""}
       </Text>
       <Each of={moves()}>
         {(r: () => Region) => (
-          <Text onPress={() => move(r())} style={{ color: accent }}>
-            {label(word(r()))}
-            {"   "}
-          </Text>
+          <View style={{ height: CH, flexDirection: "row" }}>
+            <Button text={word(r())} onPress={() => move(r())} />
+            <Gap />
+          </View>
         )}
       </Each>
-      <Text onPress={() => resize(-1)} style={{ color: accent }}>{label("Narrower")}   </Text>
-      <Text onPress={() => resize(1)} style={{ color: accent }}>{label("Wider")}   </Text>
-      <Text onPress={hide} style={{ color: accent }}>{label("Hide")}   </Text>
-      <Text onPress={done} style={{ fontWeight: "700" }}>{label("Done")}  </Text>
+      <Button text="Narrower" onPress={() => resize(-1)} />
+      <Gap />
+      <Button text="Wider" onPress={() => resize(1)} />
+      <Gap />
+      <Button text="Hide" onPress={hide} />
+      <Gap />
+      <Button text="Done" kind="primary" onPress={done} />
+      <Gap />
     </View>
   );
 }
 
-/** The outline inside a block in layout mode: dots where the view draws. */
+/** The outline inside a block in layout mode: dots where the view draws (`.dd`). */
 export function Outline(p: { w: number; h: number }) {
-  const line = ` ${"·".repeat(Math.max(0, p.w - 2))}`;
-  return <Text style={{ color: mono ? undefined : "#8b949e" }}>{Array(Math.max(0, p.h)).fill(line).join("\n")}</Text>;
+  const line = `  ${"·".repeat(Math.max(0, p.w - 4))}`;
+  return <Text style={{ color: C.dd }}>{Array(Math.max(0, p.h)).fill(line).join("\n")}</Text>;
 }
-

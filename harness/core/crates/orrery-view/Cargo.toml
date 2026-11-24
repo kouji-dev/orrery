@@ -1,0 +1,19 @@
+[package]
+name = "orrery-view"
+version = "0.5.0"
+description = "Write an Orrery ADE view in Rust: the calls of @getorrery/app, a tree of components, and one macro to export it (decision 0157)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# The bindings exist only in the WebAssembly build: natively the crate compiles without them, so a view's logic and
+# these builders test with a plain `cargo test`. 0.51, not the root's 0.36: 0.36's `export!` emits edition-2021
+# syntax that an edition-2024 guest refuses (the same pin as orrery-guest).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.51"

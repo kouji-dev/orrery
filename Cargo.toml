@@ -160,6 +160,7 @@ orrery-config = { version = "0.5.0", path = "harness/core/crates/orrery-config" 
 orrery-ext-api = { version = "0.5.0", path = "harness/core/crates/orrery-ext-api" }
 orrery-jsonrpc = { version = "0.5.0", path = "harness/core/crates/orrery-jsonrpc" }
 orrery-ext-sdk = { version = "0.5.0", path = "harness/core/crates/orrery-ext-sdk" }
+orrery-view = { version = "0.5.0", path = "harness/core/crates/orrery-view" }
 orrery-client = { version = "0.5.0", path = "harness/core/crates/orrery-client" }
 orrery-client-host = { version = "0.1.0", path = "harness/core/crates/orrery-client-host" }
 orrery-provider = { version = "0.5.0", path = "harness/core/crates/orrery-provider" }

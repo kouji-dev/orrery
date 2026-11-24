@@ -1,0 +1,29 @@
+# Performance (plan 56 P3; decision 0160 §6-§10): a footer line with the CPU and memory Orrery uses, its process
+# count and a frame's time, read every 2 seconds; pressed, a popup with every process grouped by parent. Both views
+# are Rust (decision 0157), built from the crates `rust` names; `cargo xtask dev-extensions --shipped` builds and
+# stages them, `orrery ext dev harness/extensions/views/performance` links them while you work on them.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "performance"
+version = "0.1.0"
+
+[listing]
+title       = "Performance"
+description = "What Orrery costs on this computer: CPU, memory and a frame's time, with every process it runs."
+
+[requires]
+read = ["processes"]
+
+[surface.line]
+entry = "views/line.wasm"
+rust  = "views/line"
+place = "footer"
+title = "Performance"
+
+[surface.processes]
+entry = "views/processes.wasm"
+rust  = "views/processes"
+place = "popup"
+title = "Processes"

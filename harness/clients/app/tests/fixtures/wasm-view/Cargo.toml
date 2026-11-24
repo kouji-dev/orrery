@@ -1,0 +1,21 @@
+# A tiny Rust view, built for wasm32-wasip2 by `tests/wasm_views.rs` (plan 54 R2.5).
+# Not a workspace member: another target and profile, built by the test. The empty
+# `[workspace]` table keeps the repo root from adopting it.
+[package]
+name = "wasm-view-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+orrery-view = { path = "../../../../../core/crates/orrery-view" }
+
+[profile.release]
+opt-level = "z"
+strip = true
+panic = "abort"

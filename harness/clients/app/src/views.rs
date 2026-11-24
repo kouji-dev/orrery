@@ -19,7 +19,11 @@ use nsh_engine::HostChannel;
 use nsh_platform_tui::{AppOptions, AppView, TerminalCapabilities};
 use serde_json::{Value, json};
 
-use crate::{host::Core, layout::AdeConfig};
+use crate::{
+    host::Core,
+    layout::AdeConfig,
+    wasm_views::{Build, Rebuild, WasmView, is_wasm},
+};
 
 /// What a view's block shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +38,9 @@ pub enum Status {
     /// A linked view's `[requires]` changed: `{ asks, was }`, waiting for the
     /// person's answer before it loads (the last good view keeps running).
     Consent(Value),
+    /// A linked Rust view's crate is being built again (decision 0157 §5);
+    /// the last good view keeps running.
+    Building,
 }
 
 pub struct View {
@@ -62,6 +69,10 @@ pub struct View {
     /// A linked view's changed `[requires]`, waiting for the person's answer
     /// before it loads; the shell lists it as `consent`.
     asking: Option<Value>,
+    /// A Rust view's instance (decision 0157); its block runs `ui/tree.tsx`.
+    wasm: Option<WasmView>,
+    /// A linked Rust view's crate, built again on save.
+    rebuild: Option<Rebuild>,
 }
 
 /// Every view of every installed extension.
@@ -86,7 +97,7 @@ impl Views {
         // Layout mode writes the file while the app runs: read it again.
         let fresh = AdeConfig::load(&core.workspace).ok();
         let config = fresh.as_ref().unwrap_or(config);
-        let (installed, _) = crate::extensions::scan(&core.workspace);
+        let installed = crate::extensions::with_views(&core.workspace);
         let mut next = Vec::new();
         for ext in &installed {
             let requires = crate::extensions::describe(ext)["requires"].clone();
@@ -134,6 +145,8 @@ impl Views {
                     good: false,
                     requires: requires.clone(),
                     asking: None,
+                    wasm: None,
+                    rebuild: rebuild(ext, decl),
                 });
             }
         }
@@ -177,7 +190,7 @@ impl Views {
             let before = view.status.clone();
             // shortcut: a linked folder is polled for its newest change every
             // 500 ms; switch to a file watcher if folders get large.
-            let stamp = (poll && view.dev).then(|| newest(&view.dir)).flatten();
+            let stamp = (poll && view.dev).then(|| view.newest()).flatten();
             let edited = stamp.is_some() && stamp != view.stamp;
             if let Some(&(_, allowed)) = consent.iter().rev().find(|(k, _)| *k == view.key)
                 && let Some(asks) = view.asking.take()
@@ -186,7 +199,7 @@ impl Views {
                     // The harness records the consent, as `orrery ext dev` does.
                     view.requires = asks;
                     relink(core, &view.ext, &view.dir);
-                    view.load();
+                    view.load(core);
                 } else {
                     view.status = if view.good {
                         Status::Ready
@@ -198,10 +211,17 @@ impl Views {
                     };
                 }
             } else if !view.loaded || reload.contains(&view.key) || edited {
-                view.stamp = stamp.or(view.stamp).or_else(|| newest(&view.dir));
+                view.stamp = stamp.or(view.stamp).or_else(|| view.newest());
                 if !view.asks_again() {
-                    view.load();
+                    view.load(core);
                 }
+            }
+            if let Some(status) = view.wasm.as_ref().and_then(WasmView::take_status) {
+                view.good |= status == Status::Ready;
+                view.status = status;
+            }
+            if let Some(build) = view.rebuild.as_mut().and_then(Rebuild::tick) {
+                view.status = built(build, view.good);
             }
             if let Some(why) = view.failed.borrow_mut().take() {
                 view.status = Status::Stopped(why);
@@ -226,6 +246,7 @@ impl Views {
                         Status::Stale(why) => ("stale", json!(why)),
                         Status::Refused(r) => ("refused", r.clone()),
                         Status::Consent(c) => ("consent", c.clone()),
+                        Status::Building => ("building", Value::Null),
                     };
                     json!({
                         "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
@@ -265,9 +286,28 @@ impl View {
         true
     }
 
-    fn load(&mut self) {
+    fn newest(&self) -> Option<SystemTime> {
+        stamp(&self.dir, &self.entry)
+    }
+
+    fn load(&mut self, core: &Core) {
         self.loaded = true;
+        if is_wasm(&self.entry) && self.wasm.is_some() {
+            // The block's drawing keeps running; the instance is loaded again beside the old one.
+            if let Some(wasm) = &self.wasm {
+                wasm.load(&self.dir.join(&self.entry));
+            }
+            return;
+        }
         match crate::bundles::view(&self.dir, &self.entry) {
+            Ok(bundle) if is_wasm(&self.entry) => {
+                let wasm = WasmView::new(core, &self.channel, &self.key, &self.ext, &self.surface);
+                wasm.load(&self.dir.join(&self.entry));
+                self.wasm = Some(wasm);
+                if let Err(e) = self.app.load(bundle) {
+                    self.status = Status::Stopped(format!("{} could not start: {e}", self.key));
+                }
+            }
             Ok(bundle) => match self.app.load(bundle) {
                 Ok(()) => {
                     self.status = Status::Ready;
@@ -310,13 +350,13 @@ pub fn serve(core: &Core) {
             .and_then(|id| c.shared.lock().expect("shared").asks.remove(id));
         if let Some(view) = waiting {
             if d["ok"] == true {
-                view.resolve(d.get("value").cloned().unwrap_or(Value::Null));
+                view(Ok(d.get("value").cloned().unwrap_or(Value::Null)));
             } else {
                 let mut reply = d.clone();
                 if let Some(o) = reply.as_object_mut() {
                     o.remove("id");
                 }
-                view.reject(reply.to_string());
+                view(Err(reply.to_string()));
             }
         }
         call.resolve(Value::Null);
@@ -354,6 +394,36 @@ fn relink(core: &Core, ext: &str, dir: &Path) {
             );
         }
     });
+}
+
+/// What a linked view's reload follows: a Rust view's built `.wasm` and
+/// manifest (its crate's `target/` is not read), a JSX view's folder.
+pub(crate) fn stamp(dir: &Path, entry: &str) -> Option<SystemTime> {
+    if !is_wasm(entry) {
+        return newest(dir);
+    }
+    let modified = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    modified(dir.join(entry)).max(modified(dir.join("orrery.toml")))
+}
+
+/// A linked Rust view's crate to build on save, when its `[surface] rust` names one.
+pub(crate) fn rebuild(
+    ext: &crate::extensions::Installed,
+    decl: &orrery_ext_api::manifest::ViewDecl,
+) -> Option<Rebuild> {
+    let rust = decl.rust.as_ref().filter(|_| ext.dev)?;
+    Some(Rebuild::new(&ext.id, &ext.dir.join(rust)))
+}
+
+/// The block's status for a build's news; a failure keeps the last good view.
+pub fn built(build: Build, good: bool) -> Status {
+    match build {
+        Build::Building => Status::Building,
+        // The `.wasm` changed: the reload on save loads it.
+        Build::Built => Status::Ready,
+        Build::Failed(why) if good => Status::Stale(why),
+        Build::Failed(why) => Status::Stopped(why),
+    }
 }
 
 /// The newest modification under `dir`, `node_modules` and dot folders aside.

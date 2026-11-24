@@ -15,13 +15,19 @@ const SHELL_CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true }"
 /// A view's only capability (decision 0142 §3): the host, whose functions on
 /// its channel are `orrery.view` and `orrery.app`.
 const VIEW_CAPABILITIES: &str = r#"{ "host": ["orrery.view", "orrery.app"] }"#;
+/// A Rust view's drawing (`ui/tree.tsx`): its calls are to its own instance
+/// (`orrery.wasm`) and, from `@getorrery/app/ui`, the app's state for the
+/// colour setting (`orrery.app`); the instance's calls go through the host.
+const TREE_CAPABILITIES: &str = r#"{ "host": ["orrery.wasm", "orrery.app"] }"#;
 
-/// `@getorrery/app/ui`: the nsh components, re-exported (decision 0143 §6).
-/// A name both modules export would be ambiguous under two `export *`, so
-/// each is named once, from `nsh`: in nsh 0.6.1 that is `keymap` alone (the
-/// headless test `a_view_imports_every_name_nsh_and_nsh_base_both_export`).
-const UI_MODULE: &str =
-    "export * from \"nsh\";\nexport * from \"nsh/base\";\nexport { keymap } from \"nsh\";\n";
+/// `@getorrery/app/ui`: Orrery's components over nsh's (decision 0158), the
+/// shell's own `ui/sdk/ui.tsx`. It re-exports `nsh` and `nsh/base` and names
+/// `keymap`, the one name both export (nsh 0.6.1), once; its own `Button`,
+/// `Tabs`, `Tab`, `Toggle` and `Tree` shadow nsh's (the headless test
+/// `a_view_imports_every_name_nsh_and_nsh_base_both_export`).
+fn ui_module() -> &'static str {
+    shell_module("sdk/ui.tsx")
+}
 
 fn shell_module(rel: &str) -> &'static str {
     SHELL
@@ -73,6 +79,10 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
             dir.display()
         ));
     }
+    // A Rust view (decision 0157): its block draws the tree its component renders.
+    if crate::wasm_views::is_wasm(&entry) {
+        return Ok(tree());
+    }
     let sets = [nsh_base::registry().into()];
     let compiled = modules(dir, &sets)?;
     let mut chunks = Vec::new();
@@ -84,12 +94,28 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
         "@getorrery/app",
         shell_module("sdk/app.ts").to_owned(),
     ));
-    chunks.push(Chunk::source("@getorrery/app/ui", UI_MODULE.to_owned()));
+    chunks.push(Chunk::source("@getorrery/app/ui", ui_module().to_owned()));
     let main = format!(
-        "import * as view from {:?};\nimport {{ mount }} from \"nsh\";\nif (typeof view.default === \"function\") mount(view.default);\n",
+        // `rooted`: in a window a view's text takes the window's colour and font, as the shell's.
+        "import * as view from {:?};\nimport {{ mount }} from \"nsh\";\nimport {{ rooted }} from \"@getorrery/app/ui\";\nif (typeof view.default === \"function\") mount(rooted(view.default));\n",
         chunk_id(&entry)
     );
     Ok(Bundle::source(main)
         .with_chunks(chunks)
         .with_policy(policy(VIEW_CAPABILITIES)))
+}
+
+/// A Rust view's block: `ui/tree.tsx`, which draws the tree the view's
+/// component renders and sends the person's input back (`wasm_views`).
+pub fn tree() -> Bundle {
+    let chunks: Vec<Chunk> = SHELL
+        .iter()
+        .map(|(rel, code)| Chunk::source(chunk_id(rel), (*code).to_owned()))
+        .collect();
+    Bundle::source(
+        "import { Tree } from \"tree.js\";\nimport { mount } from \"nsh\";\nmount(Tree);\n"
+            .to_owned(),
+    )
+    .with_chunks(chunks)
+    .with_policy(policy(TREE_CAPABILITIES))
 }

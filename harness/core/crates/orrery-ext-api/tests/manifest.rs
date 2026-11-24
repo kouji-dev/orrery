@@ -3,7 +3,7 @@
 //! documented.
 
 use orrery_ext_api::manifest::{
-    ExtensionManifest, Kinds, ManifestError, Requirement, RuntimeKind, ViewPlace,
+    ExtensionManifest, Kinds, ManifestError, Requirement, RuntimeKind, ViewLang, ViewPlace,
 };
 use orrery_proto::{Aspect, ContributionKind, LoadStage};
 
@@ -675,6 +675,11 @@ fn a_view_parses_apart_from_json_surfaces() {
         let m = ExtensionManifest::from_toml_str(&src, "changes/orrery.toml").unwrap();
         assert_eq!(m.views["panel"].place.as_str(), *p);
     }
+    for (spelling, place) in [("footer", ViewPlace::Footer), ("popup", ViewPlace::Popup)] {
+        let src = VIEW.replacen("\"pane.right\"", &format!("\"{spelling}\""), 1);
+        let m = ExtensionManifest::from_toml_str(&src, "changes/orrery.toml").unwrap();
+        assert_eq!(m.views["panel"].place, place, "{spelling}");
+    }
 }
 
 #[test]
@@ -709,20 +714,83 @@ fn a_view_refuses_a_bad_entry_place_or_api() {
         let src = VIEW.replacen("\"views/panel.tsx\"", &format!("\"{bad}\""), 1);
         let err = declared_err(&src);
         assert!(
-            err.contains(".jsx or .tsx file inside the package"),
+            err.contains(".jsx, .tsx or .wasm file inside the package"),
             "{bad}: {err}"
         );
     }
     let place = VIEW.replacen("\"pane.right\"", "\"left\"", 1);
     let err = declared_err(&place);
     assert!(
-        err.contains("not a place") && err.contains("pane.left, pane.right, below, tab"),
+        err.contains("not a place")
+            && err.contains("pane.left, pane.right, below, tab, footer, popup"),
+        "{err}"
+    );
+    let near = VIEW.replacen("\"pane.right\"", "\"footbar\"", 1);
+    let err = declared_err(&near);
+    assert!(
+        err.contains("not a place") && err.contains("footer, popup"),
         "{err}"
     );
     let v1 = VIEW.replacen("orrery-ext/2", "orrery-ext/1", 1);
     assert!(declared_err(&v1).contains("needs `api = \"orrery-ext/2\"`"));
     let title = VIEW.replacen("\"Changes\"", "\" \"", 1);
     assert!(declared_err(&title).contains("title` is empty"));
+}
+
+/// Decision 0157: a `.wasm` entry is a view too; `rust` names the crate that builds it.
+#[test]
+fn a_wasm_view_names_its_crate() {
+    let src = VIEW.replacen(
+        "entry = \"views/panel.tsx\"",
+        "entry = \"views/panel.wasm\"
+rust = \"views/panel\"",
+        1,
+    );
+    let m = ExtensionManifest::from_toml_str(&src, "changes/orrery.toml").unwrap();
+    let panel = &m.views["panel"];
+    assert_eq!(panel.lang(), ViewLang::Wasm);
+    assert_eq!(
+        panel.rust.as_deref(),
+        Some(std::path::Path::new("views/panel"))
+    );
+    assert_eq!(m.views["board"].lang(), ViewLang::Jsx);
+    assert_eq!(m.views["board"].rust, None);
+    // A crate at the package's root, and a prebuilt `.wasm` with no crate.
+    let root = src.replacen("\"views/panel\"", "\".\"", 1);
+    assert!(ExtensionManifest::from_toml_str(&root, "x/orrery.toml").is_ok());
+    let prebuilt = src.replacen("rust = \"views/panel\"", "", 1);
+    let m = ExtensionManifest::from_toml_str(&prebuilt, "x/orrery.toml").unwrap();
+    assert_eq!(m.views["panel"].lang(), ViewLang::Wasm);
+}
+
+#[test]
+fn a_rust_crate_needs_a_wasm_entry_inside_the_package() {
+    let jsx = VIEW.replacen(
+        "entry = \"./board.jsx\"",
+        "entry = \"./board.jsx\"
+rust = \"views/board\"",
+        1,
+    );
+    let err = declared_err(&jsx);
+    assert!(
+        err.contains("[surface.board] rust") && err.contains("entry = \"views/board.wasm\""),
+        "{err}"
+    );
+    for bad in ["../panel", "/abs", "C:/x"] {
+        let src = VIEW.replacen(
+            "entry = \"views/panel.tsx\"",
+            &format!(
+                "entry = \"views/panel.wasm\"
+rust = \"{bad}\""
+            ),
+            1,
+        );
+        let err = declared_err(&src);
+        assert!(
+            err.contains("the crate is a folder inside the package"),
+            "{bad}: {err}"
+        );
+    }
 }
 
 /// 0124 unchanged: `place` and `title` of a JSON surface live in its file.
@@ -797,6 +865,28 @@ fn a_launcher_refuses_what_cannot_run() {
         "{LAUNCHER}\n[[provides.launchers]]\nid = \"claude\"\ntitle = \"Again\"\ncommand = \"claude\"\n"
     );
     assert!(declared_err(&twice).contains("declared twice"));
+    assert!(
+        err("[requires]", "resume = [\"--resume\"]\n\n[requires]")
+            .contains("`resume` without `{session}`")
+    );
+}
+
+/// Decision 0159 §5: a launcher says how its CLI resumes a session.
+#[test]
+fn a_launcher_says_how_it_resumes() {
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    assert!(m.launchers()[0].resume.is_empty(), "unset: opens fresh");
+    let with = LAUNCHER.replacen(
+        "[requires]",
+        "resume = [\"--resume\", \"{session}\"]\n\n[requires]",
+        1,
+    );
+    let m = ExtensionManifest::from_toml_str(&with, "claude-code/orrery.toml").unwrap();
+    assert_eq!(m.launchers()[0].resume, ["--resume", "{session}"]);
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/crates/orrery-ext-provider-claude-code/orrery.toml");
+    let m = ExtensionManifest::from_path(&shipped).unwrap();
+    assert_eq!(m.launchers()[0].resume, ["--resume", "{session}"]);
 }
 
 /// Decision 0151: a launcher says how its state is read; `calls` is no group.

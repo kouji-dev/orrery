@@ -53,8 +53,8 @@ Running the installer yourself does the same; open the window again afterwards.
 
 ## The Start-menu shortcut
 
-**Orrery ADE** is a per-user shortcut in `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Orrery ADE.lnk`, made from
-the tray. It opens the window in your user folder; New agent asks where each agent runs. Delete the file to remove it.
+**Orrery ADE** is a per-user shortcut in `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Orrery ADE.lnk`. The
+installer makes it when it installs `orrery-app.exe`, and says so; an install older than that adds it from the tray. It opens the window in your user folder; New agent asks where each agent runs. Delete the file to remove it.
 
 ## Limits
 
@@ -65,9 +65,10 @@ the tray. It opens the window in your user folder; New agent asks where each age
 - **Update Orrery is offered only for the installer's folder** (`~\.orrery\bin`). An install with
   `ORRERY_INSTALL_DIR`, or a build from a checkout, is never overwritten: run the installer yourself.
 - **The running node keeps the old `orrery`** until it restarts (`orrery node down`, then open the ADE).
-- **The leader key reaches the shell only while the shell has the keys.** Click outside the view first.
-- **A linked view (`orrery ext dev`) reloads from its block's Reload** in the window, not on save as in the
-  terminal, and a changed `[requires]` is asked again only in the terminal.
+- **The leader key works whichever view has the keys;** pressed twice, the view gets it. Checked with a leader
+  on `alt`; `ctrl+space` on a real keyboard is not checked by a test.
+- **A linked view (`orrery ext dev`) reloads on save**, as in the terminal; a changed `[requires]` is asked
+  again when you press Reload.
 - **An error a view throws after it started** is not shown in its block in the window; the terminal shows it.
 - **One window per start.** Opening the shortcut twice opens two windows on the same node.
 - **The console flashes** for an instant when the shortcut starts the app: `orrery-app.exe` is a console program

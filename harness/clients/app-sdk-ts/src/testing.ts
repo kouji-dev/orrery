@@ -13,6 +13,9 @@ import {
   type DirEntry,
   type ExecResult,
   type Machine,
+  type Processes,
+  type Project,
+  type SavedAgent,
   type Result,
   type Tab,
   type Theme,
@@ -49,6 +52,8 @@ export interface DoubleState {
   tabs: Tab[];
   focused: Agent | undefined;
   machines: Machine[];
+  projects: Project[];
+  savedAgents: SavedAgent[];
   theme: Theme;
   settings: Record<string, unknown>;
   props: Record<string, unknown>;
@@ -59,7 +64,7 @@ export interface DoubleOptions {
    * Answers by the call spelled out: `exec <cmd> <args joined by spaces>`, `read <path>`, `write <path>`,
    * `list <path>`, `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`. A machine or
    * extension call with no entry answers an error naming the missing key. `write`, `watch`, `run` and
-   * `openTab` answer ok when absent.
+   * `openTab` answer ok when absent; `run processes` (what `processes()` reads) answers `noProcesses()`.
    */
   answers?: Record<string, Answer>;
   state?: Partial<DoubleState>;
@@ -87,6 +92,13 @@ export interface Double {
   runCommand(name: string, args?: string[]): Promise<boolean>;
   /** The live watches' paths. */
   watching(): string[];
+  /** What `processes()` answers from now on: a value, or `refuse(...)` / `fail(...)`. */
+  setProcesses(answer: Processes | Answer): void;
+}
+
+/** An empty `processes()` answer: the app alone, nothing else running. */
+export function noProcesses(): Processes {
+  return { app: { pid: 0, cpu: 0, memory: 0, frame: 0 }, views: [], agents: [], extensions: [], remote: [] };
 }
 
 const LOCAL: Machine = { name: "local", local: true, connected: true };
@@ -98,6 +110,8 @@ export function createDouble(options: DoubleOptions = {}): Double {
     tabs: [],
     focused: undefined,
     machines: [LOCAL],
+    projects: [],
+    savedAgents: [],
     theme: { name: "graphite", dark: true, colour: true },
     settings: {},
     props: {},
@@ -131,13 +145,15 @@ export function createDouble(options: DoubleOptions = {}): Double {
     tabs: () => state.tabs,
     focused: () => state.focused,
     machines: () => state.machines,
+    projects: () => state.projects,
+    savedAgents: () => state.savedAgents,
     theme: () => state.theme,
     settings: () => state.settings,
     props: () => state.props,
 
     async run(name, args) {
       record("run", name, args);
-      return answer(`run ${name}`, () => null);
+      return answer(`run ${name}`, () => (name === "processes" ? noProcesses() : null));
     },
     command(name, handler) {
       record("command", name);
@@ -223,6 +239,9 @@ export function createDouble(options: DoubleOptions = {}): Double {
       return true;
     },
     watching: () => [...watches].map((w) => w.path),
+    setProcesses(a) {
+      answers["run processes"] = a;
+    },
   };
   return double;
 }

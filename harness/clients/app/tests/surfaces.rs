@@ -251,11 +251,18 @@ fn feeds_read_through_the_node_follow_their_file_and_server_and_rules_keep_state
     assert_eq!(entry["kind"], "json");
     let kept = orrery_mods::state_file(state.path(), ws.path(), "ci", "board");
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !kept.is_file() && Instant::now() < deadline {
+    // The rule runs once per feed frame: wait for the second write, not only for the file.
+    let read = || -> Value {
+        std::fs::read_to_string(&kept)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null)
+    };
+    while read()["seen"].as_u64().unwrap_or(0) < 2 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));
     }
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap();
-    assert!(saved["seen"].as_u64().unwrap() >= 2, "{saved}");
+    let saved = read();
+    assert!(saved["seen"].as_u64().unwrap_or(0) >= 2, "{saved}");
 
     // A refused feed says why and the fix in the block.
     let entry = wait_for(&core, "bare:board", "may not read");

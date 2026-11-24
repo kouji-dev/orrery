@@ -617,7 +617,8 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
             "terminal": d["terminal"],
             "data": base64::engine::general_purpose::STANDARD.encode(d["text"].as_str().unwrap_or_default()),
         });
-        c.rt.spawn(async move { node.request(request).await });
+        // In order with everything else typed (`Core::typed`).
+        let _ = c.typed.send((node, request));
     });
 }
 

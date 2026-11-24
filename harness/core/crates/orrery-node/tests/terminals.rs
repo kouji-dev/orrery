@@ -283,3 +283,24 @@ fn mistakes_say_what_to_do() {
         .unwrap_err();
     assert!(folder.contains("not a folder"), "{folder}");
 }
+
+/// Decision 0160 §8: `node.processes` on a node with no terminal answers the node as `app`, no agents.
+#[test]
+fn processes_answers_the_shape_with_no_terminal() {
+    let table = TerminalTable::new();
+    for ask in [
+        json!({ "t": "node.processes", "app": null }),
+        json!({ "t": "node.processes" }),
+    ] {
+        let v = table.answer(&ask, None).unwrap();
+        assert_eq!(v["app"]["pid"], std::process::id(), "{v}");
+        assert!(v["app"]["memory"].as_u64().unwrap() > 0, "{v}");
+        assert!(v["app"]["cpu"].is_number(), "{v}");
+        assert_eq!(v["agents"], json!([]), "{v}");
+        assert!(v["extensions"].is_array(), "{v}");
+    }
+    let why = table
+        .answer(&json!({ "t": "node.processes", "app": "me" }), None)
+        .unwrap_err();
+    assert!(why.contains("a process id or null"), "{why}");
+}

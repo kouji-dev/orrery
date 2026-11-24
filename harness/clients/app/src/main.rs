@@ -81,6 +81,11 @@ fn main() -> ExitCode {
         ),
     );
     params.insert("window".into(), serde_json::json!(args.window));
+    if args.window
+        && let Some(font) = window::font(window::font_installed)
+    {
+        params.insert("font".into(), font);
+    }
 
     // The node first; without one the shell still opens and says what to do.
     let connected = runtime.block_on(async {

@@ -7,9 +7,10 @@ order: 18.5
 # Views in the ADE
 
 A view is part of an extension that draws in the [ADE](../use/ade.md) and runs its own logic: a changes panel
-that runs git and stages a file, a CI board that runs `gh`. It is a JSX module (`.jsx` or `.tsx`), drawn with the
-components of [Native Shell](https://nsh.dev/docs/) (nsh), and it reaches the machine only through
-`@getorrery/app`, where every call is checked against what the extension asked for.
+that runs git and stages a file, a CI board that runs `gh`. It is a JSX module (`.jsx` or `.tsx`) or a
+WebAssembly component written in Rust ([In Rust](#in-rust)), drawn with the components of
+[Native Shell](https://nsh.dev/docs/) (nsh), and it reaches the machine only through `@getorrery/app`, where
+every call is checked against what the extension asked for.
 
 A [mod](mods.md) is the other way to show UI: one JSON file, no code, in any language. A view is for what a mod
 cannot do: run a program and parse its output, keep its own state, draw a list the catalog has no component for.
@@ -79,12 +80,47 @@ neither, is refused with the fix. Two worked examples are in the repository:
 
 | Key | Meaning |
 |---|---|
-| `entry` | The module, a `.jsx` or `.tsx` path inside the extension's folder. |
-| `place` | Where it goes until the person moves it: `pane.left`, `pane.right` (default), `below`, or `tab`, a tab of its own (a board, a dashboard). The person's `[layout]` in `config-ade.toml` wins ([The ADE](../use/ade.md#config-adetoml)). |
-| `title` | The block's header, or the tab's name. |
+| `entry` | The module, a `.jsx` or `.tsx` path inside the extension's folder; or a `.wasm` component ([In Rust](#in-rust)). |
+| `rust` | Only with a `.wasm` entry: the folder of the crate that builds it, inside the extension's folder (`views/panel`, or `.` for the root). `orrery ext dev` builds it. A `rust` beside a JSX entry, or a folder outside the package, is refused with the fix. |
+| `place` | Where it goes until the person moves it: `pane.left`, `pane.right` (default), `below`, or `tab`, a tab of its own (a board, a dashboard). The person's `[layout]` in `config-ade.toml` wins ([The ADE](../use/ade.md#config-adetoml)). Two more, which the person cannot move: `footer` and `popup` ([Places](#places)). |
+| `title` | The block's header, the tab's name, or the popup's title. |
 
 An extension with a view is in the **Workspace** group of every list ("Works with every agent"). It needs no
 process: `runtime = "none"` is enough, and an extension with a process can have views too.
+
+### Places
+
+| `place` | What the person sees | Who draws the frame |
+|---|---|---|
+| `pane.left` · `pane.right` · `below` | A block beside the agent. A pane shows one view at a time: with several, its header lists their titles as tabs. | The ADE: header, edge, `✕`. |
+| `tab` | A tab of its own in the title bar. | The ADE: the tab. |
+| `footer` | One row over the key bar, as wide as the screen. | Nobody: the view draws the whole row. |
+| `popup` | A box over the workspace, centred, at most 90 columns by 18 rows. Never open at start. | The ADE: a title row with `title` and `esc`; the workspace behind is dimmed. |
+
+- **Tabs in a pane.** The shown view's title is bold, the others muted. A press on a title shows that view, and so
+  do `ctrl+space ]` (next) and `ctrl+space [` (previous). Two views with the same title show their extension's id
+  after it (`Changes changes-rs`). A view the pane does not show keeps running; it is not drawn and its keys are
+  not bound.
+- **A footer** gets one row per view that asks, in the layout's order. The agent's body gives up those rows.
+- **A popup** opens with `openTab("<surface>")` (`open_tab` in Rust), from another view of the same extension:
+  the surface's place says it is a popup, not a tab. It has the keys while it is open. `esc` or a press outside
+  closes it. One at a time: a second replaces the first. Its view runs since the ADE started, not since it
+  opened: each opening sets its props (empty when none are given), which a Rust view hears as `state`. Read
+  what the popup shows then, not in `init`.
+
+```toml
+[surface.line]                 # the footer row; a press on it calls openTab("details")
+entry = "views/line.tsx"
+place = "footer"
+title = "Build"
+
+[surface.details]
+entry = "views/details.tsx"
+place = "popup"
+title = "Build details"
+```
+
+A worked example in Rust is `harness/extensions/views/performance` (a footer line and its popup).
 
 ## Link it, see it reload
 
@@ -97,7 +133,7 @@ orrery ext dev --off changes    # remove the link; the folder stays
 `orrery ext dev` links the folder into the extensions of the home in use (the dev home under
 `pnpm orrery:dev`) instead of copying it, after the same checks and consent as `orrery install`. Save a file in
 the folder and the ADE reloads the view in place within half a second: same tab, same block. A save that fails to load keeps the last
-good view running and shows the error in its block. Changing `[requires]` is not asked again yet (not built): run `orrery ext dev` again after changing it. A linked
+good view running and shows the error in its block. Changing `[requires]` stops the view and asks in its block: **Allow and reload**, or **Keep the last version** (in a window it is asked when you press Reload). A linked
 extension shows `dev` in `orrery ext list`, `orrery ext browse` and the Extensions screen.
 
 ## What a view can call
@@ -113,17 +149,20 @@ pnpm add -D @getorrery/app
 | State | `agents()` | Every agent tab: `{ id, name, command, args, cwd, machine, state, exit? }`. | |
 | State | `tabs()` | Every tab: `{ id, title, kind: "agent" \| "view", agent?, view? }`. | |
 | State | `focused()` | The focused tab's agent, or `undefined`. | |
-| State | `machines()` | `{ name, local, connected, ssh? }` for this computer and each `[machines.<name>]`. | |
+| State | `machines()` | `{ name, local, connected, ssh? }` for this computer (`local`) and each `[machines.<name>]` of `config-ade.toml`; it follows connections as they come and go. | |
+| State | `projects()` | `{ name, path }` for each `[[projects]]` of `config-ade.toml`; read again after an import. | |
+| State | `savedAgents()` | `{ name, project?, launcher, folder, branch?, session, missing }` for each `[[agents]]`: `session` says it has one to resume (the id stays the ADE's), `missing` that its folder is not there now. Open one with `run("new-agent", ["saved:<name>"])`. | |
 | State | `theme()` | `{ name, dark, colour }`. `colour` is false without colour: draw states with words and shapes too. | |
 | State | `settings()` | This extension's `[extensions.<id>]` from `config.toml`. | |
-| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does; also `agent.send <agent> <text>` (types into an agent's terminal, **after the person says yes** in a panel the ADE draws) and `agent.new <folder>` (opens New agent there). | |
+| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does; also `agent.send <agent> <text>` (types into an agent's terminal, **after the person says yes** in a panel the ADE draws) `agent.new <folder>` (opens New agent there), `open-file <path> [folder]` (the Files extension opens it in its File tab; refused, with the fix, when Files is not installed or is closed) and `new-agent saved:<name>` (opens New agent filled in with a saved agent; Start stays the person's). | |
 | Commands | `command(name, handler)` | Add a command to the command list; returns a function that removes it. | |
-| Commands | `openTab(surface, props)` | Open one of this extension's surfaces as a tab. | |
+| Commands | `openTab(surface, props)` | Open one of this extension's surfaces as a tab, or show it when it is open (one tab per surface). A string `title` in `props` names the tab (Files names its tab after the file); without it the tab has the surface's title. The view reads the props with `props()`. | |
 | Machine | `exec(cmd, args, { cwd })` | Run a program to its end: `{ code, stdout, stderr, truncated }`. | `spawn` |
 | Machine | `readTextFile(path)` | A file's text. | `read` |
 | Machine | `writeTextFile(path, text)` | Write a file. | `write` |
 | Machine | `listDir(path)` | `[{ name, kind: "file" \| "dir" \| "link", size? }]`. | `read` |
 | Machine | `watch(path, onChange)` | Calls `onChange(path)` when something under `path` changes; answers a function that stops it. | `read` |
+| Machine | `processes()` | What Orrery runs on this computer, read when asked: `{ app, views, agents, extensions, remote }` ([Orrery's processes](#orrerys-processes)). | `read = ["processes"]` |
 | Extension | `call(method, params)` | Call a method the extension's own process serves, declared in `[provides] calls = ["method", …]`; the node starts the process when it is not running. A method not listed is refused with the fix. | |
 | Extension | `shared(key)` · `setShared(key, value)` | A value every view of this extension sees. | |
 | Extension | `notify(text)` | A short notice in the key bar. | |
@@ -145,12 +184,38 @@ type Result<T> =
 A refusal names the fix, as in "`changes` may not run `gh`: its [requires] spawn lists git only" and "add "gh" to
 [requires] spawn in its orrery.toml, then accept the consent again". Show both.
 
+### Orrery's processes
+
+`processes()` answers one reading. `cpu` is a percentage of one core since the last call, `memory` bytes
+resident, `frame` the milliseconds the ADE last took to draw that part:
+
+```json
+{ "app": { "pid": 24608, "cpu": 1.3, "memory": 220200960, "frame": 6.0 },
+  "views": [ { "key": "files:tree", "ext": "files", "title": "Files", "frame": 0.5 } ],
+  "agents": [ { "terminal": "t-01", "name": "claude · shop", "pid": 17564, "cpu": 2.0, "memory": 362807296,
+                "children": [ { "name": "node", "pid": 18002, "cpu": 0.2, "memory": 63963136 } ] } ],
+  "extensions": [ { "name": "lsp", "pid": 18344, "cpu": 0.3, "memory": 92274688 } ],
+  "remote": [ { "name": "codex · api", "machine": "devbox" } ] }
+```
+
+- `app` is the ADE and the node that hosts its terminals, added up.
+- `agents` are the agents' terminals on this computer, each with the processes it started, at any depth, flat.
+- `extensions` are the processes started for extensions. `views` have no process: only a frame's time.
+- `remote` names the agents on other machines. They are not measured.
+
+It needs `read = ["processes"]` in `[requires]`: the list names every command an agent runs. Install shows it as
+"read the list of Orrery's processes". Without it the call is refused with the line to add.
+
+Limits: `cpu` is 0 on the first call (it is measured between two); a process that detaches from its agent is not
+listed; `frame` is 0 in a window (`--window`); each call is a round trip that reads the system's process table
+(tens of milliseconds), so read on a timer of seconds, not on every draw.
+
 ### Components and keys
 
-`@getorrery/app/ui` re-exports nsh's components from the one nsh version the ADE pins (0.6.1): `View`, `Text`,
-`Scroll`, `List`, `Image`, `Canvas`, `Overlay`, `ErrorBoundary`; `Button`, `Input`, `Checkbox`, `Select`, `Tabs`,
-`Tree`, `Table`, `DataTable`, `DiffView`, `Editor`, `Dialog`, `Tooltip`, `Progress`, `Toast` and the rest of
-`nsh/base`; and `signal`, `computed`, `effect`, `batch`, `untracked`, `cleanup` and `keymap`. `If` and `Each`
+`@getorrery/app/ui` has Orrery's own components ([Components](#components)) and re-exports nsh's from the one
+nsh version the ADE pins (0.6.1): `View`, `Text`, `Scroll`, `List`, `Image`, `Canvas`, `Overlay`,
+`ErrorBoundary`; `Input`, `Checkbox`, `Select`, `Table`, `DataTable`, `DiffView`, `Editor`, `Dialog`, `Tooltip`,
+`Progress`, `Toast` and the rest of `nsh/base` (its `Button`, `Tabs`, `Tab`, `Toggle` and `Tree` are Orrery's); and `signal`, `computed`, `effect`, `batch`, `untracked`, `cleanup` and `keymap`. `If` and `Each`
 need no import. `Each` hands its child accessors: `{(item, i) => <Text>{item().name}</Text>}`. A view redraws
 where a JSX expression reads a signal (`{state() ? a : b}`, `{body()}`); a function child of `If` runs once,
 so read changing state in an expression instead. Their props are in the [nsh elements](https://nsh.dev/elements/). Import them from
@@ -164,6 +229,74 @@ cleanup(keymap.bind("s", () => void stageSelected(), { when: "notEditing" }));
 
 A view's keys work while its block has the focus; the leader and every key of an agent's terminal stay the
 ADE's.
+
+## Components
+
+The ADE's own look, in the graphite palette the shell draws with: a view beside the agent looks like the ADE.
+Import them from `@getorrery/app/ui`; without colour (`NO_COLOR`) every tint goes, a button reads `[Label]` and a
+selection is bold, so each one still reads.
+
+| Component | Props |
+|---|---|
+| `Button` | `text` (or a text child), `kind`: `primary`, `secondary` (default), `danger`, `ghost`; `disabled`, `onPress` |
+| `IconButton`, `Close` | `icon`, `tone`, `onPress`; `Close` is the ✕ (`dim`, `onPress`) |
+| `Kbd` | `k` (or a text child): a key chip |
+| `Badge` | `text`, `tint`: `ok`, `at`, `er`, `lv`, `ac`, `d`; `panel` (over a panel); or `fg`, `bg` |
+| `Chip` | `text`, `on`, `onPress` |
+| `Tabs`, `Tab` | `Tabs` holds `Tab`s: `title`, `on`, `glyph`, `glyphTone`, `onPress`, `onClose` (draws ✕) |
+| `Toggle` | `options` (`["Tree", "Flat"]`), `value`, `onChange(value)`: segmented; the chosen one in the accent, bold |
+| `Row` | `text` (or a child), `note` (dim, after the text, cut first in a narrow panel), `indent` (cells before the glyph: a tree's depth), `glyph`, `glyphTone`, `bold` (a folder's name), `trailing` (short, at the row's end: an element, or spans `[["+8", "ok"], [" -3", "er"]]` drawn flush right, which a Rust view can send), `selected`, `quiet` (selected shows the tint only: the glyph keeps its colour, the text its weight), `dim`, `panel`, `onPress`; tints on hover |
+| `Section` | `title`, `right` (flush right), then its rows as children |
+| `StatusMark` | `mark`: `M`, `A`, `D`, `R`, `?`, `U` (git) or `●` (a folder holding a change) |
+| `Notice` | `kind`: `ok` ✓, `at` ◆, `er` ✗, `info` ●; `text`, `panel` |
+| `Field` | `label`, then every prop of nsh's `Input` |
+| `Divider`, `Rule` | `width` in cells (80 when not given), `tone` |
+| `Muted`, `Dim` | text in `--ink-3` and `--ink-4` |
+| `Tree` | nsh's Tree props, plus `mark(entry)`: one ▸/▾ per folder and the entry's `StatusMark`. A `renderItem` of your own draws the row instead |
+
+`palette` holds the tokens (`ink`, `d`, `ac`, `ok`, `at`, `er`, `sel`, …), `tone("ok")` gives one, or nothing
+without colour, and `colour()` says whether colour is on.
+
+```tsx
+import { notify } from "@getorrery/app";
+import { Button, Row, Section, StatusMark, Toggle, signal } from "@getorrery/app/ui";
+
+export default function Changes() {
+  const mode = signal("Tree");
+  return (
+    <Section title="Changes" right={<Toggle options={["Tree", "Flat"]} value={mode()} onChange={(v) => mode.set(v)} />}>
+      <Row glyph="▸" text="src/main.rs" trailing={<StatusMark mark="M" />} selected />
+      <Row glyph=" " text="README.md" trailing={<StatusMark mark="?" />} />
+      <Button text="Commit" kind="primary" onPress={() => void notify("Committed")} />
+    </Section>
+  );
+}
+```
+
+A Rust view names the same components with `el`; props are JSON, events are reported as usual:
+
+```rust
+use orrery_view::{el, json, Node};
+
+fn render(&self) -> Node {
+    el("Section").prop("title", "Changes")
+        .child(el("Toggle").prop("options", json!(["Tree", "Flat"])).prop("value", "Tree").on("change", "mode"))
+        .child(el("Row").prop("glyph", "▸").prop("text", "src/main.rs").prop("selected", true))
+        .child(el("StatusMark").prop("mark", "M"))
+        .child(el("Button").prop("kind", "primary").text("Commit").on("press", "commit"))
+}
+```
+
+### Limits
+
+- **Only these names, built on nsh.** A component nsh cannot draw cannot be invented in a view; it is added to
+  `@getorrery/app/ui` first.
+- **nsh's own `Button`, `Tabs`, `Tab` and `Toggle` are not reachable** from `@getorrery/app/ui`: Orrery's replace
+  them, with the props above.
+- **A Rust view passes JSON only:** no `Tree` `mark` or `renderItem` function and no `Row` `trailing` element.
+  Put the mark beside the row as its own `StatusMark`.
+- **A Rust view draws in colour until the app's state reaches it,** a moment after it opens without colour.
+- **One row each, in cells.** `Divider` draws `width` cells; it does not stretch to its block.
 
 ## Test it
 
@@ -193,6 +326,93 @@ The table's key is the call spelled out: `exec <cmd> <args>`, `read <path>`, `wr
 error naming the missing key; `write`, `watch`, `run` and `openTab` answer ok when absent. `refuse(why, fix)` and
 `fail(error, code?)` make the other two answers.
 
+## In Rust
+
+A view can be a Rust crate compiled to a WebAssembly component (`wasm32-wasip2`) with the `orrery-view` crate.
+It has the same places, manifest, consent and calls as a JSX view, and draws the same components. Choose by the
+work: Rust for heavy logic (a big diff, a folder index, a search), JSX for the rest.
+
+Start from a scaffold:
+
+```bash
+rustup target add wasm32-wasip2           # once
+orrery ext new count --view rust          # orrery.toml + views/panel/ (a crate) + README
+orrery ext dev ./count                    # builds views/panel.wasm, then links the folder
+```
+
+(`orrery ext new count --view tsx` writes the same extension with a JSX view.)
+
+The manifest names the built file and the crate that builds it:
+
+```toml
+[surface.panel]
+entry = "views/panel.wasm"
+rust  = "views/panel"
+place = "pane.right"
+title = "Count"
+```
+
+The crate is a `cdylib` that depends on `orrery-view`. A view is a type with `View`: `render` answers a tree of
+components, `handle` hears what the person did, `init` gets the tab's props once:
+
+```rust
+use orrery_view::{Event, Node, Value, View, button, json, text, view};
+
+#[derive(Default)]
+struct Panel { presses: u32 }
+
+impl View for Panel {
+    fn init(&mut self, _props: Value) {
+        orrery_view::bind_key("p");                    // reported as `key:p`
+    }
+    fn render(&self) -> Node {
+        view().style(json!({ "gap": 1 }))
+            .child(text(format!("Pressed {} times", self.presses)))
+            .child(button("Press").on("press", "press"))  // (event, handler id)
+    }
+    fn handle(&mut self, e: Event) {
+        if e.handler == "press" || e.handler == "key:p" { self.presses += 1; }
+    }
+}
+
+orrery_view::export_view!(Panel);
+```
+
+The calls are the table above in snake case (`exec`, `read_text_file`, `watch`, `call`, `shared`, `notify`, …).
+Each answers an `Outcome`: `Ok(value)`, `Refused { why, fix }` or `Error(text)`, the same three as a JSX view's
+`Result`. A watch, a command and a bound key come back through `handle` as `watch:<id>`, `command:<name>` and
+`key:<chord>`, and `state` when the app's state changed. Natively the crate builds too, with every call
+answering an error, so `cargo test` tests the view's logic without the ADE.
+
+A Rust view has no timer of its own. `orrery_view::every(seconds)`, called in `init`, asks for a `tick` event
+every that many seconds (1 at least) for as long as the view runs, shown or hidden:
+
+```rust
+fn init(&mut self, _props: Value) { orrery_view::every(2); }
+fn handle(&mut self, e: Event) { if e.handler == "tick" { self.read(); } }
+```
+
+### The dev loop
+
+- `orrery ext dev <path>` runs `cargo build --target wasm32-wasip2 --release` in each `rust` crate, copies the
+  `.wasm` to `entry`, then links the folder as for JSX. The crate builds into its own `target/`, whatever
+  `CARGO_TARGET_DIR` says.
+- `orrery ext dev --rebuild <id>` builds a linked extension's Rust views again without linking; run it after a
+  save, or from a file watcher. The ADE reloads a `.wasm` that changed, in place.
+- A failed build prints cargo's error and keeps the last good `.wasm`: the view keeps running. A link stops only
+  when a view has no `.wasm` at all yet.
+- No target installed: it says `rustup target add wasm32-wasip2`.
+
+### How it differs from JSX
+
+| | JSX | Rust |
+|---|---|---|
+| Runs in | QuickJS | wasmtime, with the limits of a WebAssembly extension |
+| Redraws | the node a signal feeds | the whole tree after each `handle`; the ADE diffs it |
+| A call | answers a promise | blocks the view until the node answers (at most 30 s) |
+| Built | by the ADE, file by file | by `orrery ext dev` with cargo |
+| Ships | the `.tsx` files | only the built `.wasm`; the crate stays in the repository |
+
 ## What a view never does
 
 - Draw a permission prompt, a trust prompt, a secret field, an agent's terminal, or another extension's block.
@@ -203,8 +423,44 @@ error naming the missing key; `write`, `watch`, `run` and `openTab` answer ok wh
 
 ## Limits
 
-- **JSX only.** A view is `.jsx` or `.tsx`. Any language stays open for an extension's process and its JSON
-  surfaces.
+- **JSX or Rust.** A view is `.jsx`, `.tsx`, or a `.wasm` built for the `orrery:view` world; other languages that
+  build such a component are not scaffolded or tested. Any language stays open for an extension's process and its
+  JSON surfaces.
+- **A Rust view sends its whole tree after each change.** The ADE diffs it, but a very large view redraws more
+  than a JSX one: page a long list.
+- **A Rust view blocks on each call** until the node answers (at most 30 s). Do little per event to stay
+  responsive.
+- **A footer view that is not running** (stopped, refused, waiting for a consent) has no frame: its row says
+  why and the fix, and a press on it reloads the view.
+- **A linked extension's own process restarts on the next `call`** after its program, its manifest or its files
+  change (looked at once per call; `target/`, `node_modules/` and `.git/` are not looked at). A call already running
+  finishes on the old process. An installed extension restarts only after its process has stopped.
+- **`settings()` reads your own `config.toml` only**, not a workspace's, when the view starts or reloads: reload
+  the view after editing it.
+- **`shared(key)` holds values while the ADE runs**; they are gone after a restart. A view started later reads
+  what was shared before it.
+- **A view does not know its width.** A footer's text that wraps leaves the row, and separate texts are each
+  cut on a narrow screen (` mem… 11…`). Write a footer's words as one paragraph: a `Text` with `numberOfLines: 1`
+  and its parts as `Text` children, which is cut once, at its end, so put first what must stay. A popup is 76
+  columns wide on an 80-column screen.
+- **A Rust view may read the clocks** (std's `Instant` and `SystemTime`); it has no files, sockets, environment
+  or arguments.
+- **`every` cannot be stopped or changed** once asked, and a hidden view still gets its ticks: keep a tick's work
+  small. Two calls with different seconds give two ticks, both named `tick`.
+- **A footer is one row, a popup at most 90 by 18.** A footer view draws no second row; a popup's content
+  scrolls inside. A popup is refused under 40 columns or 8 rows. Neither can be moved or resized in Layout mode,
+  and a JSON surface (a mod) cannot be a footer.
+- **A popup closes** when a screen (New agent, Extensions…) or Layout mode opens. Mouse presses outside it close
+  it and go nowhere else, in a terminal and in a window (`--window`).
+- **Under 100 columns** a pane's views are inner tabs of the agent's tab, as before: `ctrl+space ]` and `[` do
+  nothing visible there.
+- **Which view a pane shows is not kept**: it starts on the pane's first view each time the ADE opens.
+- **A Rust view draws only the components `@getorrery/app/ui` names** ([Components](#components) and nsh's); it
+  cannot bring a native widget. An unknown name shows its text and a note.
+- **A Rust view needs the `wasm32-wasip2` target** (`rustup target add wasm32-wasip2`) and cargo on the machine
+  that builds it. `orrery ext dev` does not watch for saves: `--rebuild <id>` builds again.
+- **`orrery-view` is pulled from crates.io** by the version of this `orrery`; until it is published there, point
+  the scaffold's `Cargo.toml` at a checkout (its comment says how).
 - **One sandbox per view** costs memory: up to 256 MB each, a call 2 s, loading the module 10 s. A view over its
   budget, or one that throws, shows the error in its block; the tabs keep working.
 - **Every machine call is a round trip** to the node: slower than reading a file in-process. Read once, then
@@ -217,8 +473,8 @@ error naming the missing key; `write`, `watch`, `run` and `openTab` answer ok wh
 - **Imports are relative files inside the extension's folder, and `@getorrery/app`.** The ADE compiles each file
   on its own, so an npm package cannot be imported into a view: copy what you need into the folder.
 - **A view cannot import another extension's files**; it reaches another extension through `call` (not built yet).
-- **Views draw in the terminal only for now.** `orrery --ade --window` shows the ADE's own screens; a view's block
-  stays empty there until the window draws views.
+- **In a window (`--window`) each view is a child window** over its block, in the window's font and colours.
+  Nothing dims behind a popup there, and a frame's time is 0.
 - **A link points at a folder on this machine.** Another machine runs its own installed copy. Reload watches the
   folder the manifest is in: a file imported from outside it does not trigger one.
 - **nsh is young and its API moves every minor.** The ADE pins one version, and `@getorrery/app/ui` moves with

@@ -15,12 +15,18 @@
 //!   every other broker request (write, spawn, the network) is denied. It runs
 //!   programs itself, under its own `[requires]` consent.
 //! - A changed manifest (a new version, a relinked folder) is picked up on the
-//!   next call; a rebuilt binary with the same manifest is picked up when the
-//!   process next starts (after it parks or crashes).
+//!   next call. A linked extension (`orrery ext dev`, decision 0147 §3) also
+//!   starts again on the next call after its program or files change; an
+//!   installed one's rebuilt binary is picked up only when its process next
+//!   starts (after it parks or crashes).
+//! - The linked check costs, per call, two file stats (the program and the
+//!   manifest), or a walk of the folder when the manifest names no file in it.
+//!   A call in flight finishes on the old process.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use orrery_ext_api::{
     BrokerError, BrokerFacade, BrokerResult, CallCtx, ExtensionManifest, ReadChunk, ReadRequest,
@@ -30,14 +36,18 @@ use orrery_proto::{Grant, LoadOutcome, Outcome};
 use orrery_transport::view::{CallFuture, ExtCalls};
 use serde_json::Value;
 
-/// A loaded extension: the manifest it was loaded with, and its host.
-type Loaded = (ExtensionManifest, Arc<dyn ExtensionHost>);
+/// A linked extension's folder, and the [`stamp`] its process started from.
+type Watch = (PathBuf, Option<SystemTime>);
+
+/// A loaded extension: the manifest it was loaded with, its host, and for a
+/// linked one what to watch.
+type Loaded = (ExtensionManifest, Arc<dyn ExtensionHost>, Option<Watch>);
 
 /// The extension processes the node keeps for its views' calls.
 pub struct ExtProcesses {
     /// Where installed extensions are, nearest first.
     roots: Vec<PathBuf>,
-    /// By id: the manifest it was loaded with, and its host.
+    /// By id: the manifest it was loaded with, its host, and its watch.
     hosts: Mutex<HashMap<String, Loaded>>,
 }
 
@@ -51,13 +61,23 @@ impl ExtProcesses {
         }
     }
 
-    /// The host `manifest`'s process runs under, loaded on first use.
+    /// The host `manifest`'s process runs under, loaded on first use, and
+    /// again when a linked extension's [`stamp`] moved since it started.
     async fn host(&self, manifest: &ExtensionManifest) -> Result<Arc<dyn ExtensionHost>, String> {
         let ext = manifest.name.as_str();
-        if let Some((loaded, host)) = self.hosts.lock().expect("hosts").get(ext)
-            && loaded == manifest
-        {
-            return Ok(Arc::clone(host));
+        let cached = self
+            .hosts
+            .lock()
+            .expect("hosts")
+            .get(ext)
+            .filter(|(loaded, ..)| loaded == manifest)
+            .map(|(_, host, watch)| (Arc::clone(host), watch.clone()));
+        match cached {
+            Some((host, None)) => return Ok(host),
+            Some((host, Some((root, was)))) if stamp(&root, program(manifest)) == was => {
+                return Ok(host);
+            }
+            _ => {}
         }
         let root = self
             .roots
@@ -67,6 +87,8 @@ impl ExtProcesses {
             .ok_or_else(|| {
                 format!("`{ext}` is not installed on this machine: `orrery install {ext}`")
             })?;
+        // Stamped before the start, so a rebuild during it restarts once more.
+        let watch = watch(&root, program(manifest));
         let host = orrery_harness::features::host_for(
             &manifest.runtime,
             &manifest.name,
@@ -94,10 +116,16 @@ impl ExtProcesses {
         let (kept, spare) = {
             let mut hosts = self.hosts.lock().expect("hosts");
             match hosts.get(ext) {
-                Some((loaded, other)) if loaded == manifest => (Arc::clone(other), Some(host)),
+                Some((loaded, other, w)) if loaded == manifest && *w == watch => {
+                    (Arc::clone(other), Some(host))
+                }
                 _ => {
-                    let old = hosts.insert(ext.to_owned(), (manifest.clone(), Arc::clone(&host)));
-                    (host, old.map(|(_, h)| h))
+                    let old = hosts.insert(
+                        ext.to_owned(),
+                        (manifest.clone(), Arc::clone(&host), watch),
+                    );
+                    // A rebuilt one is only dropped: a call in flight holds it to its end.
+                    (host, old.and_then(|(m, h, _)| (m != *manifest).then_some(h)))
                 }
             }
         };
@@ -106,6 +134,56 @@ impl ExtProcesses {
         }
         Ok(kept)
     }
+}
+
+/// The program `manifest`'s process runs, as its manifest names it.
+fn program(manifest: &ExtensionManifest) -> Option<&str> {
+    manifest.process.as_ref().map(|p| p.command.as_str())
+}
+
+/// What to watch for an extension at `root`: only a link (what `orrery ext
+/// dev` places) is watched; an installed copy costs nothing more.
+fn watch(root: &Path, program: Option<&str>) -> Option<Watch> {
+    std::fs::read_link(root)
+        .is_ok()
+        .then(|| (root.to_path_buf(), stamp(root, program)))
+}
+
+/// What a linked extension's process runs from: its `program` and manifest
+/// when the program is a file in `root`, else the newest file under `root`
+/// (`target/`, `node_modules/` and `.git/` skipped).
+fn stamp(root: &Path, program: Option<&str>) -> Option<SystemTime> {
+    let modified = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    match program.map(|p| root.join(p)).filter(|p| p.is_file()) {
+        Some(file) => modified(file).max(modified(root.join("orrery.toml"))),
+        None => newest(root),
+    }
+}
+
+/// The newest modification time of the files under `dir`.
+fn newest(dir: &Path) -> Option<SystemTime> {
+    let mut best = None;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            if matches!(
+                e.file_name().to_str(),
+                Some("target" | "node_modules" | ".git")
+            ) {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                stack.push(e.path());
+            } else if let Ok(m) = meta.modified() {
+                best = best.max(Some(m));
+            }
+        }
+    }
+    best
 }
 
 impl ExtCalls for ExtProcesses {
@@ -173,5 +251,76 @@ impl BrokerFacade for ViewBroker {
             bytes,
             total: Some(total),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn touch(file: &Path, at: SystemTime) {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(file)
+            .and_then(|f| f.set_modified(at))
+            .expect("set mtime");
+    }
+
+    /// An extension folder: a manifest, a program, a note and a `target/`, all at `t0` but `target/`.
+    fn folder() -> (tempfile::TempDir, SystemTime) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        for f in ["orrery.toml", "bin.exe", "notes.txt"] {
+            std::fs::write(dir.path().join(f), "x").expect("write");
+            touch(&dir.path().join(f), t0);
+        }
+        std::fs::create_dir_all(dir.path().join("target")).expect("target");
+        std::fs::write(dir.path().join("target").join("out"), "x").expect("write");
+        (dir, t0)
+    }
+
+    #[test]
+    fn linked_restarts_when_its_program_changes_and_not_otherwise() {
+        let (dir, t0) = folder();
+        let was = stamp(dir.path(), Some("bin.exe"));
+        assert_eq!(was, Some(t0));
+        assert_eq!(stamp(dir.path(), Some("bin.exe")), was, "nothing changed");
+        touch(&dir.path().join("notes.txt"), t0 + Duration::from_secs(5));
+        assert_eq!(stamp(dir.path(), Some("bin.exe")), was, "not what it runs");
+        touch(&dir.path().join("bin.exe"), t0 + Duration::from_secs(9));
+        assert_ne!(stamp(dir.path(), Some("bin.exe")), was, "rebuilt");
+        touch(&dir.path().join("orrery.toml"), t0 + Duration::from_secs(20));
+        assert_eq!(
+            stamp(dir.path(), Some("bin.exe")),
+            Some(t0 + Duration::from_secs(20)),
+            "the manifest counts"
+        );
+    }
+
+    #[test]
+    fn linked_without_a_program_file_follows_its_folder_but_not_target() {
+        let (dir, t0) = folder();
+        let was = stamp(dir.path(), Some("node"));
+        assert_eq!(was, Some(t0), "target/ is skipped");
+        touch(&dir.path().join("notes.txt"), t0 + Duration::from_secs(5));
+        assert_ne!(stamp(dir.path(), None), was);
+    }
+
+    #[test]
+    fn installed_is_not_watched_linked_is() {
+        let (dir, _) = folder();
+        assert_eq!(watch(dir.path(), Some("bin.exe")), None, "a copy is not checked");
+        let link = dir.path().with_extension("link");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_dir(dir.path(), &link);
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(dir.path(), &link);
+        // shortcut: a Windows symlink needs Developer Mode; without it only the copy side is checked.
+        if made.is_ok() {
+            let watched = watch(&link, Some("bin.exe"));
+            let _ = std::fs::remove_dir(&link).or_else(|_| std::fs::remove_file(&link));
+            assert!(watched.is_some(), "a link is watched");
+        }
     }
 }

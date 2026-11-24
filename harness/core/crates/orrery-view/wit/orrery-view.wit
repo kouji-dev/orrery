@@ -1,0 +1,111 @@
+// The Orrery view world: a view written in Rust (or any language that builds a WebAssembly component), drawn by
+// the ADE as a JSX view is (decisions 0142, 0143, 0157).
+//
+// Plan: harness/docs/plans/54-views-in-rust.md
+//
+// The same rules as `orrery:extension`:
+//   1. The guest never holds a capability. Everything outside it is an imported function in `app`, which the ADE
+//      answers through the node and its policy engine (the extension's `[requires]`), exactly as for a JSX view.
+//      The host fills in the extension and surface ids: a view cannot speak for another.
+//   2. No WASI preopens, no sockets, no clocks beyond monotonic: the sandbox is wasmtime's (orrery-host-wasm).
+//
+// The view does not draw. It answers `render` with a tree of nsh components by name; the ADE draws that tree with
+// nsh, and reports the person's input back through `handle`. Changing the shapes below is a major version bump of
+// `orrery:view`, not an edit.
+
+package orrery:view@1.0.0;
+
+interface types {
+    /// One element of the view's tree: an nsh component by name (`View`, `Text`, `Scroll`, `List`, `Button`,
+    /// `Input`, `Checkbox`, `Select`, `Tabs`, `Tree`, `Table`, `Editor`, `DiffView`, `Progress`, …, the names
+    /// `@getorrery/app/ui` exports). A name the ADE does not draw shows its text children and a note saying so.
+    record element {
+        kind: string,
+        /// The component's props as one JSON object (style included). Handlers are not props: see `on`.
+        props: string,
+        /// The text of a `Text` (or any element whose content is text).
+        text: option<string>,
+        /// Its children, as indices into the tree's `nodes`.
+        children: list<u32>,
+        /// The events it reports, as (event, handler id): ("press", "save"), ("change", "query"), ("submit", "go").
+        /// The handler id comes back as `event.handler`.
+        on: list<tuple<string, string>>,
+        /// A key that stays the same across renders, for rows of a list.
+        key: option<string>,
+    }
+
+    /// A tree as an arena: `nodes[0]` is the root.
+    record tree {
+        nodes: list<element>,
+    }
+
+    /// Something the view asked to hear about.
+    record event {
+        /// A handler id from `element.on`; or `key:<chord>` for a bound key, `watch:<id>` for a watched path that
+        /// changed, `command:<name>` for one of its commands, `state` when the app's state changed (`app.state`).
+        handler: string,
+        /// JSON: the value typed, the path that changed, the command's arguments; `null` when there is none.
+        data: string,
+    }
+
+    /// Why something was not done, and what to do (decision 0143 §3): nothing ran.
+    record refusal {
+        why: string,
+        fix: string,
+    }
+
+    /// The answer to a call: the same three outcomes as `@getorrery/app`'s `Result`.
+    variant outcome {
+        /// The value, as JSON.
+        ok(string),
+        /// Refused by the extension's `[requires]` or the person's grant.
+        refused(refusal),
+        /// It ran and failed, or the machine is not connected.
+        error(string),
+    }
+}
+
+/// What a view can reach: the calls of `@getorrery/app` (decision 0143). Machine calls go to the node of the
+/// machine the focused agent runs on and wait for its answer (at most 30 s; then `error`).
+interface app {
+    use types.{outcome};
+
+    /// The app's state as one JSON object: `agents`, `tabs`, `focused`, `machines`, `theme`, `settings`, `props`.
+    /// A change is reported as the event `state`.
+    state: func() -> string;
+
+    run: func(name: string, args: list<string>) -> outcome;
+    open-tab: func(surface: string, props: string) -> outcome;
+    /// Adds a command to the command list; running it is reported as `command:<name>`.
+    command: func(name: string);
+    /// Binds a key chord while the view has the keys; pressing it is reported as `key:<chord>`.
+    bind-key: func(chord: string);
+
+    exec: func(cmd: string, args: list<string>, cwd: option<string>) -> outcome;
+    read-text-file: func(path: string) -> outcome;
+    write-text-file: func(path: string, text: string) -> outcome;
+    list-dir: func(path: string) -> outcome;
+    /// `ok` carries the watch's id; a change under the path is reported as `watch:<id>` with the path.
+    watch: func(path: string) -> outcome;
+    unwatch: func(id: string);
+
+    /// A method the extension's own process serves (`[provides] calls`, decision 0151).
+    call: func(method: string, params: string) -> outcome;
+    shared: func(key: string) -> option<string>;
+    set-shared: func(key: string, value: string);
+    notify: func(text: string);
+    /// A line in the ADE's log for this view (`orrery --ade` with `ORRERY_LOG`), for the author.
+    log: func(text: string);
+}
+
+world view {
+    use types.{tree, event};
+    import app;
+
+    /// Once, when the view starts, with the props of the tab that shows it (JSON; `{}` in its place).
+    export init: func(props: string);
+    /// What to draw now. Called after `init` and after every `handle`.
+    export render: func() -> tree;
+    /// Something the view asked to hear about happened.
+    export handle: func(e: event);
+}

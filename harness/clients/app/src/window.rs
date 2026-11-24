@@ -22,6 +22,34 @@ pub mod update;
 /// which lays the window out in cells of this size.
 pub const CELL: (u32, u32) = (8, 16);
 
+/// The window's monospace font, sized so one glyph is exactly a cell wide
+/// (`CELL.0` points; the shell sets the line height to `CELL.1`): the first
+/// of Cascadia Mono and Consolas installed, from their advance widths
+/// (1200 and 1126 of 2048 units). `None`: neither, the system's default.
+pub fn font(installed: impl Fn(&str) -> bool) -> Option<serde_json::Value> {
+    [
+        ("Cascadia Mono", "CascadiaMono.ttf", 1200.0),
+        ("Consolas", "consola.ttf", 1126.0),
+    ]
+    .into_iter()
+    .find(|(_, file, _)| installed(file))
+    .map(|(family, _, advance)| {
+        let size = f64::from(CELL.0) * 2048.0 / advance;
+        serde_json::json!({ "family": family, "size": size })
+    })
+}
+
+/// Whether `file` is in the system's or the user's font folder (Windows).
+pub fn font_installed(file: &str) -> bool {
+    let system = std::env::var_os("WINDIR").map(|w| std::path::PathBuf::from(w).join("Fonts"));
+    let user = std::env::var_os("LOCALAPPDATA")
+        .map(|l| std::path::PathBuf::from(l).join(r"Microsoft\Windows\Fonts"));
+    [system, user]
+        .into_iter()
+        .flatten()
+        .any(|d| d.join(file).is_file())
+}
+
 /// A block (in cells) as a child window's rectangle in pixels at `dpi`.
 pub fn pixels(b: &Block, dpi: u32) -> (i32, i32, i32, i32) {
     let px = |cells: u16, size: u32| (u32::from(cells) * size * dpi / 96) as i32;
@@ -31,6 +59,62 @@ pub fn pixels(b: &Block, dpi: u32) -> (i32, i32, i32, i32) {
         px(b.w, CELL.0),
         px(b.h, CELL.1),
     )
+}
+
+/// A rectangle in pixels: x, y, width, height.
+type Rect = (i32, i32, i32, i32);
+
+/// Whether a point (the main window's client pixels) lies outside `r`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn outside(r: Rect, x: i32, y: i32) -> bool {
+    x < r.0 || y < r.1 || x >= r.0 + r.2 || y >= r.1 + r.3
+}
+
+/// The part of `frame` over a view window at `view`, relative to that window; `None` when they do not meet.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn hole(view: Rect, frame: Rect) -> Option<Rect> {
+    let (l, t) = (frame.0.max(view.0), frame.1.max(view.1));
+    let (r, b) = (
+        (frame.0 + frame.2).min(view.0 + view.2),
+        (frame.1 + frame.3).min(view.1 + view.3),
+    );
+    (l < r && t < b).then(|| (l - view.0, t - view.1, r - l, b - t))
+}
+
+/// A virtual key that types no character, named as the terminal's `key_name` names it; `None` for the rest.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn vk_name(vk: u16) -> Option<String> {
+    let name = match vk {
+        0x08 => "Backspace",
+        0x09 => "Tab",
+        0x0D => "Enter",
+        0x1B => "Escape",
+        0x21 => "PageUp",
+        0x22 => "PageDown",
+        0x23 => "End",
+        0x24 => "Home",
+        0x25 => "ArrowLeft",
+        0x26 => "ArrowUp",
+        0x27 => "ArrowRight",
+        0x28 => "ArrowDown",
+        0x2D => "Insert",
+        0x2E => "Delete",
+        0x70..=0x87 => return Some(format!("F{}", vk - 0x6F)),
+        _ => return None,
+    };
+    Some(name.to_owned())
+}
+
+/// One key through the leader (decision 0146 §3), as the terminal does it: `Some(key)` goes to the shell as
+/// `leader` (`None` = the leader itself) and the key is swallowed; `None` lets it through.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn leader_step(pending: &mut bool, is_leader: bool, name: &str) -> Option<Option<String>> {
+    if std::mem::take(pending) {
+        // Twice: the view with the keys gets it.
+        return (!is_leader).then(|| Some(name.to_owned()));
+    }
+    *pending = is_leader;
+    is_leader.then_some(None)
 }
 
 #[cfg(windows)]
@@ -106,7 +190,11 @@ mod win {
         App, AppOptions, AppView, Bundle, Limits, fatal_error,
         windows::{
             Win32::{
-                Foundation::HWND,
+                Foundation::{HWND, POINT},
+                Graphics::Gdi::{
+                    CombineRgn, CreateRectRgn, DeleteObject, MapWindowPoints, RGN_DIFF,
+                    SetWindowRgn,
+                },
                 System::{
                     Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile},
                     Ole::OleInitialize,
@@ -116,13 +204,17 @@ mod win {
                         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                         SetProcessDpiAwarenessContext,
                     },
-                    Input::KeyboardAndMouse::SetFocus,
+                    Input::KeyboardAndMouse::{
+                        GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE,
+                    },
                     Shell::{IShellLinkW, ShellLink},
                     WindowsAndMessaging::{
-                        DispatchMessageW, IsIconic, MSG, MoveWindow, MsgWaitForMultipleObjects,
-                        PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT, SW_HIDE, SW_RESTORE,
-                        SW_SHOW, SW_SHOWMINNOACTIVE, SetForegroundWindow, ShowWindow,
-                        TranslateMessage, WM_QUIT,
+                        DispatchMessageW, HWND_TOP, IsIconic, MSG, MoveWindow,
+                        MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostQuitMessage,
+                        QS_ALLINPUT, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE,
+                        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
+                        ShowWindow, TranslateMessage, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN,
+                        WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
                     },
                 },
             },
@@ -158,15 +250,8 @@ mod win {
         }
     }
 
-    /// What a view's block shows (as `views::Status`, which the window keeps
-    /// apart from while that list is the terminal's).
-    #[derive(Clone, Debug, PartialEq)]
-    enum Status {
-        Ready,
-        Stopped(String),
-        Stale(String),
-        Refused(Value),
-    }
+    /// What a view's block shows, as in the terminal.
+    use crate::views::Status;
 
     /// An extension's view in the window: its own VM in a child window.
     struct View {
@@ -185,13 +270,22 @@ mod win {
         loaded: bool,
         good: bool,
         shown: Option<(i32, i32, i32, i32)>,
+        /// Its rectangle and the popup's frame cut out of it, while a popup is over it.
+        clipped: Option<(super::Rect, super::Rect)>,
+        /// A Rust view's instance (decision 0157); its child window runs `ui/tree.tsx`.
+        wasm: Option<crate::wasm_views::WasmView>,
+        /// A linked Rust view's crate, built again on save.
+        rebuild: Option<crate::wasm_views::Rebuild>,
+        /// What a linked view's reload on save follows.
+        stamp: Option<std::time::SystemTime>,
     }
 
     // shortcut: the view list repeats views.rs's for this backend (views.rs is
     // generic over the terminal's AppView only); fold it in once views.rs takes
-    // either backend. Linked folders reload with the block's Reload here, not on save.
+    // either backend. A linked view reloads on save as in the terminal; a changed
+    // `[requires]` is not asked again here (Reload asks the harness).
     fn rescan(list: &mut Vec<View>, core: &Core, config: &AdeConfig, parent: HWND) {
-        let (installed, _) = crate::extensions::scan(&core.workspace);
+        let installed = crate::extensions::with_views(&core.workspace);
         let mut next = Vec::new();
         for ext in &installed {
             for (surface, decl) in &ext.manifest.views {
@@ -208,6 +302,13 @@ mod win {
                     continue;
                 }
                 let channel = HostChannel::new();
+                // As the shell's: a view's text takes the window's colour and font from these.
+                let mut params = serde_json::Map::new();
+                params.insert("window".into(), json!(true));
+                if let Some(font) = super::font(super::font_installed) {
+                    params.insert("font".into(), font);
+                }
+                channel.set_params(params);
                 core.serve_view(&channel, &key, &ext.id, surface);
                 let options = AppOptions {
                     app_id: APP_ID.to_owned(),
@@ -242,6 +343,13 @@ mod win {
                     loaded: false,
                     good: false,
                     shown: None,
+                    clipped: None,
+                    wasm: None,
+                    rebuild: crate::views::rebuild(ext, decl),
+                    stamp: ext
+                        .dev
+                        .then(|| crate::views::stamp(&ext.dir, &decl.entry))
+                        .flatten(),
                 });
             }
         }
@@ -269,9 +377,26 @@ mod win {
         *list = next;
     }
 
-    fn load(view: &mut View) {
+    fn load(view: &mut View, core: &Core) {
         view.loaded = true;
+        let is_wasm = crate::wasm_views::is_wasm(&view.entry);
+        if let Some(wasm) = view.wasm.as_ref().filter(|_| is_wasm) {
+            wasm.load(&view.dir.join(&view.entry));
+            return;
+        }
         match crate::bundles::view(&view.dir, &view.entry) {
+            Ok(bundle) if is_wasm => {
+                let wasm = crate::wasm_views::WasmView::new(
+                    core,
+                    &view.channel,
+                    &view.key,
+                    &view.ext,
+                    &view.surface,
+                );
+                wasm.load(&view.dir.join(&view.entry));
+                view.wasm = Some(wasm);
+                view.app.load(App::Js(bundle));
+            }
             Ok(bundle) => {
                 view.app.load(App::Js(bundle));
                 view.status = Status::Ready;
@@ -293,6 +418,8 @@ mod win {
                         Status::Stopped(why) => ("stopped", json!(why)),
                         Status::Stale(why) => ("stale", json!(why)),
                         Status::Refused(r) => ("refused", r.clone()),
+                        Status::Consent(c) => ("consent", c.clone()),
+                        Status::Building => ("building", Value::Null),
                     };
                     json!({
                         "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
@@ -347,6 +474,84 @@ mod win {
                 let _ = ShowWindow(hwnd, SW_SHOW);
             }
             let _ = SetForegroundWindow(hwnd);
+        }
+    }
+
+    /// Whether `msg` closes the popup at `frame` (the main window's client pixels): `esc`, or a press outside it.
+    fn closes_popup(msg: &MSG, main: HWND, frame: super::Rect) -> bool {
+        match msg.message {
+            WM_KEYDOWN => msg.wParam.0 == usize::from(VK_ESCAPE.0),
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+                let l = msg.lParam.0;
+                let mut at = [POINT {
+                    x: i32::from((l & 0xffff) as i16),
+                    y: i32::from(((l >> 16) & 0xffff) as i16),
+                }];
+                // The press is in the coordinates of the window under it, a view's or the shell's.
+                // SAFETY: windows of this thread, a buffer of one point.
+                unsafe { MapWindowPoints(Some(msg.hwnd), Some(main), &mut at) };
+                super::outside(frame, at[0].x, at[0].y)
+            }
+            _ => false,
+        }
+    }
+
+    // nsh's captured key downs (its `pub(crate)` WM_NSH_KEYDOWN / WM_NSH_SYSKEYDOWN, nsh =0.6.1): a Terminal turns ctrl+space into these.
+    const NSH_KEYDOWN: u32 = WM_APP + 12;
+    const NSH_SYSKEYDOWN: u32 = WM_APP + 13;
+
+    /// A key down as the terminal's `key_name` names it, with whether ctrl and alt are held; `None` for
+    /// anything else, a modifier alone or a dead key.
+    fn key_down(msg: &MSG) -> Option<(String, bool, bool)> {
+        if !matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | NSH_KEYDOWN | NSH_SYSKEYDOWN) {
+            return None;
+        }
+        let vk = msg.wParam.0 as u16;
+        let bits = msg.lParam.0 as usize;
+        // Alt from the message's context bit: a posted key carries it, the thread's key state does not.
+        let alt = (bits >> 29) & 1 == 1;
+        // SAFETY: reads this thread's key state.
+        let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
+        let name = match super::vk_name(vk) {
+            Some(n) => n,
+            None => {
+                let mut state = [0u8; 256];
+                // SAFETY: a buffer of 256 key states and one of 4 UTF-16 units, as the calls take.
+                let mut buf = [0u16; 4];
+                let n = unsafe {
+                    let _ = GetKeyboardState(&mut state);
+                    // Without ctrl and alt, so ctrl+e reads `e`, as the terminal names it.
+                    for k in [0x11, 0x12, 0xA2, 0xA3, 0xA4, 0xA5] {
+                        state[k] = 0;
+                    }
+                    // Flag 4: leaves the keyboard's dead-key state alone.
+                    ToUnicode(u32::from(vk), ((bits >> 16) & 0xFF) as u32, Some(&state), &mut buf, 4)
+                };
+                if n != 1 {
+                    return None;
+                }
+                String::from_utf16(&buf[..1]).ok()?
+            }
+        };
+        Some((name, ctrl, alt))
+    }
+
+    /// Cuts `cut` = (its rectangle, the hole) out of a view's window, or gives it back whole.
+    fn clip(hwnd: HWND, cut: Option<(super::Rect, super::Rect)>) {
+        // SAFETY: our own child window; SetWindowRgn owns the region it is given.
+        unsafe {
+            match cut {
+                Some(((_, _, w, h), (x, y, hw, hh))) => {
+                    let all = CreateRectRgn(0, 0, w, h);
+                    let gap = CreateRectRgn(x, y, x + hw, y + hh);
+                    let _ = CombineRgn(Some(all), Some(all), Some(gap), RGN_DIFF);
+                    let _ = DeleteObject(gap.into());
+                    let _ = SetWindowRgn(hwnd, Some(all), true);
+                }
+                None => {
+                    let _ = SetWindowRgn(hwnd, None, true);
+                }
+            }
         }
     }
 
@@ -437,8 +642,20 @@ mod win {
         };
 
         let mut announced = Value::Null;
+        let mut last_poll = std::time::Instant::now();
         let mut focus: Option<String> = None;
         let mut restart = false;
+        // The open popup's frame in pixels, as of the last pass, and the popup view last raised.
+        let mut frame: Option<super::Rect> = None;
+        let mut raised: Option<String> = None;
+        let leader = crate::layout::parse_leader(&config.leader);
+        if leader.is_none() {
+            log::warn!(
+                "`[keys] leader = \"{}\"` in config-ade.toml is not a key: write it like `ctrl+space` or `ctrl+b`",
+                config.leader
+            );
+        }
+        let mut pending_leader = false;
         'run: loop {
             let mut msg = MSG::default();
             // SAFETY: the standard message loop (nsh's thread hook keeps
@@ -448,12 +665,35 @@ mod win {
                     if msg.message == WM_QUIT {
                         break 'run;
                     }
+                    // The leader, whichever window has the focus; a swallowed key is never translated, so no WM_CHAR follows.
+                    if let Some(l) = &leader
+                        && let Some((name, ctrl, alt)) = key_down(&msg)
+                    {
+                        let is = ctrl == l.0 && alt == l.1 && name == l.2;
+                        let twice = pending_leader && is;
+                        if let Some(key) = super::leader_step(&mut pending_leader, is, &name) {
+                            let _ = core.shell.send("leader", json!({ "key": key }));
+                            continue;
+                        }
+                        if twice {
+                            // The view gets it, and the key bar leaves "pending" (as the terminal).
+                            let _ = core.shell.send("leader", json!({ "key": "Escape" }));
+                        }
+                    }
+                    // As the terminal: `esc` or a press outside closes the popup, and nothing else hears it.
+                    if let Some(f) = frame
+                        && closes_popup(&msg, main, f)
+                    {
+                        let _ = core.shell.send("popup.close", json!({}));
+                        frame = None;
+                        continue;
+                    }
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
             }
 
-            let (rescan_asked, reload, refused, blocks, quit, view_focus, tabs) = {
+            let (rescan_asked, reload, refused, blocks, quit, view_focus, tabs, popup, footers) = {
                 let mut s = core.shared.lock().expect("shared");
                 (
                     std::mem::take(&mut s.rescan),
@@ -463,6 +703,8 @@ mod win {
                     s.quit,
                     s.view_focus.clone(),
                     s.tabs.clone(),
+                    s.popup.clone(),
+                    s.footers.clone(),
                 )
             };
             if quit {
@@ -471,9 +713,29 @@ mod win {
             if rescan_asked {
                 rescan(&mut views, core, config, main);
             }
+            let poll = last_poll.elapsed() >= std::time::Duration::from_millis(500);
+            if poll {
+                last_poll = std::time::Instant::now();
+            }
             for view in &mut views {
                 if !view.loaded || reload.contains(&view.key) {
-                    load(view);
+                    load(view, core);
+                }
+                // A linked view reloads on save (shortcut: polled each pass of the loop, like
+                // the terminal's every 500 ms; a file watcher if folders get large).
+                if view.dev && poll {
+                    let now = crate::views::stamp(&view.dir, &view.entry);
+                    if now.is_some() && now != view.stamp {
+                        view.stamp = now;
+                        load(view, core);
+                    }
+                }
+                if let Some(build) = view.rebuild.as_mut().and_then(|r| r.tick()) {
+                    view.status = crate::views::built(build, view.good);
+                }
+                if let Some(status) = view.wasm.as_ref().and_then(|w| w.take_status()) {
+                    view.good |= status == Status::Ready;
+                    view.status = status;
                 }
                 if let Some((_, r)) = refused.iter().rev().find(|(k, _)| *k == view.key) {
                     view.status = Status::Refused(r.clone());
@@ -489,11 +751,21 @@ mod win {
             // Each view over its block; a view with none is hidden.
             // SAFETY: plain calls on our own windows.
             let dpi = unsafe { GetDpiForWindow(main) }.max(96);
+            frame = popup.as_ref().map(|p| super::pixels(p, dpi));
+            let popup_key = popup.as_ref().map(|p| p.key.as_str());
+            if popup_key.is_none() {
+                raised = None;
+            }
             for view in &mut views {
                 let at = blocks
                     .iter()
                     .find(|b| b.key == view.key)
-                    .filter(|_| matches!(view.status, Status::Ready | Status::Stale(_)))
+                    .filter(|_| {
+                        matches!(
+                            view.status,
+                            Status::Ready | Status::Stale(_) | Status::Building
+                        )
+                    })
                     .map(|b| super::pixels(b, dpi));
                 if at != view.shown {
                     let hwnd = view.app.hwnd();
@@ -509,6 +781,36 @@ mod win {
                         }
                     }
                     view.shown = at;
+                }
+                // The shell draws the popup's frame in the main window: the views under it are cut away there,
+                // and the popup's own view goes over every other one.
+                if Some(view.key.as_str()) == popup_key {
+                    if at.is_some() && raised.as_deref() != popup_key {
+                        // SAFETY: our own child window.
+                        unsafe {
+                            let _ = SetWindowPos(
+                                view.app.hwnd(),
+                                Some(HWND_TOP),
+                                0,
+                                0,
+                                0,
+                                0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                            );
+                        }
+                        raised = Some(view.key.clone());
+                    }
+                    continue;
+                }
+                let cut = match (at, frame) {
+                    (Some(r), Some(f)) if !footers.contains(&view.key) => {
+                        super::hole(r, f).map(|h| (r, h))
+                    }
+                    _ => None,
+                };
+                if cut != view.clipped {
+                    clip(view.app.hwnd(), cut);
+                    view.clipped = cut;
                 }
             }
             // The shell decides which block has the keys (a click, an inner tab).
@@ -627,5 +929,61 @@ mod tests {
         assert_eq!(pixels(&b, 96), (80, 48, 160, 80));
         // 150 %: the shell's cells are points, the child window's pixels.
         assert_eq!(pixels(&b, 144), (120, 72, 240, 120));
+    }
+
+    #[test]
+    fn a_press_outside_the_popup_frame_is_outside() {
+        let frame = (100, 50, 200, 100);
+        assert!(!outside(frame, 100, 50));
+        assert!(!outside(frame, 299, 149));
+        assert!(outside(frame, 300, 100));
+        assert!(outside(frame, 150, 150));
+        assert!(outside(frame, 99, 60));
+        assert!(outside(frame, 150, 49));
+    }
+
+    #[test]
+    fn a_view_under_the_popup_loses_the_part_the_frame_covers() {
+        let frame = (100, 50, 200, 100);
+        // A pane on the right, partly under it: the hole is in the pane's own coordinates.
+        assert_eq!(hole((250, 0, 200, 400), frame), Some((0, 50, 50, 100)));
+        // A view wholly inside the frame is cut away whole.
+        assert_eq!(hole((120, 60, 10, 10), frame), Some((0, 0, 10, 10)));
+        // Beside it or touching its edge: nothing.
+        assert_eq!(hole((300, 0, 100, 400), frame), None);
+        assert_eq!(hole((0, 150, 500, 20), frame), None);
+    }
+
+    #[test]
+    fn the_font_is_one_cell_wide() {
+        let cascadia = font(|f| f == "CascadiaMono.ttf").unwrap();
+        assert_eq!(cascadia["family"], "Cascadia Mono");
+        let size = cascadia["size"].as_f64().unwrap();
+        assert!((size * 1200.0 / 2048.0 - 8.0).abs() < 1e-9);
+        let consolas = font(|f| f == "consola.ttf").unwrap();
+        assert_eq!(consolas["family"], "Consolas");
+        assert!(font(|_| false).is_none());
+    }
+
+    #[test]
+    fn keys_without_a_character_have_the_terminals_names() {
+        assert_eq!(vk_name(0x1B).as_deref(), Some("Escape"));
+        assert_eq!(vk_name(0x28).as_deref(), Some("ArrowDown"));
+        assert_eq!(vk_name(0x70).as_deref(), Some("F1"));
+        assert_eq!(vk_name(0x87).as_deref(), Some("F24"));
+        assert_eq!(vk_name(0x45), None, "e types a character");
+        assert_eq!(vk_name(0x11), None, "ctrl alone is no key");
+    }
+
+    #[test]
+    fn the_leader_then_one_key_goes_to_the_shell_and_twice_to_the_view() {
+        let mut pending = false;
+        assert_eq!(leader_step(&mut pending, false, "e"), None);
+        assert_eq!(leader_step(&mut pending, true, " "), Some(None));
+        assert_eq!(leader_step(&mut pending, false, "e"), Some(Some("e".into())));
+        assert!(!pending);
+        assert_eq!(leader_step(&mut pending, true, " "), Some(None));
+        assert_eq!(leader_step(&mut pending, true, " "), None, "twice: the view gets it");
+        assert!(!pending);
     }
 }

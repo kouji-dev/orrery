@@ -78,6 +78,8 @@ export const params = host.params as {
   leader: string;
   sizes: { right: number; left: number; below: number };
   mono: boolean;
+  /** In a window: the monospace font one cell wide (`window::font`); none in a terminal. */
+  font?: { family: string; size: number };
   window: boolean;
   nodeError?: string;
 };

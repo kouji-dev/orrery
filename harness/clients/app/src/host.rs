@@ -30,6 +30,21 @@ pub struct Block {
 }
 
 /// What the shell, the views and the node's frames share.
+/// The shown agent's terminal on screen (cells) and its program's mouse mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentBox {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+    /// It asked for mouse reports (`?1000`, `?1002`, `?1003`).
+    pub mouse: bool,
+    /// In SGR (`?1006`), else xterm's first encoding.
+    pub sgr: bool,
+    /// The moves it asked for: 0 none (`?1000`), 1 with a button held (`?1002`), 2 every move (`?1003`).
+    pub motion: u8,
+}
+
 #[derive(Default)]
 pub struct Shared {
     /// The focused tab, as the shell posted it: `{ terminal, cwd, machine, name }`.
@@ -39,8 +54,22 @@ pub struct Shared {
     /// `{ colour }`, for the views' `theme()`.
     pub theme: Value,
     pub blocks: Vec<Block>,
+    /// The open popup's whole frame (title row included), keyed by its view: drawn last, over the body dimmed.
+    pub popup: Option<Block>,
+    /// The footer views: a press on one reaches it without taking the keys from the agent.
+    pub footers: Vec<String>,
+    /// The body's first row and its height, in cells: what a popup dims.
+    pub body: (u16, u16),
+    /// Each part's last draw time in milliseconds ("shell", each view's key, "frame"), for `processes()`.
+    pub draw_ms: HashMap<String, f32>,
     /// The view block keys go to, or the shell.
     pub view_focus: Option<String>,
+    /// The agent's terminal is shown and has the keys: the terminal client
+    /// encodes them and sends them as `typed` (nsh's Terminal takes none there).
+    pub keys_to_agent: bool,
+    /// Where the shown agent's terminal is, in cells, and whether its program
+    /// reads the mouse: a press there is the agent's, never the shell's.
+    pub agent_box: Option<AgentBox>,
     pub quit: bool,
     /// Views to load again (the shell's Reload).
     pub reload: Vec<String>,
@@ -51,7 +80,7 @@ pub struct Shared {
     /// Answers to a linked view's consent asked again (view key, allowed).
     pub consent: Vec<(String, bool)>,
     /// A view's `run` / `openTab`, waiting for the shell's `orrery.answer`.
-    pub asks: HashMap<String, HostCall>,
+    pub asks: HashMap<String, Reply>,
     pub next_ask: u64,
     /// What `openTab(surface, props)` gave each view, by key (`props()`).
     pub props: HashMap<String, Value>,
@@ -59,10 +88,16 @@ pub struct Shared {
     watches: HashMap<String, String>,
     /// `shared(key)`, per extension.
     kv: HashMap<(String, String), Value>,
+    /// Every machine as the shell lists them (`orrery.focus`), for a view's `machines()`.
+    pub machines: Value,
     /// The views' channels, by key, for frames and broadcasts.
     pub channels: HashMap<String, HostChannel>,
     /// The views as the shell lists them (`views` event, `orrery.views`).
     pub views: Value,
+    /// `orrery ade import --check --json`, or the answer since (decision 0159).
+    pub migration: Option<Value>,
+    /// `[[projects]]` and `[[agents]]` of `config-ade.toml`, and the agents' sessions.
+    pub saved: crate::saved::Saved,
     /// A UTF-8 sequence cut between two output chunks, per terminal.
     carry: HashMap<String, Vec<u8>>,
 }
@@ -77,10 +112,20 @@ pub struct Core {
     pub workspace: PathBuf,
     /// JSON surfaces, their feeds and rules (decision 0155).
     pub surfaces: Arc<crate::surfaces::Runner>,
+    /// What is typed into an agent, with the node it goes to: sent one at a time, in the order typed.
+    pub typed: tokio::sync::mpsc::UnboundedSender<(Node, Value)>,
 }
 
 impl Core {
     pub fn new(rt: tokio::runtime::Handle, workspace: PathBuf) -> Self {
+        // One sender for everything typed. Each input in a task of its own let two keys of a burst pass
+        // each other on the way to the node: `echo` reached the agent as `ceo h`.
+        let (typed, mut inputs) = tokio::sync::mpsc::unbounded_channel::<(Node, Value)>();
+        rt.spawn(async move {
+            while let Some((node, request)) = inputs.recv().await {
+                let _ = node.request(request).await;
+            }
+        });
         Self {
             rt,
             node: Arc::default(),
@@ -88,6 +133,7 @@ impl Core {
             shared: Arc::default(),
             workspace,
             surfaces: Arc::default(),
+            typed,
         }
     }
 
@@ -151,7 +197,12 @@ impl Core {
         let ch = &self.shell;
         let core = self.clone();
         ch.handle("orrery.request", move |call| {
-            let request = call.data().clone();
+            let mut request = call.data().clone();
+            // New agent with a saved agent: its session is put in here, never in the shell.
+            if request.get("saved").is_some() {
+                let s = core.shared.lock().expect("shared");
+                request = crate::saved::resume(request, &s.saved.sessions);
+            }
             core.forward(call, request, |v| v);
         });
         let core = self.clone();
@@ -163,7 +214,7 @@ impl Core {
                 "data": base64::engine::general_purpose::STANDARD.encode(text),
             });
             if let Some(node) = core.node() {
-                core.rt.spawn(async move { node.request(request).await });
+                let _ = core.typed.send((node, request));
             }
         });
         let core = self.clone();
@@ -171,7 +222,10 @@ impl Core {
             let workspace = core.workspace.clone();
             std::thread::spawn(move || {
                 let (list, _) = crate::extensions::scan(&workspace);
-                call.resolve(Value::Array(crate::extensions::launchers(&list)));
+                call.resolve(Value::Array(crate::extensions::launchers(
+                    &list,
+                    &crate::extensions::shipped(),
+                )));
             });
         });
         let core = self.clone();
@@ -213,7 +267,27 @@ impl Core {
                 .as_array()
                 .map(|a| a.iter().filter_map(block).collect())
                 .unwrap_or_default();
-            core.shared.lock().expect("shared").blocks = blocks;
+            let d = call.data();
+            let n = |k: &str| u16::try_from(d["body"][k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
+            let mut s = core.shared.lock().expect("shared");
+            s.blocks = blocks;
+            s.popup = block(&d["popup"]);
+            s.footers = d["footers"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|k| k.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            s.body = (n("y"), n("h"));
+        });
+        let core = self.clone();
+        ch.handle("orrery.processes", move |call| {
+            let ext = call.data()["ext"].as_str().unwrap_or_default().to_owned();
+            let core = core.clone();
+            // The extensions are read from disk: not on the UI thread.
+            std::thread::spawn(move || core.processes(&ext, reply_to(call)));
         });
         let core = self.clone();
         ch.handle("orrery.focus", move |call| {
@@ -221,7 +295,8 @@ impl Core {
             s.focus = call.data()["tab"].clone();
             s.tabs = call.data()["tabs"].clone();
             s.theme = call.data()["theme"].clone();
-            let state = json!({ "focused": s.focus, "tabs": s.tabs, "theme": s.theme });
+            s.machines = call.data()["machines"].clone();
+            let state = app_state(&s);
             for channel in s.channels.values() {
                 let _ = channel.send("app.state", state.clone());
             }
@@ -230,6 +305,22 @@ impl Core {
         ch.handle("orrery.viewFocus", move |call| {
             core.shared.lock().expect("shared").view_focus =
                 call.data()["key"].as_str().map(str::to_owned);
+        });
+        let core = self.clone();
+        ch.handle("orrery.keysToAgent", move |call| {
+            let d = call.data();
+            let mut s = core.shared.lock().expect("shared");
+            s.keys_to_agent = d["on"] == true;
+            let n = |k: &str| u16::try_from(d["box"][k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
+            s.agent_box = d["box"].is_object().then(|| AgentBox {
+                x: n("x"),
+                y: n("y"),
+                w: n("w"),
+                h: n("h"),
+                mouse: d["mouse"] == true,
+                sgr: d["sgr"] == true,
+                motion: u8::try_from(d["motion"].as_u64().unwrap_or(0)).unwrap_or(0),
+            });
         });
         let core = self.clone();
         ch.handle("orrery.reload", move |call| {
@@ -256,6 +347,7 @@ impl Core {
         crate::views::serve(self);
         crate::machines::serve(self);
         crate::surfaces::serve(self);
+        crate::saved::serve(self);
     }
 
     /// A view's channel (decision 0143): machine calls with its own ids, and
@@ -264,120 +356,203 @@ impl Core {
         let core = self.clone();
         let (k, e, s) = (key.to_owned(), ext.to_owned(), surface.to_owned());
         channel.handle("orrery.view", move |call| {
-            let mut request = call.data().clone();
-            let t = request["t"].as_str().unwrap_or_default().to_owned();
-            let t = t.as_str();
-            if ![
-                "view.exec",
-                "view.read",
-                "view.write",
-                "view.list",
-                "view.watch",
-                "view.unwatch",
-                "view.call",
-            ]
-            .contains(&t)
-            {
-                call.reject(format!(
-                    "`{t}` is not a view call: exec, readTextFile, writeTextFile, listDir, watch or call"
-                ));
-                return;
-            }
-            let Some(o) = request.as_object_mut() else {
-                call.reject("a view call is an object");
-                return;
-            };
-            // The host's, never the view's (decision 0143 §2).
-            o.insert("ext".into(), json!(e));
-            o.insert("surface".into(), json!(s));
-            let focus = core.shared.lock().expect("shared").focus.clone();
-            if t != "view.call"
-                && !o.contains_key("cwd")
-                && let Some(cwd) = focus.get("cwd").cloned()
-            {
-                o.insert("cwd".into(), cwd);
-            }
-            // The node of the machine the focused agent runs on (decision 0143).
-            let node = match focus["machine"].as_str() {
-                Some(m) if m != crate::machines::LOCAL => crate::machines::node(m),
-                _ => core.node(),
-            };
-            let shared = Arc::clone(&core.shared);
-            let key = k.clone();
-            core.forward_to(node, call, request, move |reply| {
-                match &reply {
-                    Ok(value) => {
-                        if let Some(watch) = value["watch"].as_str() {
-                            shared
-                                .lock()
-                                .expect("shared")
-                                .watches
-                                .insert(watch.to_owned(), key.clone());
-                        }
-                    }
-                    Err(r) if r.get("refused").is_some() => {
-                        shared
-                            .lock()
-                            .expect("shared")
-                            .refused
-                            .push((key.clone(), r["refused"].clone()));
-                    }
-                    Err(_) => {}
-                }
-                reply
-            });
+            let request = call.data().clone();
+            core.view_request(&k, &e, &s, request, reply_to(call));
         });
         let core = self.clone();
         let (k, e) = (key.to_owned(), ext.to_owned());
         channel.handle("orrery.app", move |call| {
             let d = call.data().clone();
-            let shell = &core.shell;
-            match d["op"].as_str().unwrap_or_default() {
-                "state" => {
-                    let s = core.shared.lock().expect("shared");
-                    call.resolve(json!({ "focused": s.focus, "tabs": s.tabs, "theme": s.theme }));
-                }
-                // The shell carries them out and answers (`orrery.answer`).
-                "run" | "openTab" => {
-                    let mut s = core.shared.lock().expect("shared");
-                    s.next_ask += 1;
-                    let id = format!("ask-{}", s.next_ask);
-                    s.asks.insert(id.clone(), call);
-                    drop(s);
-                    let _ = shell.send(
-                        "view.ask",
-                        json!({ "key": k, "ext": e, "ask": d, "id": id }),
-                    );
-                }
-                "command" | "notify" => {
-                    let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": d }));
-                    call.resolve(Value::Null);
-                }
-                "props" => {
-                    let s = core.shared.lock().expect("shared");
-                    call.resolve(s.props.get(&k).cloned().unwrap_or(Value::Null));
-                }
-                "shared" => {
-                    let s = core.shared.lock().expect("shared");
-                    let name = d["key"].as_str().unwrap_or_default().to_owned();
-                    call.resolve(s.kv.get(&(e.clone(), name)).cloned().unwrap_or(Value::Null));
-                }
-                "setShared" => {
-                    let name = d["key"].as_str().unwrap_or_default().to_owned();
-                    let mut s = core.shared.lock().expect("shared");
-                    s.kv.insert((e.clone(), name.clone()), d["value"].clone());
-                    // Every view of the extension hears it.
-                    let prefix = format!("{e}:");
-                    for (key, channel) in &s.channels {
-                        if key.starts_with(&prefix) {
-                            let _ =
-                                channel.send("shared", json!({ "key": name, "value": d["value"] }));
-                        }
+            core.view_app(&k, &e, d, reply_to(call));
+        });
+    }
+
+    /// A view's machine call (`view.*`), answered by the node of the machine
+    /// the focused agent runs on. JSX views (`orrery.view`) and Rust views
+    /// (`wasm_views`) both come through here.
+    pub(crate) fn view_request(
+        &self,
+        key: &str,
+        ext: &str,
+        surface: &str,
+        mut request: Value,
+        reply: Reply,
+    ) {
+        let t = request["t"].as_str().unwrap_or_default().to_owned();
+        let t = t.as_str();
+        if ![
+            "view.exec",
+            "view.read",
+            "view.write",
+            "view.list",
+            "view.watch",
+            "view.unwatch",
+            "view.call",
+        ]
+        .contains(&t)
+        {
+            return reply(Err(format!(
+                "`{t}` is not a view call: exec, readTextFile, writeTextFile, listDir, watch or call"
+            )));
+        }
+        let Some(o) = request.as_object_mut() else {
+            return reply(Err("a view call is an object".to_owned()));
+        };
+        // The host's, never the view's (decision 0143 §2).
+        o.insert("ext".into(), json!(ext));
+        o.insert("surface".into(), json!(surface));
+        let focus = self.shared.lock().expect("shared").focus.clone();
+        if t != "view.call"
+            && !o.contains_key("cwd")
+            && let Some(cwd) = focus.get("cwd").cloned()
+        {
+            o.insert("cwd".into(), cwd);
+        }
+        // The node of the machine the focused agent runs on (decision 0143).
+        let node = match focus["machine"].as_str() {
+            Some(m) if m != crate::machines::LOCAL => crate::machines::node(m),
+            _ => self.node(),
+        };
+        let shared = Arc::clone(&self.shared);
+        let key = key.to_owned();
+        self.forward_to(node, reply, request, move |reply| {
+            match &reply {
+                Ok(value) => {
+                    if let Some(watch) = value["watch"].as_str() {
+                        shared
+                            .lock()
+                            .expect("shared")
+                            .watches
+                            .insert(watch.to_owned(), key.clone());
                     }
-                    call.resolve(Value::Null);
                 }
-                other => call.reject(format!("`{other}` is not an @getorrery/app call")),
+                Err(r) if r.get("refused").is_some() => {
+                    shared
+                        .lock()
+                        .expect("shared")
+                        .refused
+                        .push((key.clone(), r["refused"].clone()));
+                }
+                Err(_) => {}
             }
+            reply
+        });
+    }
+
+    /// A view's `@getorrery/app` call (`{ op, … }`): state, commands, tabs,
+    /// shared values, notices.
+    pub(crate) fn view_app(&self, k: &str, e: &str, d: Value, reply: Reply) {
+        let shell = &self.shell;
+        match d["op"].as_str().unwrap_or_default() {
+            "state" => {
+                // The extension's own part, in this answer only: the `app.state` broadcast is the same for every view.
+                let settings = settings(e);
+                let s = self.shared.lock().expect("shared");
+                let mut state = app_state(&s);
+                state["settings"] = settings;
+                state["shared"] = s
+                    .kv
+                    .iter()
+                    .filter(|((ext, _), _)| ext == e)
+                    .map(|((_, name), v)| (name.clone(), v.clone()))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into();
+                reply(Ok(state));
+            }
+            // The shell carries them out and answers (`orrery.answer`).
+            "run" | "openTab" => {
+                let mut s = self.shared.lock().expect("shared");
+                s.next_ask += 1;
+                let id = format!("ask-{}", s.next_ask);
+                s.asks.insert(id.clone(), reply);
+                drop(s);
+                let _ = shell.send(
+                    "view.ask",
+                    json!({ "key": k, "ext": e, "ask": d, "id": id }),
+                );
+            }
+            "command" | "notify" => {
+                let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": d }));
+                reply(Ok(Value::Null));
+            }
+            "props" => {
+                let s = self.shared.lock().expect("shared");
+                reply(Ok(s.props.get(k).cloned().unwrap_or(Value::Null)));
+            }
+            "shared" => {
+                let s = self.shared.lock().expect("shared");
+                let name = d["key"].as_str().unwrap_or_default().to_owned();
+                reply(Ok(s
+                    .kv
+                    .get(&(e.to_owned(), name))
+                    .cloned()
+                    .unwrap_or(Value::Null)));
+            }
+            "setShared" => {
+                let name = d["key"].as_str().unwrap_or_default().to_owned();
+                let mut s = self.shared.lock().expect("shared");
+                s.kv.insert((e.to_owned(), name.clone()), d["value"].clone());
+                // Every view of the extension hears it.
+                let prefix = format!("{e}:");
+                for (key, channel) in &s.channels {
+                    if key.starts_with(&prefix) {
+                        let _ = channel.send("shared", json!({ "key": name, "value": d["value"] }));
+                    }
+                }
+                reply(Ok(Value::Null));
+            }
+            other => reply(Err(format!("`{other}` is not an @getorrery/app call"))),
+        }
+    }
+
+    /// A view's `processes()` (decision 0160 §8, §9): refused unless its extension declares
+    /// `[requires] read = ["processes"]`; else the node's answer, with the app's and the views' frame
+    /// times and the agents on other machines added.
+    fn processes(&self, ext: &str, reply: Reply) {
+        let Some(manifest) = crate::extensions::with_views(&self.workspace)
+            .into_iter()
+            .find(|i| i.id == ext)
+            .map(|i| i.manifest)
+        else {
+            return reply(Err(json!({ "error": format!("no extension `{ext}` is installed: install it, then ask again") }).to_string()));
+        };
+        if let Err(r) = orrery_policy::view::check_processes(&manifest) {
+            return reply(Err(
+                json!({ "refused": { "why": r.why, "fix": r.fix } }).to_string()
+            ));
+        }
+        let (views, remote, frame) = {
+            let s = self.shared.lock().expect("shared");
+            let ms = |k: &str| s.draw_ms.get(k).copied().unwrap_or(0.0);
+            let views: Vec<Value> = s
+                .views
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|v| {
+                    let key = v["key"].as_str().unwrap_or_default();
+                    json!({ "key": key, "ext": v["ext"], "title": v["title"], "frame": ms(key) })
+                })
+                .collect();
+            // Agents on another machine are named, not measured (their numbers are that machine's).
+            let remote: Vec<Value> = s
+                .tabs
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| t["kind"] == "agent" && t["machine"] != crate::machines::LOCAL)
+                .map(|t| json!({ "name": t["name"], "machine": t["machine"] }))
+                .collect();
+            (views, remote, ms("frame"))
+        };
+        let request = json!({ "t": "node.processes", "app": std::process::id() });
+        self.forward_to(self.node(), reply, request, move |r| {
+            r.map(|mut v| {
+                v["app"]["frame"] = json!(frame);
+                v["views"] = json!(views);
+                v["remote"] = json!(remote);
+                v
+            })
         });
     }
 
@@ -390,31 +565,76 @@ impl Core {
         request: Value,
         map: impl FnOnce(Result<Value, Value>) -> Result<Value, Value> + Send + 'static,
     ) {
-        self.forward_to(self.node(), call, request, map);
+        self.forward_to(self.node(), reply_to(call), request, map);
     }
 
     /// As [`Self::forward`], to `node` (another machine's, or none).
     fn forward_to(
         &self,
         node: Option<Node>,
-        call: HostCall,
+        reply: Reply,
         request: Value,
         map: impl FnOnce(Result<Value, Value>) -> Result<Value, Value> + Send + 'static,
     ) {
         let Some(node) = node else {
-            call.reject(
+            return reply(Err(
                 json!({ "error": "not connected to the node: start it with `orrery node up`, then reopen the app" })
                     .to_string(),
-            );
-            return;
+            ));
         };
         self.rt.spawn(async move {
-            match map(node.request(request).await) {
-                Ok(value) => call.resolve(value),
-                Err(reply) => call.reject(reply.to_string()),
-            }
+            reply(map(node.request(request).await).map_err(|r| r.to_string()));
         });
     }
+}
+
+/// Where a view's call is answered: a JSX view's `HostCall`, or a Rust view's
+/// waiting thread. A refusal or an error is the reply as JSON.
+pub type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
+
+fn reply_to(call: HostCall) -> Reply {
+    Box::new(move |r| call.reply(r))
+}
+
+/// What a JSX view's `@getorrery/app` reads (`app.state`, op `state`).
+pub(crate) fn app_state(s: &Shared) -> Value {
+    json!({
+        "focused": s.focus, "tabs": s.tabs, "theme": s.theme,
+        "projects": s.saved.projects, "savedAgents": s.saved.agents,
+        "machines": view_machines(s),
+    })
+}
+
+/// `machines()` of `@getorrery/app`: this computer is `local`; this computer alone until the shell lists them.
+pub(crate) fn view_machines(s: &Shared) -> Value {
+    let Some(list) = s.machines.as_array() else {
+        return json!([{ "name": "local", "local": true, "connected": true }]);
+    };
+    list.iter()
+        .map(|m| {
+            let local = m["local"] == true;
+            let mut out = json!({
+                "name": if local { "local" } else { m["name"].as_str().unwrap_or_default() },
+                "local": local,
+                "connected": m["state"] == "connected",
+            });
+            if let Some(ssh) = m["ssh"].as_str() {
+                out["ssh"] = json!(ssh);
+            }
+            out
+        })
+        .collect()
+}
+
+/// A view's `settings()`: the person's `[extensions.<id>]` in `config.toml`, as JSON.
+pub(crate) fn settings(ext: &str) -> Value {
+    // shortcut: the user layer only, as surfaces.rs reads it; read the workspace layer once the app resolves config with trust.
+    orrery_config::layer::user_dir()
+        .and_then(|d| std::fs::read_to_string(d.join("config.toml")).ok())
+        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+        .and_then(|t| t.get("extensions")?.get(ext).cloned())
+        .and_then(|v| serde_json::to_value(v).ok())
+        .unwrap_or_else(|| json!({}))
 }
 
 /// A block as the shell posted it.
@@ -446,17 +666,22 @@ fn utf8_prefix(buf: &mut Vec<u8>) -> String {
 /// Runs the harness beside this app (`orrery ext browse`, `orrery install`):
 /// its stdout, or its stderr when it fails.
 pub(crate) fn run_harness(args: &[&str]) -> Result<String, String> {
-    let bin = crate::node::harness_bin();
-    let out = std::process::Command::new(&bin)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| {
-            format!(
-                "could not run `{}` ({e}): is Orrery installed?",
-                bin.display()
-            )
-        })?;
+    run_bin(&crate::node::harness_bin(), args)
+}
+
+/// As [`run_harness`], with `bin` as the harness.
+pub(crate) fn run_bin(bin: &std::path::Path, args: &[&str]) -> Result<String, String> {
+    let mut command = std::process::Command::new(bin);
+    command.args(args).stdin(std::process::Stdio::null());
+    // No console window flashes up over the app (window mode) while it runs.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let out = command.output().map_err(|e| {
+        format!(
+            "could not run `{}` ({e}): is Orrery installed?",
+            bin.display()
+        )
+    })?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {

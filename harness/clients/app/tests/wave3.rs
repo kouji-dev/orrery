@@ -21,10 +21,20 @@ fn host(
     machines: Value,
     answer: fn(&str, &Value) -> Result<Value, String>,
 ) -> (HostChannel, Log) {
+    host_led("ctrl+space", views, machines, answer)
+}
+
+/// `host` with `[keys] leader` set to `leader`.
+fn host_led(
+    leader: &str,
+    views: Value,
+    machines: Value,
+    answer: fn(&str, &Value) -> Result<Value, String>,
+) -> (HostChannel, Log) {
     let ch = HostChannel::new();
     let mut params = serde_json::Map::new();
     params.insert("cwd".into(), json!("C:/p/shop"));
-    params.insert("leader".into(), json!("ctrl+space"));
+    params.insert("leader".into(), json!(leader));
     params.insert(
         "sizes".into(),
         json!({ "right": 39, "left": 32, "below": 10 }),
@@ -47,6 +57,8 @@ fn host(
         "orrery.input",
         "orrery.launchers",
         "orrery.extensions",
+        "orrery.blocks",
+        "orrery.viewFocus",
     ];
     for name in names {
         let log = Arc::clone(&log);
@@ -126,12 +138,12 @@ fn layout_mode_moves_a_view_and_done_writes_the_layout() {
     let mut app = shell(ch, 120.0, 28.0);
     app.wait_for("text:/claude · shop/").unwrap();
     leader(&mut app, "l");
-    app.wait_for("text:/Layout +Changes: right, 39 columns/")
-        .unwrap();
+    // The bar is spans (label, view, where): each is its own text.
+    app.wait_for("text:/: right, 39 columns/").unwrap();
     app.press("text:Left").unwrap();
-    app.wait_for("text:/Changes: left, 32 columns/").unwrap();
+    app.wait_for("text:/: left, 32 columns/").unwrap();
     app.press("text:Wider").unwrap();
-    app.wait_for("text:/Changes: left, 33 columns/").unwrap();
+    app.wait_for("text:/: left, 33 columns/").unwrap();
     app.press("text:Done").unwrap();
     app.wait_for("text:/Layout saved/").unwrap();
     let saved = calls(&log, "orrery.layout");
@@ -168,7 +180,7 @@ fn layout_mode_s_hide_is_saved_as_hidden() {
     let mut app = shell(ch, 120.0, 28.0);
     app.wait_for("text:/claude · shop/").unwrap();
     leader(&mut app, "l");
-    app.wait_for("text:/Changes: right, 39 columns/").unwrap();
+    app.wait_for("text:/: right, 39 columns/").unwrap();
     // The last view hidden ends layout mode and saves.
     app.press("text:Hide").unwrap();
     app.wait_for("text:/Layout saved/").unwrap();
@@ -233,7 +245,8 @@ fn needs_you_on_another_tab_raises_the_band() {
         json!({ "terminal": "t-01", "state": "needs-you" }),
     )
     .unwrap();
-    app.wait_for("text:/◆ claude · shop needs you/").unwrap();
+    // The band names the tab in bold, then says why.
+    app.wait_for("text:/ needs you/").unwrap();
 }
 
 #[test]
@@ -280,12 +293,12 @@ fn the_machines_screen_lists_every_machine_and_refuses_a_remove_with_running_age
     app.wait_for("text:/codex · api @devbox/").unwrap();
     leader(&mut app, "m");
     app.wait_for("text:/Machines/").unwrap();
-    app.wait_for("text:/devbox +ssh me@devbox.example/")
-        .unwrap();
+    // A row is columns: the name, then how it is reached.
+    app.wait_for("text:/ssh me@devbox.example/").unwrap();
     app.wait_for("text:/○ offline/").unwrap();
     app.wait_for("text:/● this computer +● devbox +○ gpu-box/")
         .unwrap();
-    app.press("text:/devbox +ssh me@devbox.example/").unwrap();
+    app.press("text:/^devbox +$/").unwrap();
     app.wait_for("text:/codex · api +● running/").unwrap();
     app.press("text:Remove").unwrap();
     app.wait_for("text:/devbox has running agents: codex · api/")
@@ -335,10 +348,10 @@ fn a_lost_machine_keeps_its_tab_and_offers_retry() {
         json!({ "name": DEVBOX, "state": "lost", "retryIn": 5 }),
     )
     .unwrap();
-    app.wait_for(
-        "text:/Lost the connection to devbox. The agent keeps running there. Retrying in 5 s./",
-    )
-    .unwrap();
+    // The machine's name is bold, in a span of its own.
+    app.wait_for("text:/Lost the connection to/").unwrap();
+    app.wait_for("text:/The agent keeps running there. Retrying in 5 s./")
+        .unwrap();
     app.wait_for("text:/◌ reconnecting/").unwrap();
     app.press("text:Retry now").unwrap();
     assert_eq!(calls(&log, "orrery.machineConnect")[0]["name"], DEVBOX);
@@ -389,7 +402,9 @@ fn a_linked_view_asking_for_more_asks_the_consent_in_its_block() {
     let (ch, log) = host(consent, this_computer(), ok);
     let mut app = shell(ch, 120.0, 28.0);
     app.wait_for("text:/◆ Changes asks for more/").unwrap();
-    app.wait_for("text:/run +git, gh/").unwrap();
+    // `run` is a badge; what it may run follows.
+    app.wait_for("text:/^ run $/").unwrap();
+    app.wait_for("text:/git, gh/").unwrap();
     app.wait_for("text:Keep the last version").unwrap();
     app.press("text:Allow and reload").unwrap();
     for _ in 0..100 {
@@ -694,4 +709,199 @@ export default function Panel() {
     );
     app.wait_for("text:file src/a.rs").unwrap();
     app.wait_for("text:refused: no agent t-99 is open").unwrap();
+}
+
+/// The last `blocks` the shell posted once `ok` holds for it (decision 0160's places).
+fn blocks_when(app: &mut Headless, log: &Log, ok: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..200 {
+        if let Some(b) = calls(log, "orrery.blocks").pop().filter(|b| ok(b)) {
+            return b;
+        }
+        pause(app);
+    }
+    panic!("no such blocks: {:?}", calls(log, "orrery.blocks").pop());
+}
+
+fn keys(b: &Value) -> Vec<String> {
+    b["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["key"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Decision 0160 §1-§2: two views of one pane are one block, its header lists
+/// both as tabs, and `ctrl+space ]` shows the other.
+#[test]
+fn two_views_in_a_pane_are_tabs_and_the_bracket_shows_the_other() {
+    let two = json!([
+        { "key": "changes:panel", "ext": "changes", "surface": "panel", "title": "Changes",
+          "place": "pane.right", "dev": false, "state": "ready", "detail": null },
+        { "key": "changes-rs:panel", "ext": "changes-rs", "surface": "panel", "title": "Changes (Rust)",
+          "place": "pane.right", "dev": false, "state": "ready", "detail": null },
+    ]);
+    let (ch, log) = host(two, this_computer(), ok);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/claude · shop/").unwrap();
+    app.wait_for(r"text:/Changes \(Rust\)/").unwrap();
+    app.wait_for("text:Changes").unwrap();
+    let b = blocks_when(&mut app, &log, |b| !keys(b).is_empty());
+    assert_eq!(keys(&b), ["changes:panel"], "one block, the first view");
+    // The whole body is the block: nothing stacked under it.
+    assert_eq!(
+        b["blocks"][0]["h"].as_u64().unwrap() + 1,
+        b["body"]["h"].as_u64().unwrap()
+    );
+    leader(&mut app, "]");
+    blocks_when(&mut app, &log, |b| keys(b) == ["changes-rs:panel"]);
+    leader(&mut app, "[");
+    blocks_when(&mut app, &log, |b| keys(b) == ["changes:panel"]);
+}
+
+/// Decision 0160 §6: a footer view takes one row over the key bar, as wide as
+/// the screen, and the body is one row shorter.
+#[test]
+fn a_footer_view_takes_one_row_over_the_key_bar() {
+    let line = json!([{
+        "key": "perf:line", "ext": "perf", "surface": "line", "title": "Performance",
+        "place": "footer", "dev": false, "state": "ready", "detail": null,
+    }]);
+    let (ch, log) = host(line, this_computer(), ok);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/claude · shop/").unwrap();
+    let b = blocks_when(&mut app, &log, |b| !keys(b).is_empty());
+    assert_eq!(b["footers"], json!(["perf:line"]));
+    let f = &b["blocks"][0];
+    assert_eq!(
+        (
+            f["x"].as_u64(),
+            f["y"].as_u64(),
+            f["w"].as_u64(),
+            f["h"].as_u64()
+        ),
+        (Some(0), Some(26), Some(120), Some(1))
+    );
+    // 28 rows: the title bar and the tab header (3), the key bar, the footer.
+    assert_eq!(b["body"], json!({ "y": 3, "h": 23 }));
+}
+
+/// Decision 0160 §7: `openTab` of a popup surface opens it centred, with its
+/// title row, the keys go to it, and it closes on esc (the terminal client's
+/// `popup.close`), the keys back to the agent.
+#[test]
+fn a_popup_opens_centred_with_its_title_and_closes_on_esc() {
+    let popup = json!([{
+        "key": "perf:processes", "ext": "perf", "surface": "processes", "title": "Processes",
+        "place": "popup", "dev": false, "state": "ready", "detail": null,
+    }]);
+    let (ch, log) = host(popup, this_computer(), ok);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/claude · shop/").unwrap();
+    // Never open at start.
+    pause(&mut app);
+    assert!(
+        calls(&log, "orrery.blocks")
+            .iter()
+            .all(|b| b["popup"].is_null())
+    );
+    app.send_host_event(
+        "view.ask",
+        json!({ "key": "perf:line", "ext": "perf", "ask": { "op": "openTab", "surface": "processes", "props": {} }, "id": "p1" }),
+    )
+    .unwrap();
+    let b = blocks_when(&mut app, &log, |b| !b["popup"].is_null());
+    // 90 × 18 in a body of 24 rows under row 3.
+    assert_eq!(
+        b["popup"],
+        json!({ "key": "perf:processes", "x": 15, "y": 6, "w": 90, "h": 18 })
+    );
+    assert_eq!(keys(&b), ["perf:processes"]);
+    assert_eq!(b["blocks"][0]["y"], 7, "the view is under the title row");
+    app.wait_for("text:/ Processes/").unwrap();
+    app.wait_for("text:/esc/").unwrap();
+    assert_eq!(
+        calls(&log, "orrery.viewFocus").pop().unwrap()["key"],
+        "perf:processes"
+    );
+    app.send_host_event("popup.close", json!({})).unwrap();
+    blocks_when(&mut app, &log, |b| {
+        b["popup"].is_null() && keys(b).is_empty()
+    });
+    assert_eq!(
+        calls(&log, "orrery.viewFocus").pop().unwrap()["key"],
+        Value::Null
+    );
+}
+
+/// Whether the node was asked to stop a terminal.
+fn stopped(log: &Log) -> bool {
+    calls(log, "orrery.request")
+        .iter()
+        .any(|r| r["t"] == "terminal.close")
+}
+
+#[test]
+fn closing_an_agent_of_unknown_state_asks_first_and_a_finished_one_closes_at_once() {
+    let (ch, log) = host(json!([]), this_computer(), ok);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/● running/").unwrap();
+    // Decision 0146 §4: "after asking when it is running"; a CLI that reports no state is `running`.
+    leader(&mut app, "w");
+    app.wait_for(r"text:/Stop claude · shop\?/").unwrap();
+    assert!(!stopped(&log), "nothing stops before the yes");
+    app.press("text:Cancel").unwrap();
+    app.send_host_event(
+        "terminal.state",
+        json!({ "terminal": "t-01", "state": "done" }),
+    )
+    .unwrap();
+    app.wait_for("text:/✓ done/").unwrap();
+    // `done`: its turn ended; the board closes a finished agent at once.
+    leader(&mut app, "w");
+    assert!(
+        app.wait_for_within(r"text:/Stop claude · shop\?/", std::time::Duration::from_millis(400))
+            .is_err(),
+        "a finished agent is not asked about"
+    );
+}
+
+#[test]
+fn the_key_bar_shows_the_configured_leader() {
+    let (ch, _) = host_led("ctrl+b", json!([]), this_computer(), ok);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/claude · shop/").unwrap();
+    // On the Keys list: headless the key bar's row is not on screen while the agent's terminal is
+    // (the bar itself is checked in a real terminal: `conpty/ade.py --only keys`).
+    leader(&mut app, "?");
+    app.wait_for(r"text:/ctrl\+b/").unwrap();
+    assert!(
+        app.wait_for_within(r"text:/ctrl\+space/", std::time::Duration::from_millis(300))
+            .is_err(),
+        "the default leader is not printed when another is set"
+    );
+}
+
+#[test]
+fn quits_key_bar_names_s_and_its_button_stops_every_agent() {
+    let (ch, log) = host(json!([]), this_computer(), ok);
+    let mut app = shell(ch, 120.0, 28.0);
+    app.wait_for("text:/claude · shop/").unwrap();
+    leader(&mut app, "q");
+    app.wait_for(r"text:/Quit Orrery\?/").unwrap();
+    // Every button has a key (decision 0146 §3), shown on the key bar. The key itself is pressed in a real
+    // terminal (`conpty/ade.py --only keys`): headless the agent's terminal keeps the focus.
+    app.wait_for("text:/stop all and quit/").unwrap();
+    app.press("text:/Stop every agent and quit/").unwrap();
+    for _ in 0..100 {
+        if stopped(&log) {
+            break;
+        }
+        pause(&mut app);
+    }
+    let close = calls(&log, "orrery.request")
+        .into_iter()
+        .find(|r| r["t"] == "terminal.close")
+        .expect("the button stops the agent");
+    assert_eq!(close["terminal"], "t-01");
 }

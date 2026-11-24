@@ -1,0 +1,18 @@
+# Projects (plan 55 M3; decision 0159 §6-§8): the projects and saved agents of `config-ade.toml`, each project with
+# its agents under it. Enter on an agent opens New agent filled in with it (`run("new-agent", ["saved:<name>"])`);
+# starting it stays the person's act there. It reads the app's state only: no [requires].
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "projects"
+version = "0.1.0"
+
+[listing]
+title       = "Projects"
+description = "Your projects and their saved agents, one keypress from reopening them."
+
+[surface.projects]
+entry = "views/panel.tsx"
+place = "pane.left"
+title = "Projects"

@@ -1,7 +1,17 @@
-// What the Files views know, apart from drawing: read a folder, turn what was read into the Tree's items, read a
-// file as text, and run one read per folder at a time.
+// What the Files views know, apart from drawing: read a folder, turn what was read into the Tree's items, read and
+// write a file as text, open a file in the File tab, and run one read per folder at a time.
 
-import { listDir, readTextFile, type DirEntry, type Result } from "@getorrery/app";
+import {
+  command,
+  exec,
+  listDir,
+  openTab,
+  readTextFile,
+  setShared,
+  writeTextFile,
+  type DirEntry,
+  type Result,
+} from "@getorrery/app";
 
 export type Problem = { why: string; fix: string };
 export type Listing = { ok: true; entries: DirEntry[] } | ({ ok: false } & Problem);
@@ -41,8 +51,12 @@ export function baseName(path: string): string {
 
 /** `path` inside `root`, as `src/a.ts`; the whole path when it is not inside. */
 export function relative(root: string, path: string): string {
-  const r = root.replace(/[\\/]+$/, "");
-  return path.startsWith(r) && /[\\/]/.test(path[r.length] ?? "") ? path.slice(r.length + 1) : path;
+  // Either slash, and a Windows drive in either case: git says `C:/x`, the agent's folder may say `c:\x`.
+  const norm = (p: string) => p.replace(/\\/g, "/");
+  const r = norm(root).replace(/\/+$/, "");
+  const p = norm(path);
+  const inside = /^[A-Za-z]:/.test(r) ? p.toLowerCase().startsWith(r.toLowerCase()) : p.startsWith(r);
+  return inside && p[r.length] === "/" ? path.slice(r.length + 1) : path;
 }
 
 /** Folders first, then files, each by name; `.git` left out. */
@@ -52,10 +66,10 @@ export function sortEntries(entries: DirEntry[]): DirEntry[] {
     .sort((a, b) => Number(b.kind === "dir") - Number(a.kind === "dir") || a.name.localeCompare(b.name));
 }
 
-function problem(r: Result<unknown>): Problem {
+function problem(r: Result<unknown>, fix = "Check that the machine is connected, then press r."): Problem {
   if (r.ok) return { why: "", fix: "" };
   if ("refused" in r) return r.refused;
-  return { why: r.error, fix: "Check that the machine is connected, then press r." };
+  return { why: r.error, fix };
 }
 
 export async function loadDir(path: string): Promise<Listing> {
@@ -67,17 +81,17 @@ export async function loadDir(path: string): Promise<Listing> {
  * The Tree's items under `dir`. A folder not read yet holds one disabled `…` row, so it can be expanded (and is
  * read then); an empty folder holds `(empty)`. Ids are paths; a placeholder's id has a NUL, which no path has.
  */
-export function toItems(dir: string, listings: ReadonlyMap<string, Listing>, expanded: ReadonlySet<string> = new Set()): Item[] {
+export function toItems(dir: string, listings: ReadonlyMap<string, Listing>): Item[] {
   const l = listings.get(dir);
   if (!l) return [{ id: `${dir}\0…`, label: "…", children: [], disabled: true }];
   if (!l.ok) return [{ id: `${dir}\0✗`, label: `✗ ${l.why}`, children: [], disabled: true }];
   if (l.entries.length === 0) return [{ id: `${dir}\0empty`, label: "(empty)", children: [], disabled: true }];
   return l.entries.map((e) => {
     const path = join(dir, e.name);
-    // ▸ and ▾ say folder, closed or open, without colour.
+    // The label is the name only: the Tree's row draws the ▸/▾, and typeahead matches the name.
     return e.kind === "dir"
-      ? { id: path, label: `${expanded.has(path) ? "▾" : "▸"} ${e.name}/`, children: toItems(path, listings, expanded) }
-      : { id: path, label: `  ${e.name}`, children: [] };
+      ? { id: path, label: `${e.name}/`, children: toItems(path, listings) }
+      : { id: path, label: e.name, children: [] };
   });
 }
 
@@ -95,6 +109,64 @@ export async function loadFile(path: string): Promise<Doc> {
     return { ok: false, why: "This looks like a binary file.", fix: "Files shows text only; open it with another program." };
   }
   return { ok: true, text: r.value };
+}
+
+// ── Editing ─────────────────────────────────────────────────────────────────
+
+/**
+ * The Editor's text as the file is written: with the line endings of `base` (what was read: CRLF when it had
+ * any) and its final newline when it had one. The Editor hands back `\n` only (nsh-base `editor/buffer.rs`).
+ */
+export function toDisk(text: string, base: string): string {
+  let t = text.replace(/\r\n?/g, "\n");
+  if (base.endsWith("\n") && !t.endsWith("\n")) t += "\n";
+  return base.includes("\r\n") ? t.replace(/\n/g, "\r\n") : t;
+}
+
+/** Whether saving `text` would change the file that held `base`. */
+export function isModified(text: string, base: string): boolean {
+  return text !== base && toDisk(text, base) !== base;
+}
+
+/** Write what `toDisk` gave; a refusal or error says why and the fix. */
+export async function saveText(path: string, disk: string): Promise<{ ok: true } | ({ ok: false } & Problem)> {
+  const r = await writeTextFile(path, disk);
+  return r.ok ? { ok: true } : { ok: false, ...problem(r, "Check that the machine is connected, then press ctrl+s again.") };
+}
+
+/** What a change on disk means for the open file: nothing (`same`), unsaved edits it must not replace, or the file to show. */
+export type DiskChange = "same" | "stale" | Doc;
+
+/**
+ * Read the file again after its watch fired. `now` is read after the read: the buffer, what was read or saved
+ * last (`base`), and what a save in flight is writing, so the change a save of our own makes is `same`.
+ */
+export async function readChange(
+  path: string,
+  now: () => { base: string; text: string; writing?: string },
+): Promise<DiskChange> {
+  const d = await loadFile(path);
+  const n = now();
+  if (d.ok && (d.text === n.base || d.text === n.writing)) return "same";
+  return isModified(n.text, n.base) ? "stale" : d;
+}
+
+// ── Opening a file ──────────────────────────────────────────────────────────
+
+/** The command another view runs to open a file here: `run("open-file", [path, root])`. */
+export const OPEN_FILE = "open-file";
+
+/** Show `path` in the File tab; `root` is the folder its name is shown inside (default the file's own folder). */
+export function openInTab(path: string | undefined, root: string | undefined): void {
+  if (!path || path.includes("\0")) return;
+  setShared("open", { path, root: root || parentOf(path) } satisfies Open);
+  // The tab is named after the file (`title`), as an editor names its tabs.
+  void openTab("file", { title: baseName(path) });
+}
+
+/** Serve `open-file [path, root]`; a missing root is `fallbackRoot()` (the focused agent's folder). */
+export function serveOpenFile(fallbackRoot: () => string | undefined): () => void {
+  return command(OPEN_FILE, ([path, root]) => openInTab(path, root || fallbackRoot()));
 }
 
 /**
@@ -119,4 +191,87 @@ export function serialByKey(work: (key: string) => Promise<void>): (key: string)
       running.delete(key);
     }
   };
+}
+
+// ── Git status ──────────────────────────────────────────────────────────────
+
+/** A file's git status, as one letter: M modified, A added, ? untracked, D deleted, R renamed, U conflict. */
+export type Mark = "M" | "A" | "?" | "D" | "R" | "U";
+
+/** What git said, keyed by the path inside the agent's folder with `/` (`src/a.ts`); a folder ends without `/`. */
+export interface GitStatus {
+  files: ReadonlyMap<string, Mark>;
+  /** Every folder that holds a change, at any depth. */
+  dirs: ReadonlySet<string>;
+}
+
+export const NO_STATUS: GitStatus = { files: new Map(), dirs: new Set() };
+
+const CONFLICTS = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
+const LETTER: Record<string, Mark> = { M: "M", T: "M", A: "A", C: "A", D: "D", R: "R" };
+
+/**
+ * `git status --porcelain=v1 -z` (`XY path\0`, a rename `XY to\0from\0`), paths from the repository's top.
+ * `prefix` is the agent's folder inside it (`git rev-parse --show-prefix`, `sub/`): paths outside it are dropped.
+ * The worktree's letter wins over the index's; an untracked folder (`?? dir/`) is marked as the folder.
+ */
+export function parsePorcelain(z: string, prefix = ""): GitStatus {
+  const files = new Map<string, Mark>();
+  const dirs = new Set<string>();
+  const fields = z.split("\0");
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f.length < 4) continue; // the empty tail after the last \0
+    const xy = f.slice(0, 2);
+    if (/[RC]/.test(xy)) i++; // the old path follows
+    if (xy === "!!") continue;
+    const mark: Mark | undefined =
+      xy === "??" ? "?" : CONFLICTS.has(xy) ? "U" : (LETTER[xy[1]] ?? LETTER[xy[0]]);
+    const full = f.slice(3).replace(/\/$/, "");
+    if (!mark || !full.startsWith(prefix)) continue;
+    const path = full.slice(prefix.length);
+    if (!path) continue;
+    files.set(path, mark);
+    for (let j = path.lastIndexOf("/"); j > 0; j = path.lastIndexOf("/", j - 1)) dirs.add(path.slice(0, j));
+  }
+  return { files, dirs };
+}
+
+/** `rel`'s own mark; a path inside an untracked folder is untracked too. */
+export function statusOf(rel: string, s: GitStatus): Mark | undefined {
+  const own = s.files.get(rel);
+  if (own) return own;
+  for (let j = rel.lastIndexOf("/"); j > 0; j = rel.lastIndexOf("/", j - 1)) {
+    if (s.files.get(rel.slice(0, j)) === "?") return "?";
+  }
+  return undefined;
+}
+
+export function hasChanges(rel: string, s: GitStatus): boolean {
+  return s.dirs.has(rel);
+}
+
+/** `path` inside `root` with `/`, as git writes it. */
+export function gitPath(root: string, path: string): string {
+  return relative(root, path).replace(/\\/g, "/");
+}
+
+/**
+ * The folder's git status. Not a git repository, `git` missing or not allowed: no marks, no error (the tree is
+ * the point; Changes says why git failed). `--no-optional-locks` so the read never writes the index, which the
+ * folder's watch would see and read again.
+ */
+export async function loadStatus(cwd: string): Promise<GitStatus> {
+  const top = await exec("git", ["rev-parse", "--show-prefix"], { cwd });
+  if (!top.ok || top.value.code !== 0) return NO_STATUS;
+  const r = await exec("git", ["--no-optional-locks", "status", "--porcelain=v1", "-z"], { cwd });
+  if (!r.ok || r.value.code !== 0) return NO_STATUS;
+  return parsePorcelain(r.value.stdout, top.value.stdout.trim());
+}
+
+/** A row's mark at its end: its git letter, ● for a folder holding a change, nothing for a …, (empty) or ✗ row. */
+export function markOf(e: { id: string; folder: boolean }, root: string, s: GitStatus): Mark | "●" | "" {
+  if (e.id.includes("\0")) return "";
+  const rel = gitPath(root, e.id);
+  return statusOf(rel, s) ?? (e.folder && hasChanges(rel, s) ? "●" : "");
 }

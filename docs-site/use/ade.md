@@ -22,10 +22,49 @@ brings every tab back, on the first agent that needs you.
 
 The first screen asks two things: which agent, and which folder. Agents found on this computer come first; the
 others are listed with the page that installs them. **Other command…** runs any command. Nothing else is installed
-by itself: the same screen offers Changes, a view of the folder's changed files, and installs it only if you pick it.
+by itself: the same screen has **Browse extensions**, where a view such as Changes is installed only if you pick it.
 
 Each agent comes from a launcher extension ([Launchers](../extend/launchers.md)). Orrery ships one for Claude
 Code, Codex, pi, Gemini CLI and Orrery; an agent whose CLI is not on your `PATH` shows its install link instead.
+
+## Coming from the old ADE
+
+The first time `orrery --ade` starts on a computer where the old ADE kept its data, it asks one question before
+anything else: **Bring over your projects and agents?**, with how many it found and which agents it leaves behind
+because their folder is gone. **Bring them over** (`enter`) writes them into your `config-ade.toml` as
+`[[projects]]` and `[[agents]]` and says what came: `✓ 22 projects and 67 agents brought over; the Projects panel
+lists them`. **Not now** (`esc`) records the no. Either way `[migration] old-ade` is set and it never asks again;
+`orrery ade import` does the same from a shell ([CLI](../reference/cli.md)).
+
+What comes over: each project's name and folder, and each agent's name, project, CLI, folder, branch and Claude
+Code session. Tickets, comments, models, efforts and the old ADE's own extensions stay behind.
+
+The **Projects** panel comes with Orrery, on the left: each project with its agents. It is there from the start,
+even before an import (empty, it says how to import); hide it with its **✕** like any view. Enter on an agent opens
+**New agent** filled in with it: its CLI picked, its folder set, and one line saying what Start does:
+
+- **resumes its session**: its launcher can resume ([Launchers](../extend/launchers.md), `resume`) and it has a
+  session; Claude Code's can.
+- **opens fresh: <CLI> cannot resume**: its launcher has no `resume`; it starts new in its folder.
+- **<folder> is gone** or **<CLI> has no launcher on this computer**: says what to do, and Start is refused.
+
+Nothing opens until you press Start.
+
+### Limits
+
+- **Only where the old ADE kept its data:** `%APPDATA%\com.kouji.orrery` (Windows), `~/Library/Application
+  Support/com.kouji.orrery` (macOS), `~/.local/share/com.kouji.orrery` (Linux). Anywhere else:
+  `orrery ade import --from <file>`.
+- **Read-only, never moved:** the old ADE keeps working. What it had not written yet when you import is not seen;
+  run `orrery ade import` again later, it adds what is new and keeps what is there.
+- **A session resumes only while the CLI still has it**; one it has dropped opens as the CLI says, usually fresh.
+- **An agent whose CLI has no launcher installed** is listed and cannot be opened until its launcher is.
+- **Names are made unique** at import (`-2`); renaming one by hand is safe, the next import adds the old name again.
+- **Nothing syncs back**, and nothing comes by itself: a project or agent made in the old ADE later needs another
+  `orrery ade import`.
+- **The ADE reads `[[projects]]` and `[[agents]]` at start and after an import**; one written by hand while it runs
+  shows the next time it opens.
+- **The question needs the harness beside the ADE** (`orrery`): an older one without `ade import` asks nothing.
 
 ## The screen
 
@@ -34,32 +73,49 @@ Code, Codex, pi, Gemini CLI and Orrery; an agent whose CLI is not on your `PATH`
 - **A tab** shows its number, a status shape, the agent and its folder: `1 ● claude · shop`. The shape reads
   without colour, and the header says the word: `●` running or working, `◆` needs you, `✓` done (its turn ended,
   it waits), `■` exited, `◌` its machine is out of reach. How a CLI's state is read is its launcher's `state`
-  ([Launchers](../extend/launchers.md)). A remote agent adds `@machine`.
+  ([Launchers](../extend/launchers.md)). A remote agent adds `@machine`. A view or a file opened from an extension
+  (Changes, Files) gets a tab of its own too.
+- **Click a tab** to show it; **click its `✕`** to close it. Closing an agent's tab stops the agent. One that is working, that needs
+  you, or whose CLI reports no state (shown `running`) asks first, as `ctrl+space w` does; an idle or finished one
+  closes at once. A view's or a file's tab closes at once.
 - **The tab's header** says where the agent runs and its state. Below it, the agent's own terminal, untouched:
   every key goes to it except the leader.
 - **The key bar** at the bottom lists the keys that work now.
 - **Views** sit in blocks beside the agent (left, right, below) or in tabs of their own. They follow the focused
   tab: another agent, another folder, another machine.
+- **A pane shows one view at a time.** When two extensions put a view in the same pane, the pane's header lists
+  both names as tabs, the shown one in bold: click a name, or `ctrl+space ]` and `ctrl+space [`.
+- **An extension can add a line over the key bar** (Performance does), and open a **popup** over the workspace,
+  which dims behind it: `esc` or a click outside closes it.
+- **What has the keys shows in the accent**: the rule under the agent's header when the agent has them, or a view's
+  edge and title. Click a view to give it the keys, click the agent to give them back. Closing a screen (New agent,
+  Extensions…) gives them back to the agent.
 
-At 80 columns the three buttons fold into `+` and `⋯`, and other tabs shrink to their number and shape. Under 100
-columns a side view becomes an inner tab of the agent's tab. At 40 columns the title bar keeps the active tab only.
+Under 100 columns the three buttons fold into `+` and `⋯`, other tabs shrink to their number and shape, and a
+side view becomes an inner tab of the agent's tab. Under 60 columns the title bar drops the word `orrery`, `⋯` and
+every `✕`: the shown tab keeps its name, the others their number and shape.
+Every tab carries its name and `✕` while they all fit; when they do not, the others shrink to their number and shape
+and only the shown tab has its `✕` (click a tab, then its `✕`).
 
 ## Keys
 
-One leader key, `ctrl+space`, then one letter. Every other key belongs to the agent in the tab.
+One leader key, `ctrl+space` by default ([`keys.leader`](../reference/config-keys.md#config-adetoml)), then one
+letter. The key bar prints the leader you set. Every other key belongs to the agent in the tab.
 
 | Keys | Does |
 |---|---|
 | `ctrl+space t` | New agent. |
 | `ctrl+space 1`…`9` | Go to that tab. |
 | `ctrl+space n` · `p` | Next tab · previous tab. |
-| `ctrl+space w` | Close the tab. A running agent asks first: closing a tab stops its agent. |
-| `ctrl+space e` | Extensions. |
+| `ctrl+space w` | Close the tab. A working agent, or one whose state is not known, asks first: closing a tab stops its agent. |
+| `ctrl+space e` | Extensions: `↑` `↓` choose, `tab` · `shift+tab` the next · previous filter (All, Workspace, Orrery agent, Installed), `i` install or update, `r` read the list again, `esc` close. |
 | `ctrl+space m` | Machines. |
+| `ctrl+space ]` · `[` | Next view · previous view of a pane that holds several: the pane whose view has the keys, else the first that holds several (right, left, below). |
+| `ctrl+space g` | Show or hide the views, an extension's line over the key bar included. |
 | `ctrl+space l` | Layout mode: move, widen, narrow or hide the blocks beside the tab ([Layout](#layout)). |
 | `ctrl+space :` | Commands: every action by name, with its key; an extension's commands under its name. |
 | `ctrl+space ?` | Every key. |
-| `ctrl+space q` | Quit the ADE. The agents keep running. |
+| `ctrl+space q` | Quit the ADE. The agents keep running; on that screen `s` stops every agent, then quits. |
 | `ctrl+space ctrl+space` | Send `ctrl+space` to the agent. |
 
 The leader is `[keys] leader` in `config-ade.toml`.
@@ -116,7 +172,7 @@ it is (`Changes: right, 39 columns`) with the moves as buttons.
 |---|---|
 | `←` `→` `↓` | Move the block to the left, the right, or below. |
 | `-` · `=` | Narrower · wider (columns at a side, rows below). |
-| `h` | Hide it: written to `[layout] hidden`; Commands' **Show <view>** brings it back. |
+| `h` | Hide it: written to `[layout] hidden`; Commands' **Show <view>** brings it back, `ctrl+space g` all of them. |
 | `tab` | The next block. |
 | `enter` | Done: writes `[layout]` and `[layout.size]`. |
 | `esc` | Undo every move since layout mode opened. |
@@ -159,8 +215,27 @@ lost the tab stays, with one line that says the agent keeps running there and wh
 - **Launchers are detected on this computer.** On another machine New agent offers every launcher, found or not,
   and asks for the folder there.
 - **A machine added by hand** to `config-ade.toml` while the ADE runs is reached the next time it opens.
-- **A hidden view stays hidden** (`[layout] hidden`) until **Show <view>** in Commands (`ctrl+space :`), or until
-  you take it out of the list by hand. It keeps running while hidden.
+- **Which view a pane shows is not kept.** Each time the ADE opens, a pane shows its first view in the layout's
+  order. Layout mode shows every view of a pane, stacked, so each can be moved. Under 100 columns the views are
+  inner tabs of the agent's tab and `ctrl+space ]` `[` do nothing visible.
+- **An agent's output reaches its terminal once a frame** (every 16 ms), not chunk by chunk: what you type is
+  echoed up to a frame later. Written chunk by chunk, a long stream of output (a build's log, a model's answer)
+  made the ADE hold about a gigabyte more each second it lasted, and drew one to four frames a second.
+- **What the ADE itself costs** (a debug build, one agent): about 35 MB with no view, 5 to 8 MB more for a JSX
+  view and about 20 MB for a Rust view. It stayed near 45 MB through 240,000 lines of agent output. Many agents
+  and many hours together are not measured.
+- **After the leader the key bar lists every key on one row**, in short words and without the machines; under
+  about 115 columns its end is cut (`ctrl+space ?` lists them all).
+- **Extensions:** one in both groups is listed in each, and its consent says both groups' sentences; a group's
+  filter shows that group alone. Update reinstalls the extension. A list without groups shows its extensions
+  under Other.
+- **A popup closes** when a screen or Layout mode opens; while it is open, clicks outside it only close it. One
+  popup at a time. Under 40 columns or 8 rows it does not open. In a window (`--window`) nothing dims
+  behind it.
+- **An extension's line costs a row** of the agent's terminal each, and cannot be moved.
+- **A hidden view stays hidden** (`[layout] hidden`) until **Show <view>** in Commands (`ctrl+space :`), until
+  `ctrl+space g` (which shows every hidden view again and empties the list), or until you take it out of the list
+  by hand. It keeps running while hidden.
 - **A workspace file wins.** A `[layout]` in `<workspace>/.orrery/config-ade.toml` is over yours, so Layout mode
   writes there when it has one.
 - **A linked view asking for more** (`[requires]` changed on save) waits in its block for **Allow and reload** or
@@ -168,6 +243,32 @@ lost the tab stays, with one line that says the agent keeps running there and wh
 - **`run("agent.send", [agent, text])`** types into that agent's terminal as one paste, then Enter, with no prompt
   of its own: an extension's view can type into any agent tab. It relies on the CLI's bracketed paste.
 
+- **In a terminal, the ADE types for you.** It sends each key to the agent as xterm does (arrows, ctrl and alt
+  combinations, F1 to F12), following the agent's bracketed paste and application cursor modes. A key xterm sends
+  differently in another mode reaches the agent in xterm's normal form. In a window (`--window`) the agent's
+  terminal takes the keys itself.
+- **The mouse on the agent is the agent's.** When its CLI reads the mouse (Claude Code does), a click, a drag, the
+  wheel and the pointer's moves reach it at the cell under the pointer, in the encoding it asked for: its own
+  buttons and folds work. A CLI that does not read the mouse gets nothing but the wheel, which scrolls back. The
+  ADE knows what a CLI asked for from what it printed since the ADE attached; a mode set in a sequence cut
+  between two reads is missed until it is set again.
+- **Faint text is grey.** What a CLI prints as faint (a placeholder, a hint) is drawn in the muted grey when its
+  colour is the default or white; faint text in another colour keeps that colour at full strength.
+- **No colour, no accent.** With `NO_COLOR`, a view that has the keys shows a bold title; no bold title means the
+  agent has them.
+- **True colour draws the ADE's own theme.** In a true-colour terminal (`COLORTERM=truecolor`, Windows Terminal,
+  and on Windows any console that says nothing about its colours: one opened from a shortcut says nothing)
+  the ADE paints its graphite page, ink and accents itself, whatever your terminal's theme. Muted and dim text
+  are the design's two greys; the lighter secondary grey (a description, an inactive tab's name) is drawn as the
+  muted one: a terminal gets two greys under the ink, not three. An agent's own ANSI colours take that palette
+  too; what it draws in RGB stays as it is, except a neutral grey, which reads as muted text.
+  A primary button shows as a tint while the pointer is on it.
+- **Fewer colours use your terminal's theme.** With 256 or 16 colours the bars, chips and accents are your
+  terminal's own grays and ANSI colours; `NO_COLOR` draws none. To keep your terminal's theme in a true-colour
+  terminal (a light one, say), start the ADE with `NSH_TUI_COLORS=256`
+  ([environment](../reference/environment.md)). Outside Windows a terminal that sets neither `COLORTERM` nor a
+  `256color` `TERM` gets 16 colours; a Windows console older than Windows 10 1703 cannot draw true colour and
+  needs `NSH_TUI_COLORS=16`.
 - **The leader is taken from the agent.** `ctrl+space` reaches the agent only when pressed twice. A terminal that
   does not send `ctrl+space` needs another `[keys] leader`.
 - **A tab's state is what the CLI tells**: the bell, OSC progress and notifications, or its hooks, as its launcher
@@ -177,11 +278,16 @@ lost the tab stays, with one line that says the agent keeps running there and wh
 - **Views cost memory**: each runs in its own sandbox (up to 256 MB). A view that fails shows its error in its own
   block; the tabs keep working.
 - **Images, video and web views** draw as empty boxes in a terminal.
-- **The window** (`--window`) has no installer, updater or tray yet: it is the same binary, started with a flag.
-  It draws the ADE's own screens; extensions' views draw in the terminal only for now.
+- **The window** (`--window`) is the same program started with a flag: what differs there (the tray, updates,
+  what a popup does not dim) is on [The ADE in a window](ade-window.md).
 - **Orrery's own agent** is drawn by the ADE itself, with the same catalog `orrery` draws. A turn that has finished
   stays as it was drawn when it finished, as `orrery`'s scrollback does: a block a later turn updates keeps its
   earlier state there. A harness that declares a full-screen layout keeps every turn live instead. An extension's own model call is one folded block, `<ext> · model`.
-- **No colour** (`NO_COLOR`, or a terminal without it): every state keeps its shape and its word.
+- **No colour** (`NO_COLOR`, or a terminal without it): every state keeps its shape and its word, buttons show as
+  `[Start]`, and a panel is framed instead of shaded.
+- **One palette.** The ADE draws Orrery's Graphite colours (its own backgrounds for the bars, panels and buttons),
+  whatever your terminal's theme. A light terminal theme still gets the dark bars.
+- **A tab's `✕` needs a mouse**: a terminal that sends no clicks closes tabs with `ctrl+space w` only. Under 60 columns
+  no tab has a `✕`.
 - **The older ADE** (the desktop app in [ADE](../ade/agent-mode.md)) stays installable at its last version while
   its features come back as extensions.

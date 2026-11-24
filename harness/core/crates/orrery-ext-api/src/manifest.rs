@@ -595,19 +595,45 @@ pub struct SurfaceDecl {
 }
 
 /// `[surface.<id>] entry`: a view, a JSX module the app runs in its own VM
-/// (decision 0142). Held apart from [`SurfaceDecl`] so everything that loads
-/// JSON surfaces (decision 0124) keeps reading only those.
+/// (decision 0142) or a WebAssembly component (decision 0157). Held apart from
+/// [`SurfaceDecl`] so everything that loads JSON surfaces (decision 0124) keeps
+/// reading only those.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewDecl {
-    /// The `.jsx` or `.tsx` module, relative to the package: `views/panel.tsx`.
+    /// The `.jsx`, `.tsx` or `.wasm` file, relative to the package: `views/panel.tsx`.
     pub entry: String,
+    /// `[surface.<id>] rust`: the crate folder, relative to the package, that
+    /// `orrery ext dev` builds into `entry` (decision 0157 §5). Only with a `.wasm` entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rust: Option<std::path::PathBuf>,
     /// Where the app puts it unless the person's layout says otherwise.
     #[serde(default)]
     pub place: ViewPlace,
     /// What its block's header says; the app's own choice when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+}
+
+/// What a view's `entry` is written in.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ViewLang {
+    /// A `.jsx` or `.tsx` module, run in a QuickJS VM (decision 0142).
+    Jsx,
+    /// A `.wasm` component of the `orrery:view` world (decision 0157).
+    Wasm,
+}
+
+impl ViewDecl {
+    /// Whether its entry is JSX or WebAssembly, by its extension.
+    #[must_use]
+    pub fn lang(&self) -> ViewLang {
+        if self.entry.ends_with(".wasm") {
+            ViewLang::Wasm
+        } else {
+            ViewLang::Jsx
+        }
+    }
 }
 
 /// `[surface.<id>] place` (decision 0142 §4).
@@ -626,11 +652,20 @@ pub enum ViewPlace {
     /// Its own tab: a board, a dashboard.
     #[serde(rename = "tab")]
     Tab,
+    /// One row over the key bar, as wide as the screen (decision 0160 §6). The extension draws it
+    /// all: no header, no frame, no `✕`. Limit: one row, whatever the view draws below it is cut.
+    #[serde(rename = "footer")]
+    Footer,
+    /// Over the workspace when opened with `openTab`, centred, at most 90 by 18 (decision 0160 §7).
+    /// Limit: one popup at a time (a second replaces the first); never open at start.
+    #[serde(rename = "popup")]
+    Popup,
 }
 
 impl ViewPlace {
     /// Every place, as a manifest spells it.
-    pub const ALL: &'static [&'static str] = &["pane.left", "pane.right", "below", "tab"];
+    pub const ALL: &'static [&'static str] =
+        &["pane.left", "pane.right", "below", "tab", "footer", "popup"];
 
     /// The manifest spelling.
     #[must_use]
@@ -640,6 +675,8 @@ impl ViewPlace {
             ViewPlace::PaneRight => "pane.right",
             ViewPlace::Below => "below",
             ViewPlace::Tab => "tab",
+            ViewPlace::Footer => "footer",
+            ViewPlace::Popup => "popup",
         }
     }
 }
@@ -652,6 +689,8 @@ impl std::str::FromStr for ViewPlace {
             "pane.right" => Ok(ViewPlace::PaneRight),
             "below" => Ok(ViewPlace::Below),
             "tab" => Ok(ViewPlace::Tab),
+            "footer" => Ok(ViewPlace::Footer),
+            "popup" => Ok(ViewPlace::Popup),
             _ => Err(()),
         }
     }
@@ -682,6 +721,11 @@ pub struct LauncherDecl {
     /// default when unset) or `hooks`. The app passes it to `terminal.open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<orrery_proto::terminal::StateRoute>,
+    /// How its CLI reopens a saved session (decision 0159 §5): arguments added
+    /// after `args`, with `{session}` replaced by the session's id:
+    /// `["--resume", "{session}"]`. Empty: a saved agent opens fresh.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resume: Vec<String>,
 }
 
 /// The two groups of the extension list (decision 0144), derived from what a
@@ -1435,6 +1479,7 @@ struct RawSurface {
     entry: Option<String>,
     place: Option<String>,
     title: Option<String>,
+    rust: Option<String>,
 }
 
 /// `[lang.<name>]` as written: a runtime, and `[process]`'s keys or
@@ -1830,8 +1875,9 @@ fn inside_package(path: &str, exts: &[&str]) -> bool {
 }
 
 /// `[surface.<id>]`: an id like an extension's, and exactly one of `path` (a
-/// JSON file inside the package, decision 0124) or `entry` (a `.jsx`/`.tsx`
-/// view inside it, decision 0142). `place` and `title` belong to a view.
+/// JSON file inside the package, decision 0124) or `entry` (a `.jsx`/`.tsx`/
+/// `.wasm` view inside it, decisions 0142, 0157). `place`, `title` and `rust`
+/// belong to a view; `rust` only to a `.wasm` one.
 fn validate_surfaces(
     file: &str,
     api: ApiVersion,
@@ -1870,7 +1916,7 @@ fn validate_surfaces(
                         "`[surface.{id}] path = \"{path}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`"
                     )));
                 }
-                if let Some(key) = [("place", &s.place), ("title", &s.title)]
+                if let Some(key) = [("place", &s.place), ("title", &s.title), ("rust", &s.rust)]
                     .iter()
                     .find_map(|(k, v)| v.is_some().then_some(*k))
                 {
@@ -1886,10 +1932,23 @@ fn validate_surfaces(
                         "`[surface.{id}]` is a view (`entry`), which needs `api = \"orrery-ext/2\"`: write it in [extension]"
                     )));
                 }
-                if !inside_package(&entry, &[".jsx", ".tsx"]) {
+                if !inside_package(&entry, &[".jsx", ".tsx", ".wasm"]) {
                     return Err(bad(format!(
-                        "`[surface.{id}] entry = \"{entry}\"`: the entry is a .jsx or .tsx file inside the package, like `entry = \"views/{id}.tsx\"`"
+                        "`[surface.{id}] entry = \"{entry}\"`: the entry is a .jsx, .tsx or .wasm file inside the package, like `entry = \"views/{id}.tsx\"`"
                     )));
+                }
+                if let Some(rust) = &s.rust {
+                    if !entry.ends_with(".wasm") {
+                        return Err(bad(format!(
+                            "`[surface.{id}] rust = \"{rust}\"` builds a WebAssembly view, so its entry is the built file: `entry = \"views/{id}.wasm\"`, or remove `rust` for a JSX view"
+                        )));
+                    }
+                    // `.` is the package itself (a crate at the root); anything else is a folder inside it.
+                    if rust.trim_start_matches("./") != "." && !inside_package(rust, &[""]) {
+                        return Err(bad(format!(
+                            "`[surface.{id}] rust = \"{rust}\"`: the crate is a folder inside the package, like `rust = \"views/{id}\"` or `rust = \".\"`"
+                        )));
+                    }
                 }
                 let place = match s.place.as_deref() {
                     None => ViewPlace::default(),
@@ -1909,6 +1968,7 @@ fn validate_surfaces(
                     id,
                     ViewDecl {
                         entry,
+                        rust: s.rust.map(std::path::PathBuf::from),
                         place,
                         title: s.title,
                     },
@@ -1955,6 +2015,12 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
         if let Some(url) = l.install.as_deref().filter(|u| !u.starts_with("https://")) {
             return Err(bad(format!(
                 "launcher `{}` has `install = \"{url}\"`, which is not an https:// page: write the full https:// address of its install guide",
+                l.id
+            )));
+        }
+        if !l.resume.is_empty() && !l.resume.iter().any(|a| a.contains("{session}")) {
+            return Err(bad(format!(
+                "launcher `{}` has `resume` without `{{session}}`: write where the session's id goes, like `resume = [\"--resume\", \"{{session}}\"]`",
                 l.id
             )));
         }

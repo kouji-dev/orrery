@@ -1,5 +1,8 @@
 # Files (plan 53 step F5; decisions 0142, 0143, 0144): the focused agent's folder as a tree beside its tab, and a
-# file opened read-only in a tab. Reads only: `listDir`, `readTextFile` and `watch` on the agent's machine.
+# file edited in a tab (ctrl+s saves). `listDir`, `readTextFile`, `watch` and `writeTextFile` on the agent's
+# machine, checked by its node against `read` and `write` below, and `git status` (through `exec`, so
+# `spawn = ["git"]` asks for consent) for the marks on each row. Other views open a file with
+# `run("open-file", [path, root])`.
 api = "orrery-ext/2"
 runtime = "none"
 
@@ -9,10 +12,13 @@ version = "0.1.0"
 
 [listing]
 title       = "Files"
-description = "A tree of the agent's folder beside its tab, and any file opened read-only in a tab of its own."
+description = "A tree of the agent's folder with each file's git status, and any file in it edited in a tab."
 
 [requires]
-read = ["workspace"]
+spawn = ["git"]
+read  = ["workspace"]
+# The File tab saves (`view.write`, checked as a write inside the folders agents work in).
+write = ["workspace"]
 
 [surface.tree]
 entry = "views/tree.tsx"

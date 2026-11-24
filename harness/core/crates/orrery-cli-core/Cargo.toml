@@ -56,6 +56,8 @@ flate2 = "1"
 orrery-client = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# `orrery ade import` reads the old ADE's `orrery.db`, read-only (decision 0159).
+rusqlite = { workspace = true }
 # Whether the node a pidfile names is still running, and what it is.
 sysinfo = { workspace = true }
 thiserror = { workspace = true }

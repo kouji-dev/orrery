@@ -3,10 +3,10 @@
 // and the consent to an install drawn by the app, never by the extension.
 import { cleanup, keymap, signal, Text, View } from "nsh";
 import { call, explain } from "./orrery.js";
-import { CH, clip, cols, label, mono, screen, say, spread } from "./state.js";
-import { Panel } from "./panels.js";
+import { C, CH, CW, clip, cols, mono, screen, say } from "./state.js";
+import { Buttons, Gap, Panel } from "./panels.js";
+import { Badge, Button, Kbd } from "./sdk/ui.js";
 
-const muted = mono ? undefined : "#8b949e";
 /** Decision 0144 §2, word for word. */
 const WORKSPACE = "Works with every agent";
 const AGENT = "Only for Orrery's own agent. Does nothing for the other agents in your tabs.";
@@ -37,32 +37,30 @@ function fromInstalled(e: any): Row {
 }
 
 function fromList(e: any): Row {
-  const k = kinds(e.kinds);
+  // A `browse` row's groups are `groups` (decision 0150 §2); its `kinds` are words like "tools".
+  const k = kinds(e.groups);
   return {
     ...k,
-    id: e.id ?? e.name,
-    title: e.title ?? e.name ?? e.id,
+    id: e.id,
+    title: e.name || e.id,
     description: e.description ?? "",
-    version: e.version ?? e.latest ?? "",
-    installed: e.state === "installed" || e.installed === true,
-    update: e.state === "update",
+    version: e.update ?? e.version ?? "",
+    installed: !!e.installed,
+    update: !!e.update,
     dev: false,
-    adds: k.workspace ? "view" : "agent tools",
+    adds: k.workspace ? "view" : k.agent ? "agent tools" : "",
     requires: e.requires ?? [],
   };
 }
 
-/** `spawn = ["git"]` -> `run    git`. */
-function asks(r: Row): string[] {
-  return asksLines(r.requires);
-}
-
-/** What `[requires]` lets an extension do, a line each (also the consent asked again). */
-export function asksLines(requires: { aspect: string; scope: unknown }[]): string[] {
+/** What `[requires]` lets an extension do, `[verb, what]` a line (also the consent asked again): `spawn = ["git"]` -> `run`, `git`. */
+export function asksLines(requires: { aspect: string; scope: unknown }[]): [string, string][] {
   return requires.map(({ aspect, scope }) => {
-    const what = scope === true ? "anything" : Array.isArray(scope) ? scope.join(", ") : String(scope);
+    // `read = ["processes"]` is no path (decision 0160 §9): said in words, as `orrery install` says it.
+    const name = (s: unknown) => (aspect === "read" && s === "processes" ? "the list of Orrery's processes" : String(s));
+    const what = scope === true ? "anything" : Array.isArray(scope) ? scope.map(name).join(", ") : String(scope);
     const verb = aspect === "spawn" ? "run" : aspect === "read" ? "read" : aspect === "write" ? "write" : aspect === "net" ? "reach" : aspect;
-    return `  ${verb.padEnd(6)} ${what}`;
+    return [verb, what];
   });
 }
 
@@ -82,7 +80,10 @@ export function Extensions() {
         (list) => {
           const listed: Row[] = (Array.isArray(list) ? list : list?.extensions ?? list?.rows ?? []).map(fromList);
           const ids = new Set(mine.map((r) => r.id));
-          rows.set([...mine, ...listed.filter((r) => !ids.has(r.id))]);
+          const byId = new Map(listed.map((r) => [r.id, r]));
+          // Only the list knows of a newer version: an installed row takes it from there.
+          const withUpdates = mine.map((r) => (byId.get(r.id)?.update ? { ...r, update: true, version: byId.get(r.id)!.version } : r));
+          rows.set([...withUpdates, ...listed.filter((r) => !ids.has(r.id))]);
         },
         (e) => failed.set(explain(e)),
       );
@@ -93,10 +94,21 @@ export function Extensions() {
     const all = rows() ?? [];
     const f = filter();
     const keep = all.filter((r) => (f === "installed" ? r.installed : f === "workspace" ? r.workspace : f === "agent" ? r.agent : true));
+    // A group's own filter shows that group alone: an extension in both was listed twice under either.
     return [
-      ...keep.filter((r) => r.workspace).map((r) => ({ r, group: "workspace" as const })),
-      ...keep.filter((r) => r.agent).map((r) => ({ r, group: "agent" as const })),
+      ...(f === "agent" ? [] : keep.filter((r) => r.workspace).map((r) => ({ r, group: "workspace" as const }))),
+      ...(f === "workspace" ? [] : keep.filter((r) => r.agent).map((r) => ({ r, group: "agent" as const }))),
+      // An old list without `groups` (decision 0150 §3).
+      ...keep.filter((r) => !r.workspace && !r.agent).map((r) => ({ r, group: "other" as const })),
     ];
+  };
+  const FILTERS = ["all", "workspace", "agent", "installed"] as const;
+  const step = (by: number) => {
+    filter.set(FILTERS[(FILTERS.indexOf(filter()) + by + FILTERS.length) % FILTERS.length]);
+    pick.set(0);
+  };
+  const offer = (r: Row | undefined) => {
+    if (r && (!r.installed || r.update)) consent.set(r);
   };
   const install = (r: Row) => {
     busy.set(true);
@@ -117,10 +129,10 @@ export function Extensions() {
     {
       up: () => pick.update((i) => Math.max(0, i - 1)),
       down: () => pick.update((i) => Math.min(visible().length - 1, i + 1)),
-      i: () => {
-        const r = visible()[pick()]?.r;
-        if (r && !r.installed) consent.set(r);
-      },
+      i: () => offer(visible()[pick()]?.r),
+      // The filter tabs' keys, as ratatui's list (decision 0146 §3).
+      tab: () => step(1),
+      "shift+tab": () => step(-1),
       enter: () => (consent() ? install(consent()!) : undefined),
       r: load,
       escape: () => (consent() ? consent.set(null) : screen.set(null)),
@@ -129,77 +141,137 @@ export function Extensions() {
   );
   cleanup(stop);
   const w = () => cols();
+  // The filter shown is tinted (`.sel`); without colour it is bold.
   const tab = (id: "all" | "workspace" | "agent" | "installed", text: string) => (
-    <Text onPress={() => filter.set(id)} style={{ fontWeight: filter() === id ? "700" : "400" }}>
-      {text}
-      {"   "}
-    </Text>
+    <View style={{ height: CH, flexDirection: "row" }}>
+      <Text
+        onPress={() => filter.set(id)}
+        style={{ fontWeight: filter() === id ? "700" : "400", color: filter() === id ? undefined : C.d, backgroundColor: filter() === id ? C.sel : undefined }}
+      >
+        {` ${text} `}
+      </Text>
+      <Gap />
+    </View>
   );
-  const installedCount = () => (rows() ?? []).filter((r) => r.installed).length;
+  const groupLine = (name: string, sentence: string) => (
+    <View style={{ height: CH, flexDirection: "row" }}>
+      <Text> </Text>
+      <Kbd k={name} />
+      <Text numberOfLines={1} style={{ color: C.d }}>{`  ${sentence}`}</Text>
+    </View>
+  );
+  const installedCount =() => (rows() ?? []).filter((r) => r.installed).length;
   const updates = () => (rows() ?? []).filter((r) => r.update).length;
   return (
     <View style={{ flexGrow: 1 }}>
       <View style={{ height: CH, flexDirection: "row" }}>
-        <Text style={{ fontWeight: "700" }}>{" Extensions     "}</Text>
+        <Text style={{ fontWeight: "700" }}>{" Extensions    "}</Text>
         {tab("all", "All")}
         {tab("workspace", "Workspace")}
         {tab("agent", "Orrery agent")}
         {tab("installed", `Installed ${installedCount()}`)}
-        <Text style={{ color: muted }}>{`Updates ${updates()}`}</Text>
+        <Text style={{ color: C.d }}>{` Updates ${updates()} `}</Text>
       </View>
-      <Text style={{ color: muted }}>{"─".repeat(w())}</Text>
+      <Text style={{ color: C.dd }}>{"─".repeat(w())}</Text>
       {consent() ? (
         <Panel title={`Install ${consent()!.title} ${consent()!.version}`} hint="esc" width={70}>
-          <Text>{` ${consent()!.workspace ? `Workspace   ${WORKSPACE}` : `Orrery agent   ${AGENT}`}`}</Text>
-          <Text style={{ fontWeight: "700" }}> It will be able to</Text>
-          {asks(consent()!).length ? (
-            <Each of={asks(consent()!)}>{(line: () => string) => <Text>{line()}</Text>}</Each>
+          {/* Every group it is in, each with its fixed sentence (decisions 0144 §2, 0149 §2). */}
+          {consent()!.workspace ? groupLine("Workspace", WORKSPACE) : null}
+          {consent()!.agent ? groupLine("Orrery agent", AGENT) : null}
+          <Text style={{ color: C.d }}> It will be able to</Text>
+          {asksLines(consent()!.requires).length ? (
+            <Each of={asksLines(consent()!.requires)}>
+              {(line: () => [string, string]) => (
+                <View style={{ height: CH, flexDirection: "row" }}>
+                  <Text> </Text>
+                  <Badge text={line()[0]} fg={C.at} bg={C.bgAtP} />
+                  <Text numberOfLines={1}>{`  ${line()[1]}`}</Text>
+                </View>
+              )}
+            </Each>
           ) : (
-            <Text style={{ color: muted }}>  what its orrery.toml asks for, listed again by the install</Text>
+            <Text style={{ color: C.d }}>  what its orrery.toml asks for, listed again by the install</Text>
           )}
-          <Text style={{ color: muted }}> It cannot use anything else it did not ask for.</Text>
+          <Text style={{ color: C.d }}> It cannot use anything else it did not ask for.</Text>
           {consent()!.workspace ? <Text> It adds a view beside your agents.</Text> : null}
-          {failed() ? <Text numberOfLines={3} style={{ color: mono ? undefined : "#f85149" }}>{` ✗ ${failed()}`}</Text> : null}
-          <View style={{ height: CH, flexDirection: "row", justifyContent: "flex-end" }}>
-            <Text onPress={() => consent.set(null)}>{label("Cancel")}   </Text>
-            <Text onPress={() => install(consent()!)} style={{ fontWeight: "700" }}>
-              {busy() ? "Installing…" : label("Allow and install")}
-            </Text>
-          </View>
+          {failed() ? <Text numberOfLines={3} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
+          <Buttons>
+            <Button text="Cancel" onPress={() => consent.set(null)} />
+            <Gap />
+            <Button text={busy() ? "Installing…" : "Allow and install"} kind="primary" onPress={() => install(consent()!)} />
+            <Gap />
+          </Buttons>
         </Panel>
       ) : rows() === null ? (
-        <Text style={{ color: muted }}>   ⠋ Loading the list…</Text>
+        <View style={{ height: CH, flexDirection: "row" }}>
+          <Text style={{ color: C.ac }}>   ⠋ </Text>
+          <Text style={{ color: C.d }}>Loading the list…</Text>
+        </View>
       ) : (
         <View>
           {failed() ? (
             <View>
-              <Text style={{ color: mono ? undefined : "#f85149" }}>    ✗ Could not reach the extensions list</Text>
-              <Text numberOfLines={2} style={{ color: muted }}>{`   ${clip(failed()!, w() * 2 - 6)}`}</Text>
-              <Text>   Installed extensions keep working. To install one from a folder:  orrery install ./my-extension</Text>
-              <Text onPress={load}>{`    ${label("Try again")}`}</Text>
+              <View style={{ height: CH, flexDirection: "row" }}>
+                <Text>   </Text>
+                <Badge text="✗ Could not reach the extensions list" fg={C.er} bg={C.bgEr} />
+              </View>
+              <Text numberOfLines={2} style={{ color: C.d }}>{`   ${clip(failed()!, w() * 2 - 6)}`}</Text>
+              <View style={{ height: CH, flexDirection: "row" }}>
+                <Text style={{ color: C.d }}>   Installed extensions keep working. To install one from a folder:  </Text>
+                <Text style={{ color: C.ac, backgroundColor: C.chip }}>orrery install ./my-extension</Text>
+              </View>
+              <View style={{ height: CH, flexDirection: "row" }}>
+                <Text>   </Text>
+                <Button text="Try again" kind="primary" onPress={load} />
+              </View>
             </View>
           ) : null}
           <Each of={visible()}>
-            {(item: () => { r: Row; group: "workspace" | "agent" }, i: () => number) => (
-              <View>
-                {i() === 0 || visible()[i() - 1].group !== item().group ? (
-                  <Text style={{ color: muted, fontWeight: "700" }} numberOfLines={1}>
-                    {item().group === "workspace" ? `   WORKSPACE   ${WORKSPACE}` : `   ORRERY AGENT   ${AGENT}`}
-                  </Text>
-                ) : null}
-                <Text onPress={() => pick.set(i())} numberOfLines={1} style={{ fontWeight: pick() === i() ? "700" : "400" }}>
-                  {spread(
-                    `${pick() === i() ? " ▌ " : "   "}${item().r.title.padEnd(20)}${clip(item().r.description, Math.max(10, w() - 50)).padEnd(Math.max(10, w() - 50))}`,
-                    `${item().r.dev ? "dev  " : ""}${item().r.adds.padStart(11)}   ${item().r.installed ? (item().r.update ? label("Update") : "installed") : label("Install")} `,
-                    w(),
-                  )}
-                </Text>
-              </View>
-            )}
+            {(item: () => { r: Row; group: "workspace" | "agent" | "other" }, i: () => number) => {
+              const on = () => pick() === i();
+              const r = () => item().r;
+              const room = () => Math.max(10, w() - 50);
+              return (
+                <View>
+                  {i() === 0 || visible()[i() - 1].group !== item().group ? (
+                    <View style={{ height: CH, flexDirection: "row" }}>
+                      <Text style={{ fontWeight: "700" }}>{item().group === "workspace" ? "   WORKSPACE" : item().group === "agent" ? "   ORRERY AGENT" : "   OTHER"}</Text>
+                      <Text numberOfLines={1} style={{ color: C.d }}>{`   ${item().group === "workspace" ? WORKSPACE : item().group === "agent" ? AGENT : ""}`}</Text>
+                    </View>
+                  ) : null}
+                  <View style={{ height: CH, flexDirection: "row", width: w() * CW, backgroundColor: on() ? C.sel : undefined }}>
+                    <Text onPress={() => pick.set(i())} style={{ color: C.ac }}>
+                      {on() ? " ▌ " : "   "}
+                    </Text>
+                    <Text onPress={() => pick.set(i())} numberOfLines={1} style={{ fontWeight: mono && !on() ? "400" : "700" }}>
+                      {clip(r().title, 19).padEnd(20)}
+                    </Text>
+                    <Text numberOfLines={1} style={{ flexGrow: 1, color: C.d2 }}>
+                      {clip(r().description, room())}
+                    </Text>
+                    {r().dev ? <Text style={{ color: C.d }}>dev  </Text> : null}
+                    {r().adds ? <Kbd k={r().adds} /> : null}
+                    <Text>  </Text>
+                    {r().installed && !r().update ? (
+                      <Text style={{ color: C.d }}>installed</Text>
+                    ) : (
+                      <Button
+                        text={r().update ? "Update" : "Install"}
+                        kind={on() ? "primary" : "secondary"}
+                        onPress={() => {
+                          pick.set(i());
+                          offer(r());
+                        }}
+                      />
+                    )}
+                    <Gap />
+                  </View>
+                </View>
+              );
+            }}
           </Each>
         </View>
       )}
     </View>
   );
 }
-

@@ -3,10 +3,9 @@
 // quit, commands, keys).
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { Badge, Button, Kbd } from "./sdk/ui.js";
 import { ask, call, explain, params, post } from "./orrery.js";
-import { CH, CW, LOCAL, alive, base, cols, current, extCommands, fromNode, hiddenViews, label, machines, mono, newFolder, screen, say, spread, tabs, views, where, type Status, type Tab } from "./state.js";
-
-const muted = mono ? undefined : "#8b949e";
+import { C, CH, CW, LOCAL, active, alive, badge, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
 
 /** A launcher from an installed extension (decision 0148), or any command. */
 export interface Launcher {
@@ -18,11 +17,13 @@ export interface Launcher {
   install: string | null;
   /** How the node reads its state (decision 0151): `bell`, `osc` or `hooks`. */
   state?: "bell" | "osc" | "hooks" | null;
+  /** How it reopens a saved agent's session (decision 0159 §5): `["--resume", "{session}"]`; empty: it cannot. */
+  resume?: string[];
   found: boolean;
 }
 
 /** Binds `keys` while the component is on screen. */
-function useKeys(keys: Record<string, () => void>) {
+export function useKeys(keys: Record<string, () => void>) {
   const stop = keymap.bind(
     Object.fromEntries(Object.entries(keys).map(([k, f]) => [k, () => f()])),
     { when: "notEditing" },
@@ -30,19 +31,45 @@ function useKeys(keys: Record<string, () => void>) {
   cleanup(stop);
 }
 
-/** A centered box, framed, `width` cells wide. */
-export function Panel(p: { title: string; hint: string; width: number; children: any }) {
+/** Buttons flush right (put a `<Gap />` between two). */
+export function Buttons(p: { children: any }) {
+  return <View style={{ height: CH, flexDirection: "row", justifyContent: "flex-end" }}>{p.children}</View>;
+}
+/** One cell on whatever is behind it. */
+export const Gap = () => <Text> </Text>;
+
+/**
+ * A centered panel (`.chip` header, `.bgp` body), `width` cells wide; without
+ * colour it is framed instead. `below` sits under it, outside the panel.
+ */
+export function Panel(p: { title: string; hint: string; width: number; children: any; below?: any }) {
   const w = () => Math.min(p.width, cols() - 2);
   return (
     <View style={{ flexGrow: 1, alignItems: "center", paddingTop: CH }}>
-      <View style={{ width: w() * CW, borderWidth: 1, borderRadius: 6, paddingHorizontal: CW, paddingVertical: 12 }}>
-        <View style={{ height: CH, flexDirection: "row" }}>
-          <Text style={{ flexGrow: 1, fontWeight: "700" }}>{p.title}</Text>
-          <Text style={{ color: muted }}>{p.hint}</Text>
+      <View style={{ width: w() * CW, backgroundColor: C.bar, ...(mono ? { borderWidth: 1, borderRadius: 6 } : {}) }}>
+        <View style={{ height: CH, flexDirection: "row", backgroundColor: C.chip }}>
+          <Text style={{ flexGrow: 1, fontWeight: "700" }}>{` ${p.title}`}</Text>
+          <Text style={{ color: C.d }}>{`${p.hint} `}</Text>
         </View>
-        {p.children}
+        <View style={{ paddingHorizontal: CW, paddingVertical: CH }}>{p.children}</View>
       </View>
+      {p.below ?? null}
     </View>
+  );
+}
+
+/**
+ * A choice in a panel: `◉` and the selection's tint when chosen, `○` and dim when not. One paragraph of
+ * spans, as every row with a lone glyph is: a glyph in a Text of its own is laid out as a status dot, a Cell apart.
+ */
+function Choice(p: { on: boolean; title: string; tail?: string; badge?: { text: string; fg?: string; bg?: string }; off?: boolean; onPress: () => void }) {
+  return (
+    <Text onPress={p.onPress} numberOfLines={1} style={{ backgroundColor: p.on ? C.selP : undefined }}>
+      <Text style={{ color: p.on ? C.ac : p.off ? C.dd : C.d }}>{`  ${p.on ? "◉" : "○"} `}</Text>
+      <Text style={{ fontWeight: p.on ? "700" : "400", color: p.off ? C.dd : undefined }}>{`${p.title.padEnd(18)} `}</Text>
+      {p.tail ? <Text style={{ color: p.off ? C.dd : p.on ? C.d2 : C.d }}>{p.tail}</Text> : null}
+      {p.badge ? <Text style={{ color: p.badge.fg, backgroundColor: p.badge.bg }}>{` ${p.badge.text} `}</Text> : null}
+    </Text>
   );
 }
 
@@ -70,8 +97,12 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
   // Where (decision 0146 §5): this computer, or a machine added over SSH.
   const on = signal(where());
   where.set(LOCAL);
+  // A saved agent (decision 0159 §6): its launcher picked, its folder set; it runs on this computer.
+  const saved = newSaved();
+  newSaved.set(null);
+  if (saved) on.set(LOCAL);
   const remote = () => on() !== LOCAL;
-  const folder = signal(newFolder() ?? (remote() ? "" : params.cwd));
+  const folder = signal(saved?.folder ?? newFolder() ?? (remote() ? "" : params.cwd));
   newFolder.set(null);
   const places = () => machines().filter((m) => m.local || m.state === "connected").map((m) => m.name);
   const goTo = (name: string) => {
@@ -88,7 +119,11 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
   const look = () => {
     launchers.set(null);
     call<Launcher[]>("launchers").then(
-      (l) => launchers.set(l),
+      (l) => {
+        launchers.set(l);
+        const i = saved ? choices().findIndex((c) => c?.id === saved.launcher) : -1;
+        if (i >= 0) pick.set(i);
+      },
       (e) => failed.set(explain(e)),
     );
   };
@@ -96,7 +131,21 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
   // Launchers are detected on this computer; on another machine each is offered as is.
   const choices = () => [...(launchers() ?? []).filter((l) => remote() || l.found), null];
   const missing = () => (remote() ? [] : (launchers() ?? []).filter((l) => !l.found));
+  // The saved agent's launcher, when it is the one picked.
+  const own = () => (saved && choices()[pick()]?.id === saved.launcher && !remote() ? choices()[pick()] : null);
+  const resumes = () => !!(saved?.session && own()?.resume?.length);
+  /** What stops a saved agent from starting, with what to do. */
+  const problem = () => {
+    if (!saved || launchers() === null) return null;
+    if (!choices().some((c) => c?.id === saved.launcher))
+      return `${saved.launcher} has no launcher on this computer: install its extension (ctrl+space e) or its CLI, then Look again`;
+    if (saved.missing && folder() === saved.folder) return `${saved.folder} is gone: make the folder again, or type another`;
+    return null;
+  };
   const start = () => {
+    // Still looking: the list is about to change under the pick, so Enter waits for it.
+    if (launchers() === null && !failed()) return;
+    if (problem()) return failed.set(problem());
     const chosen = choices()[pick()];
     const parts = chosen ? [chosen.command, ...chosen.args] : other().trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return failed.set("Type the command to run, for example `claude` or `bash`.");
@@ -114,6 +163,8 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
     }
     const open: { t: string; [k: string]: unknown } = { t: "terminal.open", command, args, cwd: folder(), cols, rows, name };
     if (chosen?.state) open.state = chosen.state;
+    // The host puts the session in (`{session}`); the shell never holds the id.
+    if (resumes()) Object.assign(open, { saved: saved!.name, resume: own()!.resume });
     ask<{ terminal: string }>(machine, open).then(
       (r) => {
         addTab({ terminal: r.terminal, name, command, cwd: folder(), machine });
@@ -131,77 +182,114 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
     r: look,
     escape: () => (p.first ? undefined : screen.set(null)),
   });
-  const radio = (i: number) => (pick() === i ? "◉" : "○");
+  const ready = (m: any) => m.local || m.state === "connected";
   return (
-    <Panel title={p.first ? "Start an agent" : "New agent"} hint={p.first ? "enter" : "esc"} width={92}>
-      <Text style={{ fontWeight: "700" }}> Agent</Text>
-      {launchers() === null ? <Text style={{ color: muted }}>  ⠋ Looking for agent CLIs…</Text> : null}
-      {launchers() !== null && choices().length === 1 ? (
-        <Text style={{ color: mono ? undefined : "#f59e0b" }}>  ◆ No agent CLI found on this computer</Text>
+    <Panel
+      title={p.first ? "Start an agent" : "New agent"}
+      hint={p.first ? "enter" : "esc"}
+      width={92}
+      below={
+        p.first ? (
+          <View style={{ height: CH, flexDirection: "row", paddingTop: CH }}>
+            <Text style={{ color: C.d }}>Want changes, files or a diff beside your agent?   </Text>
+            <Button text="Browse extensions" onPress={() => screen.set("extensions")} />
+          </View>
+        ) : null
+      }
+    >
+      {saved ? (
+        <Text numberOfLines={1}>
+          <Text style={{ color: C.d }}> Saved agent  </Text>
+          <Text style={{ fontWeight: "700" }}>{saved.name}</Text>
+          <Text style={{ color: C.d }}>{[saved.project, saved.branch].filter(Boolean).map((x) => `  ·  ${x}`).join("")}</Text>
+        </Text>
       ) : null}
-      <Each of={choices()}>
+      {saved ? <Text> </Text> : null}
+      <Text style={{ color: C.d }}> Agent</Text>
+      {launchers() === null ? (
+        <View style={{ height: CH, flexDirection: "row" }}>
+          <Text style={{ color: C.ac }}>  ⠋ </Text>
+          <Text style={{ color: C.d }}>Looking for agent CLIs…</Text>
+        </View>
+      ) : null}
+      {launchers() !== null && choices().length === 1 ? (
+        <View style={{ height: CH, flexDirection: "row" }}>
+          <Text> </Text>
+          <Badge text="◆ No agent CLI found on this computer" fg={C.at} bg={C.bgAtP} />
+        </View>
+      ) : null}
+      <Each of={choices().slice(0, -1)}>
         {(l: () => Launcher | null, i: () => number) => (
-          <Text onPress={() => pick.set(i())} numberOfLines={1}>
-            {l()
-              ? `  ${radio(i())} ${l()!.title.padEnd(18)} ${remote() ? `on ${on()}` : "found on this computer"}`
-              : `  ${radio(i())} ${"Other command…".padEnd(18)} any CLI`}
-          </Text>
+          <Choice on={pick() === i()} title={l()!.title} tail={remote() ? `on ${on()}` : "found on this computer"} onPress={() => pick.set(i())} />
         )}
       </Each>
+      <Each of={missing()}>
+        {(l: () => Launcher) => (
+          <Text style={{ color: C.d }} numberOfLines={1}>{`    ${l().title.padEnd(18)} not installed${l().install ? ` · ${l().install}` : ""}`}</Text>
+        )}
+      </Each>
+      <Choice on={pick() === choices().length - 1} title="Other command…" tail="any CLI" onPress={() => pick.set(choices().length - 1)} />
       {choices()[pick()] === null ? (
         <Input value={other()} onChange={({ value }: any) => other.set(value)} onSubmit={start} placeholder="the command to run, e.g. bash" autoFocus />
       ) : null}
-      <Each of={missing()}>
-        {(l: () => Launcher) => (
-          <Text style={{ color: muted }} numberOfLines={1}>{`    ${l().title.padEnd(18)} not installed${l().install ? ` · ${l().install}` : ""}`}</Text>
-        )}
-      </Each>
       {launchers() !== null && choices().length === 1 && !missing().length ? (
-        <Text style={{ color: muted }}>  Install one of  claude · codex · pi  then look again.</Text>
+        <Text style={{ color: C.d }}>  Install one of  claude · codex · pi  then look again.</Text>
       ) : null}
       {!p.first || machines().length > 1 ? (
         <View>
-          <Text style={{ fontWeight: "700" }}> Where</Text>
+          <Text style={{ color: C.d }}> Where</Text>
           <Each of={machines()}>
             {(m: () => any) => (
-              <Text
-                onPress={() => (m().local || m().state === "connected" ? goTo(m().name) : undefined)}
-                numberOfLines={1}
-                style={{ color: m().local || m().state === "connected" ? undefined : muted }}
-              >
-                {m().local
-                  ? `  ${on() === m().name ? "◉" : "○"} ${LOCAL}`
-                  : `  ${on() === m().name ? "◉" : "○"} ${m().name.padEnd(16)} ssh   ${m().state === "connected" ? "● connected" : "○ offline"}`}
-              </Text>
+              <Choice
+                on={on() === m().name}
+                off={!ready(m())}
+                title={m().local ? LOCAL : m().name}
+                tail={m().local ? undefined : "ssh  "}
+                badge={m().local ? undefined : badge(m(), true)}
+                onPress={() => (ready(m()) ? goTo(m().name) : undefined)}
+              />
             )}
           </Each>
-          <Text onPress={() => screen.set("machine-add")} style={{ color: muted }}>    + Add a machine…</Text>
+          <Text onPress={() => screen.set("machine-add")} style={{ color: C.ac }}>    + Add a machine…</Text>
         </View>
       ) : null}
-      <Text style={{ fontWeight: "700" }}> Folder</Text>
+      <Text style={{ color: C.d }}> Folder</Text>
       <Input value={folder()} onChange={({ value }: any) => folder.set(value)} onSubmit={start} placeholder={remote() ? `the folder on ${on()}, e.g. /home/me/project` : ""} />
-      {failed() ? <Text numberOfLines={3} style={{ color: mono ? undefined : "#f85149" }}>{` ✗ ${failed()}`}</Text> : null}
-      <View style={{ height: CH, flexDirection: "row", justifyContent: "flex-end" }}>
-        <Text onPress={look}>{label("Look again")}   </Text>
-        {p.first ? null : <Text onPress={() => screen.set(null)}>{label("Cancel")}   </Text>}
-        <Text onPress={start} style={{ fontWeight: "700" }}>{label("Start")} </Text>
-      </View>
-      {p.first ? (
-        <Text style={{ color: muted }} onPress={() => screen.set("extensions")}>
-          {spread(" Want changes, files or a diff beside your agent?", label("Browse extensions"), 86)}
-        </Text>
+      {saved && launchers() !== null ? (
+        problem() ? (
+          <Text numberOfLines={2} style={{ color: C.er }}>{` ✗ ${problem()}`}</Text>
+        ) : own() ? (
+          <Text style={{ color: resumes() ? C.ok : C.d }}>
+            {resumes() ? " ↻ resumes its session" : own()!.resume?.length ? " ↻ opens fresh: it has no saved session" : ` ↻ opens fresh: ${own()!.title} cannot resume`}
+          </Text>
+        ) : null
       ) : null}
+      {failed() && failed() !== problem() ? <Text numberOfLines={3} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
+      <Buttons>
+        <Button text="Look again" onPress={look} />
+        <Gap />
+        {p.first ? null : <Button text="Cancel" onPress={() => screen.set(null)} />}
+        {p.first ? null : <Gap />}
+        <Button text="Start" kind="primary" onPress={start} />
+        <Gap />
+      </Buttons>
     </Panel>
   );
 }
 
-/** Closing a tab stops its agent: a working one asks first (decision 0146 §4). */
+/** Closing a tab stops its agent: one that is working, or whose state is not known, asks first (decision 0146 §4). */
 export function closeTab(i: number, confirm: boolean) {
   const t = tabs()[i];
   if (!t) return;
-  // `confirm`, not `ask`: `ask` is the node call used below.
-  if (confirm && t.kind === "agent" && (t.status() === "working" || t.status() === "needs-you")) return screen.set("close");
-  const drop = () => tabs.update((list) => list.filter((x) => x !== t));
+  // `confirm`, not `ask`: `ask` is the node call used below. `running` is a CLI that reports no state: it may be
+  // working. A finished (`done`) or idle one closes at once, as the board says.
+  if (confirm && t.kind === "agent" && ["running", "working", "needs-you"].includes(t.status())) return screen.set("close");
+  const drop = () => {
+    const at = tabs().indexOf(t);
+    tabs.update((list) => list.filter((x) => x !== t));
+    // The tab shown stays shown: a tab before it moves it left by one; closing the last one shows the one before.
+    if (at >= 0 && (at < active() || active() >= tabs().length)) active.set(Math.max(0, active() - 1));
+  };
   if (t.kind === "view" || t.kind === "orrery") return drop();
   ask(t.machine, { t: "terminal.close", terminal: t.terminal }).then(drop, (e) => {
     say(`✗ ${explain(e)}`);
@@ -218,13 +306,13 @@ export function StopPanel(p: { index: () => number }) {
   useKeys({ enter: stop, escape: () => screen.set(null) });
   return (
     <Panel title={`Stop ${t()?.name ?? "this agent"}?`} hint="esc" width={60}>
-      <Text> It is still working. Stopping ends its session.</Text>
-      <View style={{ height: CH, flexDirection: "row", justifyContent: "flex-end" }}>
-        <Text onPress={() => screen.set(null)}>{label("Cancel")}   </Text>
-        <Text onPress={stop} style={{ color: mono ? undefined : "#f85149", fontWeight: "700" }}>
-          {label("Stop and close")}
-        </Text>
-      </View>
+      <Text>{` It is still ${t()?.status() === "running" ? "running" : "working"}. Stopping ends its session.`}</Text>
+      <Buttons>
+        <Button text="Cancel" onPress={() => screen.set(null)} />
+        <Gap />
+        <Button text="Stop and close" kind="danger" onPress={stop} />
+        <Gap />
+      </Buttons>
     </Panel>
   );
 }
@@ -265,11 +353,14 @@ export function SendPanel() {
     <Panel title={`Send to ${s()?.agent ?? "the agent"}?`} hint="esc" width={78}>
       <Text>{` ${s()?.ext ?? "An extension"} wants to type this into ${s()?.agent ?? "the agent"}, then press Enter:`}</Text>
       <Text>{shown()}</Text>
-      <View style={{ height: CH, flexDirection: "row", justifyContent: "flex-end" }}>
-        <Text onPress={() => done(false)}>{label("Cancel")}   </Text>
-        <Text onPress={() => done(true, true)}>{label(`Always for ${s()?.ext ?? "it"}`)}   </Text>
-        <Text onPress={() => done(true)} style={{ fontWeight: "700" }}>{label("Send")}</Text>
-      </View>
+      <Buttons>
+        <Button text="Cancel" onPress={() => done(false)} />
+        <Gap />
+        <Button text={`Always for ${s()?.ext ?? "it"}`} onPress={() => done(true, true)} />
+        <Gap />
+        <Button text="Send" kind="primary" onPress={() => done(true)} />
+        <Gap />
+      </Buttons>
     </Panel>
   );
 }
@@ -286,15 +377,19 @@ export function QuitPanel() {
   const stopAll = () => {
     Promise.allSettled(running().map((t) => ask(t.machine, { t: "terminal.close", terminal: t.terminal }))).then(() => post("quit"));
   };
-  useKeys({ enter: () => post("quit"), escape: () => screen.set(null) });
+  // Every button has a key (decision 0146 §3): `s` stops them all.
+  useKeys({ enter: () => post("quit"), s: stopAll, escape: () => screen.set(null) });
   return (
     <Panel title="Quit Orrery?" hint="esc" width={78}>
       <Text>{` ${running().length} agent${running().length === 1 ? "" : "s"} keep running. They will be here when you open Orrery again.`}</Text>
-      <View style={{ height: CH, flexDirection: "row", justifyContent: "flex-end" }}>
-        <Text onPress={() => screen.set(null)}>{label("Cancel")}   </Text>
-        <Text onPress={stopAll}>{label("Stop every agent and quit")}   </Text>
-        <Text onPress={() => post("quit")} style={{ fontWeight: "700" }}>{label("Quit")}</Text>
-      </View>
+      <Buttons>
+        <Button text="Cancel" onPress={() => screen.set(null)} />
+        <Gap />
+        <Button text="Stop every agent and quit" kind="danger" onPress={stopAll} />
+        <Gap />
+        <Button text="Quit" kind="primary" onPress={() => post("quit")} />
+        <Gap />
+      </Buttons>
     </Panel>
   );
 }
@@ -309,20 +404,22 @@ export const KEYS: [string, string, string][] = [
   ["m", "Machines", "machines"],
   ["l", "Layout: move the blocks beside the tab", "layout"],
   ["g", "Show or hide the views", "views"],
+  ["]", "Next view of the pane", "pane.next"],
+  ["[", "Previous view of the pane", "pane.prev"],
   [":", "Commands", "commands"],
   ["?", "Keys", "keys"],
   ["q", "Quit", "quit"],
-  ["ctrl+space twice", "Send ctrl+space to the agent", ""],
+  [`${params.leader} twice`, `Send ${params.leader} to the agent`, ""],
 ];
 
 export function ListPanel(p: { kind: "commands" | "keys"; run: (what: string) => void }) {
   const pick = signal(0);
   const entries = () => {
-    const own = KEYS.filter(([, , what]) => p.kind === "keys" || what).map(([key, title, what]) => ({ key, title, what }));
+    const own = KEYS.filter(([, , what]) => p.kind === "keys" || what).map(([key, title, what]) => ({ key, title, what, leader: true }));
     if (p.kind === "keys") return own;
-    const theirs = extCommands().map((c) => ({ key: c.ext, title: c.name, what: `ext:${c.key}:${c.name}` }));
+    const theirs = extCommands().map((c) => ({ key: c.ext, title: c.name, what: `ext:${c.key}:${c.name}`, leader: false }));
     // A view Layout mode hid (`[layout] hidden`) comes back from here.
-    const hidden = hiddenViews().map((k) => ({ key: "", title: `Show ${views().find((v) => v.key === k)?.title ?? k}`, what: `show:${k}` }));
+    const hidden = hiddenViews().map((k) => ({ key: "", title: `Show ${views().find((v) => v.key === k)?.title ?? k}`, what: `show:${k}`, leader: false }));
     return [...own, ...hidden, ...theirs];
   };
   useKeys({
@@ -333,13 +430,38 @@ export function ListPanel(p: { kind: "commands" | "keys"; run: (what: string) =>
   });
   return (
     <Panel title={p.kind === "keys" ? "Keys" : "Commands"} hint="esc" width={64}>
-      {p.kind === "keys" ? <Text style={{ color: muted }}> {params.leader}, then one key. Every other key belongs to the agent.</Text> : null}
+      {p.kind === "keys" ? (
+        <View style={{ height: CH * 2, flexDirection: "row" }}>
+          <Text> </Text>
+          <Kbd k={params.leader} />
+          <Text style={{ color: C.d }}>  then one key. Every other key belongs to the agent.</Text>
+        </View>
+      ) : null}
       <Each of={entries()}>
-        {(e: () => { key: string; title: string; what: string }, i: () => number) => (
-          <Text onPress={() => p.run(e().what)} style={{ fontWeight: pick() === i() ? "700" : "400" }} numberOfLines={1}>
-            {`${pick() === i() ? "▌" : " "} ${e().title.padEnd(34)} ${e().key}`}
-          </Text>
-        )}
+        {(e: () => { key: string; title: string; what: string; leader: boolean }, i: () => number) => {
+          const on = () => pick() === i();
+          const bg = () => (on() ? C.selP : undefined);
+          // Keys: the key chip, then what it does. Commands: what it does, then ctrl+space and its key.
+          return p.kind === "keys" ? (
+            <View style={{ height: CH, flexDirection: "row", backgroundColor: bg() }}>
+              <Text onPress={() => p.run(e().what)}>{on() && mono ? "▌" : " "}</Text>
+              <Kbd k={e().key} />
+              <Text onPress={() => p.run(e().what)} numberOfLines={1} style={{ fontWeight: on() ? "700" : "400" }}>
+                {`${" ".repeat(Math.max(2, 12 - e().key.length))}${e().title}`}
+              </Text>
+            </View>
+          ) : (
+            <View style={{ height: CH, flexDirection: "row", backgroundColor: bg() }}>
+              <Text onPress={() => p.run(e().what)} numberOfLines={1} style={{ flexGrow: 1, fontWeight: on() ? "700" : "400" }}>
+                {`${on() && mono ? "▌" : " "} ${e().title}`}
+              </Text>
+              {e().leader ? <Kbd k={params.leader} /> : null}
+              {e().leader ? <Text> </Text> : null}
+              {e().key ? (e().leader ? <Kbd k={e().key} /> : <Text style={{ color: C.d }}>{e().key}</Text>) : null}
+              <Text> </Text>
+            </View>
+          );
+        }}
       </Each>
     </Panel>
   );
@@ -357,6 +479,8 @@ export function trackFocus() {
     post("focus", {
       tab: t ? described(t) : null,
       tabs: tabs().map(described),
+      // What a view's `machines()` answers.
+      machines: machines(),
       theme: { colour: !mono },
     });
   });

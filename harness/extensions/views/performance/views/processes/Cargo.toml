@@ -1,0 +1,13 @@
+# The popup of Performance: `[surface.processes]`, built to `views/processes.wasm`.
+[package]
+name = "performance-processes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+orrery-view = { workspace = true }
+performance = { workspace = true }

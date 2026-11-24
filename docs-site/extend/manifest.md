@@ -86,6 +86,7 @@ Lists of names. Each tool becomes `<name>.<tool>`.
 | `renderers` | Deprecated, and unused: an extension never draws. Still accepted, so no manifest stops loading, and `orrery install` warns that it is ignored. Use `[[provides.elements]]` with a `fallback`, or place a surface with `ui.show` ([Show things: placements](placements.md)). |
 | `skills` | Skills it ships, by name: each is `<package>/skills/<name>/SKILL.md`, in the index after your own ([Skills](skills.md)). |
 | `mcp` | MCP servers exposed as tools. |
+| `calls` | Methods its own process serves to its views: a view's `call(method)` is refused unless the method is listed here ([Views](views.md)). |
 
 Singletons, one string each. Exactly one extension may hold each; a second claim is a load error:
 
@@ -101,7 +102,7 @@ Tables, for UI packages (see [Clients](clients.md)):
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
 - `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` or `ui/a2ui` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
-- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`: an agent CLI the ADE's New agent offers ([Launchers](launchers.md)).
+- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`: an agent CLI the ADE's New agent offers ([Launchers](launchers.md)).
 
 And one top-level table of tables, `[surface.<id>]`: a mod or a view ([below](#surfaceid)).
 
@@ -126,12 +127,13 @@ Or a view: a JSX module the [ADE](../use/ade.md) draws, with its own logic ([Vie
 ```toml
 [surface.panel]
 entry = "views/panel.tsx"
-place = "pane.right"   # pane.left, pane.right (default), below or tab
+place = "pane.right"   # pane.left, pane.right (default), below, tab, footer or popup
 title = "Changes"
 ```
 
 - Exactly one of `path` and `entry`: both, or neither, is refused with the fix.
-- `entry` is a `.jsx` or `.tsx` file inside the package; `place` and `title` apply to a view only.
+- `entry` is a `.jsx`, `.tsx` or `.wasm` file inside the package; `place` and `title` apply to a view only.
+- `rust`, only with a `.wasm` entry: the crate folder `orrery ext dev` builds into `entry` ([Views](views.md)).
 
 ## What `orrery-ext/2` removed
 
@@ -154,7 +156,7 @@ What the extension asks for, by aspect. Each key takes `true` (the whole aspect)
 
 | Key | Asks for |
 |---|---|
-| `read` · `write` | Paths, such as `"$WORKSPACE/**"`. |
+| `read` · `write` | Paths, such as `"$WORKSPACE/**"`. In `read`, the word `"processes"` is not a path: it lets a view call `processes()`, the list of what Orrery runs ([Views](views.md#orrerys-processes)). |
 | `spawn` | Programs it may start, such as `"git"`. `claude-code` asks for `["claude"]` and nothing else: no `net`, no `creds`. A rule narrower than `spawn(*)` sees the program's full path, not the name. Declaring it is also what lets a start the extension marks as its own (`own`) run without the default ask; a start it does not mark is asked like the agent's. |
 | `net` | Hosts it may reach. |
 | `creds` | Named credentials. |

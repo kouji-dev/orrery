@@ -87,6 +87,7 @@ use crate::exit::{Exit, fail};
 use crate::style;
 
 mod new;
+pub(crate) mod rust_view;
 
 /// The column widths the listing and `ext test` share.
 ///
@@ -133,11 +134,20 @@ pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
             target,
             out,
         } => pack(dir, lang.as_deref(), target.as_deref(), out),
-        ExtCommand::New { name, lang } => new::dispatch(name, lang),
-        ExtCommand::Dev { path, off, yes } => match (path, off) {
-            (_, Some(id)) => crate::cmd::install::dev_unlink(cli, id),
-            (Some(path), None) => crate::cmd::install::dev_link(cli, path, *yes),
-            (None, None) => fail(
+        ExtCommand::New { name, lang, view } => match view {
+            Some(view) => new::dispatch_view(name, view),
+            None => new::dispatch(name, lang),
+        },
+        ExtCommand::Dev {
+            path,
+            off,
+            rebuild,
+            yes,
+        } => match (path, off, rebuild) {
+            (_, Some(id), _) => crate::cmd::install::dev_unlink(cli, id),
+            (_, None, Some(id)) => crate::cmd::install::dev_rebuild(cli, id),
+            (Some(path), None, None) => crate::cmd::install::dev_link(cli, path, *yes),
+            (None, None, None) => fail(
                 Exit::Usage,
                 "`orrery ext dev` takes a folder to link, `orrery ext dev ./my-extension`, or `--off <id>` to unlink one",
             ),

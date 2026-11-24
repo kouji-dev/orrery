@@ -61,6 +61,28 @@ export interface Machine {
   ssh?: string;
 }
 
+/** A `[[projects]]` of `config-ade.toml` (decision 0159 §7). */
+export interface Project {
+  name: string;
+  path: string;
+}
+
+/** An `[[agents]]` of `config-ade.toml`: a saved agent. Its session id stays the app's; `session` says it has one. */
+export interface SavedAgent {
+  name: string;
+  /** A `[[projects]]` name. */
+  project?: string;
+  /** A launcher's id: `claude`. */
+  launcher: string;
+  folder: string;
+  /** Shown, not used. */
+  branch?: string;
+  /** It has a session its launcher's `resume` reopens. */
+  session: boolean;
+  /** Its folder is not there now. */
+  missing: boolean;
+}
+
 export interface Theme {
   name: string;
   dark: boolean;
@@ -89,6 +111,36 @@ export interface DirEntry {
   size?: number;
 }
 
+/** Where a view goes: `[surface.<id>] place` in its `orrery.toml` (decisions 0142 §4, 0160 §6-§7). */
+export type ViewPlace = "pane.left" | "pane.right" | "below" | "tab" | "footer" | "popup";
+
+/** What `processes()` answers (decision 0160 §8). `cpu` is percent of one core since the last call, `memory` bytes. */
+export interface Processes {
+  /** The app and the node that hosts its terminals, added up; `frame` the ms the last frame took. */
+  app: { pid: number; cpu: number; memory: number; frame: number };
+  /** Each view the app draws, with the ms it last took. */
+  views: { key: string; ext: string; title: string; frame: number }[];
+  /** The node's terminals, each with every process it started, at any depth, flat. */
+  agents: AgentProcess[];
+  /** The processes the node started for extensions, by extension name. */
+  extensions: ProcessRow[];
+  /** Agents on another machine: named, not read. */
+  remote: { name: string; machine: string }[];
+}
+
+export interface ProcessRow {
+  name: string;
+  pid: number;
+  cpu: number;
+  memory: number;
+}
+
+export interface AgentProcess extends ProcessRow {
+  /** The node's terminal id. */
+  terminal: string;
+  children: ProcessRow[];
+}
+
 /** Stops a watch. */
 export type Unwatch = () => void;
 
@@ -100,6 +152,8 @@ export interface AppBridge {
   tabs(): Tab[];
   focused(): Agent | undefined;
   machines(): Machine[];
+  projects(): Project[];
+  savedAgents(): SavedAgent[];
   theme(): Theme;
   settings(): Readonly<Record<string, unknown>>;
   props(): Readonly<Record<string, unknown>>;
@@ -149,6 +203,10 @@ export const tabs = (): Tab[] => bridge().tabs();
 export const focused = (): Agent | undefined => bridge().focused();
 /** This computer and every machine in `config-ade.toml`. */
 export const machines = (): Machine[] => bridge().machines();
+/** The saved projects (`[[projects]]` of `config-ade.toml`), read again after an import. */
+export const projects = (): Project[] => bridge().projects();
+/** The saved agents (`[[agents]]`); open one with `run("new-agent", ["saved:<name>"])`. */
+export const savedAgents = (): SavedAgent[] => bridge().savedAgents();
 export const theme = (): Theme => bridge().theme();
 /** This extension's settings, `[extensions.<id>]` in `config.toml`. */
 export const settings = (): Readonly<Record<string, unknown>> => bridge().settings();
@@ -162,7 +220,13 @@ export const run = (name: string, args: string[] = []): Promise<Result<unknown>>
 /** Add a command to the command list. Returns a function that removes it. */
 export const command = (name: string, handler: (args: string[]) => void | Promise<void>): (() => void) =>
   bridge().command(name, handler);
-/** Open one of this extension's surfaces as its own tab. */
+/**
+ * What Orrery runs on this computer (decision 0160 §8), read when asked. Needs `[requires] read = ["processes"]`;
+ * without it the answer is refused with the line to add. Limits: `cpu` is since the previous call (0 on the first),
+ * so read every few seconds, not every frame; a remote agent is named, its numbers are not read.
+ */
+export const processes = (): Promise<Result<Processes>> => run("processes") as Promise<Result<Processes>>;
+/** Open one of this extension's surfaces as its own tab (a `popup` surface opens as the popup). */
 export const openTab = (surface: string, props: Record<string, unknown> = {}): Promise<Result<{ tab: string }>> =>
   bridge().openTab(surface, props);
 

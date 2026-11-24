@@ -1,0 +1,13 @@
+# The footer line of Performance: `[surface.line]`, built to `views/line.wasm`.
+[package]
+name = "performance-line"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+orrery-view = { workspace = true }
+performance = { workspace = true }

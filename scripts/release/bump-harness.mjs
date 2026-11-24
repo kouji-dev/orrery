@@ -85,7 +85,7 @@ export function stamp(files, version) {
 /** The SDK crates and packages published with every harness release, at its
  *  version (decision 0032). */
 export const SDK_CRATES = [
-  'orrery-platform', 'orrery-proto', 'orrery-wit', 'orrery-ext-api', 'orrery-ext-sdk', 'orrery-client', 'orrery-agui',
+  'orrery-platform', 'orrery-proto', 'orrery-wit', 'orrery-ext-api', 'orrery-ext-sdk', 'orrery-view', 'orrery-client', 'orrery-agui',
   'orrery-transport', 'orrery-jsonrpc', 'orrery-grader', 'orrery-provider', 'orrery-session',
   'orrery-policy', 'orrery-config', 'orrery-audit', 'orrery-oauth',
 ].map((name) => ({ name, toml: `harness/core/crates/${name}/Cargo.toml` }));

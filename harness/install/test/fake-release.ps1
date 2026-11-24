@@ -9,7 +9,9 @@
 # runs `orrery install relay` and, if that fails, says so with orrery kept;
 # reinstall over it, which leaves $HOME\.orrery\extensions alone (HOME is a temp
 # dir); a pinned version that differs is refused; a tampered archive is refused
-# and nothing installed.
+# and nothing installed. With orrery-app.exe in -BinDir the archive carries it,
+# and the install makes the Start-menu shortcut (decision 0152 section 6), in a
+# fake APPDATA: the person's own Start menu is never written.
 # The user PATH is restored afterwards.
 param(
     [Parameter(Mandatory)] [string]$BinDir,
@@ -36,12 +38,14 @@ function Invoke-Installer([hashtable]$vars) {
     # follow them, so it is never what decides.
     $set = ($vars.GetEnumerator() | ForEach-Object { "`$env:$($_.Key) = '$($_.Value)';" }) -join ' '
     $log = Join-Path $work ("log-" + [Guid]::NewGuid().ToString('N') + '.txt')
-    pwsh -NoProfile -NonInteractive -Command "`$env:HOME = '$fakeHome'; `$env:USERPROFILE = '$fakeHome'; $set & '$installer'" *> $log
+    pwsh -NoProfile -NonInteractive -Command "`$env:HOME = '$fakeHome'; `$env:USERPROFILE = '$fakeHome'; `$env:APPDATA = '$fakeHome\AppData\Roaming'; $set & '$installer'" *> $log
     return @{ code = $LASTEXITCODE; log = (Get-Content -Raw $log) }
 }
 
 try {
     Copy-Item (Join-Path $BinDir 'orrery.exe') $stage
+    $withApp = Test-Path (Join-Path $BinDir 'orrery-app.exe')
+    if ($withApp) { Copy-Item (Join-Path $BinDir 'orrery-app.exe') $stage }
     $name = "orrery-$Version-$target.zip"
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $rel $name)
     # An extension zip beside it, as package-extensions writes: summed, never installed.
@@ -66,6 +70,17 @@ try {
     if ((Get-Content -Raw (Join-Path $rel 'SHA256SUMS')) -notmatch "git-$Version-$target-rust\.zip") { Fail 'the extension zip is not in SHA256SUMS' }
     if (Test-Path (Join-Path $dir 'extensions')) { Fail "an older install's extensions left beside orrery.exe" }
     Pass 'binary only; the old extensions\ beside it removed'
+    $lnk = Join-Path $fakeHome 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Orrery ADE.lnk'
+    if ($withApp) {
+        if (-not (Test-Path $lnk)) { Write-Output $r.log; Fail 'no Start-menu shortcut beside an installed orrery-app.exe' }
+        $made = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+        if ($made.TargetPath -ne (Join-Path $dir 'orrery-app.exe') -or $made.Arguments -ne '--window') { Fail "the shortcut runs $($made.TargetPath) $($made.Arguments)" }
+        Pass 'the Start-menu shortcut runs orrery-app.exe --window'
+    } elseif (Test-Path $lnk) {
+        Fail 'a shortcut was made without orrery-app.exe'
+    } else {
+        Pass 'no orrery-app.exe in the archive: no shortcut'
+    }
 
     # `orrery install relay` lands with plan 46 wave 2: until then it fails, and
     # the installer must say so with orrery already in place.

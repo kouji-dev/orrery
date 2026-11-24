@@ -24,6 +24,11 @@ use serde::{Deserialize, Serialize};
 /// The tag prefix every terminal request carries.
 pub const TERMINAL_PREFIX: &str = "terminal.";
 
+/// What Orrery runs on the node's machine (decision 0160 §8), answered by the
+/// node's terminal table beside `terminal.*`: `{"t":"node.processes","app":24608}`
+/// (or `"app": null`). Answers `{ app, agents, extensions }`.
+pub const NODE_PROCESSES: &str = "node.processes";
+
 /// Output bytes a terminal keeps for a reattach: 256 KiB.
 pub const TERMINAL_KEPT_BYTES: usize = 256 * 1024;
 

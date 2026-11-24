@@ -338,7 +338,7 @@ pub enum NodeAnswer {
 /// The node's terminals (decision 0145), answered by the composition root
 /// (`orrery-node`'s terminal table). Called on a blocking thread.
 pub trait Terminals: Send + Sync {
-    /// Answer one `terminal.*` request. `push` is the connection's, for
+    /// Answer one `terminal.*` request, or `node.processes`. `push` is the connection's, for
     /// `terminal.attach`; `None` on a transport that cannot stream.
     ///
     /// # Errors
@@ -863,7 +863,10 @@ impl Sessions {
             .get("id")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        if t.starts_with(orrery_proto::terminal::TERMINAL_PREFIX) {
+        // `node.processes` reads the terminals' process trees: the terminal table answers it.
+        if t.starts_with(orrery_proto::terminal::TERMINAL_PREFIX)
+            || t == orrery_proto::terminal::NODE_PROCESSES
+        {
             let Some(terminals) = self.terminals.clone() else {
                 return Some(NodeAnswer::Reply(Reply::err(
                     req_id,

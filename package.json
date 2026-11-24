@@ -13,6 +13,7 @@
     "orrery:where": "node scripts/dev/orrery-dev.mjs where",
     "orrery:reset": "node scripts/dev/orrery-dev.mjs reset",
     "ade:link": "node scripts/dev/link-ade.mjs",
+    "ade:try": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ade/try.ps1",
     "videos:check": "node videos/pipeline/cli.mjs check",
     "videos:render": "node videos/pipeline/cli.mjs render",
     "videos:preview": "node videos/pipeline/cli.mjs preview",

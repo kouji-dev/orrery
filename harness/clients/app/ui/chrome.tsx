@@ -3,8 +3,9 @@
 // design/ade-terminal (sections agent, tabs, extension-view, view-states,
 // narrow).
 import { Text, View } from "nsh";
-import { call, explain, post } from "./orrery.js";
+import { call, explain, params, post } from "./orrery.js";
 import {
+  C,
   CH,
   CW,
   LOCAL,
@@ -15,7 +16,6 @@ import {
   current,
   home,
   innerTab,
-  label,
   layoutMode,
   refocus,
   layoutPick,
@@ -26,174 +26,224 @@ import {
   notice,
   screen,
   shape,
-  spread,
+  statusBg,
   statusColor,
   statusWord,
   tabs,
   viewFocus,
-  viewsHidden,
   type Tab,
+  type ViewInfo,
 } from "./state.js";
-import { bodyTop, inner, type Block } from "./geometry.js";
-import { Outline, placeWords } from "./layout.js";
+import { bodyTop, inner, type Block, type Region } from "./geometry.js";
+import { hideView, Outline, placeWords, showInPane } from "./layout.js";
 import { machineDots, reconnect } from "./machines.js";
 import { asksLines } from "./extensions.js";
+import { Gap } from "./panels.js";
+import { Badge, Button, Tab as TabItem, Tabs } from "./sdk/ui.js";
 import { JsonSurface } from "./catalog/index.js";
 
 const row = { height: CH, flexDirection: "row" as const };
-const muted = mono ? undefined : "#8b949e";
-const accent = mono ? undefined : "#58a6ff";
 
 /** A tab's shape: `◌` while its machine is out of reach (design: machine-lost). */
 function tabShape(t: Tab): string {
   return away(t) ? "◌" : shape(t.status());
 }
-
-function tabLabel(t: Tab, i: number, full: boolean): string {
-  const where = t.machine === LOCAL ? "" : ` @${t.machine}`;
-  return full ? `${i + 1} ${tabShape(t)} ${t.name}${where}` : `${i + 1} ${tabShape(t)}`;
+function tabColor(t: Tab): string | undefined {
+  return away(t) ? C.at : statusColor(t.status());
+}
+function tabName(t: Tab): string {
+  return t.machine === LOCAL ? t.name : `${t.name} @${t.machine}`;
 }
 
-/** `◉ orrery   1 ● claude · shop   2 ◆ …          + New agent   Extensions   Machines`. */
-export function TitleBar(p: { onNew: () => void; onExtensions: () => void; onMachines: () => void }) {
+/** A button of the title bar; the screen it opens is drawn as the active tab (`.tabon`). */
+function BarButton(p: { text: string; on: boolean; onPress: () => void }) {
+  return p.on ? (
+    <Text onPress={p.onPress} style={{ backgroundColor: C.term, fontWeight: "700" }}>
+      {mono ? `[${p.text}]` : ` ${p.text} `}
+    </Text>
+  ) : (
+    <Button text={p.text} onPress={p.onPress} />
+  );
+}
+
+/**
+ * `◉ orrery  1 ● claude · shop ✕  2 ◆ … ✕      + New agent  Extensions  Machines`.
+ * A click on a tab shows it; its ✕ closes it (`onClose` asks first for a running agent).
+ */
+export function TitleBar(p: { onNew: () => void; onExtensions: () => void; onMachines: () => void; onClose: (i: number) => void }) {
   const wide = () => cols() >= 100;
   const tiny = () => cols() < 60;
+  // Every tab is named, with its ✕, when all of them fit at 100 columns or more; else only the shown one is,
+  // and the others fold to `2 ◆` (a click shows one, then its ✕ is there). No ✕ under 60 columns.
+  const room = () => cols() - (tiny() ? 3 : 11) - (wide() ? 38 : 8);
+  const allFit = () => tabs().reduce((n, t) => n + [...tabName(t)].length + 9, 0) <= room();
+  const full = (i: number) => i === active() || (wide() && allFit());
+  const hasX = (i: number) => !tiny() && full(i);
+  const screenIs = (...s: string[]) => s.includes(screen() ?? "");
   return (
-    <View style={{ ...row, width: cols() * CW }}>
-      <Text style={{ fontWeight: "700" }}>{tiny() ? " ◉ " : " ◉ orrery "}</Text>
-      <View style={{ ...row, flexGrow: 1, overflow: "hidden" }}>
-        <Each of={tabs()}>
-          {(t: () => Tab, i: () => number) => (
-            <Text
-              onPress={() => active.set(i())}
-              numberOfLines={1}
-              style={{
-                fontWeight: i() === active() ? "700" : "400",
-                color: i() === active() ? undefined : muted,
-              }}
-            >
-              {"  "}
-              {tabLabel(t(), i(), i() === active() || (wide() && tabs().length <= 4))}
-            </Text>
-          )}
-        </Each>
-      </View>
+    <View style={{ ...row, width: cols() * CW, backgroundColor: C.bar }}>
+      {/* One paragraph of spans: a glyph in a Text of its own is laid out as a status dot, a Cell apart. */}
+      <Text numberOfLines={1} style={{ flexGrow: 1 }}>
+        <Text style={{ color: C.ac }}> ◉ </Text>
+        {tiny() ? null : <Text style={{ fontWeight: "700" }}>orrery  </Text>}
+        {tabs().map((t, i) => {
+          const on = i === active() && !screenIs("extensions", "machines", "machine-add");
+          // No `.tabon` fill: nsh 0.6.1 draws its near-black as the bar's gray and then turns the accent on it
+          // into ANSI magenta; the accent name alone marks the shown tab.
+          const bg = undefined;
+          const show = () => active.set(i);
+          return [
+            <Text onPress={show} style={{ color: C.d, backgroundColor: bg }}>{` ${i + 1} `}</Text>,
+            <Text onPress={show} style={{ color: tabColor(t), backgroundColor: bg }}>{tabShape(t)}</Text>,
+            // The shown tab's name in the accent: nsh 0.6.1 draws `.tabon`'s near-black fill as the bar's gray.
+            // nsh 0.6.1 draws a pressable text's hue as its nearest ANSI colour (here magenta), not the hex.
+            <Text onPress={show} style={{ fontWeight: on ? "700" : "400", color: on ? C.ac : C.d2, backgroundColor: bg }}>
+              {full(i) ? ` ${tabName(t)} ` : " "}
+            </Text>,
+            hasX(i) ? (
+              <Text onPress={() => p.onClose(i)} style={{ color: on ? C.d : C.dd, backgroundColor: bg }}>
+                {"✕ "}
+              </Text>
+            ) : null,
+            " ",
+          ];
+        })}
+      </Text>
       {wide() ? (
         <View style={row}>
-          <Text onPress={p.onNew}>{label("+ New agent")}   </Text>
-          <Text onPress={p.onExtensions}>{label("Extensions")}   </Text>
-          <Text onPress={p.onMachines}>{label("Machines")}  </Text>
+          <Button text="+ New agent" kind="primary" onPress={p.onNew} />
+          <Gap />
+          <BarButton text="Extensions" on={screenIs("extensions")} onPress={p.onExtensions} />
+          <Gap />
+          <BarButton text="Machines" on={screenIs("machines", "machine-add")} onPress={p.onMachines} />
+          <Gap />
         </View>
       ) : (
         <View style={row}>
-          <Text onPress={p.onNew}>{label("+")}   </Text>
-          {tiny() ? null : <Text onPress={() => screen.set("commands")}>{label("⋯")}  </Text>}
+          <Button text="+" kind="primary" onPress={p.onNew} />
+          <Gap />
+          {tiny() ? null : <Button text="⋯" onPress={() => screen.set("commands")} />}
+          {tiny() ? null : <Gap />}
         </View>
       )}
     </View>
   );
 }
 
-/** ` claude · shop    this computer · ~/projects/shop            ● working`, then the rule. */
+/** ` claude · shop    this computer · ~/projects/shop            ● working `, then the rule. */
 export function TabHeader() {
-  const text = () => {
-    const t = current();
-    if (!t) return { left: " orrery", right: "" };
-    const machine = t.machine === LOCAL ? LOCAL : `${t.machine} (ssh)`;
-    const where = cols() >= 60 ? `    ${machine} · ${home(t.cwd)}` : "";
-    const word = away(t) ? "reconnecting" : statusWord(t.status());
-    return { left: clip(` ${t.name}${where}`, cols() - 16), right: t.kind === "agent" ? `${word}  ` : "" };
+  const t = () => current();
+  const where = () => {
+    const tab = t();
+    if (!tab || cols() < 60) return "";
+    return `    ${tab.machine === LOCAL ? LOCAL : `${tab.machine} (ssh)`} · ${home(tab.cwd)}`;
   };
+  const word = () => (away(t()) ? "reconnecting" : statusWord(t()!.status()));
   return (
     <View style={{ height: CH * 2 }}>
       <View style={{ ...row, width: cols() * CW }}>
-        <Text style={{ flexGrow: 1 }} numberOfLines={1}>
-          {text().left}
+        <Text numberOfLines={1} style={{ flexGrow: 1 }}>
+          <Text style={{ fontWeight: "700" }}>{` ${clip(t()?.name ?? "orrery", cols() - 18)}`}</Text>
+          <Text style={{ color: C.d }}>{where()}</Text>
         </Text>
-        {current()?.kind === "agent" ? (
-          <Text style={{ color: away(current()) ? statusColor("needs-you") : statusColor(current()!.status()) }}>
-            {tabShape(current()!)} {text().right}
-          </Text>
+        {t()?.kind === "agent" ? (
+          <View style={row}>
+            <Badge text={`${tabShape(t()!)} ${word()}`} fg={tabColor(t()!)} bg={away(t()) ? C.bgAt : statusBg(t()!.status())} />
+            <Gap />
+          </View>
         ) : null}
       </View>
-      <Text style={{ color: muted }}>{"─".repeat(cols())}</Text>
+      {/* The keys' owner shows in the accent: here, the agent's terminal (no view has them). */}
+      <Text style={{ color: !viewFocus() && current() ? C.ac : C.dd }}>{"─".repeat(cols())}</Text>
     </View>
   );
 }
 
-/** Under 100 columns: ` Terminal   Changes 3`, then a rule. */
+/** Under 100 columns: ` Terminal   Changes 3 `, then a rule; the shown one is tinted. */
 export function InnerTabs() {
+  const tab = (key: string, title: string, onPress: () => void) => <TabItem title={title} on={innerTab() === key} onPress={onPress} />;
   return (
     <View style={{ height: CH * 2 }}>
-      <View style={row}>
-        <Text
-          onPress={() => {
-            innerTab.set("terminal");
-            post("viewFocus", { key: null });
-          }}
-          style={{ fontWeight: innerTab() === "terminal" ? "700" : "400" }}
-        >
-          {" Terminal   "}
-        </Text>
+      <Tabs>
+        {tab("terminal", "Terminal", () => {
+          innerTab.set("terminal");
+          post("viewFocus", { key: null });
+        })}
         <Each of={inner()}>
           {(v: () => any) => (
-            <Text
-              onPress={() => {
+            <View style={row}>
+              <Gap />
+              {tab(v().key, v().title, () => {
                 innerTab.set(v().key);
                 post("viewFocus", { key: v().key });
-              }}
-              style={{ fontWeight: innerTab() === v().key ? "700" : "400" }}
-            >
-              {v().title}
-              {"   "}
-            </Text>
+              })}
+            </View>
           )}
         </Each>
-      </View>
-      <Text style={{ color: muted }}>{"─".repeat(cols())}</Text>
+      </Tabs>
+      <Text style={{ color: C.dd }}>{"─".repeat(cols())}</Text>
     </View>
   );
 }
 
-/** The keys of what is on screen, and the machine on the right. */
+type Keys = { lead: string | null; pairs: [string, string][] };
+const only = (...pairs: [string, string][]): Keys => ({ lead: null, pairs });
+
+/** The keys of what is on screen (`ctrl+space`, then each key in the accent), and the machines on the right. */
 export function KeyBar() {
-  const keys = () => {
-    if (leaderPending()) return "  ctrl+space …   t new agent   1-9 tab   w close   e extensions   m machines   l layout   : commands   ? keys   q quit";
-    if (layoutMode()) return " ←↓→ move   - + resize   h hide   tab next block   enter done   esc undo";
+  const keys = (): Keys => {
+    if (leaderPending())
+      return {
+        lead: `${params.leader} …`,
+        pairs: [["t", "new"], ["1-9", "tab"], ["w", "close"], ["e", "extensions"], ["m", "machines"], ["g", "views"], ["l", "layout"], [":", "commands"], ["?", "keys"], ["q", "quit"]],
+      };
+    if (layoutMode()) return only(["←↓→", "move"], ["- +", "resize"], ["h", "hide"], ["tab", "next block"], ["enter", "done"], ["esc", "undo"]);
     switch (screen()) {
       case "start":
-        return " ↑↓ choose   tab folder   enter start";
+        return only(["↑↓", "choose"], ["tab", "folder"], ["enter", "start"]);
       case "new-agent":
-        return " ↑↓ agent   ←→ where   tab next   enter start   esc cancel";
+        return only(["↑↓", "agent"], ["←→", "where"], ["tab", "next"], ["enter", "start"], ["esc", "cancel"]);
       case "machines":
-        return " ↑↓ choose   enter open   a add   r reconnect   x remove   esc close";
+        return only(["↑↓", "choose"], ["enter", "open"], ["a", "add"], ["r", "reconnect"], ["x", "remove"], ["esc", "close"]);
       case "machine-add":
-        return " tab next   enter connect   esc cancel";
+        return only(["tab", "next"], ["enter", "connect"], ["esc", "cancel"]);
       case "close":
+        return only(["←→", "choose"], ["enter", "confirm"], ["esc", "cancel"]);
       case "quit":
-        return " ←→ choose   enter confirm   esc cancel";
+        return only(["←→", "choose"], ["enter", "quit"], ["s", "stop all and quit"], ["esc", "cancel"]);
       case "extensions":
-        return " ↑↓ choose   i install   esc close";
+        return only(["↑↓", "choose"], ["tab", "filter"], ["i", "install"], ["esc", "close"]);
       case "commands":
       case "keys":
-        return " ↑↓ choose   enter run   esc close";
+        return only(["↑↓", "choose"], ["enter", "run"], ["esc", "close"]);
       default:
-        if (cols() < 60) return "  ctrl+space   ? keys";
-        if (cols() < 100) return "  ctrl+space   t new   : commands   ? keys";
-        return "  ctrl+space   t new agent   e extensions   m machines   : commands   ? keys";
+        if (cols() < 60) return { lead: params.leader, pairs: [["?", "keys"]] };
+        if (cols() < 100) return { lead: params.leader, pairs: [["t", "new"], [":", "commands"], ["?", "keys"]] };
+        return { lead: params.leader, pairs: [["t", "new agent"], ["e", "extensions"], ["m", "machines"], ["g", "views"], [":", "commands"], ["?", "keys"]] };
     }
   };
   return (
-    <View style={{ ...row, width: cols() * CW }}>
-      <Text style={{ flexGrow: 1, color: muted }} numberOfLines={1}>
-        {keys()}
+    <View style={{ ...row, width: cols() * CW, backgroundColor: C.bar }}>
+      {/* One row always: after the leader the list is the longest (it wrapped at 120 columns), so it is cut, not wrapped. */}
+      <Text numberOfLines={1} style={{ flexGrow: 1, flexShrink: 1 }}>
+        {" "}
+        {keys().lead ? <Text style={{ backgroundColor: C.chip, color: C.d2 }}>{` ${keys().lead} `}</Text> : null}
+        {keys().lead ? "  " : null}
+        {keys().pairs.map(([k, what]) => [<Text style={{ color: C.ac }}>{k}</Text>, <Text style={{ color: C.d }}>{` ${what}${leaderPending() ? "  " : "   "}`}</Text>])}
       </Text>
-      {cols() >= 60 ? <Text style={{ color: mono ? undefined : "#22c55e" }}>{machineDots(Math.floor(cols() / 2))}</Text> : null}
+      {cols() >= 60 && !leaderPending() ? (
+        <Text numberOfLines={1}>
+          {machineDots(Math.floor(cols() / 2)).map((m) => [
+            <Text style={{ color: m.on ? C.ok : C.d }}>{m.on ? "● " : "○ "}</Text>,
+            <Text style={{ color: C.d2 }}>{`${m.name}  `}</Text>,
+          ])}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
-/** What just happened, or the other tab that needs you, with the way there. */
+/** What just happened (`.bg-ok` / `.bg-er`), or the other tab that needs you (`.bg-at`), with the way there. */
 export function Banner() {
   const waiting = () => {
     const here = current();
@@ -205,31 +255,39 @@ export function Banner() {
     const t = current();
     if (!away(t)) return null;
     const m = machineOf(t!.machine);
-    const said =
-      m?.state === "lost" && m.retryIn
-        ? `Retrying in ${m.retryIn} s.`
-        : m?.state === "offline"
-          ? "It is offline."
-          : "Reconnecting…";
-    return { name: t!.machine, text: ` ◌ Lost the connection to ${t!.machine}. The agent keeps running there. ${said}`, offline: m?.state === "offline" };
+    const said = m?.state === "lost" && m.retryIn ? `Retrying in ${m.retryIn} s.` : m?.state === "offline" ? "It is offline." : "Reconnecting…";
+    return { name: t!.machine, text: ` The agent keeps running there. ${said}`, offline: m?.state === "offline" };
+  };
+  const tint = () => {
+    const n = notice();
+    if (n) return n.startsWith("✓") ? { fg: C.ok, bg: C.bgOk } : n.startsWith("✗") ? { fg: C.er, bg: C.bgEr } : { fg: undefined, bg: C.bar };
+    return { fg: C.at, bg: C.bgAt };
   };
   return (
-    <View style={{ ...row, width: cols() * CW }}>
+    <View style={{ ...row, width: cols() * CW, backgroundColor: notice() || lost() || waiting() ? tint().bg : undefined }}>
       {notice() ? (
-        <Text numberOfLines={1}>{` ${notice()}`}</Text>
+        <Text numberOfLines={1} style={{ color: tint().fg }}>{` ${notice()}`}</Text>
       ) : lost() ? (
         <View style={{ ...row, flexGrow: 1 }}>
-          <Text style={{ flexGrow: 1, color: mono ? undefined : "#f59e0b" }} numberOfLines={1}>
-            {lost()!.text}
+          <Text style={{ color: C.at }}>{` ◌ Lost the connection to `}</Text>
+          <Text style={{ color: C.at, fontWeight: "700" }}>{lost()!.name}</Text>
+          <Text style={{ flexGrow: 1, color: C.at }} numberOfLines={1}>
+            {`.${lost()!.text}`}
           </Text>
-          <Text onPress={() => reconnect(lost()!.name)}>{label(lost()!.offline ? "Reconnect" : "Retry now")}  </Text>
+          <Button text={lost()!.offline ? "Reconnect" : "Retry now"} kind="primary" onPress={() => reconnect(lost()!.name)} />
+          <Gap />
         </View>
       ) : waiting() ? (
         <View style={{ ...row, flexGrow: 1 }}>
-          <Text style={{ flexGrow: 1, color: mono ? undefined : "#f59e0b" }} numberOfLines={1}>
-            {` ◆ ${waiting()!.t.name} needs you`}
+          <Text style={{ color: C.at }}> ◆ </Text>
+          <Text style={{ color: C.at, fontWeight: "700" }} numberOfLines={1}>
+            {waiting()!.t.name}
           </Text>
-          <Text onPress={() => active.set(waiting()!.i)}>{label(`Go to tab ${waiting()!.i + 1}`)}  </Text>
+          <Text style={{ flexGrow: 1, color: C.at }} numberOfLines={1}>
+            {" needs you"}
+          </Text>
+          <Button text={`Go to tab ${waiting()!.i + 1}`} kind="primary" onPress={() => active.set(waiting()!.i)} />
+          <Gap />
         </View>
       ) : null}
     </View>
@@ -244,14 +302,10 @@ export function BlockFrame(p: { block: () => Block }) {
   const b = () => p.block();
   const v = () => b().view;
   const side = () => b().side;
-  const header = () => {
-    const width = side() === "right" ? b().w - 1 : b().w;
-    // In layout mode the header says where the block is; ✥ marks the one that moves.
-    if (layoutMode()) return spread(` ${v().title}  ${placeWords(v()).replace(", ", " · ")}`, layoutPick() === v().key ? "✥ " : "  ", width);
-    const title = `${v().title}${v().dev ? "  dev" : ""}`;
-    return spread(` ${title}`, "✕ ", width);
-  };
   const focused = () => viewFocus() === v().key;
+  // The block that has the keys draws its edge and title in the accent (no colour: its title is bold).
+  const edge = () => (focused() ? C.ac : C.dd);
+  const titleRoom = () => Math.max(4, (side() === "right" || side() === "left" ? b().w - 1 : b().w) - 4);
   const body = () => {
     const s = v().state;
     if (layoutMode()) return <Outline w={side() === "right" || side() === "left" ? b().w - 1 : b().w} h={b().h - 1} />;
@@ -261,45 +315,66 @@ export function BlockFrame(p: { block: () => Block }) {
     if (s === "consent")
       return (
         <View style={{ paddingLeft: CW }}>
-          <Text style={{ color: mono ? undefined : "#f59e0b" }} numberOfLines={1}>{`◆ ${v().title} asks for more`}</Text>
-          <Text style={{ fontWeight: "700" }}> It will be able to</Text>
-          <Each of={asksLines(v().detail?.asks ?? [])}>{(line: () => string) => <Text numberOfLines={1}>{line()}</Text>}</Each>
-          <Text numberOfLines={2} style={{ color: muted }}>{" It cannot use anything else it did not ask for."}</Text>
-          <Text
-            onPress={() => call("consent", { key: v().key, allow: true }).catch((e) => say(`✗ ${explain(e)}`))}
-            style={{ color: accent, fontWeight: "700" }}
-          >
-            {label("Allow and reload")}
+          <View style={row}>
+            <Badge text={`◆ ${clip(v().title, titleRoom())} asks for more`} fg={C.at} bg={C.bgAt} />
+          </View>
+          <Text style={{ color: C.d }}> It will be able to</Text>
+          <Each of={asksLines(v().detail?.asks ?? [])}>
+            {(line: () => [string, string]) => (
+              <View style={row}>
+                <Text> </Text>
+                <Badge text={line()[0]} fg={C.at} bg={C.bgAt} />
+                <Text numberOfLines={1}>{`  ${line()[1]}`}</Text>
+              </View>
+            )}
+          </Each>
+          <Text numberOfLines={2} style={{ color: C.d }}>
+            {" It cannot use anything else it did not ask for."}
           </Text>
-          <Text onPress={() => call("consent", { key: v().key, allow: false }).catch(() => {})} style={{ color: accent }}>
-            {label("Keep the last version")}
-          </Text>
+          <View style={row}>
+            <Gap />
+            <Button text="Allow and reload" kind="primary" onPress={() => call("consent", { key: v().key, allow: true }).catch((e) => say(`✗ ${explain(e)}`))} />
+          </View>
+          <View style={row}>
+            <Gap />
+            <Button text="Keep the last version" onPress={() => call("consent", { key: v().key, allow: false }).catch(() => {})} />
+          </View>
         </View>
       );
     if (s === "stopped")
       return (
         <View style={{ paddingLeft: CW }}>
-          <Text style={{ color: mono ? undefined : "#f85149" }}>✗ This view stopped</Text>
-          <Text numberOfLines={3}>{`  ${clip(String(v().detail ?? ""), b().w * 3 - 4)}`}</Text>
-          <Text onPress={() => post("reload", { key: v().key })} style={{ color: accent }}>
-            {label("Reload")}
-          </Text>
+          <View style={row}>
+            <Badge text="✗ This view stopped" fg={C.er} bg={C.bgEr} />
+          </View>
+          <Text numberOfLines={3} style={{ color: C.d }}>{`  ${clip(String(v().detail ?? ""), b().w * 3 - 4)}`}</Text>
+          <View style={row}>
+            <Button text="Reload" kind="primary" onPress={() => post("reload", { key: v().key })} />
+          </View>
         </View>
       );
     if (s === "refused")
       return (
         <View style={{ paddingLeft: CW }}>
-          <Text style={{ color: mono ? undefined : "#f59e0b" }}>◆ Refused</Text>
+          <View style={row}>
+            <Badge text="◆ Refused" fg={C.at} bg={C.bgAt} />
+          </View>
           <Text numberOfLines={3}>{`  ${v().detail?.why ?? "a call it did not declare"}. Nothing ran.`}</Text>
-          <Text numberOfLines={3} style={{ color: muted }}>{`  ${v().detail?.fix ?? ""}`}</Text>
-          <Text onPress={() => post("reload", { key: v().key })} style={{ color: accent }}>
-            {label("Reload")}
-          </Text>
+          <Text numberOfLines={3} style={{ color: C.d }}>{`  ${v().detail?.fix ?? ""}`}</Text>
+          <View style={row}>
+            <Button text="Reload" onPress={() => post("reload", { key: v().key })} />
+          </View>
         </View>
+      );
+    if (s === "building")
+      return (
+        <Text numberOfLines={1} style={{ color: C.d }}>
+          {clip(" ◌ building… (the last good view still runs)", b().w - 1)}
+        </Text>
       );
     if (s === "stale")
       return (
-        <Text numberOfLines={1} style={{ color: mono ? undefined : "#f85149" }}>
+        <Text numberOfLines={1} style={{ color: C.er }}>
           {` ✗ ${clip(String(v().detail ?? ""), b().w - 4)} (the last good view still runs)`}
         </Text>
       );
@@ -307,25 +382,91 @@ export function BlockFrame(p: { block: () => Block }) {
   };
   return (
     <View style={{ position: "absolute", left: b().x * CW, top: (b().y - bodyTop) * CH, width: b().w * CW, height: b().h * CH, flexDirection: "row" }}>
-      {side() === "right" ? <Text style={{ color: muted, width: CW }}>{"│\n".repeat(b().h).trimEnd()}</Text> : null}
+      {side() === "right" ? <Text style={{ color: edge(), width: CW }}>{"│\n".repeat(b().h).trimEnd()}</Text> : null}
       <View style={{ flexGrow: 1 }}>
-        {side() === "below" ? <Text style={{ color: muted }}>{"─".repeat(b().w)}</Text> : null}
+        {side() === "below" ? <Text style={{ color: edge() }}>{"─".repeat(b().w)}</Text> : null}
         {side() === "tab" || side() === "inner" ? null : (
-          <View style={row}>
-            <Text numberOfLines={1} style={{ flexGrow: 1, fontWeight: focused() ? "700" : "400" }} onPress={() => v().kind !== "json" && post("viewFocus", { key: v().key })}>
-              {header().slice(0, -2)}
+          // The header (`.bgp`): the title, then `dev`, then ✕; in layout mode where it is, and ✥ on the one that moves (`.sel`).
+          <View style={{ ...row, backgroundColor: layoutMode() ? C.sel : C.bar }}>
+            {b().tabs && !layoutMode() ? (
+              // The pane's views as tabs (decision 0160 §1): the shown one bold, in the accent with the keys.
+              <Text numberOfLines={1}>
+                {" "}
+                {b().tabs!.map((t) => {
+                  const on = t.key === v().key;
+                  return [
+                    <Text
+                      onPress={() => showInPane(b().side as Region, t.key)}
+                      style={{ fontWeight: on ? "700" : "400", color: on ? (focused() ? C.ac : undefined) : C.d }}
+                    >
+                      {tabLabel(t, b().tabs!)}
+                    </Text>,
+                    "  ",
+                  ];
+                })}
+              </Text>
+            ) : (
+              <Text
+                numberOfLines={1}
+                style={{ fontWeight: !mono || focused() || layoutMode() ? "700" : "400", color: focused() ? C.ac : undefined }}
+                onPress={() => v().kind !== "json" && post("viewFocus", { key: v().key })}
+              >
+                {` ${clip(v().title, titleRoom())}`}
+              </Text>
+            )}
+            <Text numberOfLines={1} style={{ flexGrow: 1, color: layoutMode() ? C.d2 : C.d }}>
+              {layoutMode() ? `  ${placeWords(v()).replace(", ", " · ")}` : v().dev ? "  dev" : ""}
             </Text>
             {layoutMode() ? (
-              <Text onPress={() => layoutPick.set(v().key)}>{layoutPick() === v().key ? "✥ " : "  "}</Text>
+              <Text onPress={() => layoutPick.set(v().key)} style={{ color: C.ac }}>
+                {layoutPick() === v().key ? "✥ " : "  "}
+              </Text>
             ) : (
-              <Text onPress={() => viewsHidden.set(true)}>✕ </Text>
+              <Text onPress={() => hideView(v().key)} style={{ color: C.d }}>
+                {"✕ "}
+              </Text>
             )}
           </View>
         )}
         {body()}
       </View>
-      {side() === "left" ? <Text style={{ color: muted, width: CW }}>{"│\n".repeat(b().h).trimEnd()}</Text> : null}
+      {side() === "left" ? <Text style={{ color: edge(), width: CW }}>{"│\n".repeat(b().h).trimEnd()}</Text> : null}
     </View>
   );
 }
 
+/** A pane tab's name: the title, and the extension's id when another view of the pane has the same title. */
+function tabLabel(t: ViewInfo, all: ViewInfo[]): string {
+  return all.filter((x) => x.title === t.title).length > 1 ? `${t.title} ${t.ext}` : t.title;
+}
+
+/**
+ * The popup's frame (decision 0160 §7, design: places): the surface's title in
+ * bold on the chip fill, `esc` at its right end; the view draws under it.
+ */
+export function PopupFrame(p: { block: () => Block; onClose: () => void }) {
+  const b = () => p.block();
+  const why = () => {
+    const v = b().view;
+    if (v.state !== "stopped" && v.state !== "refused" && v.state !== "consent") return "";
+    return ` ${clip(String(v.detail?.why ?? v.detail ?? v.state), b().w * 3 - 2)}`;
+  };
+  return (
+    <View style={{ position: "absolute", left: b().x * CW, top: b().y * CH, width: b().w * CW, height: b().h * CH, backgroundColor: C.bar }}>
+      <View style={{ ...row, backgroundColor: C.chip }}>
+        <Text numberOfLines={1} style={{ flexGrow: 1, fontWeight: "700" }}>{` ${clip(b().view.title, b().w - 6)}`}</Text>
+        <Text onPress={p.onClose} style={{ color: C.d }}>
+          {"esc "}
+        </Text>
+      </View>
+      {why() ? (
+        <Text numberOfLines={3} style={{ color: C.d }}>
+          {why()}
+        </Text>
+      ) : (
+        // Blank cells, not only a fill: the panes' edges under the popup showed through its empty rows.
+        <Text>{Array(Math.max(0, b().h - 1)).fill(" ".repeat(b().w)).join("\n")}</Text>
+      )}
+    </View>
+  );
+}

@@ -160,17 +160,6 @@ fn explain(reply: &Value) -> String {
     }
 }
 
-/// The person's `[extensions.<id>]` in `config.toml`, as JSON.
-fn settings(ext: &str) -> Value {
-    // shortcut: the user layer only; read the workspace layer once the app resolves config with trust.
-    orrery_config::layer::user_dir()
-        .and_then(|d| std::fs::read_to_string(d.join("config.toml")).ok())
-        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
-        .and_then(|t| t.get("extensions")?.get(ext).cloned())
-        .and_then(|v| serde_json::to_value(v).ok())
-        .unwrap_or_else(|| json!({}))
-}
-
 /// The app's block for a mod's `place`: its own places, the band, footer and
 /// inline below; attached places are not drawn here.
 fn block_place(place: Option<orrery_proto::Placement>) -> Option<&'static str> {
@@ -276,7 +265,7 @@ impl Runner {
                     model: Mutex::new(json!({
                         "state": Value::Object(file.state.clone()),
                         "feeds": feeds,
-                        "settings": settings(&ext.id),
+                        "settings": crate::host::settings(&ext.id),
                         "host": host_value(&at),
                     })),
                     file,
@@ -447,13 +436,13 @@ impl Runner {
         };
         match name {
             "state.set" | "state.inc" | "state.append" => {
-                let state = {
-                    let mut model = m.model.lock().expect("model");
-                    orrery_mods::state_event(&mut model, name, context)?;
-                    model["state"].clone()
-                };
-                if let Some(path) = self.state_path(&here(core).cwd, m)
-                    && let Err(e) = orrery_mods::keep_state(&path, &state)
+                // Kept under the model's lock: two events' writes land in the order of their changes, so
+                // the file is the last state (written after the lock, an earlier one could land last).
+                let path = self.state_path(&here(core).cwd, m);
+                let mut model = m.model.lock().expect("model");
+                orrery_mods::state_event(&mut model, name, context)?;
+                if let Some(path) = path
+                    && let Err(e) = orrery_mods::keep_state(&path, &model["state"])
                 {
                     log::warn!("the state of `{}` was not kept ({e})", m.key);
                 }

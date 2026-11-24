@@ -62,7 +62,7 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
   (`pane.left|pane.right|below|tab`, default `pane.right`) and `title`; exactly one of `path` and `entry`; refusals
   name the fix (decision 0142).
 - [x] B2 `Manifest::kinds() -> {workspace: bool, agent: bool}` (decision 0144); `cargo xtask list-entries` writes
-  `kinds`; `orrery ext browse` and `orrery ext list` group by kind with the fixed sentences.
+  `groups` (decision 0150 §2); `orrery ext browse` and `orrery ext list` group by kind with the fixed sentences.
 - [x] B3 `orrery ext dev <path>` and `orrery ext dev --off <id>` (decision 0147): validate, consent, record
   `{ id, path, dev: true }`; a linked extension is loaded from its folder and listed `dev`.
 - [x] B4 `orrery --ade [--window]` launches the `orrery-app` binary found beside `orrery` (as clients are found
@@ -86,7 +86,7 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
   key bar, first run, New agent (agent, where, folder), a terminal tab (nsh `Terminal` fed by `terminal.attach`; New agent lists the installed launchers whose `detect`
   succeeds, plus "Other command…";
   input sent with `terminal.input`, resize), close and quit dialogs, commands, keys, leader `ctrl+space`.
-- [x] C4 Views (decision 0142) *(built: the window does not draw views yet; npm imports refused, decision 0150)*: for each installed or linked extension with `entry` surfaces, bundle the entry with
+- [x] C4 Views (decision 0142) *(built; the window draws them as child windows since F4; npm imports refused, decision 0150)*: for each installed or linked extension with `entry` surfaces, bundle the entry with
   nsh's JSX compiler and run it in its own VM with only the `host` capability; place it per `[layout]` in `config-ade.toml` or its
   `place`; a `tab` view opens as its own tab; load errors show in its block; a linked view reloads on save
   (decision 0147).
@@ -106,7 +106,7 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
   spawn = ["git"]`, `read = ["workspace"]`. Tested with the double.
 - [x] D3 `examples/ci-board`: a `tab` view that runs `gh run list --json` and shows the runs with their state; a
   refusal when `gh` is missing says so.
-- [x] D4 Docs: `docs-site/use/app.md` (the ADE: `orrery --ade`, tabs, keys, layout, machines, `config-ade.toml`), `docs-site/extend/views.md` (write a
+- [x] D4 Docs: `docs-site/use/ade.md` (the ADE: `orrery --ade`, tabs, keys, layout, machines, `config-ade.toml`), `docs-site/extend/views.md` (write a
   view, link it, see it reload, the calls, Limits), rows in `reference/cli.md` (`orrery --ade`, `orrery ext dev`),
   `reference/config-keys.md` (a `config-ade.toml` section: `[layout]`, `[keys]`, `[machines.<name>]`); `node scripts/site/build-docs.mjs`
   passes.
@@ -170,3 +170,74 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
 - **Four streams in one worktree** compile against each other's half-finished code; each owns its files and the
   contracts above are fixed, so a stream codes against the contract, not the other's code.
 - **Not in wave 1:** SSH, the window's packaging, the catalog on nsh, the ADE's features beyond Changes.
+
+## Open
+
+- [ ] **A linked launcher missing from New agent's first list**, seen once in three full `conpty/ade.py` runs
+  (2026-11-23), in the scenario that also links a Rust view; alone it does not happen. **Look again** lists it,
+  and the test presses it and says so. What the failing screen showed: the launcher was in neither list (found,
+  or "not installed"), so the scan (`extensions::read`) never saw its folder. Ruled out by reading the code:
+  - `detect` running out of its 2 seconds: it would be listed "not installed";
+  - a rebuild at start: `Rebuild` runs only after a source file changes, and `--rebuild` relinks nothing;
+  - the home changing under the scan: `ORRERY_HOME` is set before any thread starts;
+  - another writer in the folder at start: after a run the sandbox's `extensions/` holds only the two links,
+    made before the app starts (nothing of Orrery's own is installed there).
+
+  Still unknown: what made `<home>/extensions/echo-agent/orrery.toml` unreadable through its link for one
+  scan (`is_file()` answers false for any error, and says nothing). The test now prints that folder's entries
+  when it happens (`choose(..., home=)`). Not reproduced since.
+
+  2026-11-24: the scan no longer hides it. A manifest that is there but cannot be read is tried once more after
+  50 ms, then listed on Extensions as not loading, with the error and the file. The cause is still unknown, so the
+  box stays open: the next time it happens the Extensions screen says which error it was. A folder that cannot be
+  listed at all is still silent: the code warns through `log`, and `orrery-app` installs no logger, so no warning
+  of the ADE's is written anywhere. Four more runs of that scenario the same day did not show it.
+
+- **Checked against the decisions and the docs, 2026-11-24** (three read-only passes over decisions 0140 to
+  0160 and the ADE's pages: about 125 rules, 108 held). Fixed and tested since: the Extensions screen listed no
+  extension that was not installed and no update (it read `kinds` for `groups`); its consent said one group's
+  sentence for an extension in both; its filters had no key; a view's `machines()` named this computer only and
+  `settings()` was empty; a view started later did not read what was shared; the leader did nothing in a window;
+  the key bar printed `ctrl+space` whatever the leader; Quit's second button had no key; a CLI that reports no
+  state was stopped without asking; pressed twice, the leader left the key bar pending; after the leader the key
+  bar wrapped onto a second row at 120 columns; install printed `read(processes)` for the sentence of decision
+  0160 §9; fourteen stale or missing statements in the docs. Tests: `tests/extensions_screen.rs`,
+  `tests/view_state.rs`, `tests/wave3.rs`, `conpty/ade.py --only keys` (14 checks), `conpty/ade_window.py --keys`.
+  Then: the installer makes the "Orrery ADE" Start-menu shortcut (decision 0152 §6; `harness/install/test/
+  fake-release.ps1` checks it in a fake Start menu); a linked extension's process starts again on the next call
+  after its files change (decision 0147 §3; `orrery-node`'s `ext_calls` tests, as pure checks: no real process
+  was restarted by a test); and in a window `esc` closes the screens with no field of their own (Extensions,
+  Machines, Quit): the hidden agent terminal kept the keys there, and an unseen focusable element takes them
+  while a screen is open (`conpty/ade_window.py --keys`, which also types to the agent afterwards).
+  Not fixed: the boxes below.
+
+- **A burst of agent output held gigabytes, 2026-11-24.** Asked why the ADE showed 500 MB, its process was
+  sampled four times a second through 30,000-line bursts: about 1 GB more each second of output, a peak working
+  set of 9.7 GB (10.1 GB committed), one to four frames drawn a second, and memory back near 130 MB only once the
+  output stopped. Not the shell's JS (its heap stayed at 1.9 MB, its nodes at 315) and not the scrollback (1,000
+  lines): each chunk was written to nsh's Terminal on its own, each write redraws the rows shown, and nsh frees
+  what a redraw replaced only when the app is idle. The shell now writes an agent's output once a frame
+  (`ui/main.tsx`, `AgentTerminal`): the same bursts peak at 44 MB, finish in 4 s where they took 20 to 30, and
+  draw 37 frames a second. `conpty/ade.py --only burst` holds it (20,000 lines in order, under a minute, the
+  ADE's peak under 400 MB; it reads 5,024 MB on the build before). What a session left behind went with it: over
+  240,000 lines with idle gaps the ADE went from 33 MB to about 140 MB before the fix, and stays between 44 and
+  47 MB after it. Not measured: several agents at once, hours of a real CLI, and the window. The views' own
+  share is not shown (decision 0160: a view has a frame's time only). `ORRERY_ADE_STATS` now also writes the
+  shell's JS heap and node counts.
+
+- [ ] **The first screen offers "Browse extensions", not the starter set by name.** Decision 0140 §4 says Changes
+  and Files are offered on that screen. The board draws the general button, so a change starts with the board.
+  Orrery's own views are not in the release list yet either, so the list that button opens does not hold them.
+  The maintainer, 2026-11-24: keep Browse extensions. Changes exists only as an example (never published) and
+  neither it nor `files` ships with Orrery or is in the release list, so a name on the first screen would have
+  nothing to install. This line stays open until they are in the release list.
+
+- **Decision 0152's limit "a linked view reloads from its block's Reload in the window, not on save" no longer
+  holds**: plan 54 made the window reload on save, as the terminal does (`window.rs`, the 500 ms poll). No rule of
+  the decision changed, a limit it listed was lifted: recorded here and in `docs-site/use/ade-window.md`, with no
+  new decision.
+
+- [ ] **macOS compile of `orrery-app`, on a Mac.** Not checkable from Windows or a Linux container: `ring` and
+  nsh's JS engine cross-compile with zig, but `nsh-platform-apple` needs `os/log.h` from Apple's SDK. Run
+  `cargo check -p orrery-app` on the Mac (2026-11-23: Windows build and tests, and the Linux compile on Debian
+  trixie with GTK 4.18, pass).

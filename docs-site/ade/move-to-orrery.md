@@ -24,7 +24,8 @@ your terminal or in a window of its own.
    orrery --ade --window
    ```
 
-3. From its tray icon, choose **Add Orrery ADE to the Start menu**.
+3. The installer adds **Orrery ADE** to the Start menu. If yours is missing (an older install), choose **Add
+   Orrery ADE to the Start menu** from its tray icon.
 4. Once you have moved, uninstall "Orrery" from **Settings → Apps** if you no longer want the old ADE.
 
 The two can stay installed side by side: the old one is `Orrery` in the Start menu, the new one `Orrery ADE`.

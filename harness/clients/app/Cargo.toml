@@ -34,6 +34,8 @@ orrery-bind = { path = "../../core/crates/orrery-bind" }
 # JSON surfaces' checks, feeds' shaping, state and rules, as the harness runs them (decision 0155).
 orrery-mods = { path = "../../core/crates/orrery-mods" }
 orrery-proto = { workspace = true }
+# `processes()`'s consent, checked as the node checks a view's other calls (decision 0160 §9).
+orrery-policy = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }
 futures-util = { workspace = true, features = ["sink"] }
@@ -45,6 +47,10 @@ toml = { workspace = true }
 # `orrery_config::ade::set` takes its values (layout mode, machines).
 toml_edit = { workspace = true }
 log = "0.4"
+# Views in Rust (decision 0157): wasmtime on orrery-host-wasm's engine.
+orrery-host-wasm = { path = "../../core/crates/orrery-host-wasm" }
+wasmtime = { workspace = true }
+wasmtime-wasi = { workspace = true }
 
 # `--window` (decision 0141 §1): each desktop's own backend.
 [target.'cfg(windows)'.dependencies]

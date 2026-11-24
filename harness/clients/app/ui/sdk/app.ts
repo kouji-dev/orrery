@@ -14,10 +14,20 @@ type Result<T> =
 
 /** A tab as the shell posts it. */
 type ShellTab = { terminal: string; name: string; command?: string; cwd: string; machine: string; state: string; kind?: string; view?: string };
-type State = { focused: ShellTab | null; tabs: ShellTab[]; theme?: { colour: boolean } };
+type Project = { name: string; path: string };
+type SavedAgent = { name: string; project?: string; launcher: string; folder: string; branch?: string; session: boolean; missing: boolean };
+type Machine = { name: string; local: boolean; connected: boolean; ssh?: string };
+type State = { focused: ShellTab | null; tabs: ShellTab[]; theme?: { colour: boolean }; projects?: Project[]; savedAgents?: SavedAgent[]; machines?: Machine[] };
 
 const state = signal<State>({ focused: null, tabs: [] });
-host.call("orrery.app", { op: "state" }).then((s) => state.set(s as State), () => {});
+const own = signal<Record<string, unknown>>({});
+const store = signal<Record<string, unknown>>({});
+host.call("orrery.app", { op: "state" }).then((s: any) => {
+  state.set(s as State);
+  // The extension's settings and stored values come in this first answer only, not in `app.state`.
+  own.set(s?.settings ?? {});
+  store.update((m) => ({ ...s?.shared, ...m }));
+}, () => {});
 host.on("app.state", (s) => state.set(s as State));
 
 // What `openTab(surface, props)` gave this view: read when it starts, then live.
@@ -25,7 +35,6 @@ const given = signal<Record<string, unknown>>({});
 host.call("orrery.app", { op: "props" }).then((p) => p && given.set(p as Record<string, unknown>), () => {});
 host.on("tab.props", (p: any) => given.set(p ?? {}));
 
-const store = signal<Record<string, unknown>>({});
 host.on("shared", (s: any) => store.update((m) => ({ ...m, [s.key]: s.value })));
 
 /** A rejection from the host, read back into a `Result`. */
@@ -75,14 +84,30 @@ export const focused = () => {
   const f = state().focused;
   return f && f.kind !== "view" ? agent(f) : undefined;
 };
-export const machines = () => [{ name: "local", local: true, connected: true }];
+export const machines = (): Machine[] => state().machines ?? [{ name: "local", local: true, connected: true }];
+/** `[[projects]]` and `[[agents]]` of `config-ade.toml` (decision 0159 §7), read again after an import. */
+export const projects = (): Project[] => state().projects ?? [];
+export const savedAgents = (): SavedAgent[] => state().savedAgents ?? [];
 export const theme = () => ({ name: "terminal", dark: true, colour: state().theme?.colour ?? true });
-export const settings = (): Readonly<Record<string, unknown>> => ({});
+export const settings = (): Readonly<Record<string, unknown>> => own();
 
 // Commands: the shell's own (`new-agent`, `agent.send <agent> <text>`,
 // `agent.new <folder>`, …), answered with what happened.
 export function run(name: string, args: string[] = []): Promise<Result<unknown>> {
   return app("run", { name, args });
+}
+/** A process Orrery runs (decision 0160 §8): `cpu` a percentage of one core since the last call, `memory` bytes. */
+type Proc = { name: string; pid: number; cpu: number; memory: number };
+export type Processes = {
+  app: { pid: number; cpu: number; memory: number; frame: number };
+  views: { key: string; ext: string; title: string; frame: number }[];
+  agents: (Proc & { terminal: string; children: Proc[] })[];
+  extensions: Proc[];
+  remote: { name: string; machine: string }[];
+};
+/** What Orrery runs on this computer, read now; refused without `[requires] read = ["processes"]`. */
+export function processes(): Promise<Result<Processes>> {
+  return run("processes") as Promise<Result<Processes>>;
 }
 /** The props the tab that shows this view was opened with (`openTab`). */
 export const props = (): Readonly<Record<string, unknown>> => given();
