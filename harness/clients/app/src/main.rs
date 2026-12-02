@@ -81,6 +81,8 @@ fn main() -> ExitCode {
         ),
     );
     params.insert("window".into(), serde_json::json!(args.window));
+    // The release stamps this crate with the harness's version (`scripts/release/bump-harness.mjs`).
+    params.insert("version".into(), serde_json::json!(env!("CARGO_PKG_VERSION")));
     if args.window
         && let Some(font) = window::font(window::font_installed)
     {

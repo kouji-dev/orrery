@@ -19,6 +19,9 @@ export interface Launcher {
   state?: "bell" | "osc" | "hooks" | null;
   /** How it reopens a saved agent's session (decision 0159 §5): `["--resume", "{session}"]`; empty: it cannot. */
   resume?: string[];
+  /** Its icon in a list with no room for its title: one character, and its brand's colour (`#rrggbb`). */
+  glyph?: string | null;
+  color?: string | null;
   found: boolean;
 }
 
@@ -84,6 +87,36 @@ export function addTab(t: { terminal: string; name: string; command: string; cwd
   // the panel has no esc, so it stayed over those agents.
   if (screen() === "start") screen.set(null);
   return tab;
+}
+
+/**
+ * Opens an agent's tab and answers with its place among the tabs: Orrery's own agent on this computer is drawn
+ * natively from a session, not a terminal (plan 53 F2/F3); any other runs in a terminal of the node (on another
+ * machine Orrery's does too). `resume`: a saved agent's name and its launcher's `resume`; the host puts the
+ * session's id in (`{session}`), the shell never holds it.
+ */
+export function openAgent(o: {
+  launcher: Launcher | null;
+  command: string;
+  args: string[];
+  folder: string;
+  machine: string;
+  name: string;
+  size: { cols: number; rows: number };
+  resume?: { saved: string; template: string[] };
+}): Promise<number> {
+  if (o.launcher && o.launcher.ext === "orrery" && o.launcher.command === "orrery" && o.machine === LOCAL) {
+    const tab: Tab = { id: `orrery:${Date.now()}`, terminal: "", kind: "orrery", name: o.name, command: o.command, cwd: o.folder, machine: o.machine, status: signal<Status>("idle"), gen: signal(0) };
+    tabs.update((list) => [...list, tab]);
+    return Promise.resolve(tabs().length - 1);
+  }
+  const open: { t: string; [k: string]: unknown } = { t: "terminal.open", command: o.command, args: o.args, cwd: o.folder, cols: o.size.cols, rows: o.size.rows, name: o.name };
+  if (o.launcher?.state) open.state = o.launcher.state;
+  if (o.resume) Object.assign(open, { saved: o.resume.saved, resume: o.resume.template });
+  return ask<{ terminal: string }>(o.machine, open).then((r) => {
+    addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine });
+    return tabs().length - 1;
+  });
 }
 
 /**
@@ -155,26 +188,16 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
     if (remote() && !folder().trim()) return failed.set(`Type the folder on ${on()} the agent starts in, like /home/me/project.`);
     const [command, ...args] = parts;
     const name = `${chosen ? chosen.id : base(command)} · ${base(folder())}`;
-    const { cols, rows } = p.size();
-    const machine = on();
-    // Orrery's own agent on this computer is drawn natively from a session, not
-    // a terminal (plan 53 F2/F3); on another machine it runs in its terminal.
-    if (chosen && chosen.ext === "orrery" && chosen.command === "orrery" && machine === LOCAL) {
-      const tab: Tab = { id: `orrery:${Date.now()}`, terminal: "", kind: "orrery", name, command, cwd: folder(), machine, status: signal<Status>("idle"), gen: signal(0) };
-      tabs.update((list) => [...list, tab]);
-      return p.opened(tabs().length - 1);
-    }
-    const open: { t: string; [k: string]: unknown } = { t: "terminal.open", command, args, cwd: folder(), cols, rows, name };
-    if (chosen?.state) open.state = chosen.state;
-    // The host puts the session in (`{session}`); the shell never holds the id.
-    if (resumes()) Object.assign(open, { saved: saved!.name, resume: own()!.resume });
-    ask<{ terminal: string }>(machine, open).then(
-      (r) => {
-        addTab({ terminal: r.terminal, name, command, cwd: folder(), machine });
-        p.opened(tabs().length - 1);
-      },
-      (e) => failed.set(explain(e)),
-    );
+    openAgent({
+      launcher: chosen,
+      command,
+      args,
+      folder: folder(),
+      machine: on(),
+      name,
+      size: p.size(),
+      resume: resumes() ? { saved: saved!.name, template: own()!.resume! } : undefined,
+    }).then(p.opened, (e) => failed.set(explain(e)));
   };
   useKeys({
     up: () => pick.update((i) => Math.max(0, i - 1)),

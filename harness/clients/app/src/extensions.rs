@@ -272,6 +272,9 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
                     "state": l.state,
                     // How it reopens a saved agent's session (decision 0159 §5); empty: it cannot.
                     "resume": l.resume,
+                    // Its icon in a list with no room for its title (the Projects panel).
+                    "glyph": l.glyph,
+                    "color": l.color,
                     "found": found,
                     // It came with Orrery, nothing was installed for it.
                     "shipped": with_orrery,
@@ -282,6 +285,26 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
     let mut out: Vec<Value> = checks.into_iter().filter_map(|h| h.join().ok()).collect();
     out.sort_by_key(|l| l["found"] != true);
     out
+}
+
+/// Each launcher's icon, by its id: its `glyph` (the first letter of its
+/// title when it names none) and its `color`. Installed ones win over
+/// Orrery's shipped ones for the same id; nothing is run to tell.
+pub fn launcher_icons(installed: &[Installed], shipped: &[Installed]) -> std::collections::HashMap<String, Value> {
+    let mut icons = std::collections::HashMap::new();
+    for ext in shipped.iter().chain(installed) {
+        for l in ext.manifest.launchers() {
+            let glyph = l.glyph.clone().unwrap_or_else(|| {
+                l.title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "·".to_owned())
+            });
+            let mut icon = json!({ "glyph": glyph });
+            if let Some(c) = &l.color {
+                icon["color"] = json!(c);
+            }
+            icons.insert(l.id.clone(), icon);
+        }
+    }
+    icons
 }
 
 /// A launcher's program: on `PATH`, or inside its package when written as a path.

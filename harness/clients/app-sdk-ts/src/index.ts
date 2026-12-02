@@ -81,6 +81,8 @@ export interface SavedAgent {
   session: boolean;
   /** Its folder is not there now. */
   missing: boolean;
+  /** Its CLI's icon, from its launcher: one character and its brand's colour (`#rrggbb`); none when the launcher is not installed. */
+  icon?: { glyph: string; color?: string };
 }
 
 export interface Theme {
@@ -205,7 +207,11 @@ export const focused = (): Agent | undefined => bridge().focused();
 export const machines = (): Machine[] => bridge().machines();
 /** The saved projects (`[[projects]]` of `config-ade.toml`), read again after an import. */
 export const projects = (): Project[] => bridge().projects();
-/** The saved agents (`[[agents]]`); open one with `run("new-agent", ["saved:<name>"])`. */
+/**
+ * The saved agents (`[[agents]]`). `run("agent.open", ["saved:<name>"])` opens one's tab at once, going on with its
+ * session (add `"new"` for a new session in its folder); `run("new-agent", ["saved:<name>"])` opens New agent
+ * filled in with it; `run("saved.remove", ["agent", name])` takes it out of the list (`"project"` for a project).
+ */
 export const savedAgents = (): SavedAgent[] => bridge().savedAgents();
 export const theme = (): Theme => bridge().theme();
 /** This extension's settings, `[extensions.<id>]` in `config.toml`. */

@@ -18,6 +18,8 @@ command = "pi"
 args    = []
 detect  = ["pi", "--version"]
 install = "https://github.com/earendil-works/pi/tree/main/packages/coding-agent"
+# Its icon where a list has no room for its title (the Projects panel).
+glyph   = "π"
 
 [requires]
 spawn = ["pi"]

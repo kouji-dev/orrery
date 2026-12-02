@@ -726,6 +726,14 @@ pub struct LauncherDecl {
     /// `["--resume", "{session}"]`. Empty: a saved agent opens fresh.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resume: Vec<String>,
+    /// Its icon where a list has no room for its title (the Projects panel):
+    /// one character, the nearest to its logo, like `✻`. Unset: the first
+    /// letter of `title`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<String>,
+    /// The glyph's colour, its brand's: `#rrggbb`. Unset: the text's colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// The two groups of the extension list (decision 0144), derived from what a
@@ -2023,6 +2031,27 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
                 "launcher `{}` has `resume` without `{{session}}`: write where the session's id goes, like `resume = [\"--resume\", \"{{session}}\"]`",
                 l.id
             )));
+        }
+        if let Some(g) = l.glyph.as_deref() {
+            let mut chars = g.chars();
+            let one = matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_whitespace() && !c.is_control());
+            if !one {
+                return Err(bad(format!(
+                    "launcher `{}` has `glyph = \"{g}\"`: write one character, the nearest to its logo, like `glyph = \"✻\"`",
+                    l.id
+                )));
+            }
+        }
+        if let Some(c) = l.color.as_deref() {
+            let hex = c
+                .strip_prefix('#')
+                .is_some_and(|h| h.len() == 6 && h.chars().all(|d| d.is_ascii_hexdigit()));
+            if !hex {
+                return Err(bad(format!(
+                    "launcher `{}` has `color = \"{c}\"`: write it as `#rrggbb`, like `color = \"#d97757\"`",
+                    l.id
+                )));
+            }
         }
     }
     Ok(())

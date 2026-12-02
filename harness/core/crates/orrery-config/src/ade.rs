@@ -661,9 +661,98 @@ pub fn remove_machine(path: &Path, name: &str) -> Result<bool, AdeError> {
     .map_err(|e| bad(format!("could not be locked: {e}")))?
 }
 
+/// Remove the `[[agents]]` named `name` from the file at `path`, keeping the
+/// rest (the Projects panel's Remove). `Ok(false)` when the file has none.
+///
+/// # Errors
+///
+/// [`AdeError`] for a file that cannot be read, parsed or written.
+pub fn remove_agent(path: &Path, name: &str) -> Result<bool, AdeError> {
+    remove_named(path, "agents", name)
+}
+
+/// Remove the `[[projects]]` named `name` from the file at `path`, keeping the
+/// rest: its agents stay, and show with no project. `Ok(false)` when the file
+/// has none.
+///
+/// # Errors
+///
+/// [`AdeError`] for a file that cannot be read, parsed or written.
+pub fn remove_project(path: &Path, name: &str) -> Result<bool, AdeError> {
+    remove_named(path, "projects", name)
+}
+
+/// Remove the table named `name` from the array of tables `array`.
+fn remove_named(path: &Path, array: &str, name: &str) -> Result<bool, AdeError> {
+    let file = path.display().to_string();
+    let bad = |message: String| AdeError {
+        file: file.clone(),
+        message,
+    };
+    crate::atomic::locked(path, || {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(bad(format!("could not be read: {e}"))),
+        };
+        let mut doc: toml_edit::DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| bad(format!("{e}: fix the file, then try again")))?;
+        let Some(tables) = doc
+            .get_mut(array)
+            .and_then(toml_edit::Item::as_array_of_tables_mut)
+        else {
+            return Ok(false);
+        };
+        let Some(at) = tables
+            .iter()
+            .position(|t| t.get("name").and_then(toml_edit::Item::as_str) == Some(name))
+        else {
+            return Ok(false);
+        };
+        tables.remove(at);
+        if tables.is_empty() {
+            doc.remove(array);
+        }
+        let out = doc.to_string();
+        AdeConfig::parse(&out, file.clone())?;
+        crate::atomic::write(path, out)
+            .map(|()| true)
+            .map_err(|e| bad(format!("could not be written: {e}")))
+    })
+    .map_err(|e| bad(format!("could not be locked: {e}")))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_a_saved_agent_or_a_project_keeps_the_rest_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            "# mine\n[keys]\nleader = \"ctrl+b\"\n\n[[projects]]\nname = \"shop\"\npath = \"/p/shop\"\n\n\
+             [[agents]]\nname = \"a\"\nproject = \"shop\"\nlauncher = \"claude\"\nfolder = \"/p/shop\"\nsession = \"s1\"\n\n\
+             [[agents]]\nname = \"b\"\nlauncher = \"codex\"\nfolder = \"/p/b\"\n",
+        )
+        .unwrap();
+        assert!(!remove_agent(&path, "nobody").unwrap());
+        assert!(remove_agent(&path, "a").unwrap());
+        let c = AdeConfig::read(&path).unwrap();
+        assert_eq!(c.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert_eq!(c.keys.leader.as_deref(), Some("ctrl+b"));
+        assert!(std::fs::read_to_string(&path).unwrap().starts_with("# mine\n"));
+        // A project goes alone: its agents stay in the file.
+        assert!(remove_project(&path, "shop").unwrap());
+        let c = AdeConfig::read(&path).unwrap();
+        assert!(c.projects.is_empty() && c.agents.len() == 1);
+        // The last one takes the array with it; a missing file has nothing to remove.
+        assert!(remove_agent(&path, "b").unwrap());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("agents"));
+        assert!(!remove_agent(&dir.path().join("none.toml"), "b").unwrap());
+    }
 
     #[test]
     fn empty_is_the_defaults() {

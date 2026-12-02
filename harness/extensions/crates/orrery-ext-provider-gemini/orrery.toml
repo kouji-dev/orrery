@@ -17,6 +17,9 @@ command = "gemini"
 args    = []
 detect  = ["gemini", "--version"]
 install = "https://geminicli.com/docs/get-started/installation/"
+# Its icon where a list has no room for its title (the Projects panel): Gemini's spark, in its blue.
+glyph   = "✦"
+color   = "#4c8df6"
 
 # One host, because there is exactly one: Google serves the Gemini API
 # (`/v1beta/models/{model}:streamGenerateContent`, `/v1beta/models`) at

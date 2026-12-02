@@ -1,13 +1,22 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
+  changedLines,
+  foundText,
   gitPath,
   hasChanges,
+  isDeleted,
   isDir,
   isModified,
   join,
+  hasLongLine,
+  lineAt,
+  LONG_LINE,
+  loadChangedLines,
+  loadCommitted,
   loadDir,
   loadFile,
+  nextChange,
   loadStatus,
   NO_STATUS,
   OPEN_FILE,
@@ -251,5 +260,87 @@ describe("toDisk and isModified", () => {
     expect(isModified("a\nb\n", "a\r\nb\r\n")).toBe(false); // the Editor's \n of a CRLF file
     expect(isModified("a\nb", "a\nb\n")).toBe(false); // the final newline comes back on save
     expect(isModified("a\nb\nc", "a\r\nb\r\n")).toBe(true);
+  });
+});
+
+describe("a file's changes since the last commit", () => {
+  let app: Double;
+  afterEach(() => app?.uninstall());
+  const show = "exec git --no-optional-locks show HEAD:./a.ts";
+  const status = "exec git --no-optional-locks status --porcelain=v1 -- ./a.ts";
+
+  it("reads the committed text in the file's folder, with \\n line ends", async () => {
+    app = createDouble({ answers: { [show]: execOk("a\r\nb\r\n") } }).install();
+    expect(await loadCommitted("/p/src/a.ts")).toBe("a\nb\n");
+    expect(app.calls[0]).toEqual({ fn: "exec", args: ["git", ["--no-optional-locks", "show", "HEAD:./a.ts"], { cwd: "/p/src" }] });
+  });
+
+  it("has nothing to compare with for a new file, outside a repository, when git is refused, or for a binary file", async () => {
+    app = createDouble({ answers: { [show]: execOk("", 128, "fatal: path 'a.ts' exists on disk, but not in 'HEAD'") } }).install();
+    expect(await loadCommitted("/p/a.ts")).toBeUndefined();
+    app.answers[show] = refuse("`files` may not run `git`", 'add "git" to [requires] spawn');
+    expect(await loadCommitted("/p/a.ts")).toBeUndefined();
+    app.answers[show] = execOk("\x89PNG\0\0");
+    expect(await loadCommitted("/p/a.ts")).toBeUndefined();
+  });
+
+  it("knows a deleted file from git's status, in the folder or in the index", async () => {
+    app = createDouble({ answers: { [status]: execOk(" D a.ts\n") } }).install();
+    expect(await isDeleted("/p/a.ts")).toBe(true);
+    app.answers[status] = execOk("D  a.ts\n");
+    expect(await isDeleted("/p/a.ts")).toBe(true);
+    app.answers[status] = execOk(" M a.ts\n");
+    expect(await isDeleted("/p/a.ts")).toBe(false);
+    app.answers[status] = execOk("", 128, "fatal: not a git repository");
+    expect(await isDeleted("/p/a.ts")).toBe(false);
+  });
+
+  it("finds where each change starts, from the hunks of git diff -U0", async () => {
+    const diff = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,0 +2 @@\n+import x\n@@ -4,2 +5,2 @@ export function total\n-a\n-b\n+c\n+d\n@@ -23 +23,0 @@\n-gone\n";
+    // Line 2 added (index 1); lines 5 and 6 replaced (index 4); a line removed after line 23 (index 23).
+    expect(changedLines(diff)).toEqual([1, 4, 23]);
+    expect(changedLines("")).toEqual([]);
+    app = createDouble({ answers: { "exec git --no-optional-locks diff -U0 --no-color HEAD -- ./a.ts": execOk(diff) } }).install();
+    expect(await loadChangedLines("/p/a.ts")).toEqual([1, 4, 23]);
+    app.answers["exec git --no-optional-locks diff -U0 --no-color HEAD -- ./a.ts"] = execOk("", 128, "fatal: bad revision 'HEAD'");
+    expect(await loadChangedLines("/p/a.ts")).toEqual([]);
+  });
+
+  it("goes to the next change down or up, around the ends", () => {
+    expect(nextChange([1, 4, 23], 0, 1)).toBe(1);
+    expect(nextChange([1, 4, 23], 4, 1)).toBe(23);
+    expect(nextChange([1, 4, 23], 23, 1)).toBe(1);
+    expect(nextChange([1, 4, 23], 4, -1)).toBe(1);
+    expect(nextChange([1, 4, 23], 0, -1)).toBe(23);
+    expect(nextChange([], 0, 1)).toBeUndefined();
+  });
+});
+
+describe("the find and go-to-line rows", () => {
+  it("says which match the caret is on, how many there are, or why there is none", () => {
+    expect(foundText("round", { count: 6, current: 2 })).toEqual({ text: "3 of 6", bad: false });
+    expect(foundText("round", { count: 6, current: null })).toEqual({ text: "6 matches", bad: false });
+    expect(foundText("round", { count: 1 })).toEqual({ text: "1 match", bad: false });
+    expect(foundText("rounnd", { count: 0 })).toEqual({ text: "no results", bad: true });
+    expect(foundText("", { count: 0 })).toEqual({ text: "", bad: false });
+    expect(foundText("(", { count: 0, error: "unclosed group" })).toEqual({ text: "not a regular expression: unclosed group", bad: true });
+    expect(foundText("e", { count: 10000, current: 0 })).toEqual({ text: "1 of 10 000+", bad: false });
+  });
+
+  it("takes a line number inside the file, and says why another is none", () => {
+    expect(lineAt("23", 29)).toEqual({ line: 22 });
+    expect(lineAt(" 1 ", 29)).toEqual({ line: 0 });
+    expect(lineAt("400", 29)).toEqual({ why: "the file has 29 lines" });
+    expect(lineAt("2", 1)).toEqual({ why: "the file has 1 line" });
+    for (const typed of ["", "0", "-3", "1.5", "abc"]) expect(lineAt(typed, 29)).toEqual({ why: "type a line number" });
+  });
+
+  it("tells a file with a line too long for the syntax colours", () => {
+    const at = "x".repeat(LONG_LINE);
+    expect(hasLongLine("")).toBe(false);
+    expect(hasLongLine(`a\n${at}\nb\n`)).toBe(false);
+    expect(hasLongLine(`a\n${at}x\nb`)).toBe(true);
+    expect(hasLongLine(`${at}x`)).toBe(true);
+    expect(hasLongLine(`a\n${at}x`)).toBe(true);
   });
 });

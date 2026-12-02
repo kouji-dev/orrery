@@ -131,6 +131,8 @@ export declare function Row(p: {
   children?: unknown;
   glyph?: string;
   glyphTone?: Token;
+  /** A colour of the glyph's own (`#rrggbb`, a brand's): kept when selected, gone without colour. */
+  glyphColor?: string;
   /** Cells before the glyph: a tree's depth. */
   indent?: number;
   /** The text bold: a folder's name. */

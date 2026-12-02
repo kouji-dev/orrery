@@ -1,7 +1,8 @@
 # Files (plan 53 step F5; decisions 0142, 0143, 0144): the focused agent's folder as a tree beside its tab, and a
-# file edited in a tab (ctrl+s saves). `listDir`, `readTextFile`, `watch` and `writeTextFile` on the agent's
-# machine, checked by its node against `read` and `write` below, and `git status` (through `exec`, so
-# `spawn = ["git"]` asks for consent) for the marks on each row. Other views open a file with
+# file edited in a tab (ctrl+s saves; find, go to a line), or shown as its changes since the last commit.
+# `listDir`, `readTextFile`, `watch` and `writeTextFile` on the agent's machine, checked by its node against
+# `read` and `write` below, and `git` (through `exec`, so `spawn = ["git"]` asks for consent): `status` for the
+# marks on each row, `show HEAD:` and `diff HEAD` for a file's changes. Other views open a file with
 # `run("open-file", [path, root])`.
 api = "orrery-ext/2"
 runtime = "none"

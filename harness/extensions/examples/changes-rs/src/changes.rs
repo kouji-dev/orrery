@@ -314,16 +314,14 @@ pub fn absolute(cwd: &str, path: &str) -> String {
 }
 
 /// Open a file in the Files extension (`run` is the shell's command runner: `open-file <path> <cwd>`, the path from
-/// the repository's `root`, the agent's folder as `cwd`); the words to notify when it cannot.
+/// the repository's `root`, the agent's folder as `cwd`); the words to notify when it cannot. A deleted file opens
+/// too: Files shows what was removed.
 pub fn open(
     cwd: &str,
     root: &str,
     c: &FileChange,
     run: impl Fn(&str, &[&str]) -> Outcome<Value>,
 ) -> Option<String> {
-    if c.entry.kind == Kind::Deleted {
-        return Some(format!("{} is deleted: nothing to open", c.entry.path));
-    }
     match run("open-file", &[&absolute(root, &c.entry.path), cwd]) {
         Outcome::Ok(_) => None,
         Outcome::Refused { why, fix } => Some(format!("{why} {fix}")),
@@ -578,11 +576,9 @@ mod tests {
             None
         );
         assert_eq!(seen.borrow()[1], "open-file /repo/src/a.ts /repo/sub");
-        assert_eq!(
-            open("/p", "/p", &file("gone.ts", Kind::Deleted), run).as_deref(),
-            Some("gone.ts is deleted: nothing to open")
-        );
-        assert_eq!(seen.borrow().len(), 2, "a deleted file runs nothing");
+        // A deleted file opens too: Files shows what was removed.
+        assert_eq!(open("/p", "/p", &file("gone.ts", Kind::Deleted), run), None);
+        assert_eq!(seen.borrow()[2], "open-file /p/gone.ts /p");
         let refused = |_: &str, _: &[&str]| Outcome::Refused {
             why: "Nothing opens files.".into(),
             fix: "Install the Files extension.".into(),

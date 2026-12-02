@@ -56,6 +56,9 @@ command = "cmd"
 args = ["/q", "/k", "echo {MARK}"]
 detect = ["cmd", "/c", "ver"]
 install = "https://getorrery.dev/docs/extend/launchers/"
+resume = ["&", "echo", "resumed-{{session}}"]
+glyph = "◆"
+color = "#ff8800"
 
 [requires]
 spawn = ["cmd"]
@@ -434,6 +437,92 @@ def migration(exe, root, check):
         check("migration: an agent starts after the answer", choose(tui, "Echo agent") and tui.wait_for(MARK, 30),
               tui.text())
         check("migration: the Projects panel lists the agent", tui.wait_for("checkout-fix", 30), tui.text())
+        # The panel's filter is an input: a click gives it the keys, its placeholder is muted, esc clears it,
+        # and a name typed then enter opens that agent in New agent, which then has the keys (its esc closes it).
+        tui.pump(1.0)
+        spot = lambda word: next(((l.index(word), y) for y, l in enumerate(tui.screen.display) if word in l[:40]), None)
+        fg = lambda at: tui.screen.buffer[at[1]][at[0]].fg if at else None
+        box, name = spot("filter"), spot("checkout-fix")
+        check("migration: the filter's placeholder is muted", bool(box and name) and fg(box) != fg(name),
+              f"{fg(box)} and {fg(name)}\n" + tui.text())
+        if box:
+            for end in "Mm":
+                tui.proc.write(f"\x1b[<0;{box[0] + 1};{box[1] + 1}{end}")
+                tui.pump(0.3)
+            tui.proc.write("zzz")
+            check("migration: a click on the filter and typing filters", tui.wait_for('Nothing matches "zzz"', 10), tui.text())
+            tui.proc.write(ESC)
+            tui.pump(1.0)
+            check("migration: esc clears the filter", spot("checkout-fix") is not None and spot("filter") is not None, tui.text())
+            tui.proc.write("che\r")
+            # Enter resumes it at once, in a tab of its own (decision 0162): the launcher's `resume`, its session put in.
+            check("migration: a name typed, then enter, resumes that agent in a second tab",
+                  tui.wait_for("resumed-sess-123", 30) and " 2 " in tui.screen.display[1], tui.text())
+            read_cfg = lambda: open(os.path.join(home, ".orrery", "config-ade.toml"), encoding="utf-8").read()
+
+            def click(at):
+                for end in "Mm":
+                    tui.proc.write(f"\x1b[<0;{at[0] + 1};{at[1] + 1}{end}")
+                    tui.pump(0.3)
+
+            def until(what, seconds=15):
+                end = time.time() + seconds
+                while time.time() < end:
+                    if what():
+                        return True
+                    tui.pump(0.3)
+                return False
+
+            # The keys are the new tab's: a click in the panel takes them back, and esc then clears the filter.
+            name = spot("checkout-fix")
+            if name:
+                click(name)
+            tui.proc.write(ESC)
+            tui.pump(1.0)
+            # The row: its CLI's icon in the launcher's colour, then its name; selected, its actions under it.
+            name = spot("checkout-fix")
+            icon = (name[0] - 2, name[1]) if name else None
+            check("migration: the agent's row starts with its launcher's icon, in its colour",
+                  bool(icon) and tui.screen.display[icon[1]][icon[0]] == "◆" and fg(icon) == "ff8800", f"{fg(icon)}\n" + tui.text())
+            if name:
+                click(name)
+            # Where the row is now: selecting it folds away the row of actions another row had, above it.
+            under = lambda: (lambda at: tui.screen.display[at[1] + 1] if at else "")(spot("checkout-fix"))
+            check("migration: the selected agent shows Resume, Run and Remove under it, and its keys on the last row",
+                  until(lambda: all(w in under() for w in ("Resume", "Run", "Remove")) and "↵ resume · n run · x remove" in tui.text()),
+                  tui.text())
+            # n: a new session in the same folder, in a third tab; nothing is resumed there.
+            tui.proc.write("n")
+            check("migration: n runs it with a new session, in a third tab",
+                  until(lambda: " 3 " in tui.screen.display[1], 30) and tui.wait_for(MARK, 20) and "resumed-" not in tui.text(), tui.text())
+            # x asks, n keeps, x then y removes: out of config-ade.toml, the project stays.
+            name = spot("checkout-fix")
+            if name:
+                click(name)
+            tui.pump(0.8)
+            tui.proc.write("x")
+            check("migration: x asks before removing", until(lambda: "Remove it?" in under() and "y remove · n keep" in tui.text()), tui.text())
+            tui.proc.write("n")
+            check("migration: n keeps it", until(lambda: "Remove it?" not in tui.text()) and 'name = "checkout-fix"' in read_cfg(), tui.text())
+            tui.proc.write("x")
+            until(lambda: "Remove it?" in under())
+            tui.proc.write("y")
+            check("migration: y removes the agent from the list and from config-ade.toml, and says what was kept",
+                  tui.wait_for("checkout-fix removed", 10) and until(lambda: 'name = "checkout-fix"' not in read_cfg())
+                  and until(lambda: not any("◆ checkout-fix" in l for l in tui.screen.display)) and 'name = "shop"' in read_cfg(),
+                  tui.text() + read_cfg()[-500:])
+            # A project: Remove only.
+            shop = spot("shop")
+            if shop:
+                click(shop)
+            check("migration: a project shows Remove alone",
+                  until(lambda: shop is not None and "Remove" in tui.screen.display[shop[1] + 1] and "Run" not in tui.screen.display[shop[1] + 1])
+                  and "↵ fold · x remove" in tui.text(), tui.text())
+            tui.proc.write("x")
+            until(lambda: "Remove it?" in tui.text())
+            tui.proc.write("y")
+            check("migration: y removes the project", until(lambda: "[[projects]]" not in read_cfg()) and tui.wait_for("shop removed", 10),
+                  tui.text() + read_cfg()[-500:])
         cfg = open(os.path.join(home, ".orrery", "config-ade.toml"), encoding="utf-8").read()
         check("migration: the answer is kept", 'old-ade = "imported"' in cfg, cfg[-600:])
     finally:
@@ -564,18 +653,30 @@ def agent_mouse(exe, root, check):
 
 def changes_and_file(exe, root, check):
     """Changes beside the agent draws the boards' colours (the mark, +n green, -n red, the toggle in the accent,
-    labels muted); a second click on a changed file opens it in Files' tab, named after it, which takes the
-    keys: text typed there shows `modified` and ctrl+s writes it."""
+    labels muted); a second click on a changed file opens it in Files' tab, named after it, on its changes:
+    counted, removed rows red with −, added rows green with +, f7 from one to the next. f8 shows the file, which
+    takes the keys: text typed there shows `modified`, ctrl+s writes it, ctrl+f finds and ctrl+g goes to a line."""
     home, ws, env, launcher = sandbox(root)
     git = lambda *a: subprocess.run(["git", "-c", "user.email=e2e@example.invalid", "-c", "user.name=e2e", *a], cwd=ws, env=env,
                                     capture_output=True, check=True)
     notes = os.path.join(ws, "notes.md")
+    # Two changes, far enough apart to be two: lines 2 and 3 at the top, the last line.
+    middle = "".join(f"line {i}\n" for i in range(1, 13))
     with open(notes, "w", encoding="utf-8", newline="\n") as f:
-        f.write("a\nb\n")
-    git("add", "notes.md")
+        f.write("a\nb\n" + middle + "z\n")
+    # A generated page whose very long lines change: this repo's own mockup (its lines cut to 40,000 characters),
+    # the file the bug was found with. Lines made up here, or long lines left unchanged, did not bring it back.
+    wide = os.path.join(ws, "wide.html")
+    with open(os.path.join(REPO, "design", "ade-terminal", "ade-terminal.dc.html"), encoding="utf-8") as f:
+        cells = "\n".join(line[:40000] for line in f.read().split("\n"))
+    with open(wide, "w", encoding="utf-8", newline="\n") as f:
+        f.write(cells)
+    git("add", "notes.md", "wide.html")
     git("commit", "-q", "-m", "notes")
     with open(notes, "w", encoding="utf-8", newline="\n") as f:
-        f.write("a\nB\nc\n")
+        f.write("a\nB\nc\n" + middle + "Z\n")
+    with open(wide, "w", encoding="utf-8", newline="\n") as f:
+        f.write(cells.replace('class="tui-page"', 'class="tui-page2"'))
     run = lambda *a: subprocess.run([exe, *a], env=env, capture_output=True, text=True, cwd=ws, check=False)
     files = os.path.join(REPO, "harness", "extensions", "views", "files")
     for what, path in (("the launcher", launcher), ("Changes", CHANGES), ("Files", files)):
@@ -608,27 +709,133 @@ def changes_and_file(exe, root, check):
 
     try:
         check("changes and file: the launcher can be picked", choose(tui, "Echo agent", home=home), tui.text())
-        check("changes and file: Changes lists the change", tui.wait_for("M notes.md", 60) and tui.wait_for("+2 -1", 20), tui.text())
+        check("changes and file: Changes lists the change", tui.wait_for("M notes.md", 60) and tui.wait_for("+3 -2", 20), tui.text())
         tui.pump(1.0)
         row = "M notes.md"
-        seen = {"M": fg("M", row), "+2": fg("+2", row), "-1": fg("-1", row), "Tree": fg("Tree"), "Unstaged": fg("Unstaged")}
-        want = {"M": "d9a441", "+2": "57c98a", "-1": "e06c7a", "Tree": "c39afc", "Unstaged": "8a8b8c"}
+        seen = {"M": fg("M", row), "+3": fg("+3", row), "-2": fg("-2", row), "Tree": fg("Tree"), "Unstaged": fg("Unstaged")}
+        want = {"M": "d9a441", "+3": "57c98a", "-2": "e06c7a", "Tree": "c39afc", "Unstaged": "8a8b8c"}
         check("changes and file: the mark, the counts, the toggle and the label are the boards' colours", seen == want, str(seen))
         cell = at("notes.md", row)
         if cell:
             click(cell)
-            check("changes and file: one click picks the file, it opens nothing", not tui.wait_for("ctrl+s save", 2), tui.text())
+            check("changes and file: one click picks the file, it opens nothing", not tui.wait_for("f8 edit the file", 2), tui.text())
             click(cell)
-        check("changes and file: a second click opens it in the File tab", tui.wait_for("ctrl+s save", 20), tui.text())
-        check("changes and file: the tab is named after the file", "notes.md ✕" in tui.screen.display[0], tui.screen.display[0])
-        check("changes and file: its path is the one inside the folder", any(l.startswith("notes.md ·") for l in tui.screen.display), tui.text())
+
+        def until(what, seconds=10):
+            end = time.time() + seconds
+            while time.time() < end:
+                if what():
+                    return True
+                tui.pump(0.3)
+            return False
+
+        def held():
+            with open(notes, encoding="utf-8", newline="") as f:
+                return f.read()
+
+        head = lambda: next((l for l in tui.screen.display if l.startswith("notes.md")), "")
+        F3, F7, F8 = "\x1bOR", "\x1b[18~", "\x1b[19~"
+        # A file with changes opens on them.
+        check("changes and file: a second click opens it in the File tab, on its changes", tui.wait_for("f8 edit the file", 20), tui.text())
+        check("changes and file: the tab is named after the file", "notes.md ✕" in tui.screen.display[1], tui.screen.display[1])
+        check("changes and file: the header names the file inside the folder, its two forms and its changes",
+              until(lambda: "Changes  File" in head() and "2 changes · +3 -2 · change 1 of 2" in head(), 20), head())
+
+        def tint(sign, text):
+            """The background under `text` on the diff's row that holds `sign` before it, as (r, g, b)."""
+            for y, line in enumerate(tui.screen.display):
+                if sign in line and line.rstrip().endswith(text):
+                    bg = tui.screen.buffer[y][line.rstrip().rindex(text)].bg
+                    return tuple(int(bg[i:i + 2], 16) for i in (0, 2, 4)) if len(bg) == 6 else None
+            return None
+
+        gone, came = tint("−", "b"), tint("+", "B")
+        check("changes and file: a removed row is red with −, an added row green with +",
+              bool(gone and came) and gone[0] > gone[1] + 10 and came[1] > came[0] + 10, f"{gone} {came}\n{tui.text()}")
+        check("changes and file: the unchanged lines between two changes fold into one row",
+              any("⋯" in l for l in tui.screen.display) and "line 6" not in tui.text(), tui.text())
+        tui.proc.write(F7)
+        check("changes and file: f7 goes to the next change", until(lambda: "change 2 of 2" in head()), head())
+        tui.proc.write(F7)
+        check("changes and file: after the last, f7 goes around to the first", until(lambda: "change 1 of 2" in head()), head())
         tui.proc.write("X")
-        check("changes and file: typing edits it", tui.wait_for("modified", 10), tui.text())
+        tui.pump(0.8)
+        check("changes and file: the changes are read only", "modified" not in head() and held().startswith("a\n"), head())
+        # f8: the file, to edit.
+        tui.proc.write(F8)
+        check("changes and file: f8 shows the file to edit, its keys on the last row",
+              tui.wait_for("ctrl+s save · ctrl+r reload · ctrl+f find · ctrl+g line · f7 next change · f8 changes", 10), tui.text())
+        tui.pump(0.8)
+        tui.proc.write("X")
+        check("changes and file: typing edits it", until(lambda: "modified" in head()), tui.text())
         tui.proc.write("\x13")
-        check("changes and file: ctrl+s saves it", tui.wait_for("Saved notes.md", 10), tui.text())
-        with open(notes, encoding="utf-8", newline="") as f:
-            text = f.read()
-        check("changes and file: the file holds what was typed", text == "Xa\nB\nc\n", repr(text))
+        check("changes and file: ctrl+s saves it", until(lambda: held().startswith("Xa\nB\nc\n"), 10), repr(held()[:12]))
+        # ctrl+f: the find row.
+        tui.proc.write("\x06")
+        check("changes and file: ctrl+f opens the find row", tui.wait_for("enter next · shift+enter previous · esc close", 10), tui.text())
+        tui.pump(0.8)
+        tui.proc.write("line 1")
+        check("changes and file: typing counts the matches", tui.wait_for("4 matches", 10), tui.text())  # line 1, 10, 11, 12
+        tui.proc.write("\r")
+        check("changes and file: enter goes to a match", until(lambda: " of 4" in tui.text()), tui.text())
+        # Every match is tinted; the one the caret is on is on the accent's tint.
+        marks = sorted({tui.screen.buffer[y][l.index("line 1")].bg for y, l in enumerate(tui.screen.display) if l[4:].lstrip().startswith("line 1")})
+        check("changes and file: the matches are tinted, the one the caret is on in another tint", len(marks) == 2 and "0d0e10" not in marks, str(marks))
+        tui.proc.write(F3)
+        check("changes and file: f3 goes to the next", until(lambda: "2 of 4" in tui.text() or "3 of 4" in tui.text()), tui.text())
+        tui.proc.write("\x1bw")
+        check("changes and file: alt+w keeps whole words", until(lambda: "1 match" in tui.text() or "1 of 1" in tui.text()), tui.text())
+        # The field keeps the keys after enter, f3 and a switch: what is typed next goes on in it.
+        tui.proc.write("zz")
+        check("changes and file: no match says so", tui.wait_for("no results", 10), tui.text())
+        tui.proc.write(ESC)
+        check("changes and file: esc closes the row", until(lambda: "enter next" not in tui.text()), tui.text())
+        # ctrl+g: go to a line.
+        tui.proc.write("\x07")
+        check("changes and file: ctrl+g opens the line row, with the file's length", tui.wait_for("enter go · esc close", 10) and "of 17" in tui.text(), tui.text())
+        tui.pump(0.8)
+        tui.proc.write("99\r")
+        check("changes and file: a line past the end says how long the file is", tui.wait_for("the file has 17 lines", 10), tui.text())
+        tui.proc.write(ESC)
+        until(lambda: "enter go" not in tui.text())
+        tui.proc.write("\x07")
+        tui.wait_for("enter go · esc close", 10)
+        tui.pump(0.8)
+        tui.proc.write("3\r")
+        check("changes and file: a line of the file closes the row", until(lambda: "enter go" not in tui.text()), tui.text())
+        tui.pump(0.5)
+        tui.proc.write("Y\x13")
+        check("changes and file: the caret is on that line (what is typed next lands there)",
+              until(lambda: held().startswith("Xa\nB\nYc\n"), 10), repr(held()[:14]))
+        # f7 in the file: the next changed line (the last one: `Z`), by the file as it is saved.
+        # The changed lines are read again after the save: wait for that read before asking for the next one.
+        tui.pump(2.5)
+        tui.proc.write(F7)
+        tui.pump(1.0)
+        tui.proc.write("W\x13")
+        check("changes and file: f7 in the file goes to the next changed line", until(lambda: held().endswith("WZ\n"), 10), repr(held()[-8:]))
+        tui.proc.write(F8)
+        check("changes and file: f8 goes back to the changes", tui.wait_for("f8 edit the file", 10) and until(lambda: "2 changes" in head()), head())
+        # A file with a very long line (generated, minified) is shown without syntax colours: nsh's highlighter did
+        # not come back from such a line, and every file opened after it drew no row at all.
+        def reopen(name):
+            click(at("echo"))
+            tui.wait_for(f"M {name}", 10)
+            tui.pump(0.5)
+            cell = at(name, f"M {name}")
+            if cell:
+                click(cell)
+                click(cell)
+
+        reopen("wide.html")
+        whead = lambda: next((l for l in tui.screen.display if l.startswith("wide.html")), "")
+        check("changes and file: a file with a very long line opens on its changes",
+              until(lambda: "change 1 of" in whead(), 20) and until(lambda: any('+  <div class="tui-page2"' in l for l in tui.screen.display)),
+              tui.text())
+        tui.pump(3.0)
+        reopen("notes.md")
+        check("changes and file: the file opened after it draws its rows, on its first change",
+              until(lambda: "change 1 of 2" in head(), 20) and until(lambda: tint("+", "B") is not None), tui.text())
     finally:
         try:
             tui.proc.terminate(force=True)
@@ -777,6 +984,21 @@ def keys(exe, root, check):
     try:
         check("keys: the launcher can be picked", choose(tui, "Echo agent", home=home), tui.text())
         check("keys: the agent's output shows", tui.wait_for(MARK, 30), tui.text())
+        # The brand: the wordmark (the mark as its O), a beta badge, and this Orrery's version.
+        version = (run("--version").stdout.split() or ["", "?"])[1]
+        edge, top = tui.screen.display[0], tui.screen.display[1]
+        check("keys: the title bar is the wordmark, a beta badge and the version",
+              "◉rrery" in top and "beta" in top and f"v{version}" in top and "◉ orrery" not in top, f"{version}: {top}")
+        # The shown tab is a box one row tall: `▁` over it on the row above, `▕` after its ✕, both in the accent,
+        # and its name on the accent's tint.
+        x, right = top.find("1 ●"), top.find("▕")
+        cell = lambda y, x: tui.screen.buffer[y][x]
+        check("keys: every tab has a top edge on the row above and a right edge after it",
+              x > 0 and right > x and set(edge[x:right + 1]) == {"▁"} and not edge[:x].strip() and not edge[right + 1:].strip(), f"{edge}\n{top}")
+        check("keys: the shown tab's edges are in the accent, its name on the accent's tint",
+              x > 0 and right > x and cell(0, x).fg == "c39afc" and cell(1, right).fg == "c39afc"
+              and cell(1, top.find("echo")).fg == "c39afc" and cell(1, top.find("echo")).bg not in ("1c1d1f", "1d1e20", "0d0e10", "default"),
+              f"{cell(0, x).fg} {cell(1, right).fg} {cell(1, top.find('echo')).fg} on {cell(1, top.find('echo')).bg}")
         check("keys: the key bar prints the configured leader",
               until(lambda: "ctrl+b" in bar(), 10) and "ctrl+space" not in tui.text(), tui.text())
         tui.proc.write(LEADER + "e")

@@ -91,6 +91,14 @@ consent (§9). A stream codes against them, not against another stream's code.
 - **In the window** (`orrery --ade --window`) nothing dims behind a popup and frame times are 0. Its check
   reads the popup by UI Automation and saves a picture; nothing compares the picture, so a wrong font or colour
   there is seen only by looking at it.
+- **A view's own CPU and memory** (asked for 2026-11-29: the popup's rows for views show a frame's time only).
+  A view has no process, so they are measured inside the app. Native Shell measures both per `AppView` (its
+  engine thread's busy time, its JS heap after an idle collection: `perf_monitor().snapshot()`), but its terminal
+  backend gives them only with `set_fps_monitor(true)`, which also draws its own line over the view's top row,
+  and has no hidden mode (0.6.1 and 0.7.2; the window backends have `FpsMode::Hidden`). Waits on that mode in
+  Native Shell; then `views[]` of `processes()` gains `cpu` and `memory`, by a decision amending 0160 §8, and a
+  Rust view's come from its own thread and store. Not done meanwhile: moving every view down a row to hide that
+  line (it touches every view's layout and mouse position).
 - **Under 80 columns** the popup's table rows wrap (a view does not know its width).
 - **Performance is staged with Orrery but starts only once installed** (`orrery install performance`): it asks
   for `[requires]`, and a shipped extension that asks is not started without consent.

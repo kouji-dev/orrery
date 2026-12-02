@@ -173,6 +173,38 @@ The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `r
 
 ## Open
 
+- [x] **The title bar's tabs** (design: every board of `design/ade-terminal/ade-terminal.dc.html`, described on
+  "Agents and tabs"). Every tab is its own box, one row tall like the buttons: a top edge `▁` at the foot of a row
+  above the bar and a right edge `▕`, dim; the shown tab's edges are in the accent, it sits on the accent's tint
+  and its name is bold in the accent.
+  *Built 2026-11-29: `ui/chrome.tsx` (`TitleBar`), and `TOP` is 4 in `ui/geometry.ts`: every screen gives up one
+  row to the edges. The tint goes in as `bgAc`'s hue and the last pass draws it over the bar (`tui::graphite`, as
+  a badge's). Proved in `tests/headless.rs` (the edges, their colour, the tint) and in a terminal
+  (`conpty/ade.py` `keys`). The window was not looked at.*
+- [x] **Inside a file, and a file's changes** (design: page "Files and changes", part `file-nav`). The File tab
+  finds (`ctrl+f`) and goes to a line (`ctrl+g`) over nsh's `Editor` (`search`, `findNext`, `setSelections`); a
+  changed file opens on its changes in nsh's `DiffView` (unified), `f7` / `shift+f7` between them, `f8` to the
+  file and back. `DiffView` binds no key: the tab binds them.
+  *Built 2026-11-29 in `harness/extensions/views/files` (`views/file.tsx`, helpers and their tests in
+  `views/files.ts`, `test/files.test.ts`); Changes (JSX and Rust) opens a deleted file too. Proved in a terminal
+  (`conpty/ade.py` `changes-file`: 34 checks). Fixed the same day, found by opening this repo's own mockup
+  (`design/ade-terminal/ade-terminal.dc.html`, lines of 120,000 characters): with syntax colours on, a file whose
+  changed lines are that long left the tab empty for every file opened after it, in both forms (nsh's highlighter
+  did not come back; lines of 10,000 were fine, 40,000 were not, and the same file named `.txt` was fine), so a
+  file with a line over 10,000 characters is shown plain; and the changes of a second file opened in the tab were
+  not placed on their first change. Found on the way: nsh runs a child expression twice and mounts one
+  of the two results, so a ref kept from the other (the Editor's, the DiffView's) answers nothing: the tab's body
+  is a `computed`, made once per change, and it reads the file's path, not the shared object the app sends anew
+  with every state; a field that must keep the keys after enter
+  needs `submitBehavior="submit"` (nsh's Input gives them up by default, and a focus asked for again did not
+  always come back); selecting a change's lines in the `DiffView` draws a grey over the row's own tint, so the
+  header's count says which change it is on, not a mark on the rows. Not there in a terminal: the words changed
+  inside a row, an editor decoration's own colour (two tints came out the same grey) and its gutter and
+  overview-ruler marks, so the file itself has no marks of its changed lines; without colour a search's matches
+  have no mark; the match the caret is on is on nsh's gray, a fill of ours there has no effect; a field that has
+  the keys is drawn in the terminal's blue, and so is a filled box that holds one (the find row has no fill).
+  Not built: replace, side by side. The window was not tried.*
+
 - [ ] **A linked launcher missing from New agent's first list**, seen once in three full `conpty/ade.py` runs
   (2026-11-23), in the scenario that also links a Rust view; alone it does not happen. **Look again** lists it,
   and the test presses it and says so. What the failing screen showed: the launcher was in neither list (found,

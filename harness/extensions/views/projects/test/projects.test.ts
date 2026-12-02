@@ -1,6 +1,20 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, fail, refuse, type Double } from "@getorrery/app/testing";
-import { enterOn, lines, NO_PROJECT, openSaved, toggleFold, type Line, type Project, type SavedAgent } from "../views/projects";
+import {
+  actionsOn,
+  enterOn,
+  hintFor,
+  iconOf,
+  lines,
+  NO_PROJECT,
+  openAgent,
+  removedText,
+  removeSaved,
+  toggleFold,
+  type Line,
+  type Project,
+  type SavedAgent,
+} from "../views/projects";
 
 const agent = (name: string, more: Partial<SavedAgent> = {}): SavedAgent => ({
   name,
@@ -67,44 +81,86 @@ describe("toggleFold", () => {
   });
 });
 
-describe("enterOn", () => {
-  const ls = lines(ps, [...as, agent("old", { project: "docs", missing: true })], "", new Set());
+describe("what a row can do", () => {
+  const saved = [...as, agent("old", { project: "docs", missing: true }), agent("kept", { project: "shop", session: true })];
+  const ls = lines(ps, saved, "", new Set());
   const find = (n: string) => ls.find((l) => (l.kind === "project" ? `# ${l.name}` : l.agent.name) === n);
 
-  it("folds a project", () => {
-    expect(enterOn(find("# shop"))).toEqual({ fold: "shop" });
-    expect(enterOn(find("# No project"))).toEqual({ fold: NO_PROJECT });
+  it("resumes an agent with a session, runs any agent, removes any; enter does the first", () => {
+    expect(actionsOn(find("kept"))).toEqual(["resume", "run", "remove"]);
+    expect(actionsOn(find("cart"))).toEqual(["run", "remove"]);
+    expect(enterOn(find("kept"))).toEqual({ act: "resume" });
+    expect(enterOn(find("cart"))).toEqual({ act: "run" });
   });
 
-  it("opens an agent", () => {
-    expect(enterOn(find("cart"))).toEqual({ open: "cart" });
-  });
-
-  it("says what to do for an agent whose folder is gone, instead of opening it", () => {
+  it("only removes an agent whose folder is gone, and enter says what to do", () => {
+    expect(actionsOn(find("old"))).toEqual(["remove"]);
     const e = enterOn(find("old"));
     expect(e).toHaveProperty("say");
     expect((e as { say: string }).say).toContain("/w/old");
   });
 
+  it("folds a project on enter and can remove it, but not 'No project'", () => {
+    expect(enterOn(find("# shop"))).toEqual({ fold: "shop" });
+    expect(actionsOn(find("# shop"))).toEqual(["remove"]);
+    expect(enterOn(find("# No project"))).toEqual({ fold: NO_PROJECT });
+    expect(actionsOn(find("# No project"))).toEqual([]);
+  });
+
   it("does nothing on no row", () => {
     expect(enterOn(undefined)).toBeUndefined();
+    expect(actionsOn(undefined)).toEqual([]);
+  });
+
+  it("says the selected row's keys on the last row, and the question's while Remove asks", () => {
+    expect(hintFor(find("kept"), false)).toBe("↵ resume · n run · x remove");
+    expect(hintFor(find("cart"), false)).toBe("↵ run · x remove");
+    expect(hintFor(find("old"), false)).toBe("x remove");
+    expect(hintFor(find("# shop"), false)).toBe("↵ fold · x remove");
+    expect(hintFor(find("# No project"), false)).toBe("↵ fold");
+    expect(hintFor(undefined, false)).toBe("/ filter");
+    expect(hintFor(find("kept"), true)).toBe("y remove · n keep");
+    // The panel's row is 28 cells in its default width: each fits with the cell before it.
+    for (const n of ["kept", "cart", "old", "# shop"]) expect(hintFor(find(n), false).length).toBeLessThanOrEqual(27);
+  });
+
+  it("shows an agent's launcher's icon, or its launcher's first letter when it has none", () => {
+    expect(iconOf(agent("a", { icon: { glyph: "✻", color: "#d97757" } }))).toEqual({ glyph: "✻", color: "#d97757" });
+    expect(iconOf(agent("a", { launcher: "mycli" }))).toEqual({ glyph: "M" });
+  });
+
+  it("says what a removal kept", () => {
+    expect(removedText(find("cart")!)).toBe("✓ cart removed. Its folder and its session are kept.");
+    expect(removedText(find("# shop")!)).toBe("✓ shop removed. Its agents stay, under No project.");
   });
 });
 
-describe("openSaved, with the double", () => {
+describe("opening and removing, with the double", () => {
   let app: Double | undefined;
   afterEach(() => app?.uninstall());
 
-  it("runs new-agent with the saved agent's name", async () => {
-    app = createDouble().install();
-    expect(await openSaved("cart")).toEqual({ ok: true });
-    expect(app.calls).toContainEqual({ fn: "run", args: ["new-agent", ["saved:cart"]] });
+  it("opens a saved agent's tab at once: its session, or a new one", async () => {
+    app = createDouble({ answers: { "run agent.open": { resumed: true } } }).install();
+    expect(await openAgent("cart", false)).toEqual({ ok: true, resumed: true });
+    expect(app.calls).toContainEqual({ fn: "run", args: ["agent.open", ["saved:cart"]] });
+    await openAgent("cart", true);
+    expect(app.calls).toContainEqual({ fn: "run", args: ["agent.open", ["saved:cart", "new"]] });
   });
 
   it("shows a refusal, and an error with the fix", async () => {
-    app = createDouble({ answers: { "run new-agent": refuse("may not", "do this") } }).install();
-    expect(await openSaved("cart")).toEqual({ ok: false, why: "may not", fix: "do this" });
-    app.answers["run new-agent"] = fail("no launcher `codex`");
-    expect(await openSaved("readme")).toMatchObject({ ok: false, why: expect.stringContaining("no launcher"), fix: expect.stringContaining("launcher") });
+    app = createDouble({ answers: { "run agent.open": refuse("may not", "do this") } }).install();
+    expect(await openAgent("cart", false)).toEqual({ ok: false, why: "may not", fix: "do this" });
+    app.answers["run agent.open"] = fail("no launcher `codex`");
+    expect(await openAgent("readme", false)).toMatchObject({ ok: false, why: expect.stringContaining("no launcher"), fix: expect.stringContaining("launcher") });
+  });
+
+  it("removes an agent or a project by name", async () => {
+    app = createDouble().install();
+    expect(await removeSaved("agent", "cart")).toMatchObject({ ok: true });
+    expect(await removeSaved("project", "shop")).toMatchObject({ ok: true });
+    expect(app.calls).toContainEqual({ fn: "run", args: ["saved.remove", ["agent", "cart"]] });
+    expect(app.calls).toContainEqual({ fn: "run", args: ["saved.remove", ["project", "shop"]] });
+    app.answers["run saved.remove"] = fail("config-ade.toml: could not be written");
+    expect(await removeSaved("agent", "cart")).toMatchObject({ ok: false, why: expect.stringContaining("could not be written") });
   });
 });

@@ -15,10 +15,12 @@ use crate::host::Core;
 pub struct Saved {
     /// `[{ name, path }]`.
     pub projects: Value,
-    /// `[{ name, project?, launcher, folder, branch?, session, missing }]`.
+    /// `[{ name, project?, launcher, folder, branch?, session, missing, icon? }]`.
     pub agents: Value,
     /// Agent name -> its session id.
     pub sessions: HashMap<String, String>,
+    /// Each launcher's glyph and its brand's colour, for the terminal's last colour pass (`tui::graphite`).
+    pub icons: Vec<(String, [u8; 3])>,
 }
 
 /// Both layers of `config-ade.toml`; nothing when they do not read (the app
@@ -27,6 +29,8 @@ pub fn read(workspace: &Path) -> Saved {
     let Ok(c) = ade::AdeConfig::load(Some(workspace)) else {
         return Saved::default();
     };
+    // Each agent's CLI's icon, from its launcher's manifest (none for a launcher that is not installed).
+    let icons = crate::extensions::launcher_icons(&crate::extensions::scan(workspace).0, &crate::extensions::shipped());
     Saved {
         projects: c
             .projects
@@ -50,6 +54,9 @@ pub fn read(workspace: &Path) -> Saved {
                 if let Some(b) = &a.branch {
                     v["branch"] = json!(b);
                 }
+                if let Some(icon) = icons.get(&a.launcher) {
+                    v["icon"] = icon.clone();
+                }
                 v
             })
             .collect(),
@@ -57,6 +64,14 @@ pub fn read(workspace: &Path) -> Saved {
             .agents
             .iter()
             .filter_map(|a| Some((a.name.clone(), a.session.clone()?)))
+            .collect(),
+        icons: icons
+            .values()
+            .filter_map(|i| {
+                let hex = i["color"].as_str()?.strip_prefix('#')?;
+                let n = u32::from_str_radix(hex, 16).ok()?;
+                Some((i["glyph"].as_str()?.to_owned(), [(n >> 16) as u8, (n >> 8) as u8, n as u8]))
+            })
             .collect(),
     }
 }
@@ -81,6 +96,31 @@ pub fn resume(mut request: Value, sessions: &HashMap<String, String>) -> Value {
         o.insert("args".into(), Value::Array(args));
     }
     request
+}
+
+/// Takes a saved agent (`kind` "agent") or a project ("project") out of
+/// `config-ade.toml`: the workspace's file first, then the person's, the one
+/// that holds it. Its folder and its CLI's session are not touched.
+///
+/// # Errors
+///
+/// What stops it, with what to do.
+pub fn remove(workspace: &Path, kind: &str, name: &str) -> Result<(), String> {
+    let take = |path: &Path| match kind {
+        "agent" => ade::remove_agent(path, name),
+        "project" => ade::remove_project(path, name),
+        other => Err(ade::AdeError {
+            file: path.display().to_string(),
+            message: format!("`{other}` is not something to remove: agent or project"),
+        }),
+    };
+    let files = [Some(ade::workspace_path(workspace)), ade::user_path()];
+    for path in files.iter().flatten() {
+        if take(path).map_err(|e| format!("{}: {}", e.file, e.message))? {
+            return Ok(());
+        }
+    }
+    Err(format!("no saved {kind} `{name}` in config-ade.toml: it is gone already (the ADE reads the list again when it opens)"))
 }
 
 /// `orrery ade import --check --json`, once: what the first run asks about.
@@ -139,6 +179,19 @@ pub fn serve(core: &Core) {
     core.shell.handle("orrery.saved", move |call| {
         let s = c.shared.lock().expect("shared");
         call.resolve(json!({ "projects": s.saved.projects, "savedAgents": s.saved.agents }));
+    });
+    // The Projects panel's Remove (`orrery.savedRemove { kind, name }`): the file, then every view's state.
+    let c = core.clone();
+    core.shell.handle("orrery.savedRemove", move |call| {
+        let (kind, name) = (
+            call.data()["kind"].as_str().unwrap_or_default().to_owned(),
+            call.data()["name"].as_str().unwrap_or_default().to_owned(),
+        );
+        let r = remove(&c.workspace, &kind, &name);
+        if r.is_ok() {
+            refresh(&c);
+        }
+        call.reply(r.map(|()| Value::Null));
     });
     // Asked at start, so the first run's question is ready when the shell asks.
     let c = core.clone();

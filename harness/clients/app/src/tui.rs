@@ -67,7 +67,11 @@ const INK: [u8; 3] = [0xde, 0xe0, 0xe2];
 /// and the ink where it left the terminal's defaults, and each ANSI accent as the design system's colour of
 /// that hue (`--accent-ink`, `--sem-change`, `--sem-add`, `--sem-attn`, `--sem-del`, `--sem-live`). It is
 /// the ADE's theme, so an agent's own ANSI colours take it too; what a program draws in RGB stays as it is.
-pub fn graphite(buffer: &mut ratatui_core::buffer::Buffer) {
+///
+/// `icons`: each launcher's glyph and its brand's colour (decision 0162 §5). nsh draws a text's colour as the
+/// accent of its hue (Claude's orange as the theme's amber), so a launcher's glyph in an accent takes its own
+/// colour here. A glyph the theme also uses in an accent elsewhere (a status mark) takes it too.
+pub fn graphite(buffer: &mut ratatui_core::buffer::Buffer, icons: &[(String, [u8; 3])]) {
     use ratatui_core::style::Color;
     let rgb = |[r, g, b]: [u8; 3]| Color::Rgb(r, g, b);
     let token = |c: Color, default: [u8; 3]| match c {
@@ -88,7 +92,19 @@ pub fn graphite(buffer: &mut ratatui_core::buffer::Buffer) {
     // pass was nine tenths of a frame.
     let (muted, faint, line) = (fade(MUTED_SHARE), fade(FAINT_SHARE), fade(BORDER_SHARE));
     let mut fills: Vec<([u8; 3], Option<Fill>)> = Vec::new();
+    let accent = |c: Color| {
+        matches!(
+            c,
+            Color::Magenta | Color::LightMagenta | Color::Blue | Color::LightBlue | Color::Green | Color::LightGreen
+                | Color::Yellow | Color::LightYellow | Color::Red | Color::LightRed | Color::Cyan | Color::LightCyan
+        )
+    };
     for cell in &mut buffer.content {
+        if accent(cell.fg)
+            && let Some((_, own)) = icons.iter().find(|(glyph, _)| glyph == cell.symbol())
+        {
+            cell.fg = rgb(*own);
+        }
         cell.fg = token(cell.fg, INK);
         cell.bg = token(cell.bg, PAGE);
         // nsh draws every secondary grey as one of two fades of the ink, and a rule or a frame as a third:
@@ -323,7 +339,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                 m.js_heap, m.js_objects, m.nodes, m.node_ids
             );
         }
-        let (blocks, quit, view_focus, popup, footers, body) = {
+        let (blocks, quit, view_focus, popup, footers, body, icons) = {
             let s = core.shared.lock().expect("shared");
             (
                 s.blocks.clone(),
@@ -332,6 +348,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                 s.popup.clone(),
                 s.footers.clone(),
                 s.body,
+                s.saved.icons.clone(),
             )
         };
         let popup_key = popup.as_ref().map(|p| p.key.clone());
@@ -411,7 +428,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                 }
                 if truecolor {
                     let at = Instant::now();
-                    graphite(f.buffer_mut());
+                    graphite(f.buffer_mut(), &icons);
                     stats.part("colours", at.elapsed());
                 }
             })?;
@@ -977,6 +994,27 @@ fn key_name(code: KeyCode) -> String {
 mod tests {
     use super::*;
 
+    /// Decision 0162 §5: a launcher's glyph that nsh drew in an accent takes the launcher's own colour; the
+    /// same glyph in the ink or dimmed (its folder is gone) keeps that, and another glyph keeps the theme's.
+    #[test]
+    fn a_launcher_s_glyph_takes_its_brand_s_colour() {
+        use ratatui_core::{buffer::Buffer, style::Color};
+        let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
+        for x in 0..3 {
+            buf[(x, 0)].set_symbol("✻");
+        }
+        buf[(0, 0)].fg = Color::Yellow; // Claude's orange, as nsh draws it
+        buf[(1, 0)].fg = Color::Reset;
+        buf[(2, 0)].fg = Color::Rgb(0x68, 0x69, 0x6b);
+        buf[(3, 0)].set_symbol("◆");
+        buf[(3, 0)].fg = Color::Yellow;
+        graphite(&mut buf, &[("✻".to_owned(), [0xd9, 0x77, 0x57])]);
+        assert_eq!(buf[(0, 0)].fg, Color::Rgb(0xd9, 0x77, 0x57));
+        assert_eq!(buf[(1, 0)].fg, Color::Rgb(0xde, 0xe0, 0xe2));
+        assert_eq!(buf[(2, 0)].fg, Color::Rgb(0x68, 0x69, 0x6b));
+        assert_eq!(buf[(3, 0)].fg, Color::Rgb(0xd9, 0xa4, 0x41));
+    }
+
     /// The true-colour pass: the page and the ink for the terminal's defaults, the design system's colour
     /// for each ANSI accent, the solid primary for nsh's tint of it; a program's own RGB is left alone.
     #[test]
@@ -990,7 +1028,7 @@ mod tests {
         buf[(5, 0)].fg = Color::Rgb(r, g, b);
         buf[(2, 0)].bg = Color::Rgb(58, 49, 74); // nsh's band for a primary button on the title bar
         buf[(3, 0)].fg = Color::Rgb(1, 2, 3);
-        graphite(&mut buf);
+        graphite(&mut buf, &[]);
         assert_eq!(
             (buf[(0, 0)].fg, buf[(0, 0)].bg),
             (Color::Rgb(0xde, 0xe0, 0xe2), Color::Rgb(0x0d, 0x0e, 0x10))

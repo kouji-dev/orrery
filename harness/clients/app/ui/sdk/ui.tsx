@@ -216,6 +216,7 @@ export type Span = [text: string, tone?: Token];
  * A list row: `indent` cells, `glyph`, its text, then `trailing` flush right. Selected: the selection's tint, the
  * glyph in the accent and the text bold (bold alone without colour); `quiet` keeps the glyph's own colour and the
  * text's weight (a list of statuses, where the mark's colour is the news). `bold` is a folder's name.
+ * `glyphColor` is a colour of the glyph's own (`#rrggbb`, a brand's), kept when selected and gone without colour.
  *
  * `note` is dim text after the row's own, in the same one-line paragraph: in a narrow panel the note is what is
  * cut, never the text. `trailing` is something short and fixed at the row's end: an element, or spans
@@ -227,6 +228,7 @@ export function Row(
     note?: string;
     glyph?: string;
     glyphTone?: Token;
+    glyphColor?: string;
     indent?: number;
     bold?: boolean;
     quiet?: boolean;
@@ -247,7 +249,9 @@ export function Row(
     <View hoverStyle={{ backgroundColor: sel() }} style={{ ...row, backgroundColor: p.selected ? sel() : undefined }}>
       {/* One paragraph of spans: a glyph in a Text of its own is laid out as a status dot, a cell apart. */}
       <Text onPress={p.onPress} numberOfLines={1} style={{ flexGrow: p.note ? 0 : 1, flexShrink: 1 }}>
-        {p.glyph ? <Text style={{ color: tone(loud() ? "ac" : (p.glyphTone ?? "d")) }}>{`${pad()}${p.glyph} `}</Text> : null}
+        {p.glyph ? (
+          <Text style={{ color: p.glyphColor ? (colourOn() ? p.glyphColor : undefined) : tone(loud() ? "ac" : (p.glyphTone ?? "d")) }}>{`${pad()}${p.glyph} `}</Text>
+        ) : null}
         <Text style={{ fontWeight: p.bold || loud() ? "700" : "400", color: p.dim ? tone("dd") : undefined }}>{`${p.glyph ? "" : pad()}${textOf(p)}`}</Text>
       </Text>
       {/* The note: a text of its own beside the row's, one line, taking what is left: nsh cuts it there. */}
@@ -302,12 +306,13 @@ export function Notice(p: Kids & { kind: NoticeKind; text?: string; panel?: bool
   );
 }
 
-/** nsh's Input, with a muted `label` line above it. Every Input prop passes through. */
+/** nsh's Input, with a muted `label` line above it and a muted placeholder. Every Input prop passes through. */
 export function Field(p: { label?: string; [k: string]: any }) {
   return (
     <View style={{ flexDirection: "column" }}>
       {p.label ? <Muted>{` ${p.label}`}</Muted> : null}
-      <Input {...p} />
+      {/* The placeholder muted (`--ink-3`): in the ink it read as text already typed. */}
+      <Input {...p} style={{ placeholderColor: tone("d"), ...(p.style ?? {}) }} />
     </View>
   );
 }

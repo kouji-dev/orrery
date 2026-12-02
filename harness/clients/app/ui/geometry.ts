@@ -4,8 +4,8 @@
 import { computed } from "nsh";
 import { away, cols, current, hiddenViews, innerTab, layoutMode, notice, paneShown, popup, rows, sizes, tabs, views, viewsHidden, type ViewInfo } from "./state.js";
 
-/** Title bar, tab header and the rule under it. */
-export const TOP = 3;
+/** The tabs' edge row, the title bar, the tab header and the rule under it. */
+export const TOP = 4;
 
 export interface Block {
   view: ViewInfo;

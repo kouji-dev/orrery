@@ -889,6 +889,39 @@ fn a_launcher_says_how_it_resumes() {
     assert_eq!(m.launchers()[0].resume, ["--resume", "{session}"]);
 }
 
+/// A launcher names its icon: one character and its brand's colour.
+#[test]
+fn a_launcher_names_its_glyph_and_its_colour() {
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    assert!(m.launchers()[0].glyph.is_none() && m.launchers()[0].color.is_none(), "both may be left out");
+    let with = |lines: &str| LAUNCHER.replacen("[requires]", &format!("{lines}\n\n[requires]"), 1);
+    let m = ExtensionManifest::from_toml_str(&with("glyph = \"✻\"\ncolor = \"#d97757\""), "claude-code/orrery.toml").unwrap();
+    assert_eq!(m.launchers()[0].glyph.as_deref(), Some("✻"));
+    assert_eq!(m.launchers()[0].color.as_deref(), Some("#d97757"));
+    for (lines, says) in [
+        ("glyph = \"CC\"", "write one character"),
+        ("glyph = \" \"", "write one character"),
+        ("glyph = \"\"", "write one character"),
+        ("color = \"orange\"", "write it as `#rrggbb`"),
+        ("color = \"#d977\"", "write it as `#rrggbb`"),
+    ] {
+        let err = ExtensionManifest::from_toml_str(&with(lines), "claude-code/orrery.toml").unwrap_err();
+        assert!(err.to_string().contains(says), "{lines}: {err}");
+    }
+    // Orrery's own launchers each name one.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
+    for rel in [
+        "crates/orrery-ext-provider-claude-code",
+        "crates/orrery-ext-provider-gemini",
+        "launchers/codex",
+        "launchers/pi",
+        "launchers/orrery",
+    ] {
+        let m = ExtensionManifest::from_path(root.join(rel).join("orrery.toml")).unwrap();
+        assert!(m.launchers().iter().all(|l| l.glyph.is_some()), "{rel}");
+    }
+}
+
 /// Decision 0151: a launcher says how its state is read; `calls` is no group.
 #[test]
 fn a_launcher_says_how_its_state_is_read() {

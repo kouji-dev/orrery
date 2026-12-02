@@ -26,7 +26,7 @@ pnpm -C harness/extensions/examples/changes test
 - `enter` acts on the selected unstaged row only; staged rows have no selection: a staged folder folds by a click,
   a staged file opens by a second click.
 - Opening runs the shell's `open-file`, which the Files extension answers: without it, the panel notifies why and the
-  fix. A deleted file has nothing to open and says so.
+  fix. A deleted file opens too: Files shows what was removed.
 - An agent in a subfolder of its repository works: the root (`git rev-parse --show-toplevel`) is read once per
   folder, files open from it and `git add` runs there. If that read fails, the agent's folder stands in for it.
 - The branch is one more git read per refresh (two on a detached HEAD).

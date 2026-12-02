@@ -174,10 +174,10 @@ export const absolute = (cwd: string, path: string) => `${cwd.replace(/[\\/]+$/,
 
 /**
  * Open a file in the Files extension (the shell's `open-file <path> <cwd>`: the path from the repository's root, the
- * agent's folder as `cwd`); the words to notify when it cannot.
+ * agent's folder as `cwd`); the words to notify when it cannot. A deleted file opens too: Files shows what was
+ * removed.
  */
 export async function openFile(cwd: string, c: FileChange): Promise<string | undefined> {
-  if (c.kind === "deleted") return `${c.path} is deleted: nothing to open`;
   const r = await run("open-file", [absolute(await repoRoot(cwd), c.path), cwd]);
   if (r.ok) return undefined;
   return "refused" in r ? `${r.refused.why} ${r.refused.fix}` : r.error;

@@ -18,6 +18,8 @@ command = "codex"
 args    = []
 detect  = ["codex", "--version"]
 install = "https://github.com/openai/codex"
+# Its icon where a list has no room for its title (the Projects panel); no colour: OpenAI's mark is black and white.
+glyph   = "⬡"
 
 [requires]
 spawn = ["codex"]

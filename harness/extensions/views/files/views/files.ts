@@ -151,6 +151,88 @@ export async function readChange(
   return isModified(n.text, n.base) ? "stale" : d;
 }
 
+// ── Changes since the last commit ───────────────────────────────────────────
+
+/** Text with `\n` line ends, as the Editor holds it: what two versions of a file are compared as. */
+export const lf = (text: string) => text.replace(/\r\n?/g, "\n");
+
+const here = (path: string) => ({ cwd: parentOf(path) });
+
+/**
+ * The file as the last commit has it, with `\n` line ends; `undefined` when there is nothing to compare with: a
+ * file not committed yet, a folder that is no repository, `git` missing or not allowed, or a binary file.
+ */
+export async function loadCommitted(path: string): Promise<string | undefined> {
+  const r = await exec("git", ["--no-optional-locks", "show", `HEAD:./${baseName(path)}`], here(path));
+  if (!r.ok || r.value.code !== 0 || r.value.stdout.slice(0, 8000).includes("\0")) return undefined;
+  return lf(r.value.stdout);
+}
+
+/** Whether git says the file is deleted, in the folder or in the index. */
+export async function isDeleted(path: string): Promise<boolean> {
+  const r = await exec("git", ["--no-optional-locks", "status", "--porcelain=v1", "--", `./${baseName(path)}`], here(path));
+  return r.ok && r.value.code === 0 && /^(D.|.D) /.test(r.value.stdout);
+}
+
+/**
+ * Where each change starts in the file, as lines from 0, from `git diff -U0`: `@@ -4,2 +5,2 @@` is line 4. Lines
+ * removed with none put there (`+5,0`) count as the line after them.
+ */
+export function changedLines(diff: string): number[] {
+  return [...diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => Math.max(0, Number(m[1]) - (m[2] === "0" ? 0 : 1)));
+}
+
+/** The changed lines of the file as it is saved, against the last commit; none when git has nothing to say. */
+export async function loadChangedLines(path: string): Promise<number[]> {
+  const r = await exec("git", ["--no-optional-locks", "diff", "-U0", "--no-color", "HEAD", "--", `./${baseName(path)}`], here(path));
+  return r.ok && r.value.code === 0 ? changedLines(r.value.stdout) : [];
+}
+
+/** The change to go to from line `caret`: the next one down (`by` 1) or up (-1), around the ends; none without changes. */
+export function nextChange(lines: readonly number[], caret: number, by: 1 | -1): number | undefined {
+  if (!lines.length) return undefined;
+  if (by > 0) return lines.find((l) => l > caret) ?? lines[0];
+  return [...lines].reverse().find((l) => l < caret) ?? lines[lines.length - 1];
+}
+
+/** What a search found, as nsh's Editor reports it (`onSearchChange`). */
+export interface Found {
+  count: number;
+  current?: number | null;
+  error?: string | null;
+}
+
+/** What the find row says of a search: `3 of 6`, `6 matches` before a match is picked, `no results`, or why not. */
+export function foundText(query: string, r: Found): { text: string; bad: boolean } {
+  if (r.error) return { text: `not a regular expression: ${r.error}`, bad: true };
+  if (!query) return { text: "", bad: false };
+  if (!r.count) return { text: "no results", bad: true };
+  // nsh counts 10 000 matches at most.
+  const count = r.count >= 10000 ? "10 000+" : String(r.count);
+  return { text: typeof r.current === "number" ? `${r.current + 1} of ${count}` : `${count} ${r.count === 1 ? "match" : "matches"}`, bad: false };
+}
+
+/** The line (from 0) a typed line number means in a text of `count` lines, or why it is none. */
+export function lineAt(typed: string, count: number): { line: number } | { why: string } {
+  const n = Number(typed.trim());
+  if (!typed.trim() || !Number.isInteger(n) || n < 1) return { why: "type a line number" };
+  return n > count ? { why: `the file has ${count} ${count === 1 ? "line" : "lines"}` } : { line: n - 1 };
+}
+
+/** The longest line shown with its syntax colours. With a changed line past it (40,000 characters, a generated
+ * page), nsh's highlighter did not come back, and every file opened after it drew no row: such a file is shown plain. */
+export const LONG_LINE = 10_000;
+
+/** A line of `text` is longer than `LONG_LINE`. */
+export function hasLongLine(text: string): boolean {
+  for (let from = 0; ; ) {
+    const end = text.indexOf("\n", from);
+    if ((end < 0 ? text.length : end) - from > LONG_LINE) return true;
+    if (end < 0) return false;
+    from = end + 1;
+  }
+}
+
 // ── Opening a file ──────────────────────────────────────────────────────────
 
 /** The command another view runs to open a file here: `run("open-file", [path, root])`. */

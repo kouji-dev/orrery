@@ -67,7 +67,10 @@ function BarButton(p: { text: string; on: boolean; onPress: () => void }) {
 }
 
 /**
- * `◉ orrery  1 ● claude · shop ✕  2 ◆ … ✕      + New agent  Extensions  Machines`.
+ * The edge row, then `◉rrery  beta  v0.5.0  1 ● claude · shop ✕▕ 2 ◆ … ✕▕      + New agent  Extensions  Machines`.
+ * Every tab is a box one row tall, like the buttons (design: agents-and-tabs): `▁` at the foot of the row above
+ * it is its top edge, `▕` in the cell after it its right edge, a blank apart from the next tab. The shown tab's
+ * edges are in the accent, on the accent's tint, its name bold in the accent; the others' edges are dim.
  * A click on a tab shows it; its ✕ closes it (`onClose` asks first for a running agent).
  */
 export function TitleBar(p: { onNew: () => void; onExtensions: () => void; onMachines: () => void; onClose: (i: number) => void }) {
@@ -75,57 +78,82 @@ export function TitleBar(p: { onNew: () => void; onExtensions: () => void; onMac
   const tiny = () => cols() < 60;
   // Every tab is named, with its ✕, when all of them fit at 100 columns or more; else only the shown one is,
   // and the others fold to `2 ◆` (a click shows one, then its ✕ is there). No ✕ under 60 columns.
-  const room = () => cols() - (tiny() ? 3 : 11) - (wide() ? 38 : 8);
-  const allFit = () => tabs().reduce((n, t) => n + [...tabName(t)].length + 9, 0) <= room();
+  // The brand (design system: the wordmark is the name with the mark as its O): ` ◉rrery`, a `beta` badge, and
+  // the version from 100 columns up. Under 60 columns the mark alone.
+  const named = () => tabs().reduce((n, t) => n + [...tabName(t)].length + 9, 0);
+  const left = (brand: number) => cols() - brand - (wide() ? 38 : 8);
+  // The version is the first thing to go: it shows only while every tab still has its name beside it.
+  const version = () => {
+    const v = wide() && params.version ? ` v${params.version}` : "";
+    return v && named() <= left(16 + v.length) ? v : "";
+  };
+  const allFit = () => named() <= left(tiny() ? 3 : 16 + version().length);
   const full = (i: number) => i === active() || (wide() && allFit());
   const hasX = (i: number) => !tiny() && full(i);
   const screenIs = (...s: string[]) => s.includes(screen() ?? "");
+  const shown = (i: number) => i === active() && !screenIs("extensions", "machines", "machine-add");
+  // The cells before the first tab: ` ◉`, the wordmark, the badge, the version and two blanks (` ◉ ` when tiny).
+  const brand = () => (tiny() ? 3 : 16 + version().length);
+  // A tab's name as the bar shows it, and its cells after its leading blank, its right edge included.
+  const label = (t: Tab, i: number) => (full(i) ? ` ${tabName(t)} ` : " ");
+  const span = (t: Tab, i: number) => String(i + 1).length + 1 + 1 + [...label(t, i)].length + (hasX(i) ? 2 : 0) + 1;
   return (
-    <View style={{ ...row, width: cols() * CW, backgroundColor: C.bar }}>
-      {/* One paragraph of spans: a glyph in a Text of its own is laid out as a status dot, a Cell apart. */}
-      <Text numberOfLines={1} style={{ flexGrow: 1 }}>
-        <Text style={{ color: C.ac }}> ◉ </Text>
-        {tiny() ? null : <Text style={{ fontWeight: "700" }}>orrery  </Text>}
-        {tabs().map((t, i) => {
-          const on = i === active() && !screenIs("extensions", "machines", "machine-add");
-          // No `.tabon` fill: nsh 0.6.1 draws its near-black as the bar's gray and then turns the accent on it
-          // into ANSI magenta; the accent name alone marks the shown tab.
-          const bg = undefined;
-          const show = () => active.set(i);
-          return [
-            <Text onPress={show} style={{ color: C.d, backgroundColor: bg }}>{` ${i + 1} `}</Text>,
-            <Text onPress={show} style={{ color: tabColor(t), backgroundColor: bg }}>{tabShape(t)}</Text>,
-            // The shown tab's name in the accent: nsh 0.6.1 draws `.tabon`'s near-black fill as the bar's gray.
-            // nsh 0.6.1 draws a pressable text's hue as its nearest ANSI colour (here magenta), not the hex.
-            <Text onPress={show} style={{ fontWeight: on ? "700" : "400", color: on ? C.ac : C.d2, backgroundColor: bg }}>
-              {full(i) ? ` ${tabName(t)} ` : " "}
-            </Text>,
-            hasX(i) ? (
-              <Text onPress={() => p.onClose(i)} style={{ color: on ? C.d : C.dd, backgroundColor: bg }}>
-                {"✕ "}
-              </Text>
-            ) : null,
-            " ",
-          ];
-        })}
+    <View style={{ height: CH * 2, width: cols() * CW }}>
+      {/* The tabs' top edges: a lower eighth at the foot of this row, which keeps the body's colour. */}
+      <Text numberOfLines={1}>
+        <Text>{" ".repeat(brand())}</Text>
+        {tabs().map((t, i) => [" ", <Text style={{ color: shown(i) ? C.ac : C.dd }}>{"▁".repeat(span(t, i))}</Text>])}
       </Text>
-      {wide() ? (
-        <View style={row}>
-          <Button text="+ New agent" kind="primary" onPress={p.onNew} />
-          <Gap />
-          <BarButton text="Extensions" on={screenIs("extensions")} onPress={p.onExtensions} />
-          <Gap />
-          <BarButton text="Machines" on={screenIs("machines", "machine-add")} onPress={p.onMachines} />
-          <Gap />
-        </View>
-      ) : (
-        <View style={row}>
-          <Button text="+" kind="primary" onPress={p.onNew} />
-          <Gap />
-          {tiny() ? null : <Button text="⋯" onPress={() => screen.set("commands")} />}
-          {tiny() ? null : <Gap />}
-        </View>
-      )}
+      <View style={{ ...row, width: cols() * CW, backgroundColor: C.bar }}>
+        {/* One paragraph of spans: a glyph in a Text of its own is laid out as a status dot, a Cell apart. */}
+        <Text numberOfLines={1} style={{ flexGrow: 1 }}>
+          <Text style={{ color: C.ac }}> ◉</Text>
+          {tiny() ? <Text> </Text> : <Text style={{ fontWeight: "700" }}>rrery </Text>}
+          {/* Without colour the badge keeps its shape, as a button does. */}
+          {tiny() ? null : <Text style={{ color: C.at, backgroundColor: C.bgAt }}>{mono ? "[beta]" : " beta "}</Text>}
+          {version() ? <Text style={{ color: C.d }}>{version()}</Text> : null}
+          {tiny() ? null : <Text>{"  "}</Text>}
+          {tabs().map((t, i) => {
+            const on = shown(i);
+            // The accent's tint (`bgAc`): the client's last pass draws it over the bar (`tui::graphite`).
+            const bg = on ? C.bgAc : undefined;
+            const show = () => active.set(i);
+            return [
+              <Text onPress={show} style={{ color: C.d, backgroundColor: bg }}>{` ${i + 1} `}</Text>,
+              <Text onPress={show} style={{ color: tabColor(t), backgroundColor: bg }}>{tabShape(t)}</Text>,
+              // nsh 0.6.1 draws a pressable text's hue as its nearest ANSI colour (here magenta), not the hex: the
+              // last pass draws the accent in its place.
+              <Text onPress={show} style={{ fontWeight: on ? "700" : "400", color: on ? C.ac : C.d2, backgroundColor: bg }}>
+                {label(t, i)}
+              </Text>,
+              hasX(i) ? (
+                <Text onPress={() => p.onClose(i)} style={{ color: on ? C.d : C.dd, backgroundColor: bg }}>
+                  {"✕ "}
+                </Text>
+              ) : null,
+              // The right edge: a right eighth, which meets the top edge at the corner.
+              <Text style={{ color: on ? C.ac : C.dd }}>▕</Text>,
+            ];
+          })}
+        </Text>
+        {wide() ? (
+          <View style={row}>
+            <Button text="+ New agent" kind="primary" onPress={p.onNew} />
+            <Gap />
+            <BarButton text="Extensions" on={screenIs("extensions")} onPress={p.onExtensions} />
+            <Gap />
+            <BarButton text="Machines" on={screenIs("machines", "machine-add")} onPress={p.onMachines} />
+            <Gap />
+          </View>
+        ) : (
+          <View style={row}>
+            <Button text="+" kind="primary" onPress={p.onNew} />
+            <Gap />
+            {tiny() ? null : <Button text="⋯" onPress={() => screen.set("commands")} />}
+            {tiny() ? null : <Gap />}
+          </View>
+        )}
+      </View>
     </View>
   );
 }

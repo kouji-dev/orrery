@@ -53,6 +53,11 @@ fn fake(channel: &HostChannel, check: Value, agent: Value) -> Log {
     });
     channel.handle("orrery.saved", move |call| call.resolve(json!({ "projects": [], "savedAgents": [agent.clone()] })));
     let l = Arc::clone(&log);
+    channel.handle("orrery.savedRemove", move |call| {
+        l.lock().unwrap().push(("savedRemove".into(), call.data().clone()));
+        call.resolve(Value::Null);
+    });
+    let l = Arc::clone(&log);
     channel.handle("orrery.answer", move |call| l.lock().unwrap().push(("answer".into(), call.data().clone())));
     log
 }
@@ -169,6 +174,105 @@ fn a_saved_agent_on_a_launcher_with_no_resume_opens_fresh_and_says_so() {
     app.wait_for("text:/codex · checkout-fix/").unwrap();
     let open = ops(&log, "request").into_iter().find(|r| r["t"] == "terminal.open").unwrap();
     assert!(open.get("saved").is_none() && open.get("resume").is_none());
+}
+
+/// A view's `run(name, args)`, as the Projects panel sends it.
+fn run(app: &mut Headless, id: &str, name: &str, args: Value) {
+    app.send_host_event(
+        "view.ask",
+        json!({ "key": "projects:projects", "ext": "projects", "id": id, "ask": { "op": "run", "name": name, "args": args } }),
+    )
+    .unwrap();
+}
+
+/// What the shell answered the view's call `id` with, within 3 seconds.
+fn answer(log: &Log, id: &str) -> Value {
+    for _ in 0..150 {
+        if let Some(a) = ops(log, "answer").into_iter().find(|a| a["id"] == id) {
+            return a;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("no answer to {id}: {:?}", ops(log, "answer"));
+}
+
+fn opened(log: &Log) -> Vec<Value> {
+    ops(log, "request").into_iter().filter(|r| r["t"] == "terminal.open").collect()
+}
+
+/// Decision 0162 §1: `agent.open saved:<name>` opens the tab at once, its session going on; `new` starts a new one.
+#[test]
+fn a_view_opens_a_saved_agent_at_once_resumed_or_with_a_new_session() {
+    let channel = HostChannel::new();
+    let log = fake(&channel, json!({ "found": false }), agent(false));
+    let mut app = shell(channel);
+    app.wait_for("text:/Start an agent/").unwrap();
+    run(&mut app, "ask-1", "agent.open", json!(["saved:checkout-fix"]));
+    let a = answer(&log, "ask-1");
+    assert!(a["ok"] == true && a["value"]["resumed"] == true, "{a}");
+    app.wait_for("text:/claude · checkout-fix/").unwrap();
+    assert_eq!(app.screen().count("text:/Saved agent/").unwrap(), 0, "New agent is not in between");
+    let first = &opened(&log)[0];
+    assert_eq!((first["command"].as_str(), first["cwd"].as_str()), (Some("claude"), Some("C:/w/checkout-fix")));
+    // The host puts the session in; the shell sends the name and the launcher's template only.
+    assert_eq!(first["saved"], "checkout-fix");
+    assert_eq!(first["resume"], json!(["--resume", "{session}"]));
+
+    run(&mut app, "ask-2", "agent.open", json!(["saved:checkout-fix", "new"]));
+    let a = answer(&log, "ask-2");
+    assert!(a["ok"] == true && a["value"]["resumed"] == false, "{a}");
+    let second = &opened(&log)[1];
+    assert!(second.get("saved").is_none() && second.get("resume").is_none(), "a new session resumes nothing: {second}");
+    assert_eq!(second["cwd"], "C:/w/checkout-fix");
+}
+
+#[test]
+fn a_saved_agent_that_cannot_open_is_refused_with_the_fix() {
+    // Its folder is gone.
+    let channel = HostChannel::new();
+    let log = fake(&channel, json!({ "found": false }), agent(true));
+    let mut app = shell(channel);
+    app.wait_for("text:/Start an agent/").unwrap();
+    run(&mut app, "ask-1", "agent.open", json!(["saved:checkout-fix"]));
+    let a = answer(&log, "ask-1");
+    assert!(a["ok"] == false && a["refused"]["why"].as_str().unwrap().contains("its folder is gone"), "{a}");
+    // No such agent; its launcher is not on this computer; no name at all.
+    run(&mut app, "ask-2", "agent.open", json!(["saved:nobody"]));
+    assert!(answer(&log, "ask-2")["refused"]["why"].as_str().unwrap().contains("no saved agent nobody"));
+    run(&mut app, "ask-3", "agent.open", json!([]));
+    assert!(answer(&log, "ask-3")["error"].as_str().unwrap().contains("agent.open takes a saved agent"));
+    assert!(opened(&log).is_empty());
+
+    let channel = HostChannel::new();
+    let mut a = agent(false);
+    a["launcher"] = json!("aider");
+    let log = fake(&channel, json!({ "found": false }), a);
+    let mut app = shell(channel);
+    app.wait_for("text:/Start an agent/").unwrap();
+    run(&mut app, "ask-1", "agent.open", json!(["saved:checkout-fix"]));
+    let a = answer(&log, "ask-1");
+    assert!(a["refused"]["why"].as_str().unwrap().contains("aider has no launcher on this computer"), "{a}");
+    assert!(a["refused"]["fix"].as_str().unwrap().contains("install its extension"), "{a}");
+}
+
+/// Decision 0162 §2: `saved.remove` asks the host to take the entry out of config-ade.toml.
+#[test]
+fn a_view_removes_a_saved_agent_or_a_project() {
+    let channel = HostChannel::new();
+    let log = fake(&channel, json!({ "found": false }), agent(false));
+    let mut app = shell(channel);
+    app.wait_for("text:/Start an agent/").unwrap();
+    run(&mut app, "ask-1", "saved.remove", json!(["agent", "checkout-fix"]));
+    assert!(answer(&log, "ask-1")["ok"] == true);
+    run(&mut app, "ask-2", "saved.remove", json!(["project", "my shop"]));
+    assert!(answer(&log, "ask-2")["ok"] == true);
+    assert_eq!(
+        ops(&log, "savedRemove"),
+        vec![json!({ "kind": "agent", "name": "checkout-fix" }), json!({ "kind": "project", "name": "my shop" })]
+    );
+    run(&mut app, "ask-3", "saved.remove", json!(["folder", "x"]));
+    assert!(answer(&log, "ask-3")["error"].as_str().unwrap().contains("saved.remove takes what and its name"));
+    assert_eq!(ops(&log, "savedRemove").len(), 2);
 }
 
 #[test]

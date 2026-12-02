@@ -61,6 +61,8 @@ spawn = ["aider"]
 | `install` | An `https://` page that says how to install it, shown when `detect` fails. Any other address is refused at load. |
 | `state` | How the ADE learns what the agent is doing: `bell`, `osc` (the default) or `hooks`. See [State](#state). Any other word is refused at load. |
 | `resume` | How the CLI reopens a saved session: arguments added after `args`, `{session}` replaced by the session's id (`["--resume", "{session}"]`). See [Resume](#resume). Without `{session}` in it, it is refused at load. |
+| `glyph` | Its icon where a list has no room for its title (the Projects panel): one character, the nearest to its logo, like `"✻"`. Left out, the first letter of `title`. More than one character is refused at load. |
+| `color` | The glyph's colour, its brand's, as `#rrggbb` (`"#d97757"`). Left out, the text's colour. Any other form is refused at load. |
 
 `[requires] spawn` names the program: install shows it in the consent. Several `[[provides.launchers]]` may sit in
 one extension (a CLI with two modes, say). A launcher puts the extension in the **Workspace** group: "Works with
@@ -122,12 +124,17 @@ runs `claude --resume 0b6c1f2e` in the agent's folder. A launcher without `resum
 2. The launchers whose `detect` fails, each with its `install` link.
 3. **Other command…**, which runs any command, with no extension.
 
-A launcher never opens a terminal by itself: the person picks it in New agent, and that is the consent.
+A launcher never opens a terminal by itself: the person picks it in New agent, or opens an agent they saved
+(Resume or Run in the Projects panel), and that is the consent.
 
 ## Limits
 
 - **`detect` runs a process** on each opening of New agent, once per launcher, and gets 2 seconds. A slow CLI may
   show as not installed.
+- **`glyph` and `color` need the Orrery release that has them**: an older one refuses the manifest for an unknown
+  key. The icon is a character in the terminal and in the window; a terminal without colour shows it in the text's
+  colour, and one with 256 colours or fewer in the theme's nearest accent (orange as amber). Pick a character
+  most fonts have, and not one the ADE draws as a status (`●` `◆` `✓` `■` `◌`): that mark would take your colour.
 - **A wrong `command`** shows as not installed, with its `install` link: nothing says the name is misspelt.
 - **On Windows**, a bare name in `detect` and `command` is looked up on `PATH` with `PATHEXT`, so npm's
   `claude.cmd` is found as `claude`.

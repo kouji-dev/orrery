@@ -102,7 +102,7 @@ Tables, for UI packages (see [Clients](clients.md)):
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
 - `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` or `ui/a2ui` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
-- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`: an agent CLI the ADE's New agent offers ([Launchers](launchers.md)).
+- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`, `glyph`, `color`: an agent CLI the ADE's New agent offers ([Launchers](launchers.md)).
 
 And one top-level table of tables, `[surface.<id>]`: a mod or a view ([below](#surfaceid)).
 

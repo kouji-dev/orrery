@@ -50,6 +50,18 @@ the state (§7). A stream codes against them, not against another stream's code.
   yes imports, the Projects panel lists the agent, Enter then Start opens it with the launcher's `resume`;
   `orrery ade import --json` from a shell does the same. Every other scenario never sees the question.
 
+### M5 · Actions in the Projects panel (decision 0162; drawn, confirmed and built 2026-11-29)
+
+- [x] M5.1 The selected agent shows its actions on the row under it: Resume (`enter`), Run (`n`: a new session in
+  the same folder), Remove (`x`, after a yes; the folder and the session are kept). Boards: `design/ade-terminal`,
+  page "Agents and tabs", part `projects`.
+  An agent's row starts with its CLI's icon in place of the CLI's name (a launcher names its own glyph, a new
+  field of `[[provides.launchers]]`; with none, the first letter of its title), and no `↻`: the actions say
+  whether there is a session.
+- [x] M5.2 Resume and Run open the tab at once, without New agent (`agent.open saved:<name> [new]`, decision 0162).
+- [x] M5.3 Remove writes `config-ade.toml` (`saved.remove`: the `[[agents]]` entry; a project's, its agents then under
+  No project).
+
 ## Risks
 
 - **A person's real data in a test.** The sandbox must own the data folder's variable before any scenario runs.

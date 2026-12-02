@@ -11,6 +11,7 @@ import {
   CW,
   LOCAL,
   active,
+  base,
   clip,
   cols,
   current,
@@ -40,7 +41,7 @@ import {
 } from "./state.js";
 import { Banner, BlockFrame, InnerTabs, KeyBar, PopupFrame, TabHeader, TitleBar } from "./chrome.js";
 import { banner, blocks, bodyHeight, bodyTop, footerBlocks, footers, inner, narrow, popupBlock, terminalBox, viewArea, type Block } from "./geometry.js";
-import { ListPanel, QuitPanel, SendPanel, StartPanel, StopPanel, addTab, askToSend, closeTab, quit, trackFocus } from "./panels.js";
+import { ListPanel, QuitPanel, SendPanel, StartPanel, StopPanel, addTab, askToSend, closeTab, openAgent, quit, trackFocus, type Launcher } from "./panels.js";
 import { Extensions } from "./extensions.js";
 import { MigratePanel, checkMigration } from "./migrate.js";
 import { OrreryTab } from "./catalog/index.js";
@@ -294,6 +295,14 @@ function App() {
     askToSend({ ext: String(f?.ext ?? "An extension"), agent: t.name, text, go: () => typeTo(t.machine, t.terminal, `\x1b[200~${text}\x1b[201~\r`), no: () => {} });
   });
   on("view.focus", (f) => viewFocus.set(f?.key ?? null));
+  // A screen (New agent, Extensions…) takes the keys from a view, as Layout mode does: a view that opened one
+  // (enter in Projects) kept them, and the screen heard neither esc nor the arrows until a click.
+  effect(() => {
+    if (screen() && untracked(viewFocus)) {
+      viewFocus.set(null);
+      post("viewFocus", { key: null });
+    }
+  });
   // `esc`, or a press outside the popup, in the terminal client.
   on("popup.close", () => closePopup());
   // What the person typed with the agent's tab shown, from the terminal client (see `keysToAgent`).
@@ -417,6 +426,61 @@ function App() {
       );
       return null;
     }
+    // `agent.open saved:<name> [new]` (decision 0162): a saved agent's tab, at once. It goes on with its session
+    // when it has one and its launcher resumes; `new` starts a new session in the same folder.
+    if (name === "agent.open") {
+      const wanted = args[0]?.match(/^saved:(.+)$/)?.[1];
+      if (wanted === undefined) return { ok: false, error: 'agent.open takes a saved agent: run("agent.open", ["saved:<name>"])' };
+      const fresh = args[1] === "new";
+      Promise.all([call<{ savedAgents?: SavedAgent[] }>("saved"), call<Launcher[]>("launchers")]).then(
+        ([r, found]) => {
+          const agent = (r?.savedAgents ?? []).find((a) => a.name === wanted);
+          if (!agent)
+            return later({ ok: false, refused: { why: `no saved agent ${wanted}`, fix: "pass a name from savedAgents(): it lists the [[agents]] of config-ade.toml" } });
+          if (agent.missing)
+            return later({ ok: false, refused: { why: `${agent.name}: its folder is gone (${agent.folder})`, fix: "make the folder again, or remove the agent" } });
+          const launcher = found.find((l) => l.id === agent.launcher && l.found);
+          if (!launcher)
+            return later({ ok: false, refused: { why: `${agent.launcher} has no launcher on this computer`, fix: "install its extension (ctrl+space e) or its CLI, then open the agent again" } });
+          const resumed = !fresh && agent.session && !!launcher.resume?.length;
+          openAgent({
+            launcher,
+            command: launcher.command,
+            args: launcher.args,
+            folder: agent.folder,
+            machine: LOCAL,
+            name: `${launcher.id} · ${base(agent.folder)}`,
+            size: size(),
+            resume: resumed ? { saved: agent.name, template: launcher.resume! } : undefined,
+          }).then(
+            (i) => {
+              // Its tab is shown and has the keys: the person asked for it from a view.
+              active.set(i);
+              screen.set(null);
+              viewFocus.set(null);
+              post("viewFocus", { key: null });
+              later({ ok: true, value: { resumed } });
+            },
+            (e) => later({ ok: false, error: explain(e) }),
+          );
+        },
+        (e) => later({ ok: false, error: explain(e) }),
+      );
+      return null;
+    }
+    // `saved.remove agent <name>` / `saved.remove project <name>`: out of config-ade.toml; its folder and its
+    // CLI's session stay. A project's agents stay too, with no project.
+    if (name === "saved.remove") {
+      const [kind, ...rest] = args;
+      const which = rest.join(" ");
+      if ((kind !== "agent" && kind !== "project") || !which)
+        return { ok: false, error: 'saved.remove takes what and its name: run("saved.remove", ["agent", name]) or ["project", name]' };
+      call("savedRemove", { kind, name: which }).then(
+        () => later({ ok: true, value: null }),
+        (e) => later({ ok: false, error: explain(e) }),
+      );
+      return null;
+    }
     // `open-file <path> [folder]`: the view that said it opens files (the Files extension) gets it.
     if (name === "open-file") {
       if (!args[0]) return { ok: false, error: 'open-file takes a path: run("open-file", [path])' };
@@ -449,7 +513,7 @@ function App() {
       runCommand(name);
       return { ok: true, value: null };
     }
-    return { ok: false, error: `\`${name}\` is not a command: ${COMMANDS.join(", ")}, new-agent saved:<name>, open-file <path>, processes, agent.send <agent> <text> or agent.new <folder>` };
+    return { ok: false, error: `\`${name}\` is not a command: ${COMMANDS.join(", ")}, new-agent saved:<name>, agent.open saved:<name> [new], saved.remove agent|project <name>, open-file <path>, processes, agent.send <agent> <text> or agent.new <folder>` };
   };
 
   const runCommand = (what: string) => {

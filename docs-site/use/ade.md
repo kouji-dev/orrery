@@ -68,8 +68,13 @@ Nothing opens until you press Start.
 
 ## The screen
 
-- **The title bar:** the Orrery mark, one tab per agent, and three buttons: **New agent**, **Extensions**,
-  **Machines**.
+- **The title bar:** the wordmark `◉rrery` (the mark is its O), a `beta` badge and the version (`v0.5.0`), then
+  one tab per agent, and three buttons: **New agent**, **Extensions**, **Machines**. The version is the ADE's
+  own; it gives way first when the tabs need the room. With no colour the badge reads `[beta]`.
+- **A tab** is a box one row tall, as the buttons are: a thin line over it and one at its right, a blank apart
+  from the next tab. The shown tab's lines are in the accent, on the accent's tint, its name bold in the accent;
+  the others' lines are dim. The lines over the tabs take the first row of the screen, above the title bar.
+  Without colour the lines stay and the shown tab's name is bold.
 - **A tab** shows its number, a status shape, the agent and its folder: `1 ● claude · shop`. The shape reads
   without colour, and the header says the word: `●` running or working, `◆` needs you, `✓` done (its turn ended,
   it waits), `■` exited, `◌` its machine is out of reach. How a CLI's state is read is its launcher's `state`
@@ -91,9 +96,9 @@ Nothing opens until you press Start.
   edge and title. Click a view to give it the keys, click the agent to give them back. Closing a screen (New agent,
   Extensions…) gives them back to the agent.
 
-Under 100 columns the three buttons fold into `+` and `⋯`, other tabs shrink to their number and shape, and a
-side view becomes an inner tab of the agent's tab. Under 60 columns the title bar drops the word `orrery`, `⋯` and
-every `✕`: the shown tab keeps its name, the others their number and shape.
+Under 100 columns the three buttons fold into `+` and `⋯`, the version goes, other tabs shrink to their number and
+shape, and a side view becomes an inner tab of the agent's tab. Under 60 columns the title bar keeps the mark `◉`
+alone (no wordmark, no badge) and drops `⋯` and every `✕`: the shown tab keeps its name, the others their number and shape.
 Every tab carries its name and `✕` while they all fit; when they do not, the others shrink to their number and shape
 and only the shown tab has its `✕` (click a tab, then its `✕`).
 
@@ -232,6 +237,9 @@ relayed machine has no Remove here: it is the relay's (`orrery node leave` on th
 - **Launchers are detected on this computer.** On another machine New agent offers every launcher, found or not,
   and asks for the folder there.
 - **A machine added by hand** to `config-ade.toml` while the ADE runs is reached the next time it opens.
+- **The tabs' top line costs one row.** A terminal cannot draw a line on a row that holds text, so the lines over
+  the tabs take the first row of the screen, with no tab or with many. They are block characters (`▁`, `▕`): a
+  font without them shows its own stand-in.
 - **Which view a pane shows is not kept.** Each time the ADE opens, a pane shows its first view in the layout's
   order. Layout mode shows every view of a pane, stacked, so each can be moved. Under 100 columns the views are
   inner tabs of the agent's tab and `ctrl+space ]` `[` do nothing visible.
@@ -241,6 +249,8 @@ relayed machine has no Remove here: it is the relay's (`orrery node leave` on th
 - **What the ADE itself costs** (a debug build, one agent): about 35 MB with no view, 5 to 8 MB more for a JSX
   view and about 20 MB for a Rust view. It stayed near 45 MB through 240,000 lines of agent output. Many agents
   and many hours together are not measured.
+- **A screen takes the keys from a view**: when a view opens New agent (enter in Projects), the screen has them,
+  and they go back to the agent when it closes, not to the view.
 - **After the leader the key bar lists every key on one row**, in short words and without the machines; under
   about 115 columns its end is cut (`ctrl+space ?` lists them all).
 - **Extensions:** one in both groups is listed in each, and its consent says both groups' sentences; a group's

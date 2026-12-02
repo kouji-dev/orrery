@@ -1,6 +1,7 @@
-# Projects (plan 55 M3; decision 0159 §6-§8): the projects and saved agents of `config-ade.toml`, each project with
-# its agents under it. Enter on an agent opens New agent filled in with it (`run("new-agent", ["saved:<name>"])`);
-# starting it stays the person's act there. It reads the app's state only: no [requires].
+# Projects (plan 55 M3 and M5; decisions 0159 §7-§8, 0162): the projects and saved agents of `config-ade.toml`,
+# each project with its agents under it. The selected agent resumes its session, runs with a new one or is removed
+# from the list (`run("agent.open", ["saved:<name>"])`, `run("saved.remove", ["agent", name])`). It reads the
+# app's state and runs the ADE's commands only: no [requires].
 api = "orrery-ext/2"
 runtime = "none"
 

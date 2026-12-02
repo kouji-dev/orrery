@@ -127,6 +127,8 @@ export interface SavedAgent {
   branch?: string;
   session: boolean;
   missing: boolean;
+  /** Its CLI's icon, from its launcher: one character and its brand's colour; none when the launcher is not installed. */
+  icon?: { glyph: string; color?: string };
 }
 /** New agent filled in with a saved agent, by `run("new-agent", ["saved:<name>"])`. */
 export const newSaved = signal<SavedAgent | null>(null);

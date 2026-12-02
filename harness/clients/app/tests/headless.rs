@@ -276,7 +276,7 @@ fn frame_cells(
         term.draw(|f| view.render(f, f.area())).unwrap();
         let mut buf = term.backend().buffer().clone();
         if colors == ColorDepth::TrueColor {
-            orrery_app::tui::graphite(&mut buf);
+            orrery_app::tui::graphite(&mut buf, &[]);
         }
         let lines: Vec<String> = (0..rows)
             .map(|y| {
@@ -298,15 +298,15 @@ fn a_terminal_tab_shows_the_commands_output() {
     let lines = frame(120, 28, ColorDepth::TrueColor, "12 passed");
     assert!(lines.iter().any(|l| l.contains("12 passed")), "{lines:#?}");
     assert!(
-        lines[0].contains("◉ orrery") && lines[0].contains("+ New agent"),
+        lines[1].contains("◉rrery") && lines[1].contains("+ New agent"),
         "{}",
-        lines[0]
+        lines[1]
     );
     assert!(
         // `running`: the node said nothing more (decision 0151).
-        lines[1].contains("claude · shop") && lines[1].contains("● running"),
+        lines[2].contains("claude · shop") && lines[2].contains("● running"),
         "{}",
-        lines[1]
+        lines[2]
     );
 }
 
@@ -328,24 +328,36 @@ fn the_chrome_draws_the_boards_colours() {
     };
     let accent = Color::Rgb(0xc3, 0x9a, 0xfc);
     // `.pri`: + New agent, --accent-on on --accent-fill.
-    let new_agent = &buf[at(0, "New agent")];
+    let new_agent = &buf[at(1, "New agent")];
     assert_eq!(new_agent.bg, Color::Rgb(0xb0, 0x82, 0xf7));
     assert_eq!(new_agent.fg, Color::Rgb(0x0d, 0x0d, 0x0f));
     // `.bgp`: the title and key bars on --panel-2; `.b2`: a secondary button on --panel-3.
-    let bar = buf[at(0, "orrery")].bg;
+    let bar = buf[at(1, "rrery")].bg;
+    // The brand: the mark in the accent as the wordmark's O, then the `beta` badge in the attention colour.
+    assert_eq!(buf[at(1, "◉rrery")].fg, accent, "the mark");
+    assert!(near(buf[at(1, "beta")].fg, [0xd9, 0xa4, 0x41]), "{:?}", buf[at(1, "beta")].fg);
     assert!(near(bar, [0x1d, 0x1e, 0x20]), "the bar: {bar:?}");
     assert_eq!(buf[at(27, "new agent")].bg, bar);
-    let button = buf[at(0, "Extensions")].bg;
+    let button = buf[at(1, "Extensions")].bg;
     assert!(near(button, [0x23, 0x24, 0x27]), "a secondary button: {button:?}");
     // The body: --ink on --term-bg.
-    let body = &buf[at(1, "claude · shop")];
+    let body = &buf[at(2, "claude · shop")];
     assert_eq!((body.fg, body.bg), (Color::Rgb(0xde, 0xe0, 0xe2), Color::Rgb(0x0d, 0x0e, 0x10)));
     // `.tabon`: the shown tab's name in the accent, with its ✕; `.ac`: the key in the key bar.
-    assert_eq!(buf[at(0, "claude · shop")].fg, accent, "the shown tab");
-    assert!(lines[0].contains("claude · shop ✕"), "{}", lines[0]);
+    assert_eq!(buf[at(1, "claude · shop")].fg, accent, "the shown tab");
+    assert!(lines[1].contains("claude · shop ✕ ▕"), "{}", lines[1]);
+    // The shown tab is a box: on the accent's tint (lifted as the bar is), its top edge on the row above and
+    // its right edge after its ✕, both in the accent.
+    let tint = buf[at(1, "claude · shop")].bg;
+    assert!(near(tint, [0x3c, 0x2c, 0x4e]), "the shown tab's tint: {tint:?}");
+    let (x, _) = at(1, "1 ● claude");
+    assert_eq!(buf[(x, 0)].symbol(), "▁", "{}", lines[0]);
+    assert_eq!(buf[(x, 0)].fg, accent, "its top edge");
+    assert_eq!(buf[at(1, "▕")].fg, accent, "its right edge");
+    assert!(lines[0].trim().chars().all(|c| c == '▁'), "only the edge on the first row: {}", lines[0]);
     assert_eq!(buf[at(27, "t new agent")].fg, accent, "a key of the key bar");
     // `.bg-lv`: the tab's state on its tint, --sem-live on the boards' teal (a tint keeps its hue).
-    let state = &buf[at(1, "running")];
+    let state = &buf[at(2, "running")];
     assert_eq!((state.fg, state.bg), (Color::Rgb(0x3f, 0xb6, 0xc4), Color::Rgb(0x16, 0x2c, 0x30)));
 }
 
@@ -353,9 +365,9 @@ fn the_chrome_draws_the_boards_colours() {
 fn at_80_columns_the_buttons_fold() {
     let lines = frame(80, 22, ColorDepth::TrueColor, "12 passed");
     assert!(
-        lines[0].contains('+') && !lines[0].contains("New agent"),
+        lines[1].contains('+') && !lines[1].contains("New agent"),
         "{}",
-        lines[0]
+        lines[1]
     );
     assert!(lines.last().unwrap().contains("t new"), "{lines:#?}");
 }
@@ -364,9 +376,9 @@ fn at_80_columns_the_buttons_fold() {
 fn at_40_columns_the_title_bar_keeps_the_active_tab() {
     let lines = frame(40, 20, ColorDepth::TrueColor, "claude · shop");
     assert!(
-        lines[0].starts_with(" ◉ ") && lines[0].contains("1 ● claude · shop"),
+        lines[1].starts_with(" ◉ ") && lines[1].contains("1 ● claude · shop"),
         "{}",
-        lines[0]
+        lines[1]
     );
     assert!(lines.iter().all(|l| l.chars().count() <= 40));
 }
@@ -374,7 +386,7 @@ fn at_40_columns_the_title_bar_keeps_the_active_tab() {
 #[test]
 fn without_colour_buttons_are_in_brackets() {
     let lines = frame(80, 22, ColorDepth::Monochrome, "[+]");
-    assert!(lines[0].contains("[+]"), "{}", lines[0]);
+    assert!(lines[1].contains("[+]"), "{}", lines[1]);
 }
 
 #[test]
@@ -385,7 +397,7 @@ fn at_80_columns_a_side_view_is_an_inner_tab_and_the_terminal_still_shows() {
     }]);
     let lines = frame_with(80, 22, ColorDepth::TrueColor, "12 passed", changes);
     assert!(
-        lines[3].contains("Terminal") && lines[3].contains("Changes"),
+        lines[4].contains("Terminal") && lines[4].contains("Changes"),
         "{lines:#?}"
     );
     assert!(lines.iter().any(|l| l.contains("12 passed")), "{lines:#?}");
@@ -582,8 +594,10 @@ fn the_greys_are_the_boards() {
         let byte = s.find(text).unwrap_or_else(|| panic!("{text} not in {s}"));
         (s[..byte].chars().count() as u16, y as u16)
     };
-    assert_eq!(buf[at(1, "this computer")].fg, Color::Rgb(0x8a, 0x8b, 0x8c), "muted text");
+    assert_eq!(buf[at(2, "this computer")].fg, Color::Rgb(0x8a, 0x8b, 0x8c), "muted text");
     assert_eq!(buf[at(27, "new agent")].fg, Color::Rgb(0x8a, 0x8b, 0x8c), "muted text on a bar");
+    // An edge of a tab that is not shown is `--ink-4` too (here the only tab is shown: its edge is the accent's).
+    assert_eq!(buf[at(1, "▕")].fg, Color::Rgb(0xc3, 0x9a, 0xfc), "the shown tab's edge");
     let edge = lines.iter().position(|l| l.contains('│')).unwrap_or_else(|| panic!("{lines:#?}"));
     assert_eq!(buf[at(edge + 1, "│")].fg, Color::Rgb(0x68, 0x69, 0x6b), "a block's edge: {}", lines[edge + 1]);
 }
@@ -616,7 +630,7 @@ fn the_shells_tints_draw_the_boards_colours() {
         loop {
             term.draw(|f| view.render(f, f.area())).unwrap();
             let mut buf = term.backend().buffer().clone();
-            orrery_app::tui::graphite(&mut buf);
+            orrery_app::tui::graphite(&mut buf, &[]);
             for y in 0..28u16 {
                 let line: String = (0..120u16).map(|x| buf[(x, y)].symbol().to_owned()).collect();
                 if let Some(byte) = line.find(text) {

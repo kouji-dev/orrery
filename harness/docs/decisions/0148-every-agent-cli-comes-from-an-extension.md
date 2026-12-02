@@ -5,6 +5,9 @@
 **Amends.** decision [0140](0140-one-product-the-agent-workspace.md) §2 (an agent is any CLI: a known one comes from
 an extension); decision [0099](0099-everything-that-runs-is-an-extension.md) (applies it to agent CLIs)
 
+> **Amended by decision [0162](0162-a-saved-agent-opens-from-a-view.md):** a launcher may name its icon, `glyph`
+> (one character) and `color` (`#rrggbb`).
+
 ## Context
 
 - The old ADE knew Claude Code, Codex, Gemini, Cursor, Copilot and pi in its own Rust code (`agents/adapters/`), plus

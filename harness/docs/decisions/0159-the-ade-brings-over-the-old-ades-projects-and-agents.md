@@ -8,6 +8,10 @@ their Claude sessions)
 [0151](0151-view-call-and-agent-state.md) (a launcher says how its CLI resumes a session); decision
 [0143](0143-the-client-runtime-getorrery-app.md) (the state a view reads gains the saved projects and agents)
 
+> **Amended by decision [0162](0162-a-saved-agent-opens-from-a-view.md):** §6 and §8. A view also opens a saved
+> agent's tab at once (`agent.open saved:<name>`) and takes one out of the list (`saved.remove`); the Projects
+> panel shows Resume, Run and Remove, and each agent's CLI's icon.
+
 ## Context
 
 - Platform [0040](../../../docs/decisions/0040-the-ade-is-the-orrery-app.md) froze `kouji-dev/orrery-ade`; its

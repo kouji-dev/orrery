@@ -15,7 +15,8 @@ type Result<T> =
 /** A tab as the shell posts it. */
 type ShellTab = { terminal: string; name: string; command?: string; cwd: string; machine: string; state: string; kind?: string; view?: string };
 type Project = { name: string; path: string };
-type SavedAgent = { name: string; project?: string; launcher: string; folder: string; branch?: string; session: boolean; missing: boolean };
+/** `icon`: its CLI's, from its launcher (one character, and its brand's colour); none when the launcher is not installed. */
+type SavedAgent = { name: string; project?: string; launcher: string; folder: string; branch?: string; session: boolean; missing: boolean; icon?: { glyph: string; color?: string } };
 type Machine = { name: string; local: boolean; connected: boolean; ssh?: string };
 type State = { focused: ShellTab | null; tabs: ShellTab[]; theme?: { colour: boolean }; projects?: Project[]; savedAgents?: SavedAgent[]; machines?: Machine[] };
 
@@ -91,8 +92,8 @@ export const savedAgents = (): SavedAgent[] => state().savedAgents ?? [];
 export const theme = () => ({ name: "terminal", dark: true, colour: state().theme?.colour ?? true });
 export const settings = (): Readonly<Record<string, unknown>> => own();
 
-// Commands: the shell's own (`new-agent`, `agent.send <agent> <text>`,
-// `agent.new <folder>`, …), answered with what happened.
+// Commands: the shell's own (`new-agent`, `agent.send <agent> <text>`, `agent.new <folder>`,
+// `agent.open saved:<name> [new]`, `saved.remove agent|project <name>`, …), answered with what happened.
 export function run(name: string, args: string[] = []): Promise<Result<unknown>> {
   return app("run", { name, args });
 }

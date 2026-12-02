@@ -842,8 +842,8 @@ fn a_footer_view_takes_one_row_over_the_key_bar() {
         ),
         (Some(0), Some(26), Some(120), Some(1))
     );
-    // 28 rows: the title bar and the tab header (3), the key bar, the footer.
-    assert_eq!(b["body"], json!({ "y": 3, "h": 23 }));
+    // 28 rows: the tabs' edge row, the title bar and the tab header (4), the key bar, the footer.
+    assert_eq!(b["body"], json!({ "y": 4, "h": 22 }));
 }
 
 /// Decision 0160 §7: `openTab` of a popup surface opens it centred, with its
@@ -871,7 +871,7 @@ fn a_popup_opens_centred_with_its_title_and_closes_on_esc() {
     )
     .unwrap();
     let b = blocks_when(&mut app, &log, |b| !b["popup"].is_null());
-    // 90 × 18 in a body of 24 rows under row 3.
+    // 90 × 18 in a body of 23 rows under row 4.
     assert_eq!(
         b["popup"],
         json!({ "key": "perf:processes", "x": 15, "y": 6, "w": 90, "h": 18 })

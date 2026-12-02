@@ -166,10 +166,10 @@ describe("with the double", () => {
     expect(app.calls[1]).toEqual({ fn: "run", args: ["open-file", ["/p/shop/src/a.ts", "/p/shop/"]] });
   });
 
-  it("says why a file cannot open: deleted, refused, failed", async () => {
+  it("opens a deleted file too (Files shows what was removed), and says why a file cannot open: refused, failed", async () => {
     app = createDouble({ answers: { "run open-file": refuse("Nothing opens files.", "Install the Files extension.") } }).install();
-    expect(await openFile("/p", { path: "gone.ts", kind: "deleted" })).toBe("gone.ts is deleted: nothing to open");
-    expect(app.calls).toEqual([]);
+    expect(await openFile("/p", { path: "gone.ts", kind: "deleted" })).toBe("Nothing opens files. Install the Files extension.");
+    expect(app.calls.at(-1)).toEqual({ fn: "run", args: ["open-file", ["/p/gone.ts", "/p"]] });
     expect(await openFile("/p", { path: "a.ts", kind: "modified" })).toBe("Nothing opens files. Install the Files extension.");
     app.answers["run open-file"] = fail("no such file");
     expect(await openFile("/p", { path: "a.ts", kind: "modified" })).toBe("no such file");
