@@ -3,8 +3,9 @@
 // quit, commands, keys).
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Badge, Button, Kbd } from "./sdk/ui.js";
+import { Badge, Button, Kbd, lookName } from "./sdk/ui.js";
 import { ask, call, explain, params, post } from "./orrery.js";
+import { PLAIN, shells } from "./state.js";
 import { C, CH, CW, LOCAL, active, alive, badge, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
 
 /** A launcher from an installed extension (decision 0148), or any command. */
@@ -22,6 +23,11 @@ export interface Launcher {
   /** Its icon in a list with no room for its title: one character, and its brand's colour (`#rrggbb`). */
   glyph?: string | null;
   color?: string | null;
+  /** The model ids and effort levels New agent offers, and the arguments a pick adds (`{model}`, `{effort}`). */
+  models?: string[];
+  model?: string[];
+  efforts?: string[];
+  effort?: string[];
   found: boolean;
 }
 
@@ -104,28 +110,28 @@ export function openAgent(o: {
   name: string;
   size: { cols: number; rows: number };
   resume?: { saved: string; template: string[] };
+  /** The picked model's and effort's arguments (`startModel`'s `picked`), added after `args`, before `resume`'s. */
+  picked?: string[];
+  /** The model picked, for the tab's line in the rail (this run only: the node does not keep it). */
+  model?: string;
 }): Promise<number> {
   if (o.launcher && o.launcher.ext === "orrery" && o.launcher.command === "orrery" && o.machine === LOCAL) {
     const tab: Tab = { id: `orrery:${Date.now()}`, terminal: "", kind: "orrery", name: o.name, command: o.command, cwd: o.folder, machine: o.machine, status: signal<Status>("idle"), gen: signal(0) };
     tabs.update((list) => [...list, tab]);
     return Promise.resolve(tabs().length - 1);
   }
-  const open: { t: string; [k: string]: unknown } = { t: "terminal.open", command: o.command, args: o.args, cwd: o.folder, cols: o.size.cols, rows: o.size.rows, name: o.name };
+  const open: { t: string; [k: string]: unknown } = { t: "terminal.open", command: o.command, args: [...o.args, ...(o.picked ?? [])], cwd: o.folder, cols: o.size.cols, rows: o.size.rows, name: o.name };
   if (o.launcher?.state) open.state = o.launcher.state;
   if (o.resume) Object.assign(open, { saved: o.resume.saved, resume: o.resume.template });
   return ask<{ terminal: string }>(o.machine, open).then((r) => {
     addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine });
+    if (o.model) tabs()[tabs().length - 1].model = o.model;
     return tabs().length - 1;
   });
 }
 
-/**
- * Start an agent: which one, in which folder. Agents found on this computer
- * come first, then those that are not installed (with where to get them),
- * then Other command (decision 0148 §3). Opening a terminal is the person's
- * act: this panel is the consent (decision 0145 §3).
- */
-export function StartPanel(p: { first: boolean; size: () => { cols: number; rows: number }; opened: (i: number) => void }) {
+/** Start an agent's state and acts, drawn by the terminal's StartPanel and the desktop's New agent. */
+export function startModel(p: { size: () => { cols: number; rows: number }; opened: (i: number) => void }) {
   const launchers = signal<Launcher[] | null>(null);
   const failed = signal<string | null>(null);
   const pick = signal(0);
@@ -178,6 +184,25 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
     if (saved.missing && folder() === saved.folder) return `${saved.folder} is gone: make the folder again, or type another`;
     return null;
   };
+  // Model and effort: "" is the CLI's own default (nothing added). Orrery's own agent here is drawn natively and
+  // takes no arguments, so it offers neither. A resumed agent picks again: nothing is saved.
+  const model = signal("");
+  const effort = signal("");
+  const launcher = () => choices()[pick()] ?? null;
+  const native = () => launcher()?.ext === "orrery" && launcher()?.command === "orrery" && !remote();
+  const models = () => (native() ? [] : (launcher()?.models ?? []));
+  const efforts = () => (native() ? [] : (launcher()?.efforts ?? []));
+  effect(() => {
+    launcher()?.id;
+    model.set("");
+    effort.set("");
+  });
+  // `{model}` / `{effort}` replaced inside each argument, as the host replaces `resume`'s `{session}`.
+  const fill = (t: string[] | undefined, key: string, v: string) => (v ? (t ?? []).map((a) => a.split(`{${key}}`).join(v)) : []);
+  const picked = () => [
+    ...(models().includes(model()) ? fill(launcher()?.model, "model", model()) : []),
+    ...(efforts().includes(effort()) ? fill(launcher()?.effort, "effort", effort()) : []),
+  ];
   const start = () => {
     // Still looking: the list is about to change under the pick, so Enter waits for it.
     if (launchers() === null && !failed()) return;
@@ -197,8 +222,24 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
       name,
       size: p.size(),
       resume: resumes() ? { saved: saved!.name, template: own()!.resume! } : undefined,
+      picked: chosen ? picked() : [],
+      model: chosen && models().includes(model()) ? model() : undefined,
     }).then(p.opened, (e) => failed.set(explain(e)));
   };
+  const ready = (m: any) => m.local || m.state === "connected";
+  return { launchers, failed, pick, other, on, saved, remote, folder, goTo, step, look, choices, missing, own, resumes, problem, start, ready, model, effort, models, efforts, picked };
+}
+
+/**
+ * Start an agent: which one, in which folder. Agents found on this computer
+ * come first, then those that are not installed (with where to get them),
+ * then Other command (decision 0148 §3). Opening a terminal is the person's
+ * act: this panel is the consent (decision 0145 §3).
+ */
+export function StartPanel(p: { first: boolean; size: () => { cols: number; rows: number }; opened: (i: number) => void }) {
+  const { launchers, failed, pick, other, on, saved, remote, folder, goTo, step, look, choices, missing, own, resumes, problem, start, ready, model, effort, models, efforts } = startModel(p);
+  // default, then each id, then default again.
+  const cycle = (s: typeof model, list: string[]) => list.length && s.set(list[list.indexOf(s()) + 1] ?? "");
   useKeys({
     up: () => pick.update((i) => Math.max(0, i - 1)),
     down: () => pick.update((i) => Math.min(choices().length - 1, i + 1)),
@@ -206,9 +247,19 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
     left: () => step(-1),
     right: () => step(1),
     r: look,
+    m: () => cycle(model, models()),
+    e: () => cycle(effort, efforts()),
     escape: () => (p.first ? undefined : screen.set(null)),
   });
-  const ready = (m: any) => m.local || m.state === "connected";
+  // Rows shown only for a launcher that lists them: one that lists nothing draws as before.
+  const knob = (title: string, s: typeof model, list: () => string[], key: string) =>
+    list().length ? (
+      <Text numberOfLines={1} onPress={() => cycle(s, list())}>
+        <Text style={{ color: C.d }}>{` ${title.padEnd(8)}`}</Text>
+        <Text style={{ fontWeight: "700" }}>{s() || "default"}</Text>
+        <Text style={{ color: C.d }}>{`   ${key} to change`}</Text>
+      </Text>
+    ) : null;
   return (
     <Panel
       title={p.first ? "Start an agent" : "New agent"}
@@ -258,6 +309,8 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
       {choices()[pick()] === null ? (
         <Input value={other()} onChange={({ value }: any) => other.set(value)} onSubmit={start} placeholder="the command to run, e.g. bash" autoFocus />
       ) : null}
+      {knob("Model", model, models, "m")}
+      {knob("Effort", effort, efforts, "e")}
       {launchers() !== null && choices().length === 1 && !missing().length ? (
         <Text style={{ color: C.d }}>  Install one of  claude · codex · pi  then look again.</Text>
       ) : null}
@@ -324,12 +377,94 @@ export function closeTab(i: number, confirm: boolean) {
   });
 }
 
+/** Stop's answer: close the tab at `index` without asking again. */
+export function stopTab(index: number) {
+  screen.set(null);
+  closeTab(index, false);
+}
+
+/** What is wrong with a name a person typed (the node checks the same), or null. */
+export function nameProblem(name: string): string | null {
+  const n = name.trim();
+  if (!n) return "Type a name: it cannot be empty.";
+  if ([...n].length > 80) return "Shorten the name to 80 characters or fewer.";
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(n)) return "Type the name on one line, with no tab.";
+  if (n.startsWith(PLAIN)) return `Pick another name: one starting "${PLAIN}" marks a plain terminal.`;
+  return null;
+}
+
+/** Every tab and plain terminal with id `id` takes the node's `name` (`terminal.renamed`, or our own answer). */
+export function named(id: string, name: string) {
+  const plain = name.startsWith(PLAIN);
+  const shown = plain ? name.slice(PLAIN.length) : name;
+  if (plain) shells.update((l) => l.map((t) => (t.id === id ? { ...t, name: shown } : t)));
+  else tabs.update((l) => l.map((t) => (t.id === id && t.name !== shown ? { ...t, name: shown } : t)));
+}
+
+/**
+ * Renames an agent's tab, or a plain terminal of the desktop's dock, on its node, so every client shows the new name
+ * and it lasts as long as the agent. Resolves null once renamed; a refusal is said with its fix and resolves with it.
+ */
+export function renameAgent(tab: Tab, name: string): Promise<string | null> {
+  const wanted = name.trim();
+  const refuse = (why: string) => {
+    say(`✗ ${tab.name}: ${why}`);
+    return Promise.resolve(why);
+  };
+  const why = nameProblem(wanted);
+  if (why) return refuse(why);
+  if (tab.kind === "view") return refuse("a view's tab takes its name from the view; rename an agent's tab instead.");
+  // shortcut: Orrery's own agent has no terminal on the node, so its name lasts until its tab closes.
+  if (tab.kind === "orrery") {
+    tabs.update((l) => l.map((t) => (t.id === tab.id ? { ...t, name: wanted } : t)));
+    return Promise.resolve(null);
+  }
+  const plain = shells().some((t) => t.id === tab.id);
+  return ask<{ name: string }>(tab.machine, { t: "terminal.rename", terminal: tab.terminal, name: plain ? PLAIN + wanted : wanted }).then(
+    (r) => {
+      named(tab.id, r?.name ?? (plain ? PLAIN + wanted : wanted));
+      return null;
+    },
+    (e) => refuse(explain(e)),
+  );
+}
+
+/** The tab `rename` works on: set before the command opens the panel (the terminal) or the inline field (the desktop). */
+export const renaming = signal<Tab | null>(null);
+
+/** Rename the agent (the terminal ADE): one line, enter saves, esc leaves the name as it was. */
+export function RenamePanel() {
+  const t = renaming();
+  const value = signal(t?.name ?? "");
+  const failed = signal<string | null>(null);
+  const close = () => {
+    renaming.set(null);
+    screen.set(null);
+  };
+  const save = () => {
+    if (!t) return close();
+    const why = nameProblem(value());
+    if (why) return failed.set(why);
+    renameAgent(t, value()).then((no) => (no ? failed.set(no) : close()));
+  };
+  useKeys({ escape: close });
+  return (
+    <Panel title={`Rename ${t?.name ?? "the agent"}`} hint="esc" width={60}>
+      <Input value={value()} onChange={({ value: v }: any) => value.set(v)} onSubmit={save} autoFocus />
+      {failed() ? <Text numberOfLines={2} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
+      <Buttons>
+        <Button text="Cancel" onPress={close} />
+        <Gap />
+        <Button text="Rename" kind="primary" onPress={save} />
+        <Gap />
+      </Buttons>
+    </Panel>
+  );
+}
+
 export function StopPanel(p: { index: () => number }) {
   const t = () => tabs()[p.index()];
-  const stop = () => {
-    screen.set(null);
-    closeTab(p.index(), false);
-  };
+  const stop = () => stopTab(p.index());
   useKeys({ enter: stop, escape: () => screen.set(null) });
   return (
     <Panel title={`Stop ${t()?.name ?? "this agent"}?`} hint="esc" width={60}>
@@ -360,17 +495,20 @@ export function askToSend(s: SendAsk) {
   screen.set("send");
 }
 
+/** The answer to the pending send: yes (and always, for its extension) or no. */
+export function answerSend(yes: boolean, always = false) {
+  const ask = pendingSend();
+  pendingSend.set(null);
+  screen.set(null);
+  if (!ask) return;
+  if (yes && always) sendAllowed.add(ask.ext);
+  if (yes) ask.go();
+  else ask.no();
+}
+
 export function SendPanel() {
   const s = () => pendingSend();
-  const done = (yes: boolean, always = false) => {
-    const ask = s();
-    pendingSend.set(null);
-    screen.set(null);
-    if (!ask) return;
-    if (yes && always) sendAllowed.add(ask.ext);
-    if (yes) ask.go();
-    else ask.no();
-  };
+  const done = answerSend;
   useKeys({ enter: () => done(true), escape: () => done(false), a: () => done(true, true) });
   const lines = () => (s()?.text ?? "").split(/\r?\n/);
   const shown = () =>
@@ -399,11 +537,16 @@ export function quit(ask: boolean) {
   post("quit");
 }
 
+/** The agents that keep running when the screen quits. */
+export const runningAgents = () => tabs().filter((t) => t.kind === "agent" && alive(t.status()));
+/** Stops every running agent, then quits. */
+export function stopAllAndQuit() {
+  Promise.allSettled(runningAgents().map((t) => ask(t.machine, { t: "terminal.close", terminal: t.terminal }))).then(() => post("quit"));
+}
+
 export function QuitPanel() {
-  const running = () => tabs().filter((t) => t.kind === "agent" && alive(t.status()));
-  const stopAll = () => {
-    Promise.allSettled(running().map((t) => ask(t.machine, { t: "terminal.close", terminal: t.terminal }))).then(() => post("quit"));
-  };
+  const running = runningAgents;
+  const stopAll = stopAllAndQuit;
   // Every button has a key (decision 0146 §3): `s` stops them all.
   useKeys({ enter: () => post("quit"), s: stopAll, escape: () => screen.set(null) });
   return (
@@ -439,16 +582,32 @@ export const KEYS: [string, string, string][] = [
   [`${params.leader} twice`, `Send ${params.leader} to the agent`, ""],
 ];
 
+/** A row of Commands or Keys: `leader` means the key comes after the leader; `what` is what `run` is given. */
+export type ListEntry = { key: string; title: string; what: string; leader: boolean };
+/** Commands: the shell's own, the views Layout mode hid, then extensions' commands. Keys: every key. */
+export function listEntries(kind: "commands" | "keys"): ListEntry[] {
+  const own = KEYS.filter(([, , what]) => kind === "keys" || what).map(([key, title, what]) => ({ key, title, what, leader: true }));
+  if (kind === "keys") return own;
+  // Rename, while an agent's tab is shown: it has no key.
+  if (current() && current()!.kind !== "view") own.push({ key: "", title: "Rename the agent", what: "rename", leader: false });
+  // The desktop's own screens, in its palette only.
+  if (params.desktop)
+    own.push(
+      { key: "", title: "Settings", what: "settings", leader: false },
+      { key: "", title: "Welcome", what: "welcome", leader: false },
+      { key: "", title: "What's new", what: "whats-new", leader: false },
+      { key: "", title: "Pause all agents", what: "pause", leader: false },
+      { key: "", title: "Run all paused agents", what: "run-all", leader: false },
+    );
+  const theirs = extCommands().map((c) => ({ key: c.ext, title: c.name, what: `ext:${c.key}:${c.name}`, leader: false }));
+  // A view Layout mode hid (`[layout] hidden`) comes back from here.
+  const hidden = hiddenViews().map((k) => ({ key: "", title: `Show ${views().find((v) => v.key === k)?.title ?? k}`, what: `show:${k}`, leader: false }));
+  return [...own, ...hidden, ...theirs];
+}
+
 export function ListPanel(p: { kind: "commands" | "keys"; run: (what: string) => void }) {
   const pick = signal(0);
-  const entries = () => {
-    const own = KEYS.filter(([, , what]) => p.kind === "keys" || what).map(([key, title, what]) => ({ key, title, what, leader: true }));
-    if (p.kind === "keys") return own;
-    const theirs = extCommands().map((c) => ({ key: c.ext, title: c.name, what: `ext:${c.key}:${c.name}`, leader: false }));
-    // A view Layout mode hid (`[layout] hidden`) comes back from here.
-    const hidden = hiddenViews().map((k) => ({ key: "", title: `Show ${views().find((v) => v.key === k)?.title ?? k}`, what: `show:${k}`, leader: false }));
-    return [...own, ...hidden, ...theirs];
-  };
+  const entries = () => listEntries(p.kind);
   useKeys({
     up: () => pick.update((i) => Math.max(0, i - 1)),
     down: () => pick.update((i) => Math.min(entries().length - 1, i + 1)),
@@ -501,14 +660,21 @@ function described(t: Tab) {
 }
 
 export function trackFocus() {
+  // The desktop: a view's tab (a file being edited) keeps the views on the agent it was opened from, so the
+  // Files tree and Changes do not empty when a file takes the centre. A terminal's tab bar keeps its own rule.
+  let agent: Tab | undefined;
   effect(() => {
-    const t = current();
+    const shown = current();
+    if (shown?.kind !== "view") agent = shown;
+    else if (agent && !tabs().includes(agent)) agent = tabs().find((x) => x.kind !== "view");
+    const t = params.desktop && shown?.kind === "view" ? (agent ?? shown) : shown;
     post("focus", {
       tab: t ? described(t) : null,
       tabs: tabs().map(described),
       // What a view's `machines()` answers.
       machines: machines(),
-      theme: { colour: !mono },
+      // `look`: the desktop's light or dark; a view is loaded with it, and again when it changes.
+      theme: { colour: !mono, look: lookName() },
     });
   });
 }

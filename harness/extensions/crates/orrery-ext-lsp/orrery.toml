@@ -5,14 +5,12 @@ runtime = "process"
 id = "lsp"
 version = "0.1.0"
 
-# `symbols` was declared here while this crate was a scaffold. `workspace/symbol`
-# needs an indexing story this round did not build, so it is not declared: a
-# manifest that lists a tool the extension does not have makes the ledger a lie.
 [provides]
-tools = ["hover", "definition", "references", "diagnostics"]
+tools = ["hover", "definition", "references", "diagnostics", "symbols", "workspaceSymbols", "status"]
 # What its views may ask its process for (`view.call`, decision 0151), with the
-# tools' own inputs: `diagnostics {path}`, `hover {path, line, character}`.
-calls = ["diagnostics", "hover"]
+# tools' own inputs: `diagnostics {path}`, `hover {path, line, character}`,
+# `symbols {path}`, `workspaceSymbols {path, query}`, `status {path}`.
+calls = ["diagnostics", "hover", "definition", "references", "symbols", "workspaceSymbols", "status"]
 
 [requires]
 # The document is read through the broker and handed to the server, so a server
@@ -33,7 +31,8 @@ command = "./orrery-ext-lsp"
 channel = "pipe"
 
 # The Editor (plan 53 F5): a file of the agent's folder edited in a tab, with
-# this extension's diagnostics beside it through `view.call`.
+# this extension's diagnostics, hover, definitions, references and outline
+# through `view.call`. Which server serves a file: `[extensions.lsp.servers.<ext>]`.
 [surface.editor]
 entry = "views/panel.tsx"
 place = "tab"
@@ -42,4 +41,4 @@ title = "Editor"
 # What the extension list shows (CLAUDE.md, "Extension names and descriptions").
 [listing]
 title = "LSP"
-description = "Edit files with your language servers' diagnostics, and give the agent hover, definitions and references."
+description = "Edit files with your language servers' diagnostics, outline and definitions, and give the agent the same."

@@ -414,11 +414,32 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   do.
 - `ade-window` (use/ade-window.md, `orrery --ade --window`): not recordable yet; the pipeline records the terminal
   and the site, not a desktop window.
+- `ade-file-tabs` (use/ade-extensions.md, Files: new, rename, delete in the tree; files in tabs, save all, recent,
+  back and forward; blame, history, local history, the Markdown preview), `ade-changes` (stage, commit, push,
+  branches, stashes, a hunk), `ade-search-replace`, `ade-pull-request-create`, `ade-worktree-new`,
+  `ade-project-add`: the terminal ADE records them; they wait for the world with views installed, as `ade-files`
+  does. `ade-pull-request-create` also needs `gh` signed in, which a take cannot do.
+- `ade-cost` (use/cost.md) and `ade-backlog` (use/backlog.md), in the terminal ADE: wait for the same world; Cost
+  also needs Claude Code session files in it (a fixture folder would do).
+- `ade-code-intelligence` (use/ade-extensions.md, Editor and language servers: hover, go to definition, references,
+  outline, project symbols, diagnostics): the terminal ADE records it; waits for the world with `lsp` installed and
+  a language server on its `PATH` (rust-analyzer or typescript-language-server), as `ade-files` does.
+- `ade-review-queue` (use/ade-extensions.md, Review and the feedback queue: comments on two agents, Feedback, OK
+  sends each its own): waits for `ade-review`'s world with two agents in it.
 
 **Not recordable yet** (the surface or the service is missing from the pipeline)
 
 - The desktop ADE (`docs-site/ade/`): recording the app is phase 3's open step. The terminal ADE
   (`orrery --ade`, `use/ade.md`) is recordable: its rows are above.
+- The desktop app (`orrery-desktop`, use/desktop.md), each a topic of its own once the pipeline records a window:
+  `desktop-agent-mode` (the rail, the session, the panes), `desktop-needs-you` (the bell and its queue),
+  `desktop-go-to`, `desktop-terminals` (plain terminals and a split), `desktop-notifications`, `desktop-update`
+  (the update chip), `desktop-settings`, `desktop-chords` (a direct chord over an agent's terminal and a view),
+  `desktop-rename` (an agent renamed from its menu and its tab), `desktop-model-effort` (New agent's Model and
+  Effort), `desktop-feedback` (the top bar's Feedback and Review's queue), and each view's desktop form (the
+  Editor's hover, outline and problems, Files' tabs and tree menu, Changes' split
+  diff and commit box, Review's queue, Git graph's commit files, Cost, Backlog). Not recordable yet: the
+  pipeline records the terminal and the site, not a desktop window.
 - Orrery Cloud and `/handoff`, `orrery login`, `machines`, `sessions`, `node join`: need Cloud and a second machine.
 - The first-run `Installing defaults` and the auto-update `Updating …`: a world always starts installed and current.
 - `install.sh` and `install.ps1`: they reach the network and change PATH.

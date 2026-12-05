@@ -21,4 +21,4 @@ read  = ["workspace"]
 entry = "views/panel.wasm"
 rust  = "."
 place = "pane.right"
-title = "Changes"
+title = "Changes (Rust)"

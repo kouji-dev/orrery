@@ -254,6 +254,90 @@ async fn hooks_say_what_it_is_doing_and_attached_clients_hear_it() {
         .expect("closed");
 }
 
+/// The next `terminal.renamed` frame's name.
+async fn next_name(rx: &mut mpsc::Receiver<Value>) -> String {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+            .await
+            .expect("a frame in time")
+            .expect("the push is open");
+        if frame["t"] == "terminal.renamed" {
+            return frame["name"].as_str().expect("a name").to_owned();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rename_reaches_every_attached_client_and_the_listing() {
+    let table = TerminalTable::new();
+    let id = open(&table, long());
+    // Two clients showing the same agent.
+    let (mut one, mut two) = (attach(&table, &id), attach(&table, &id));
+    let rename = |name: &str| {
+        table.answer(
+            &json!({ "t": "terminal.rename", "id": "r1", "terminal": id, "name": name }),
+            None,
+        )
+    };
+    let answer = rename("  review · shop  ").expect("renamed");
+    assert_eq!(answer, json!({ "terminal": id, "name": "review · shop" }));
+    assert_eq!(next_name(&mut one).await, "review · shop");
+    assert_eq!(next_name(&mut two).await, "review · shop");
+    let list = table
+        .answer(&json!({ "t": "terminal.list" }), None)
+        .unwrap();
+    assert_eq!(list["terminals"][0]["name"], "review · shop");
+
+    for (bad, says) in [
+        ("   ", "empty"),
+        (&"x".repeat(81)[..], "80"),
+        ("two\nlines", "one line"),
+        ("terminal:sneaky", "plain terminal"),
+    ] {
+        let why = rename(bad).unwrap_err();
+        assert!(why.contains(says), "{bad:?}: {why}");
+    }
+    assert!(rename(&"é".repeat(80)).is_ok(), "80 characters, not bytes");
+    let unknown = table
+        .answer(
+            &json!({ "t": "terminal.rename", "terminal": "t-99", "name": "x" }),
+            None,
+        )
+        .unwrap_err();
+    assert!(unknown.contains("terminal.list"), "{unknown}");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
+}
+
+/// A plain terminal (the desktop's Terminal dock) stays one: its name keeps `terminal:`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_terminal_stays_plain_when_renamed() {
+    let table = TerminalTable::new();
+    let (command, args) = long();
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args,
+                     "cwd": std::env::temp_dir(), "name": "terminal:pwsh" }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    let rename = |name: &str| {
+        table.answer(
+            &json!({ "t": "terminal.rename", "terminal": id, "name": name }),
+            None,
+        )
+    };
+    let agent = rename("an agent").unwrap_err();
+    assert!(agent.contains("terminal:"), "{agent}");
+    assert!(rename("terminal:  ").unwrap_err().contains("empty"));
+    assert_eq!(rename("terminal: build ").unwrap()["name"], "terminal:build");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
+}
+
 #[test]
 fn mistakes_say_what_to_do() {
     let table = TerminalTable::new();

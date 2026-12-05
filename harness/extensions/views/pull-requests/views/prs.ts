@@ -4,19 +4,21 @@
 import { exec, type ExecResult, type Result } from "@getorrery/app";
 
 const CHECKS = "statusCheckRollup";
-export const LIST_ARGS = ["pr", "list", "--json", `number,title,headRefName,author,isDraft,reviewDecision,${CHECKS}`, "-L", "30"];
+export const LIST_ARGS = ["pr", "list", "--json", `number,title,headRefName,author,isDraft,reviewDecision,reviewRequests,${CHECKS}`, "-L", "30"];
 export const viewArgs = (n: number) => [
   "pr",
   "view",
   String(n),
   "--json",
-  `number,title,body,state,headRefName,baseRefName,author,url,isDraft,reviewDecision,additions,deletions,${CHECKS}`,
+  `number,title,body,state,headRefName,baseRefName,author,url,isDraft,reviewDecision,reviewRequests,additions,deletions,${CHECKS}`,
 ];
 
 export type CheckState = "pass" | "fail" | "pending" | "skipped";
 export interface Check {
   name: string;
   state: CheckState;
+  /** The check's page on GitHub or the CI, when it has one. */
+  url?: string;
 }
 
 export interface Pr {
@@ -27,6 +29,8 @@ export interface Pr {
   draft: boolean;
   /** `approved`, `changes requested`, `review required`, or empty. */
   review: string;
+  /** Who is asked to review: a person's login, or a team's name. */
+  reviewers: string[];
   checks: Check[];
 }
 
@@ -48,11 +52,17 @@ export const GLYPH: Record<CheckState, string> = { pass: "✓", fail: "✗", pen
 /** A CheckRun has `status` and `conclusion`; a commit status (StatusContext) has `state`. */
 function checkOf(c: Record<string, unknown>): Check {
   const name = String(c.name ?? c.context ?? "check");
+  const url = String(c.detailsUrl || c.targetUrl || "");
   const s = String(c.conclusion || c.state || c.status || "").toUpperCase();
-  if (s === "SUCCESS") return { name, state: "pass" };
-  if (["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(s)) return { name, state: "fail" };
-  if (["SKIPPED", "NEUTRAL", "STALE"].includes(s)) return { name, state: "skipped" };
-  return { name, state: "pending" };
+  const state: CheckState =
+    s === "SUCCESS"
+      ? "pass"
+      : ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(s)
+        ? "fail"
+        : ["SKIPPED", "NEUTRAL", "STALE"].includes(s)
+          ? "skipped"
+          : "pending";
+  return url ? { name, state, url } : { name, state };
 }
 
 /** The checks in one phrase: `✗ 1 failing`, `● 2 running`, `✓ 5 passed`, `no checks`. */
@@ -72,6 +82,7 @@ function prOf(r: Record<string, any>): Pr {
     author: String(r.author?.login ?? ""),
     draft: !!r.isDraft,
     review: String(r.reviewDecision ?? "").toLowerCase().replace(/_/g, " "),
+    reviewers: Array.isArray(r.reviewRequests) ? r.reviewRequests.map((q: Record<string, any>) => String(q.login ?? q.name ?? q.slug ?? "")).filter(Boolean) : [],
     checks: Array.isArray(r[CHECKS]) ? r[CHECKS].map(checkOf) : [],
   };
 }
@@ -127,8 +138,14 @@ export function failure(r: Result<ExecResult>): Problem {
   return { why: stderr || `gh exited with code ${r.value.code}.`, fix: "Fix what gh says, then press r." };
 }
 
-export async function loadList(cwd: string): Promise<List> {
-  const r = await exec("gh", LIST_ARGS, { cwd });
+export type Filter = "mine" | "review" | "all";
+export const FILTERS: Filter[] = ["all", "mine", "review"];
+export const FILTER_LABEL: Record<Filter, string> = { all: "All", mine: "Mine", review: "Review requested" };
+export const listArgs = (f: Filter): string[] =>
+  f === "mine" ? [...LIST_ARGS, "--author", "@me"] : f === "review" ? [...LIST_ARGS, "--search", "review-requested:@me"] : LIST_ARGS;
+
+export async function loadList(cwd: string, filter: Filter = "all"): Promise<List> {
+  const r = await exec("gh", listArgs(filter), { cwd });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return parseList(r.value.stdout);
 }
@@ -137,4 +154,136 @@ export async function loadDetail(cwd: string, n: number): Promise<Detail> {
   const r = await exec("gh", viewArgs(n), { cwd });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return parseDetail(r.value.stdout);
+}
+
+// ── Acting on GitHub: open, check out, create ──────────────────────────────
+
+export type Done = { ok: true } | ({ ok: false } & Problem);
+
+/** git's own failure: it ran and said why, or it could not run. */
+function gitProblem(r: Result<ExecResult>, fix: string): Problem {
+  if (!r.ok) return "refused" in r ? r.refused : { why: r.error, fix: "Check that the machine is connected, then try again." };
+  const stderr = r.value.stderr.trim().replace(/^(fatal|error): /, "");
+  if (/not a git repository/i.test(stderr)) return { why: "This folder is not a git repository.", fix: "Open an agent in a clone of a GitHub repository." };
+  return { why: stderr || `git exited with code ${r.value.code}.`, fix };
+}
+
+/** `gh pr view <n> --web`: GitHub's page in the browser of the agent's machine. */
+export async function openOnGitHub(cwd: string, n: number): Promise<Done> {
+  const r = await exec("gh", ["pr", "view", String(n), "--web"], { cwd });
+  return r.ok && r.value.code === 0 ? { ok: true } : { ok: false, ...failure(r) };
+}
+
+export const DIRTY_ARGS = ["--no-optional-locks", "status", "--porcelain"];
+
+/** `gh pr checkout <n>` in the agent's folder; refused while it has changes not committed, so none is carried over. */
+export async function checkoutPr(cwd: string, n: number): Promise<Done> {
+  const st = await exec("git", DIRTY_ARGS, { cwd });
+  if (!st.ok || st.value.code !== 0) return { ok: false, ...gitProblem(st, "Fix what git says, then check out again.") };
+  if (st.value.stdout.trim()) return { ok: false, why: "This folder has changes that are not committed.", fix: "Commit them, or stash them (git stash), then check out again." };
+  const r = await exec("gh", ["pr", "checkout", String(n)], { cwd });
+  return r.ok && r.value.code === 0 ? { ok: true } : { ok: false, ...failure(r) };
+}
+
+export interface Commit {
+  subject: string;
+  body: string;
+}
+
+export interface CreateInfo {
+  /** The agent's branch: the pull request's head. */
+  branch: string;
+  /** The base proposed: origin's default branch. */
+  base: string;
+  /** origin's branches, the head left out. */
+  bases: string[];
+  /** The branch has an upstream: gh can find it on GitHub. */
+  upstream: boolean;
+}
+export type Prepared = { ok: true; info: CreateInfo } | ({ ok: false } & Problem);
+
+const git = (cwd: string, args: string[]) => exec("git", ["--no-optional-locks", ...args], { cwd });
+const lines = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+/**
+ * What Create pull request needs, or why it cannot: gh present and signed in, a branch checked out, origin's
+ * branches and its default. shortcut: the remote is `origin`; a fork's `upstream` remote is not offered as base.
+ */
+export async function prepareCreate(cwd: string): Promise<Prepared> {
+  const auth = await exec("gh", ["auth", "status"], { cwd });
+  if (!auth.ok || auth.value.code !== 0) return { ok: false, ...failure(auth) };
+  const head = await git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (!head.ok || head.value.code !== 0) return { ok: false, ...gitProblem(head, "Fix what git says, then try again.") };
+  const branch = head.value.stdout.trim();
+  if (branch === "HEAD") return { ok: false, why: "No branch is checked out (a detached HEAD).", fix: "Check out a branch, or make one (git switch -c <name>), then try again." };
+  const up = await git(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+  const def = await git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  const remote = await git(cwd, ["branch", "-r", "--format=%(refname:short)"]);
+  const bases = remote.ok && remote.value.code === 0 ? lines(remote.value.stdout).filter((b) => b.startsWith("origin/") && b !== "origin/HEAD").map((b) => b.slice(7)).filter((b) => b !== branch) : [];
+  const fromDef = def.ok && def.value.code === 0 ? def.value.stdout.trim().replace(/^origin\//, "") : "";
+  const base = fromDef || (bases.includes("main") ? "main" : bases.includes("master") ? "master" : (bases[0] ?? "main"));
+  return { ok: true, info: { branch, base, bases: bases.includes(base) ? bases : [base, ...bases], upstream: up.ok && up.value.code === 0 } };
+}
+
+/** `git log --format=%s%x1f%b%x1e`: a subject and a body per commit, newest first. */
+export function parseLog(out: string): Commit[] {
+  return out
+    .split("\x1e")
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .map((c) => {
+      const [subject, body = ""] = c.split("\x1f");
+      return { subject: subject.trim(), body: body.trim() };
+    });
+}
+
+export type Ahead = { ok: true; commits: Commit[] } | ({ ok: false } & Problem);
+
+/** The commits on the branch that `origin/<base>` does not have, newest first. */
+export async function commitsAhead(cwd: string, base: string): Promise<Ahead> {
+  const r = await git(cwd, ["log", "--format=%s%x1f%b%x1e", `origin/${base}..HEAD`]);
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...gitProblem(r, `Fetch it (git fetch origin ${base}), or pick another base.`) };
+  return { ok: true, commits: parseLog(r.value.stdout) };
+}
+
+/** As `gh pr create --fill`: one commit gives its subject and body; more give the branch's name and their subjects, oldest first. */
+export function draftFrom(branch: string, commits: Commit[]): { title: string; body: string } {
+  if (commits.length === 1) return { title: commits[0].subject, body: commits[0].body };
+  const name = (branch.split("/").pop() ?? branch).replace(/[-_]+/g, " ").trim();
+  return { title: name.charAt(0).toUpperCase() + name.slice(1), body: [...commits].reverse().map((c) => `- ${c.subject}`).join("\n") };
+}
+
+/** What Create says with nothing to propose. */
+export const nothingAhead = (branch: string, base: string): Problem => ({
+  why: `${branch} has no commits that ${base} does not have.`,
+  fix: "Commit on the branch first, or pick another base.",
+});
+
+/** `git push --set-upstream origin <branch>`: the branch on GitHub, so a pull request can name it. */
+export async function pushBranch(cwd: string, branch: string): Promise<Done> {
+  const r = await exec("git", ["push", "--set-upstream", "origin", branch], { cwd });
+  return r.ok && r.value.code === 0 ? { ok: true } : { ok: false, ...gitProblem(r, "Fix what git says (a sign-in, a rejected push), then push again.") };
+}
+
+export interface NewPr {
+  branch: string;
+  base: string;
+  title: string;
+  body: string;
+  draft: boolean;
+  /** Commits ahead of the base: none is refused before gh runs. */
+  ahead: number;
+}
+export type Created = { ok: true; url: string } | ({ ok: false } & Problem);
+
+/** `gh pr create`, the head named so gh never asks where to push; answers the new pull request's address. */
+export async function createPr(cwd: string, pr: NewPr): Promise<Created> {
+  if (!pr.title.trim()) return { ok: false, why: "A pull request needs a title.", fix: "Type one, then create it." };
+  if (!pr.base) return { ok: false, why: "No base branch is picked.", fix: "Pick the branch to merge into." };
+  if (pr.ahead === 0) return { ok: false, ...nothingAhead(pr.branch, pr.base) };
+  const args = ["pr", "create", "--head", pr.branch, "--base", pr.base, "--title", pr.title.trim(), "--body", pr.body, ...(pr.draft ? ["--draft"] : [])];
+  const r = await exec("gh", args, { cwd });
+  if (r.ok && r.value.code === 0) return { ok: true, url: lines(r.value.stdout).pop() ?? "" };
+  if (r.ok && /already exists/i.test(r.value.stderr)) return { ok: false, why: r.value.stderr.trim(), fix: "Open it from the list (escape, then r)." };
+  return { ok: false, ...failure(r) };
 }

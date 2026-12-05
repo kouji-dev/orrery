@@ -10,6 +10,9 @@ order: 6.6
 same agents, the same extensions' views. It is the same program as `orrery --ade` (`orrery-app`, installed beside
 `orrery`), started with `--window`.
 
+This window draws the terminal's screens, cell for cell. [The desktop app](desktop.md) is the ADE drawn for a
+desktop, with its own installer and updates.
+
 ```bash
 orrery --ade --window
 ```

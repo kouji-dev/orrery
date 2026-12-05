@@ -1,0 +1,42 @@
+// node --test scripts/release/desktop-package.test.mjs
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { artifacts, binDir, cargoArgs, infoPlist, makensisArgs, makensisCandidates, parseArgs } from './desktop-package.mjs';
+
+test('options: release by default, debug to try quickly, a typo says what exists', () => {
+  assert.deepEqual(parseArgs([]), { profile: 'release', out: 'dist-desktop', sign: false, build: true });
+  assert.deepEqual(parseArgs(['--profile', 'debug', '--sign', '--no-build', '--out', 'x']), {
+    profile: 'debug', out: 'x', sign: true, build: false,
+  });
+  assert.throws(() => parseArgs(['--profile', 'fast']), /release or debug/);
+  assert.throws(() => parseArgs(['--sing']), /--sign/);
+});
+
+test('the files are named as the old ADE\'s, so its feed and updater take them', () => {
+  assert.equal(artifacts('0.30.0', 'win32').setup, 'Orrery_0.30.0_x64-setup.exe');
+  assert.match(artifacts('0.30.0', 'win32').payloads[0], /-setup\.exe$/);
+  assert.deepEqual(artifacts('0.30.0', 'darwin').payloads, ['Orrery.app.tar.gz']);
+  assert.throws(() => artifacts('0.30.0', 'linux'), /Windows and macOS/);
+});
+
+test('both binaries are built, into the shared target when set', () => {
+  assert.deepEqual(cargoArgs('win32', 'release'), ['build', '--release', '-p', 'orrery-desktop', '-p', 'orrery-cli', '-j', '6']);
+  assert.ok(cargoArgs('darwin', 'debug').includes('aarch64-apple-darwin'));
+  assert.ok(!cargoArgs('darwin', 'debug').includes('--release'));
+  assert.ok(binDir({ CARGO_TARGET_DIR: 'T' }, 'win32', 'debug').endsWith('debug'));
+  assert.ok(binDir({ CARGO_TARGET_DIR: 'T' }, 'darwin', 'release').includes('aarch64-apple-darwin'));
+});
+
+test('makensis gets the version, the staged binaries and the output', () => {
+  const args = makensisArgs('0.30.0', 'S', 'O.exe');
+  assert.ok(args.includes('/DVERSION=0.30.0') && args.includes('/DSTAGE=S') && args.includes('/DOUTFILE=O.exe'));
+  assert.match(args.at(-1), /installer\.nsi$/);
+  assert.equal(makensisCandidates({ MAKENSIS: 'm.exe' })[0], 'm.exe');
+  assert.ok(makensisCandidates({ LOCALAPPDATA: 'L' }).some((c) => c.includes('tauri')));
+});
+
+test('Info.plist gets the version, and refuses one that is not x.y.z', () => {
+  assert.equal(infoPlist('<string>@VERSION@</string>@VERSION@', '0.30.0'), '<string>0.30.0</string>0.30.0');
+  assert.equal(infoPlist('@VERSION@', '0.31.0-beta.1'), '0.31.0-beta.1');
+  assert.throws(() => infoPlist('@VERSION@', 'x'), /x\.y\.z/);
+});

@@ -10,11 +10,13 @@ version = "0.1.0"
 
 [listing]
 title       = "Changes"
-description = "The changed files of the agent's folder beside its tab, staged and unstaged, and stage one with a key."
+description = "Stage, commit, push and pull the agent's changes, with branches, stashes and a diff per hunk."
 
 [requires]
-spawn = ["git"]
+spawn = ["git", "gh"]
 read  = ["workspace"]
+# A hunk is staged from a patch written to the repository's git folder.
+write = ["workspace"]
 
 [surface.panel]
 entry = "views/panel.tsx"

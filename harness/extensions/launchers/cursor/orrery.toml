@@ -1,0 +1,31 @@
+# A launcher (decision 0148): data only, no process. New agent in the ADE lists it when
+# `cursor-agent --version` runs on the machine, and links to its install page when it does not.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "cursor"
+version = "0.1.0"
+
+[listing]
+title       = "Cursor"
+description = "Run the Cursor CLI agent in a tab of the ADE, beside your other agents and their views."
+
+[[provides.launchers]]
+id      = "cursor"
+title   = "Cursor"
+command = "cursor-agent"
+args    = []
+detect  = ["cursor-agent", "--version"]
+install = "https://cursor.com/docs/cli/installation"
+# A saved agent reopens its chat (decision 0159 §5): added after `args`.
+resume  = ["--resume", "{session}"]
+# Its icon where a list has no room for its title (the Projects panel); no colour: Cursor's mark is black and white.
+glyph   = "◈"
+# New agent's Model: `--model` from `cursor-agent --help`; the ids are the old ADE's list (your account
+# may run others: `cursor-agent models`). No effort flag.
+models  = ["auto", "composer-2.5", "composer-2.5-fast", "composer-2", "claude-fable-5.1", "claude-opus-5", "claude-sonnet-5", "gpt-5.6-sol", "gpt-5.5", "gemini-3.1-pro", "grok-4.6"]
+model   = ["--model", "{model}"]
+
+[requires]
+spawn = ["cursor-agent"]

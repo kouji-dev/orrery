@@ -1,0 +1,18 @@
+{
+  "//": "Type-checks the desktop shell against the app's own components and the nsh types extensions use. Not a build: build.rs compiles it. Run: pnpm -C harness/clients/app-sdk-ts exec tsc -p ../desktop/ui/tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "types": [],
+    "strict": true,
+    "noImplicitAny": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "jsx": "preserve",
+    "jsxImportSource": "nsh",
+    "paths": { "@getorrery/app/ui": ["../../app/ui/sdk/ui.tsx"], "app/*": ["../../app/ui/*"] }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "../../app/ui/nsh-host.d.ts", "../../app-sdk-ts/types/nsh.d.ts"]
+}

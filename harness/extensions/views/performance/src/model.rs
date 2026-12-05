@@ -131,6 +131,8 @@ pub struct Row {
     pub glyph: Option<&'static str>,
     /// The name, padded to its column, then the other columns.
     pub text: String,
+    /// The same row cell by cell, for the desktop's table: name, kind, pid, cpu, memory, a frame (blank when none).
+    pub cols: [String; 6],
 }
 
 /// The name fitted to what is left of its column after `prefix` cells: padded, or cut with `…`.
@@ -145,22 +147,31 @@ fn fit(name: &str, prefix: usize) -> String {
     }
 }
 
-fn cells(
+fn cols(
     kind: &str,
     pid: Option<u32>,
     cpu_: Option<f64>,
     mem: Option<u64>,
     frame_: Option<f64>,
-) -> String {
-    format!(
-        "{kind:<KIND$}{:>PID$}{:>CPU$}{:>MEMORY$}{:>FRAME$}",
+) -> [String; 5] {
+    [
+        kind.to_owned(),
         pid.map(|p| p.to_string()).unwrap_or_default(),
         cpu_.map(cpu).unwrap_or_default(),
         mem.map(memory).unwrap_or_default(),
         frame_.map(frame).unwrap_or_default(),
-    )
-    .trim_end()
-    .to_owned()
+    ]
+}
+
+fn cells([kind, pid, cpu_, mem, frame_]: &[String; 5]) -> String {
+    format!("{kind:<KIND$}{pid:>PID$}{cpu_:>CPU$}{mem:>MEMORY$}{frame_:>FRAME$}")
+        .trim_end()
+        .to_owned()
+}
+
+/// The desktop's cells: the name, then `rest`.
+fn named(name: &str, [a, b, c, d, e]: [String; 5]) -> [String; 6] {
+    [name.to_owned(), a, b, c, d, e]
 }
 
 /// A group's head: indent 1 and its glyph when it has rows under it, else indent 3, the names aligned.
@@ -170,7 +181,7 @@ fn head(
     has_kids: bool,
     open: bool,
     name: &str,
-    rest: String,
+    rest: [String; 5],
 ) -> Row {
     let (indent, glyph) = if has_kids {
         (1, Some(if open { "▾" } else { "▸" }))
@@ -183,18 +194,20 @@ fn head(
         folds: has_kids,
         indent,
         glyph,
-        text: format!("{}{rest}", fit(name, 3)),
+        text: format!("{}{}", fit(name, 3), cells(&rest)),
+        cols: named(name, rest),
     }
 }
 
-fn child(key: String, group: &str, name: &str, rest: String) -> Row {
+fn child(key: String, group: &str, name: &str, rest: [String; 5]) -> Row {
     Row {
         key,
         group: Some(group.to_owned()),
         folds: false,
         indent: 5,
         glyph: None,
-        text: format!("{}{rest}", fit(name, 5)),
+        text: format!("{}{}", fit(name, 5), cells(&rest)),
+        cols: named(name, rest),
     }
 }
 
@@ -211,7 +224,7 @@ pub fn rows(p: &Processes, folded: &HashSet<String>) -> Vec<Row> {
         app_kids,
         open,
         "orrery --ade",
-        cells(
+        cols(
             "app",
             Some(a.pid),
             Some(a.cpu),
@@ -225,7 +238,7 @@ pub fn rows(p: &Processes, folded: &HashSet<String>) -> Vec<Row> {
                 format!("view:{}", v.key),
                 APP,
                 &v.title,
-                cells("extension", None, None, None, Some(v.frame)),
+                cols("extension", None, None, None, Some(v.frame)),
             ));
         }
         for e in &p.extensions {
@@ -233,7 +246,7 @@ pub fn rows(p: &Processes, folded: &HashSet<String>) -> Vec<Row> {
                 format!("ext:{}:{}", e.name, e.pid),
                 APP,
                 &e.name,
-                cells("extension", Some(e.pid), Some(e.cpu), Some(e.memory), None),
+                cols("extension", Some(e.pid), Some(e.cpu), Some(e.memory), None),
             ));
         }
     }
@@ -246,7 +259,7 @@ pub fn rows(p: &Processes, folded: &HashSet<String>) -> Vec<Row> {
             !g.children.is_empty(),
             open,
             &g.name,
-            cells("agent", Some(g.pid), Some(g.cpu), Some(g.memory), None),
+            cols("agent", Some(g.pid), Some(g.cpu), Some(g.memory), None),
         ));
         if open {
             for c in &g.children {
@@ -254,20 +267,24 @@ pub fn rows(p: &Processes, folded: &HashSet<String>) -> Vec<Row> {
                     format!("{group}:{}", c.pid),
                     &group,
                     &c.name,
-                    cells("its child", Some(c.pid), Some(c.cpu), Some(c.memory), None),
+                    cols("its child", Some(c.pid), Some(c.cpu), Some(c.memory), None),
                 ));
             }
         }
     }
     for r in &p.remote {
-        out.push(head(
+        let on = format!("on {}", r.machine);
+        let mut row = head(
             format!("remote:{}:{}", r.machine, r.name),
             None,
             false,
             true,
             &r.name,
-            format!("{:<KIND$}on {}", "agent", r.machine),
-        ));
+            cols("agent", None, None, None, None),
+        );
+        row.text = format!("{}{:<KIND$}{on}", fit(&r.name, 3), "agent");
+        row.cols[1] = format!("agent {on}");
+        out.push(row);
     }
     out
 }
@@ -437,6 +454,10 @@ pub(crate) mod tests {
             format!("{:<23}{:<13}on devbox", "codex · api", "agent")
         );
         assert_eq!(r[9].group, None);
+        // The desktop's cells: the same values, unpadded.
+        assert_eq!(r[0].cols, ["orrery --ade", "app", "24608", "1.3%", "210 MB", "6.0 ms"]);
+        assert_eq!(r[1].cols, ["Files", "extension", "", "", "", "0.5 ms"]);
+        assert_eq!(r[9].cols, ["codex · api", "agent on devbox", "", "", "", ""]);
         assert_eq!(
             header(),
             format!(

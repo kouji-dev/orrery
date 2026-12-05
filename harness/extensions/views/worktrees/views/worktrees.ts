@@ -3,7 +3,8 @@
 
 import { exec, run, type ExecResult, type Result } from "@getorrery/app";
 
-export const LIST_ARGS = ["worktree", "list", "--porcelain"];
+// Read-only reads take no lock: a view's refresh never blocks the agent's own git.
+export const LIST_ARGS = ["--no-optional-locks", "worktree", "list", "--porcelain"];
 
 export interface Worktree {
   path: string;
@@ -95,13 +96,90 @@ export async function newAgentIn(folder: string): Promise<{ ok: true } | ({ ok: 
   return { ok: false, why: `New agent did not open: ${r.error}`, fix: `Open New agent (ctrl+space t) and type ${folder}.` };
 }
 
-/** `git worktree add -b <branch> -- <folder>` beside the main worktree, then New agent in it. */
-export async function createWorktree(cwd: string, main: string, branch: string): Promise<{ ok: true; path: string } | ({ ok: false } & Problem)> {
+/** `git worktree add -b <branch> -- <folder> [<base>]` beside the main worktree, then New agent in it. */
+export async function createWorktree(cwd: string, main: string, branch: string, base?: string): Promise<{ ok: true; path: string } | ({ ok: false } & Problem)> {
   const bad = branchProblem(branch);
   if (bad) return { ok: false, why: bad, fix: "Type another name, then press enter." };
   const path = newPath(main, branch);
-  const r = await exec("git", ["worktree", "add", "-b", branch, "--", path], { cwd });
+  const r = await exec("git", ["worktree", "add", "-b", branch, "--", path, ...(base ? [base] : [])], { cwd });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   const a = await newAgentIn(path);
   return a.ok ? { ok: true, path } : a;
+}
+
+// ── What each worktree is like (the desktop's list) ─────────────────────────
+
+export const STATUS_ARGS = ["--no-optional-locks", "status", "--porcelain=v2", "--branch"];
+
+export interface WtStatus {
+  /** Commits ahead of and behind its upstream; undefined without an upstream. */
+  ahead?: number;
+  behind?: number;
+  /** Changed and untracked files. */
+  changed: number;
+}
+
+/** `git status --porcelain=v2 --branch`: `# branch.ab +1 -2` gives ahead/behind, every other line is a changed file. */
+export function parseStatus(out: string): WtStatus {
+  const s: WtStatus = { changed: 0 };
+  for (const line of out.replace(/\r/g, "").split("\n")) {
+    if (!line) continue;
+    const ab = /^# branch\.ab \+(\d+) -(\d+)/.exec(line);
+    if (ab) {
+      s.ahead = Number(ab[1]);
+      s.behind = Number(ab[2]);
+    } else if (!line.startsWith("#")) s.changed++;
+  }
+  return s;
+}
+
+/** One worktree's state, read in its own folder; undefined when git cannot read it (a gone folder). */
+export async function loadStatus(path: string): Promise<WtStatus | undefined> {
+  const r = await exec("git", STATUS_ARGS, { cwd: path });
+  return r.ok && r.value.code === 0 ? parseStatus(r.value.stdout) : undefined;
+}
+
+/** The same folder, whatever its slashes, its case or a trailing slash (Windows paths ignore case). */
+export function samePath(a: string, b: string): boolean {
+  const n = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return n(a) === n(b);
+}
+
+/** `git worktree remove -- <folder>`, never forced: git refuses a worktree with changes or locked, and says why. */
+export async function removeWorktree(cwd: string, path: string): Promise<{ ok: true } | ({ ok: false } & Problem)> {
+  const r = await exec("git", ["worktree", "remove", "--", path], { cwd });
+  if (r.ok && r.value.code === 0) return { ok: true };
+  const p = failure(r);
+  if (r.ok && /modified or untracked|is dirty|locked/i.test(r.value.stderr)) return { ok: false, why: p.why, fix: "Commit or discard its changes (or unlock it), then delete it again." };
+  return { ok: false, ...p };
+}
+
+// ── Bases, lock and prune ───────────────────────────────────────────────────
+
+export const BRANCHES_ARGS = ["--no-optional-locks", "branch", "--format=%(refname:short)"];
+
+/** The local branches a new one can start from; empty when git cannot read them (the form then offers HEAD). */
+export async function loadBranches(cwd: string): Promise<string[]> {
+  const r = await exec("git", BRANCHES_ARGS, { cwd });
+  if (!r.ok || r.value.code !== 0) return [];
+  return r.value.stdout.split(/\r?\n/).map((b) => b.trim()).filter(Boolean);
+}
+
+type Done = { ok: true } | ({ ok: false } & Problem);
+
+async function git(cwd: string, args: string[], fix: string): Promise<Done> {
+  const r = await exec("git", args, { cwd });
+  if (r.ok && r.value.code === 0) return { ok: true };
+  const p = failure(r);
+  return { ok: false, why: p.why, fix: r.ok && !/not a git repository/i.test(r.value.stderr) ? fix : p.fix };
+}
+
+/** Lock keeps git from pruning or removing a worktree (one on a drive that comes and goes); unlock undoes it. */
+export function setLocked(cwd: string, path: string, locked: boolean): Promise<Done> {
+  return git(cwd, ["worktree", locked ? "lock" : "unlock", "--", path], "Fix what git says, then press r.");
+}
+
+/** `git worktree prune`: forgets the worktrees whose folder is gone; their branches stay. */
+export function pruneWorktrees(cwd: string): Promise<Done> {
+  return git(cwd, ["worktree", "prune"], "Fix what git says, then prune again.");
 }

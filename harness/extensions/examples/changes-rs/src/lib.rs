@@ -33,6 +33,9 @@ struct Panel {
     root: Option<String>,
     /// The file row pressed last (`s:path`, `u:path`): a press on it again opens the file.
     last: Option<String>,
+    /// The desktop client draws it: proportional type, so padding in points instead of leading spaces (the kit's
+    /// `Row` already draws its stats in monospace there).
+    desktop: bool,
 }
 
 fn git(cwd: &str) -> impl Fn(&[&str]) -> Outcome<orrery_view::ExecResult> + '_ {
@@ -171,14 +174,14 @@ impl Panel {
         }
         let mut body = view();
         if !c.staged.is_empty() {
-            body = body.child(muted(" Staged")).children(
+            body = body.child(self.label(" Staged")).children(
                 rows(&c.staged, !self.flat, &self.folded_staged)
                     .iter()
                     .map(|r| line(r, false, "s")),
             );
         }
         if !c.unstaged.is_empty() {
-            body = body.child(muted(" Unstaged")).children(
+            body = body.child(self.label(" Unstaged")).children(
                 self.unstaged_rows()
                     .iter()
                     .enumerate()
@@ -193,6 +196,13 @@ impl Panel {
         let Some(Ok(c)) = &self.load else { return None };
         let files = c.staged.len() + c.unstaged.len();
         (self.cwd.is_some() && files > 0).then(|| {
+            if self.desktop {
+                return view()
+                    .style(json!({ "flexDirection": "row", "alignItems": "center", "gap": 8, "paddingVertical": 4, "paddingHorizontal": 12 }))
+                    .child(self.toggle())
+                    .child(view().style(json!({ "flexGrow": 1 })))
+                    .child(self.label(&changes::head_text(&c.branch, files)));
+            }
             view()
                 .style(json!({ "flexDirection": "row" }))
                 .child(text(" "))
@@ -200,6 +210,15 @@ impl Panel {
                 .child(view().style(json!({ "flexGrow": 1 })))
                 .child(muted(changes::head_text(&c.branch, files)))
         })
+    }
+
+    /// Muted text; on the desktop without its padding spaces, padded in points, 12 pt.
+    fn label(&self, s: &str) -> Node {
+        if self.desktop {
+            muted(s.trim()).style(json!({ "fontSize": 12, "paddingVertical": 4, "paddingHorizontal": 12 }))
+        } else {
+            muted(s)
+        }
     }
 
     /// ` Tree  Flat `: reports `mode` with the one chosen.
@@ -249,6 +268,7 @@ fn line(r: &Row, selected: bool, section: &str) -> Node {
 
 impl View for Panel {
     fn init(&mut self, _props: orrery_view::Value) {
+        self.desktop = orrery_view::desktop();
         for k in ["up", "down", "s", "r", "t", "enter"] {
             orrery_view::bind_key(k);
         }
@@ -269,8 +289,8 @@ impl View for Panel {
                         text("Open an agent to see the changes in its folder.")
                     }),
             )
-            .child(muted(format!(" {HINT}")))
-            .child(muted(format!(" {HINT2}")))
+            .child(self.label(&format!(" {HINT}")))
+            .child(self.label(&format!(" {HINT2}")))
     }
 
     fn handle(&mut self, e: Event) {
@@ -447,6 +467,23 @@ mod tests {
         assert!(p.press("s", "s.ts"));
         p.handle(Event::new("fold:u:x/", "null"));
         assert!(!p.press("s", "s.ts"), "a fold in between starts again");
+    }
+
+    #[test]
+    fn on_the_desktop_labels_lose_their_padding_spaces() {
+        let p = Panel {
+            desktop: true,
+            ..panel(vec![], vec![file("a.ts", Kind::Modified, None)])
+        };
+        let a = flatten(&p.render());
+        let muted: Vec<&str> = a
+            .iter()
+            .filter(|e| e.kind == "Muted")
+            .map(|e| e.text.as_deref().unwrap())
+            .collect();
+        assert_eq!(muted, ["main · 1 file", "Unstaged", HINT, HINT2]);
+        assert!(!a.iter().any(|e| e.text.as_deref() == Some(" ")), "no spacer text");
+        assert!(a.iter().any(|e| e.kind == "Row"), "the kit's rows, as in the terminal");
     }
 
     #[test]

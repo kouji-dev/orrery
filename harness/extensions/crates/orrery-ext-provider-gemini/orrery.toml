@@ -20,6 +20,10 @@ install = "https://geminicli.com/docs/get-started/installation/"
 # Its icon where a list has no room for its title (the Projects panel): Gemini's spark, in its blue.
 glyph   = "✦"
 color   = "#4c8df6"
+# New agent's Model, from the old ADE, not checked here (gemini is not installed where this was
+# written). No effort: thinking is not a flag of the CLI.
+models  = ["auto", "gemini-3.1-pro-preview", "gemini-3-pro-preview", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash"]
+model   = ["--model", "{model}"]
 
 # One host, because there is exactly one: Google serves the Gemini API
 # (`/v1beta/models/{model}:streamGenerateContent`, `/v1beta/models`) at

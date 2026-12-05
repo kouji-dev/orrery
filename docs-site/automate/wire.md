@@ -70,6 +70,34 @@ On a pipe or WebSocket, every request gets a reply:
 
 A frame always has `metadata.orrery.seq` and never `t`; a reply has `t` and never a `seq`. A reader that does not know replies can skip them. Over HTTP, the body is the reply's `value`, and a non-2xx status is `ok: false`.
 
+## Terminals
+
+The node also runs any command in a pseudo-terminal, outliving the client that opened it (the ADE's agents are these). Same `t` and `id`, same replies:
+
+| `t` | Takes | Answers |
+|---|---|---|
+| `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`) | `{ terminal }` |
+| `terminal.attach` | `terminal` | `{ terminal, seq, state }`, then its frames on this connection |
+| `terminal.input` | `terminal`, `data` (base64) | `{}` |
+| `terminal.resize` | `terminal`, `cols`, `rows` | `{}` |
+| `terminal.rename` | `terminal`, `name` | `{ terminal, name }` |
+| `terminal.close` | `terminal` | `{ closed }` |
+| `terminal.list` | | `{ terminals: [{ terminal, name, command, cwd, started, state, exit? }] }` |
+
+An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal.state` (`running`, `working`, `done`, `needs-you`, `exited`), `terminal.renamed` (`name`) and `terminal.exit` (`code`). A rename reaches every connection attached to that terminal, so two clients showing it agree.
+
+```json
+{"t":"terminal.rename","id":"r4","terminal":"t-01","name":"review · shop"}
+{"t":"terminal.renamed","terminal":"t-01","name":"review · shop"}
+```
+
+### Limits
+
+- A name is trimmed, then 1 to 80 characters with no control characters (no line break, no tab). Anything else is refused with what to fix.
+- A name starting `terminal:` marks a plain terminal (the desktop's Terminal dock), not an agent. A rename keeps that prefix on a plain terminal and refuses it on an agent, so a rename never turns one into the other.
+- A client that is not attached to the terminal hears no `terminal.renamed`; it sees the name in its next `terminal.list`. An exited terminal streams nothing, so its rename shows only there.
+- Names, like the terminals, are gone when the node stops.
+
 ## Resuming
 
 `seq` is the whole resumption story. A client that sees a gap, or reconnects, attaches again with `since` set to the last `seq` it has, and the kernel replays from there. A coalesced frame stands for several: `metadata.orrery.merged_from` is the first `seq` it covers. A `STATE_SNAPSHOT` sent outside the session's order has `seq` 0.

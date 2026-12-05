@@ -25,8 +25,40 @@ const TREE_CAPABILITIES: &str = r#"{ "host": ["orrery.wasm", "orrery.app"] }"#;
 /// `keymap`, the one name both export (nsh 0.6.1), once; its own `Button`,
 /// `Tabs`, `Tab`, `Toggle` and `Tree` shadow nsh's (the headless test
 /// `a_view_imports_every_name_nsh_and_nsh_base_both_export`).
-fn ui_module() -> &'static str {
+pub fn ui_module() -> &'static str {
     shell_module("sdk/ui.tsx")
+}
+
+static DEV_UI: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// `--dev`: the app's own `ui/` folder in a checkout. From then on a view gets `@getorrery/app` and
+/// `@getorrery/app/ui` compiled from it when it loads, not the copies built into this binary: a component
+/// changed there reaches the views on their next load (Reload, or the window opened again), with no rebuild.
+pub fn dev_ui(dir: std::path::PathBuf) {
+    let _ = DEV_UI.set(dir);
+}
+
+/// `@getorrery/app` and `@getorrery/app/ui` as a view gets them: the checkout's with `--dev` (the built-in ones
+/// when it does not compile), else the built-in ones.
+fn sdk_modules() -> (String, String) {
+    let built = || (shell_module("sdk/app.ts").to_owned(), ui_module().to_owned());
+    let Some(dir) = DEV_UI.get() else {
+        return built();
+    };
+    let sets = [nsh_base::registry().into()];
+    let Ok(live) = modules(dir, &sets) else {
+        return built();
+    };
+    let pick = |rel: &str| live.iter().find(|(r, _)| r == rel).map(|(_, c)| c.clone());
+    match (pick("sdk/app.ts"), pick("sdk/ui.tsx")) {
+        (Some(app), Some(ui)) => (app, ui),
+        _ => built(),
+    }
+}
+
+/// The shell's modules (path under `ui/`, compiled JS): the desktop client's shell imports them as `app/<path>`.
+pub fn shell_modules() -> &'static [(&'static str, &'static str)] {
+    SHELL
 }
 
 fn shell_module(rel: &str) -> &'static str {
@@ -37,7 +69,8 @@ fn shell_module(rel: &str) -> &'static str {
         .unwrap_or_default()
 }
 
-fn policy(json: &str) -> Policy {
+/// A bundle's policy from its capabilities (JSON); the desktop client's shell takes the shell's.
+pub fn policy(json: &str) -> Policy {
     let caps = nsh_engine::parse_capabilities(json).expect("the app's own capabilities parse");
     Policy {
         harden: true,
@@ -90,11 +123,9 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
         chunks.push(Chunk::source(stem(&rel).to_owned(), code.clone()));
         chunks.push(Chunk::source(chunk_id(&rel), code));
     }
-    chunks.push(Chunk::source(
-        "@getorrery/app",
-        shell_module("sdk/app.ts").to_owned(),
-    ));
-    chunks.push(Chunk::source("@getorrery/app/ui", ui_module().to_owned()));
+    let (sdk, kit) = sdk_modules();
+    chunks.push(Chunk::source("@getorrery/app", sdk));
+    chunks.push(Chunk::source("@getorrery/app/ui", kit));
     let main = format!(
         // `rooted`: in a window a view's text takes the window's colour and font, as the shell's.
         "import * as view from {:?};\nimport {{ mount }} from \"nsh\";\nimport {{ rooted }} from \"@getorrery/app/ui\";\nif (typeof view.default === \"function\") mount(rooted(view.default));\n",

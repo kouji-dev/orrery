@@ -1,6 +1,8 @@
 //! A view's machine calls, answered by the node (harness decision 0143):
 //! `view.exec`, `view.read`, `view.write`, `view.list`, `view.watch` and
-//! `view.unwatch`, `view.call` (decision 0151), which reaches the
+//! `view.unwatch`, `view.mkdir`, `view.rename` and `view.remove` (checked as
+//! a write, and kept inside the agent's folder `cwd`: never it, never `.git`,
+//! never through a link out of it), `view.call` (decision 0151), which reaches the
 //! extension's own process through [`ExtCalls`], and `view.fetch` (decision
 //! 0155), a JSON surface's `http` feed, sent out through [`Fetch`].
 //!
@@ -15,6 +17,9 @@
 //!   stderr together are kept up to 4 MiB, the rest read and dropped
 //!   (`truncated: true`). Its standard input is empty.
 //! - `read` answers UTF-8 text up to 4 MiB; anything else is refused.
+//! - `mkdir`, `rename` and `remove` check their paths, then act: a link made
+//!   in between is not caught. A folder deleted half-way (a file held open)
+//!   stays half-deleted, with the error.
 //! - A watch says *that* something under its path changed, not what. A
 //!   connection that falls 256 frames behind loses changes until it reads;
 //!   the view reads again on the next one. A watch ends with its connection.
@@ -161,6 +166,19 @@ impl Views {
         push: Option<&Push>,
     ) -> Result<Value, ViewFailure> {
         let t = raw.get("t").and_then(Value::as_str).unwrap_or_default();
+        // The app shell's Go to (no extension, so no `[requires]`): only a folder an agent works in.
+        if t == VIEW_FILES {
+            let folder = raw.get("folder").and_then(Value::as_str).unwrap_or_default();
+            let folder = Path::new(folder);
+            if !workspaces.iter().any(|w| same_folder(w, folder)) {
+                return Err(Refused::new(
+                    format!("`{}` is not a folder an agent works in on this machine", folder.display()),
+                    "start an agent in that folder, then go to its files",
+                )
+                .into());
+            }
+            return Ok(files(folder).await?);
+        }
         let request: ViewRequest = serde_json::from_value(raw.clone()).map_err(|e| {
             format!("{t}: {e}; every view call names its `ext` and `surface`, which the app's host fills in")
         })?;
@@ -197,6 +215,36 @@ impl Views {
                         path.display()
                     )
                 })?;
+                Ok(json!({}))
+            }
+            ViewRequest::Mkdir { path, cwd, .. } => {
+                let path = resolve(path, Some(cwd))?;
+                check(ViewAccess::Write(&path))?;
+                let path = in_folder(Path::new(cwd), &path)?;
+                tokio::fs::create_dir(&path).await.map_err(|e| {
+                    format!("could not make `{}`: {e}; check its folder exists and the name is free", path.display())
+                })?;
+                Ok(json!({}))
+            }
+            ViewRequest::Rename { from, to, cwd, .. } => {
+                let (from, to) = (resolve(from, Some(cwd))?, resolve(to, Some(cwd))?);
+                check(ViewAccess::Write(&from))?;
+                check(ViewAccess::Write(&to))?;
+                let (from, to) = (in_folder(Path::new(cwd), &from)?, in_folder(Path::new(cwd), &to)?);
+                // A rename over an existing file replaces it on Unix: never.
+                if std::fs::symlink_metadata(&to).is_ok() && !same_entry(&from, &to) {
+                    return Err(format!("`{}` is already there: pick another name", to.display()).into());
+                }
+                tokio::fs::rename(&from, &to).await.map_err(|e| {
+                    format!("could not rename `{}`: {e}; check it exists and nothing holds it open", from.display())
+                })?;
+                Ok(json!({}))
+            }
+            ViewRequest::Remove { path, cwd, .. } => {
+                let path = resolve(path, Some(cwd))?;
+                check(ViewAccess::Write(&path))?;
+                let path = in_folder(Path::new(cwd), &path)?;
+                remove(&path).await?;
                 Ok(json!({}))
             }
             ViewRequest::List { path, cwd, .. } => {
@@ -321,6 +369,158 @@ fn resolve(path: &str, cwd: Option<&str>) -> Result<PathBuf, String> {
     }
 }
 
+/// `path` as it is changed: inside `folder` (the agent's), never `folder` itself nor anything in a `.git`.
+/// Its parent is resolved on disk, so a link in the way that points out of `folder` is refused; its last
+/// part is kept as written, so a link there is the link, never what it points to.
+fn in_folder(folder: &Path, path: &Path) -> Result<PathBuf, Refused> {
+    let fix = format!("change only what is inside {}", folder.display());
+    let refuse = |why: String| Refused::new(why, fix.clone());
+    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err(refuse(format!("`{}` names `..`", path.display())));
+    }
+    let root = std::fs::canonicalize(folder).map_err(|e| {
+        Refused::new(
+            format!("the agent's folder `{}` cannot be read: {e}", folder.display()),
+            "check the folder exists on the agent's machine",
+        )
+    })?;
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(refuse(format!("`{}` is the agent's folder or above it", path.display())));
+    };
+    let parent = std::fs::canonicalize(parent).map_err(|e| {
+        Refused::new(
+            format!("`{}` cannot be reached: {e}", parent.display()),
+            "check the folder it goes in exists, then try again",
+        )
+    })?;
+    let Ok(rel) = parent.strip_prefix(&root) else {
+        let why = if std::fs::canonicalize(path).is_ok_and(|p| p == root) { "is the agent's folder itself" } else { "is outside the agent's folder" };
+        return Err(refuse(format!("`{}` {why}", path.display())));
+    };
+    let git = |s: &std::ffi::OsStr| s.to_string_lossy().eq_ignore_ascii_case(".git");
+    if rel.components().any(|c| git(c.as_os_str())) || git(name) {
+        return Err(Refused::new(
+            format!("`{}` is git's own data", path.display()),
+            "change the repository with git, in the agent's terminal",
+        ));
+    }
+    Ok(parent.join(name))
+}
+
+/// The app shell's `view.files { folder }`: the files under an agent's folder, as `files` answers.
+pub const VIEW_FILES: &str = "view.files";
+
+/// The most paths `files` answers.
+pub const FILES_CAP: usize = 20_000;
+
+/// Whether `a` and `b` are one folder (either slash; any case on Windows; a trailing slash ignored).
+#[must_use]
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy().replace('\\', "/");
+        let s = s.trim_end_matches('/').to_owned();
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    !norm(b).is_empty() && norm(a) == norm(b)
+}
+
+/// The files under `folder`, `{ paths, capped }`: `rg --files` (it skips what `.gitignore` names), else
+/// `git ls-files`; paths relative to `folder` with `/`, at most [`FILES_CAP`], each tool given 10 s.
+///
+/// # Errors
+///
+/// A folder that is not there, neither tool found, or a tool that failed or took too long: each with what to do.
+pub async fn files(folder: &Path) -> Result<Value, String> {
+    if !folder.is_dir() {
+        return Err(format!("`{}` is not a folder on this machine: check the agent's folder still exists", folder.display()));
+    }
+    let run = |cmd: &'static str, args: &'static [&'static str]| async move {
+        let mut c = tokio::process::Command::new(cmd);
+        c.args(args)
+            .current_dir(folder)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        c.creation_flags(0x0800_0000);
+        let mut child = c.spawn()?;
+        let budget = AtomicUsize::new(VIEW_CAP_BYTES);
+        let read = async {
+            let (out, cut) = capped(child.stdout.take(), &budget).await;
+            (out, cut, child.wait().await)
+        };
+        match tokio::time::timeout(std::time::Duration::from_secs(10), read).await {
+            Ok((out, cut, status)) => Ok((out, cut, status?.code())),
+            Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("`{cmd}` took more than 10 s"))),
+        }
+    };
+    let found = match run("rg", &["--files", "--no-messages"]).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            run("git", &["--no-optional-locks", "ls-files", "--cached", "--others", "--exclude-standard"]).await
+        }
+        other => other,
+    };
+    match found {
+        // rg answers 1 for a folder with no file, and 2 when some could not be read: what it found stands.
+        Ok((out, cut, Some(0..=2))) => Ok(files_answer(&String::from_utf8_lossy(&out), cut)),
+        Ok((_, _, code)) => Err(format!(
+            "listing `{}` failed (exit {code:?}): is it a git repository? install ripgrep (rg) to list any folder",
+            folder.display()
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err("neither ripgrep (rg) nor git is installed on this machine: install ripgrep, then try again".to_owned())
+        }
+        Err(e) => Err(format!("could not list `{}`: {e}; try again, or narrow the folder", folder.display())),
+    }
+}
+
+/// One path per line, as rg or git writes them, into `{ paths, capped }`: `/` separators, no `./`, sorted,
+/// at most [`FILES_CAP`]. `cut`: the output itself was cut.
+fn files_answer(stdout: &str, cut: bool) -> Value {
+    let mut paths: Vec<String> = stdout
+        .lines()
+        .map(|l| l.trim_end_matches('\r').replace('\\', "/"))
+        .map(|l| l.strip_prefix("./").map(str::to_owned).unwrap_or(l))
+        .filter(|l| !l.is_empty())
+        .collect();
+    // A cut output's last line may be half a path.
+    if cut {
+        paths.pop();
+    }
+    paths.sort();
+    let capped = cut || paths.len() > FILES_CAP;
+    paths.truncate(FILES_CAP);
+    json!({ "paths": paths, "capped": capped })
+}
+
+/// `from` and `to` are one entry spelt in another case (a case-only rename, on Windows).
+fn same_entry(from: &Path, to: &Path) -> bool {
+    cfg!(windows) && from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase()
+}
+
+/// A file or a link removed alone; a folder with all it holds, never through a link in it.
+async fn remove(path: &Path) -> Result<(), String> {
+    let shown = path.display();
+    let meta = tokio::fs::symlink_metadata(path)
+        .await
+        .map_err(|e| format!("could not delete `{shown}`: {e}; check it is still there"))?;
+    let t = meta.file_type();
+    let done = if t.is_symlink() {
+        // A link to a folder is a folder entry on Windows; either way only the link goes.
+        match tokio::fs::remove_file(path).await {
+            Err(_) => tokio::fs::remove_dir(path).await,
+            ok => ok,
+        }
+    } else if t.is_dir() {
+        // std's remove_dir_all removes links it meets, never what they point to.
+        tokio::fs::remove_dir_all(path).await
+    } else {
+        tokio::fs::remove_file(path).await
+    };
+    done.map_err(|e| format!("could not delete `{shown}`: {e}; close what holds it open, then try again"))
+}
+
 async fn exec(cmd: &str, args: &[String], cwd: Option<&Path>) -> Result<Value, ViewFailure> {
     let mut command = tokio::process::Command::new(cmd);
     command
@@ -430,4 +630,103 @@ async fn list(path: &Path) -> Result<Value, ViewFailure> {
         .map(|(name, dir)| json!({ "name": name, "dir": dir }))
         .collect();
     Ok(json!({ "entries": entries }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link_dir(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, link).is_ok();
+        // Windows needs developer mode or an elevated user for a link: skip without one.
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_dir(target, link).is_ok();
+    }
+
+    #[test]
+    fn a_change_stays_inside_the_agents_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("work");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join(".git/objects")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("other")).unwrap();
+
+        let ok = in_folder(&root, &root.join("src/new")).unwrap();
+        assert!(ok.ends_with("new"));
+        assert!(in_folder(&root, &root.join("a.txt")).is_ok());
+
+        let why = |p: &Path| in_folder(&root, p).unwrap_err().why;
+        assert!(why(&root).contains("the agent's folder itself"));
+        assert!(why(&tmp.path().join("other/x")).contains("outside"));
+        assert!(why(&root.join("src/../../other/x")).contains("`..`"));
+        assert!(why(&root.join(".git")).contains("git's own data"));
+        assert!(why(&root.join(".git/objects/x")).contains("git's own data"));
+        assert!(why(&root.join(".GIT/HEAD")).contains("git's own data") || !cfg!(windows));
+        assert!(why(&root.join("missing/x")).contains("cannot be reached"));
+    }
+
+    #[test]
+    fn a_link_out_of_the_folder_is_refused_and_a_link_itself_is_the_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("work");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("keep.txt"), "x").unwrap();
+        if !link_dir(&outside, &root.join("out")) {
+            return;
+        }
+        assert!(in_folder(&root, &root.join("out/keep.txt")).unwrap_err().why.contains("outside"));
+        // The link's own entry is inside: deleting it removes the link, never the folder it points to.
+        let link = in_folder(&root, &root.join("out")).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(remove(&link))
+            .unwrap();
+        assert!(outside.join("keep.txt").exists());
+    }
+
+    #[test]
+    fn files_are_relative_with_slashes_sorted_and_capped() {
+        let v = files_answer("src\\b.rs\r\n./a.ts\n\nsrc/a.rs\n", false);
+        assert_eq!(v, json!({ "paths": ["a.ts", "src/a.rs", "src/b.rs"], "capped": false }));
+        let many: String = (0..FILES_CAP + 5).map(|i| format!("f{i:06}\n")).collect();
+        let v = files_answer(&many, false);
+        assert_eq!(v["paths"].as_array().unwrap().len(), FILES_CAP);
+        assert_eq!(v["capped"], true);
+        // A cut output drops its last, maybe half, line.
+        assert_eq!(files_answer("a\nb\nhal", true), json!({ "paths": ["a", "b"], "capped": true }));
+    }
+
+    #[test]
+    fn files_list_only_an_agents_folder() {
+        assert!(same_folder(Path::new("C:\\w\\shop\\"), Path::new("C:/w/shop")) || !cfg!(windows));
+        assert!(same_folder(Path::new("/w/shop/"), Path::new("/w/shop")));
+        assert!(!same_folder(Path::new("/w/shop"), Path::new("/w")));
+        assert!(!same_folder(Path::new("/w/shop"), Path::new("/w/shop/src")));
+        assert!(!same_folder(Path::new(""), Path::new("")));
+        let views = Arc::new(Views::new(Arc::new(|_: &str| Err("none".to_owned()))));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let r = rt.block_on(views.answer(&json!({ "t": VIEW_FILES, "folder": "/elsewhere" }), &[PathBuf::from("/w/shop")], None));
+        assert!(matches!(r, Err(ViewFailure::Refused(_))));
+    }
+
+    #[test]
+    fn a_case_only_rename_is_the_same_entry_on_windows() {
+        assert_eq!(same_entry(Path::new("C:/w/a.ts"), Path::new("C:/w/A.ts")), cfg!(windows));
+        assert!(!same_entry(Path::new("C:/w/a.ts"), Path::new("C:/w/b.ts")));
+    }
+
+    #[test]
+    fn the_new_calls_read_from_the_wire() {
+        let r: ViewRequest = serde_json::from_value(json!({
+            "t": "view.rename", "ext": "files", "surface": "tree", "from": "a", "to": "b", "cwd": "C:/w"
+        }))
+        .unwrap();
+        assert_eq!(r.origin(), ("files", "tree"));
+        let missing = serde_json::from_value::<ViewRequest>(json!({ "t": "view.mkdir", "ext": "files", "surface": "tree", "path": "a" }));
+        assert!(missing.is_err(), "the agent's folder is required");
+    }
 }

@@ -1,0 +1,148 @@
+//! The Orrery desktop client (plan 58, decision 0163): a window of its own on
+//! Native Shell, over the app's node, sessions, views and components
+//! (`orrery-app`). This crate holds only what the desktop draws differently:
+//! its shell's TSX (`ui/`) and the window's look.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
+};
+
+use nsh_engine::{Bundle, Chunk};
+use orrery_app::{
+    bundles,
+    compile::{chunk_id, modules},
+    window::Look,
+};
+
+include!(concat!(env!("OUT_DIR"), "/shell.rs"));
+
+/// What the shell may reach outside its VM: the host's functions and the clipboard, as the app's shell.
+const CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true }"#;
+
+/// The desktop shell as built into this binary: `ui/main.tsx` and its modules, and the app's shell modules
+/// (its state, its node calls, its components) as `app/<path>`.
+pub fn shell() -> Bundle {
+    bundle(
+        SHELL.iter().copied(),
+        bundles::shell_modules().iter().copied(),
+    )
+}
+
+fn bundle<'a>(
+    own: impl Iterator<Item = (&'a str, &'a str)>,
+    app: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Bundle {
+    let mut chunks: Vec<Chunk> = own
+        .map(|(rel, code)| Chunk::source(chunk_id(rel), code.to_owned()))
+        .collect();
+    chunks
+        .extend(app.map(|(rel, code)| {
+            Chunk::source(format!("app/{}", chunk_id(rel)), code.to_owned())
+        }));
+    // One copy of the components: the name every view imports is the app's module.
+    chunks.push(Chunk::source(
+        "@getorrery/app/ui",
+        "export * from \"app/sdk/ui.js\";\n".to_owned(),
+    ));
+    Bundle::source("import \"main.js\";\n".to_owned())
+        .with_chunks(chunks)
+        .with_policy(bundles::policy(CAPABILITIES))
+}
+
+/// Where the shell's sources are in a checkout: its own TSX and the app's.
+fn sources(repo: &Path) -> [PathBuf; 2] {
+    [
+        repo.join("harness/clients/desktop/ui"),
+        repo.join("harness/clients/app/ui"),
+    ]
+}
+
+/// The shell compiled now from a checkout's sources (`--dev`), so an edit
+/// shows without a build.
+///
+/// # Errors
+///
+/// A folder that is not a checkout, or a file that does not compile, with
+/// its path and a code frame.
+pub fn shell_from(repo: &Path) -> Result<Bundle, String> {
+    let sets = [nsh_base::registry().into()];
+    let [ui, app] = sources(repo);
+    let own = modules(&ui, &sets)?;
+    let app = modules(&app, &sets)?;
+    if own.is_empty() || app.is_empty() {
+        return Err(format!(
+            "no shell in {}: give --dev the folder of an Orrery checkout",
+            ui.display()
+        ));
+    }
+    fn pairs(list: &[(String, String)]) -> impl Iterator<Item = (&str, &str)> {
+        list.iter()
+            .map(|(rel, code)| (rel.as_str(), code.as_str()))
+    }
+    Ok(bundle(pairs(&own), pairs(&app)))
+}
+
+/// When the shell's sources last changed: `--dev` reloads when this moves.
+pub fn stamp(repo: &Path) -> Option<SystemTime> {
+    fn newest(dir: &Path, best: &mut Option<SystemTime>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                newest(&path, best);
+            } else if let Ok(at) = entry.metadata().and_then(|m| m.modified()) {
+                *best = (*best).max(Some(at));
+            }
+        }
+    }
+    let mut best = None;
+    for dir in sources(repo) {
+        newest(&dir, &mut best);
+    }
+    best
+}
+
+/// `--dev`'s command file: each line reaches the shell as a `dev.run` event (`ui/main.tsx` lists them).
+pub fn dev_commands() -> PathBuf {
+    std::env::temp_dir().join("orrery-desktop-dev").join("do.txt")
+}
+
+/// The window as the desktop client opens it: blocks in points, the views drawing their desktop form, and
+/// with `dev` the shell compiled from that checkout and loaded again when it is saved.
+pub fn look(dev: Option<PathBuf>) -> Look {
+    let cells = Look::cells();
+    let base = Look {
+        // Its own id while the cell-drawn window (`dev.getorrery.ade`) still ships: two taskbar groups.
+        app_id: "dev.getorrery.desktop".to_owned(),
+        unit: (1, 1),
+        desktop: true,
+        size: Some((1280, 800)),
+        restart: Vec::new(),
+        // The installer writes it beside the app; a build run from the target folder has none.
+        icon: std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.join("orrery.ico")))
+            .filter(|ico| ico.is_file()),
+        ..cells
+    };
+    match dev {
+        None => Look {
+            shell: Arc::new(|| Ok(shell())),
+            ..base
+        },
+        Some(repo) => {
+            // The views' kit too, from the checkout (the shell's own is compiled from it below).
+            orrery_app::bundles::dev_ui(repo.join("harness/clients/app/ui"));
+            let (from, at) = (repo.clone(), repo.clone());
+            Look {
+                title: "Orrery (dev)".to_owned(),
+                shell: Arc::new(move || shell_from(&from)),
+                stamp: Some(Arc::new(move || stamp(&at))),
+                restart: vec!["--dev".to_owned(), repo.to_string_lossy().into_owned()],
+                commands: Some(dev_commands()),
+                ..base
+            }
+        }
+    }
+}

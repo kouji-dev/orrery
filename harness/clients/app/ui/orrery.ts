@@ -81,6 +81,8 @@ export const params = host.params as {
   /** In a window: the monospace font one cell wide (`window::font`); none in a terminal. */
   font?: { family: string; size: number };
   window: boolean;
+  /** The desktop client (decision 0163): the shell and the components draw the boards' desktop form. */
+  desktop?: boolean;
   /** Orrery's version, as the release stamps it (`orrery --version`); shown beside the brand. */
   version?: string;
   nodeError?: string;

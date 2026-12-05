@@ -20,6 +20,10 @@ detect  = ["pi", "--version"]
 install = "https://github.com/earendil-works/pi/tree/main/packages/coding-agent"
 # Its icon where a list has no room for its title (the Projects panel).
 glyph   = "π"
+# New agent's Effort, from the old ADE, not checked here (pi is not installed where this was written).
+# No models: pi's are whatever your own keys unlock (`pi --list-models`), not a fixed list.
+efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+effort  = ["--thinking", "{effort}"]
 
 [requires]
 spawn = ["pi"]

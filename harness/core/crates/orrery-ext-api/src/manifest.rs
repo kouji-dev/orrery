@@ -734,6 +734,21 @@ pub struct LauncherDecl {
     /// The glyph's colour, its brand's: `#rrggbb`. Unset: the text's colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// The model ids its CLI takes, offered by New agent: `["opus", "sonnet"]`.
+    /// None picked: nothing is added and the CLI uses its own default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    /// The arguments added after `args` when a model is picked, `{model}`
+    /// replaced by its id: `["--model", "{model}"]`. Set with `models`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model: Vec<String>,
+    /// The effort levels its CLI takes: `["low", "medium", "high"]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
+    /// The arguments added after the model's when an effort is picked,
+    /// `{effort}` replaced: `["--effort", "{effort}"]`. Set with `efforts`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort: Vec<String>,
 }
 
 /// The two groups of the extension list (decision 0144), derived from what a
@@ -2052,6 +2067,62 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
                     l.id
                 )));
             }
+        }
+        choices(&l.id, ("models", &l.models), ("model", &l.model), "model", "--model").map_err(bad)?;
+        choices(&l.id, ("efforts", &l.efforts), ("effort", &l.effort), "effort", "--effort").map_err(bad)?;
+    }
+    Ok(())
+}
+
+/// A launcher's pick list (`models`, `efforts`) and the arguments it adds
+/// (`model`, `effort`): both or neither, the arguments naming `{word}`, and
+/// at most 40 distinct ids a command line takes as one argument.
+fn choices(
+    id: &str,
+    (list_key, list): (&str, &[String]),
+    (args_key, args): (&str, &[String]),
+    word: &str,
+    flag: &str,
+) -> Result<(), String> {
+    let example_args = format!("{args_key} = [\"{flag}\", \"{{{word}}}\"]");
+    match (list.is_empty(), args.is_empty()) {
+        (true, true) => return Ok(()),
+        (false, true) => {
+            return Err(format!(
+                "launcher `{id}` has `{list_key}` without `{args_key}`: say where the id goes, like `{example_args}`"
+            ));
+        }
+        (true, false) => {
+            return Err(format!(
+                "launcher `{id}` has `{args_key}` without `{list_key}`: list the ids its CLI takes, like `{list_key} = [\"a\", \"b\"]`, or remove `{args_key}`"
+            ));
+        }
+        (false, false) => {}
+    }
+    let placeholder = format!("{{{word}}}");
+    if !args.iter().any(|a| a.contains(&placeholder)) {
+        return Err(format!(
+            "launcher `{id}` has `{args_key}` without `{placeholder}`: write where the id goes, like `{example_args}`"
+        ));
+    }
+    if list.len() > 40 {
+        return Err(format!(
+            "launcher `{id}` lists {} `{list_key}`: keep it to 40, the ones people pick most",
+            list.len()
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for v in list {
+        if v.is_empty() || v.starts_with('-') || v.chars().any(char::is_whitespace) {
+            return Err(format!(
+                "launcher `{id}` has `{list_key}` entry \"{v}\": write the id its CLI takes, with no spaces and no leading `-`, like \"{}\"",
+                if word == "model" { "opus" } else { "high" }
+            ));
+        }
+        if !seen.insert(v.as_str()) {
+            return Err(format!(
+                "launcher `{id}` lists \"{v}\" twice in `{list_key}`: keep one"
+            ));
         }
     }
     Ok(())

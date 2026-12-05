@@ -154,7 +154,7 @@ pnpm add -D @getorrery/app
 | State | `savedAgents()` | `{ name, project?, launcher, folder, branch?, session, missing }` for each `[[agents]]`: `session` says it has one to resume (the id stays the ADE's), `missing` that its folder is not there now. Open one with `run("new-agent", ["saved:<name>"])`. | |
 | State | `theme()` | `{ name, dark, colour }`. `colour` is false without colour: draw states with words and shapes too. | |
 | State | `settings()` | This extension's `[extensions.<id>]` from `config.toml`. | |
-| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does; also `agent.send <agent> <text>` (types into an agent's terminal, **after the person says yes** in a panel the ADE draws) `agent.new <folder>` (opens New agent there), `open-file <path> [folder]` (the Files extension opens it in its File tab; refused, with the fix, when Files is not installed or is closed) `new-agent saved:<name>` (opens New agent filled in with a saved agent; Start stays the person's), `agent.open saved:<name>` (opens a saved agent's tab at once and goes on with its session; add `new` for a new session in its folder; answers `{ resumed }`) and `saved.remove agent <name>` or `saved.remove project <name>` (takes it out of `config-ade.toml`; its folder and its session stay). | |
+| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does; also `agent.send <agent> <text>` (types into an agent's terminal, **after the person says yes** in a panel the ADE draws) `agent.new <folder>` (opens New agent there), `open-file <path> [folder]` (the Files extension opens it in its File tab; refused, with the fix, when Files is not installed or is closed) `new-agent saved:<name>` (opens New agent filled in with a saved agent; Start stays the person's), `agent.open saved:<name>` (opens a saved agent's tab at once and goes on with its session; add `new` for a new session in its folder; answers `{ resumed }`) and `saved.remove agent <name>` or `saved.remove project <name>` (takes it out of `config-ade.toml`; its folder and its session stay), and `saved.add project <folder>` (saves that folder as a project in your `config-ade.toml`, named after it; answers `{ name }`; a folder that does not exist on this computer is refused, and one saved already answers the name it has), `fs.mkdir <path>`, `fs.rename <from> <to>` and `fs.remove <path>` (make a folder, rename or move, delete a file or a folder with all it holds, on the focused agent's machine, inside its folder; need `write = ["workspace"]`; the folder itself, `.git`, a path outside it or through a link out of it, and a rename onto a name already there are refused), `clipboard <text>` (copies up to 1 MB of text on this computer) and `reveal <path>` (opens this computer's file manager at a path inside the focused agent's folder; refused for an agent on another machine). | `write` for `fs.*` |
 | Commands | `command(name, handler)` | Add a command to the command list; returns a function that removes it. | |
 | Commands | `openTab(surface, props)` | Open one of this extension's surfaces as a tab, or show it when it is open (one tab per surface). A string `title` in `props` names the tab (Files names its tab after the file); without it the tab has the surface's title. The view reads the props with `props()`. | |
 | Machine | `exec(cmd, args, { cwd })` | Run a program to its end: `{ code, stdout, stderr, truncated }`. | `spawn` |
@@ -297,6 +297,89 @@ fn render(&self) -> Node {
   Put the mark beside the row as its own `StatusMark`.
 - **A Rust view draws in colour until the app's state reaches it,** a moment after it opens without colour.
 - **One row each, in cells.** `Divider` draws `width` cells; it does not stretch to its block.
+
+### On the desktop
+
+The desktop client (not released yet) draws the same components in their desktop form: proportional type, padding,
+rounded corners, a highlight under the pointer. A view made of these components needs no change.
+
+`desktop` is `true` there and `false` in a terminal. Read it to draw something of your own for the desktop over the
+same logic; `ds` has the desktop's fonts (`ds.ui`, `ds.mono`) and surfaces (`ds.bg`, `ds.panel`, `ds.well`,
+`ds.hair`, `ds.hair2`).
+
+```tsx
+import { desktop, ds, Row, Text, View } from "@getorrery/app/ui";
+
+export default function Panel() {
+  return desktop ? (
+    <View style={{ padding: 12, gap: 8, backgroundColor: ds.panel }}>
+      <Text style={{ fontSize: 16, fontWeight: "600" }}>Changes</Text>
+      <Row text="src/app.ts" glyph="M" glyphTone="at" />
+    </View>
+  ) : (
+    <Row text="src/app.ts" glyph="M" glyphTone="at" />
+  );
+}
+```
+
+A Rust view asks the same with `orrery_view::desktop()` (or `state().theme.desktop()`): `theme().name` is `desktop`
+there, `terminal` in a terminal and in the cell-drawn window. Read it once, in `init`. On the desktop, send a
+`TableView` rather than columns padded with spaces, which do not line up in proportional type.
+
+```rust
+fn init(&mut self, _props: Value) { self.desktop = orrery_view::desktop(); }
+```
+
+#### The desktop's components
+
+These draw a desktop form and a terminal form, like the ones above. Import them from `@getorrery/app/ui`; a Rust
+view names them with `el`.
+
+| Component | Props |
+|---|---|
+| `Icon` | `name` (one of `ICONS`: `file`, `folder`, `git`, `branch`, `commit`, `refresh`, `plus`, `trash`, …; or any one character), `size`, `tone` or `color`. A terminal draws one character |
+| `IconButton` | `icon`, `title` (its tooltip), `active`, `size`, `tone`, `onPress` |
+| `Modal` | `title`, `width`, `footer` (a row of `Button`s), `onClose` (`esc` and a press outside call it), its content as children |
+| `MenuList`, `MenuRow`, `MenuRule` | `MenuList` is a menu's box (`width`, `style`): it only draws, so place it, or put it in nsh's `Popover` or `ContextMenu`. `MenuRow`: `text`, `icon`, `keys` (dim at the right), `checked`, `danger`, `disabled`, `onPress`. `MenuRule` is its divider |
+| `Pick` | A dropdown: `options` (strings, or `{ value, label, icon }`), `value`, `onChange`, `placeholder`, `width`, `disabled`. A terminal draws ` value ▾ ` and a press moves to the next option |
+| `OnOff` | A switch: `on`, `label`, `onChange`, `disabled`. A terminal draws `[on]` or `[off]` |
+| `Check` | A checkbox: `checked`, `mixed`, `label`, `onChange`, `disabled` |
+| `TableView` | `columns` (`{ key, title, width, align, mono }`), `rows`, `sortable` (a press on a header sorts), `onPress(row, i)`, `empty` |
+| `Empty` | An empty state: `text`, `icon`, `body` (dim), `action` (one `Button`) |
+| `Loading` | `text` (what is being read), `rows` (bars as tall as the rows that replace them) |
+| `SearchField` | nsh's `Input` after a search icon; every `Input` prop |
+| `Splitter` | A drag handle between two panes: `vertical`, `onDrag(dx, dy)`, `onEnd(dx, dy)` |
+| `AgentIcon` | A launcher's chip: `glyph`, `color`, `size` |
+| `Stack`, `Columns` | Children in a column or a row, `gap` points apart (12 and 8 by default); `Columns` takes `align` |
+| `Tip` | `text` shown while the pointer rests on its children; a terminal shows the children only |
+
+**One line of text is a style key.** nsh reads `numberOfLines` from the style, never as a prop: `<Text
+numberOfLines={1}>` wraps. Spread `clamp(n)` into the style; it keeps a terminal's frame as it is:
+
+```tsx
+import { clamp, Text } from "@getorrery/app/ui";
+
+<Text style={{ ...clamp(1), flexShrink: 1, minWidth: 0 }}>{path}</Text>
+```
+
+A shrinking one-line text in a row also needs `flexShrink: 1, minWidth: 0`.
+
+Limits:
+
+- **A view gets the kit built into the app it runs in.** A component newer than the installed Orrery is not
+  there: the view fails to load, with the error. Use only what the Orrery you target has.
+- **`ds` and `palette` change with the theme**: read them as you draw, never into a constant.
+- **A view is a window of its own** on the desktop: a `MenuList` or a `Modal` it draws stays inside its block.
+- **The host sets `desktop`,** when the view starts. A view cannot change it, and it does not change while the
+  view runs.
+- **Cell arithmetic still draws, on 8-point steps.** `CW`, `CH`, a string padded with spaces or a rule of repeated
+  characters lines up on a grid there, in proportional type. Use `Row`'s `indent`, `note` and `trailing`, and a
+  `View` with `gap` and `padding`, to draw well in both.
+- **Sizes differ.** A `Row` is one cell high in a terminal and 28 points on the desktop; never position by counting
+  rows.
+- **`Divider`'s `width` is optional on the desktop:** without it the rule is as wide as its box.
+- **The system's fonts draw** (Segoe UI, Cascadia Mono on Windows) until Orrery ships its own.
+- **Windows and macOS only.** There is no desktop client for Linux.
 
 ## Test it
 
@@ -454,6 +537,13 @@ fn handle(&mut self, e: Event) { if e.handler == "tick" { self.read(); } }
   it and go nowhere else, in a terminal and in a window (`--window`).
 - **Under 100 columns** a pane's views are inner tabs of the agent's tab, as before: `ctrl+space ]` and `[` do
   nothing visible there.
+- **`fs.*` and `reveal` act on the focused agent's folder**, read when the call arrives: focus moving to
+  another agent between the press and the call changes where it goes (a path outside the new folder is refused).
+  Paths are checked, then changed: a link made in between is not caught. `fs.remove` cannot be undone (no
+  Recycle Bin or Trash), and a folder with a file held open is left half-deleted, with the error.
+- **`reveal` and `clipboard` are this computer's.** `reveal` is refused for an agent on another machine;
+  `clipboard` reaches the system's clipboard in a window (`--window`, the desktop app); in the terminal ADE the
+  text stays inside Orrery for now and pastes only there.
 - **Which view a pane shows is not kept**: it starts on the pane's first view each time the ADE opens.
 - **A Rust view draws only the components `@getorrery/app/ui` names** ([Components](#components) and nsh's); it
   cannot bring a native widget. An unknown name shows its text and a note.

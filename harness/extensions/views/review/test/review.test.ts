@@ -11,7 +11,24 @@ import {
   setComment,
   UNTRACKED_ARGS,
   where,
+  counts,
+  filePatch,
+  lineOfComment,
+  lineText,
+  setLineComment,
+  moved,
+  putAgent,
+  dropSent,
+  queuedCount,
+  readQueue,
+  saveQueue,
+  sendQueue,
+  serveDiscard,
+  PER_MESSAGE,
+  QUEUE,
+  QUEUED,
   type Comment,
+  type Queue,
 } from "../views/review";
 
 // Captured from git 2.x: an edit with two hunks, a rename with an edit, a deleted file, a new file whose name has a
@@ -167,7 +184,157 @@ describe("with the double", () => {
     expect(await sendReview("t1", [])).toEqual({
       ok: false,
       why: "The review was not sent: no agent t1",
-      fix: "Your comments are kept; press s to send again.",
+      fix: "Your comments are kept; send again.",
     });
+  });
+});
+
+describe("comments on a line", () => {
+  const files = parsePatch(PATCH);
+  const a = files[0];
+
+  it("reads a line of either side from the hunks", () => {
+    // @@ -1,3 +1,4 @@: one / +two / three / four
+    expect(lineText(a, "new", 1)).toBe("two");
+    expect(lineText(a, "old", 1)).toBe("three");
+    expect(lineText(a, "new", 3)).toBe("four");
+    expect(lineText(a, "old", 9)).toBe("gone");
+    expect(lineText(a, "new", 50)).toBeUndefined();
+    expect(lineText(files[3], "new", 0)).toBe("hi");
+  });
+
+  it("sets, replaces and removes a line's comment, quoting the line", () => {
+    let cs = setLineComment([], a, "new", 1, " why two? ");
+    expect(cs).toEqual([{ path: "src/a.ts", header: "L:new:1", where: "line 2", text: "why two?", quote: "two" }]);
+    cs = setLineComment(cs, a, "new", 1, "again");
+    expect(cs.map((c) => c.text)).toEqual(["again"]);
+    expect(lineOfComment(cs[0])).toEqual({ side: "new", line: 1 });
+    expect(setLineComment(cs, a, "new", 1, "  ")).toEqual([]);
+    expect(setLineComment([], a, "old", 9, "keep it")[0].where).toBe("deleted line 10");
+  });
+
+  it("is told apart from a hunk's comment", () => {
+    const h = setComment([], a, a.hunks[0], "x")[0];
+    expect(lineOfComment(h)).toBeUndefined();
+  });
+
+  it("writes the overall note after the comments", () => {
+    const cs = setLineComment([], a, "new", 1, "why?");
+    expect(formatReview(cs, " ship it ")).toBe(
+      ["Review of your changes. Please address each comment:", "", "src/a.ts", "- line 2: why?", "  > two", "", "ship it"].join("\n"),
+    );
+    expect(formatReview(cs)).not.toContain("ship");
+  });
+
+  it("cuts a long quote at 200 characters and marks a line that moved", () => {
+    const c: Comment = { path: "src/a.ts", header: "L:new:1", where: "line 2", text: "why?", quote: "x".repeat(250) };
+    const msg = formatReview([c], "", () => true);
+    expect(msg).toContain("- line 2 (the line moved or changed since): why?");
+    expect(msg).toContain(`  > ${"x".repeat(199)}…`);
+    expect(msg.split("\n").find((l) => l.startsWith("  > "))!.length).toBe(4 + 200);
+  });
+
+  it("says a comment moved when its quote is no longer at its line", () => {
+    const [c] = setLineComment([], a, "new", 1, "why?");
+    expect(moved(c, files)).toBe(false);
+    expect(moved(c, parsePatch(PATCH.replace("+two", "+deux")))).toBe(true);
+    expect(moved(c, [])).toBe(true);
+    expect(moved(setComment([], a, a.hunks[0], "x")[0], [])).toBe(false);
+  });
+
+  it("gives one file's patch and its counts", () => {
+    expect(filePatch(a)).toBe(PATCH.split("diff --git a/old.ts")[0]);
+    expect(counts(a)).toEqual({ added: 1, deleted: 1 });
+  });
+});
+
+describe("the feedback queue", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+  const files = parsePatch(PATCH);
+  const t1 = { id: "t1", name: "stripe-retry", cwd: "/p/shop", machine: "local" };
+  const t2 = { id: "t2", name: "node22", cwd: "/p/api", machine: "local" };
+  const one = setLineComment([], files[0], "new", 1, "why two?");
+  const many = (n: number) => Array.from({ length: n }, (_, i): Comment => ({ path: "a.ts", header: `L:new:${i}`, where: `line ${i + 1}`, text: `c${i}` }));
+
+  it("keeps comments per agent, in order, and drops an agent with none", () => {
+    let q: Queue = putAgent({}, t1, one, "");
+    q = putAgent(q, t2, many(2), "note");
+    q = putAgent(q, t1, [...one, ...many(1)], "");
+    expect(Object.keys(q)).toEqual(["t1", "t2"]);
+    expect(queuedCount(q)).toBe(4);
+    expect(putAgent(q, t1, [], "kept?")).not.toHaveProperty("t1");
+  });
+
+  it("takes out what was sent, and keeps what was written meanwhile", () => {
+    const q = putAgent({}, t1, many(3), "note");
+    const after = dropSent(q, "t1", many(2));
+    expect(after.t1.comments.map((c) => c.text)).toEqual(["c2"]);
+    expect(after.t1.note).toBe("");
+    expect(dropSent(q, "t1", many(3))).toEqual({});
+  });
+
+  it("shares the queue and its count with the extension's views", () => {
+    app = createDouble().install();
+    saveQueue(putAgent({}, t1, many(2), ""));
+    expect(readQueue().t1.comments).toHaveLength(2);
+    expect(app.calls.filter((c) => c.fn === "setShared").map((c) => c.args[0])).toEqual([QUEUE, QUEUED]);
+    expect(app.calls.at(-1)!.args).toEqual([QUEUED, 2]);
+  });
+
+  it("sends each agent one message, at most 50 comments, the rest stay queued", async () => {
+    app = createDouble().install();
+    saveQueue(putAgent(putAgent({}, t1, many(PER_MESSAGE + 2), "ship it"), t2, one, ""));
+    const r = await sendQueue({ t2: files });
+    expect(r).toEqual({ sent: PER_MESSAGE + 1, problems: {} });
+    const sends = app.calls.filter((c) => c.fn === "run");
+    expect(sends.map((c) => (c.args[1] as string[])[0])).toEqual(["t1", "t2"]);
+    expect((sends[0].args[1] as string[])[1]).toBe(formatReview(many(PER_MESSAGE), "ship it"));
+    expect(readQueue().t1.comments.map((c) => c.text)).toEqual([`c${PER_MESSAGE}`, `c${PER_MESSAGE + 1}`]);
+    expect(readQueue()).not.toHaveProperty("t2");
+  });
+
+  it("keeps an agent's comments when the shell refuses, and says why on that agent", async () => {
+    app = createDouble({ answers: { "run agent.send": refuse("stripe-retry has exited", "start it again with New agent, then send to the new one") } }).install();
+    saveQueue(putAgent({}, t1, one, ""));
+    const r = await sendQueue();
+    expect(r).toEqual({ sent: 0, problems: { t1: { why: "stripe-retry has exited", fix: "start it again with New agent, then send to the new one" } } });
+    expect(readQueue().t1.comments).toEqual(one);
+  });
+
+  it("sends only the agents asked for", async () => {
+    app = createDouble().install();
+    saveQueue(putAgent(putAgent({}, t1, one, ""), t2, one, ""));
+    await sendQueue({}, ["t2"]);
+    expect(Object.keys(readQueue())).toEqual(["t1"]);
+  });
+
+  it("keeps the message OK would send: the first 50 comments and the note, kept in step", () => {
+    let q = putAgent({}, t1, many(PER_MESSAGE + 3), "ship it");
+    expect(q.t1.message).toBe(formatReview(many(PER_MESSAGE), "ship it"));
+    q = putAgent({}, t1, many(2), "");
+    const before = q.t1.message;
+    expect(before).toBe(formatReview(many(2)));
+    q = putAgent(q, t1, many(3), "");
+    expect(q.t1.message).toBe(formatReview(many(3)));
+    expect(q.t1.message).not.toBe(before);
+    q = dropSent(q, "t1", many(1));
+    expect(q.t1.message).toBe(formatReview(many(3).slice(1)));
+  });
+
+  it("review.discard drops that agent only and updates the count; an unknown id changes nothing", async () => {
+    app = createDouble().install();
+    const stop = serveDiscard();
+    saveQueue(putAgent(putAgent({}, t1, many(2), ""), t2, one, ""));
+    const shares = () => app!.calls.filter((c) => c.fn === "setShared").length;
+    const n = shares();
+    expect(await app.runCommand("review.discard", ["nobody"])).toBe(true);
+    expect(shares()).toBe(n);
+    expect(Object.keys(readQueue())).toEqual(["t1", "t2"]);
+    await app.runCommand("review.discard", ["t1"]);
+    expect(Object.keys(readQueue())).toEqual(["t2"]);
+    expect(app.calls.at(-1)!.args).toEqual([QUEUED, 1]);
+    stop();
+    expect(await app.runCommand("review.discard", ["t2"])).toBe(false);
   });
 });

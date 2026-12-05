@@ -8,6 +8,8 @@
 //   pnpm orrery:dev:release [...]  run the release build: <target>/release/orrery [args]
 //   pnpm orrery:where              print the dev home, the target folder and the binaries
 //   pnpm orrery:reset              delete the dev home (the next run is a first run)
+//   pnpm desktop:dev               the desktop client (plan 58): builds orrery-desktop, runs a copy of it with
+//                                  --dev, so its window reloads when a file of its UI is saved
 //
 // The dev home is ORRERY_HOME when set, else ~/.orrery-dev. The build folder is
 // CARGO_TARGET_DIR when set, else this repo's shared cache when the machine has one
@@ -18,9 +20,9 @@
 // ["<target>/<profile>/extensions"] to the dev home's config.toml when the key is missing
 // (nothing else is written). The first run, `orrery install <id>` and updates then read there.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function devHome(env = process.env) {
@@ -131,6 +133,34 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const r = spawnSync(bin, args, { stdio: 'inherit', env });
     process.exit(r.status ?? 1);
   }
-  console.error('usage: orrery-dev.mjs build|build:release|run|run:release|where|reset [args]');
+  if (mode === 'desktop') {
+    const b = spawnSync('cargo', ['build', '-p', 'orrery-desktop'], { stdio: 'inherit', env, shell });
+    if (b.status !== 0) process.exit(b.status ?? 1);
+    const exe = process.platform === 'win32' ? 'orrery-desktop.exe' : 'orrery-desktop';
+    // A copy runs: the build output stays free for the next build, and another worktree's build cannot replace it.
+    const dir = join(tmpdir(), 'orrery-desktop-dev');
+    mkdirSync(dir, { recursive: true });
+    try {
+      copyFileSync(join(target, 'debug', exe), join(dir, exe));
+    } catch {
+      console.error(`desktop:dev: ${join(dir, exe)} is in use: close the "Orrery (dev)" window, then run this again`);
+      process.exit(1);
+    }
+    // The node it talks to is the dev home's, run by `pnpm ade:try`'s copy of `orrery` (its extensions beside it), else this build's.
+    const name = process.platform === 'win32' ? 'orrery.exe' : 'orrery';
+    const tried = join(tmpdir(), 'orrery-ade-try', name);
+    const harness = env.ORRERY_HARNESS_BIN || (existsSync(tried) ? tried : devBinary(target));
+    if (!existsSync(harness)) {
+      console.error('desktop:dev: no `orrery` to run the node with: run `pnpm ade:try -Build` once (it builds orrery and its extensions and links the views into the dev home), quit it, then run this again');
+      process.exit(1);
+    }
+    env.ORRERY_HARNESS_BIN = harness;
+    env.PATH = `${dirname(harness)}${process.platform === 'win32' ? ';' : ':'}${env.PATH ?? env.Path ?? ''}`;
+    console.error(`desktop:dev: ORRERY_HOME=${home}, the node from ${harness}`);
+    console.error('desktop:dev: the window reloads when a file under harness/clients/desktop/ui or harness/clients/app/ui is saved; a Rust change needs this command again');
+    const r = spawnSync(join(dir, exe), ['--dev', process.cwd(), ...args], { stdio: 'inherit', env });
+    process.exit(r.status ?? 1);
+  }
+  console.error('usage: orrery-dev.mjs build|build:release|run|run:release|where|reset|desktop [args]');
   process.exit(2);
 }

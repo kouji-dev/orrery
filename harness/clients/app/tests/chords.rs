@@ -1,0 +1,88 @@
+//! Every chord of the desktop's presets (`desktop/ui/keys.ts`, VS Code and IntelliJ) is one the window can spell:
+//! the key press that makes it on a US keyboard, named as the window's `key_down` names it (a named key by
+//! `vk_name`; a character as `ToUnicode` types it with ctrl and alt taken out and shift left in), then `chord_name`.
+//! A preset chord the window cannot spell never reaches the shell while a view or a terminal has the keys.
+
+use orrery_app::window::{chord_name, vk_name};
+
+const KEYS_TS: &str = include_str!("../../desktop/ui/keys.ts");
+
+/// The chords of both presets, `alt+${n}` written out.
+fn preset_chords() -> Vec<String> {
+    let start = KEYS_TS.find("const VSCODE").expect("keys.ts has VSCODE");
+    let end = KEYS_TS.find("export const PRESETS").expect("keys.ts has PRESETS");
+    let mut out: Vec<String> = KEYS_TS[start..end]
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .filter(|s| ["ctrl+", "alt+", "shift+"].iter().any(|m| s.starts_with(m)))
+        .map(|s| s.replace("\\\\", "\\"))
+        .collect();
+    assert!(KEYS_TS[start..end].contains("`alt+${n}`"), "keys.ts no longer spells tab-N as alt+${{n}}: update this test");
+    out.extend((1..=9).map(|n| format!("alt+{n}")));
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// What the window's `chord_name` makes of the key press that `chord` asks for.
+fn spelled(chord: &str) -> String {
+    let parts: Vec<&str> = chord.split('+').collect();
+    let (mods, key) = parts.split_at(parts.len() - 1);
+    let (ctrl, alt, shift) = (mods.contains(&"ctrl"), mods.contains(&"alt"), mods.contains(&"shift"));
+    let vk = match key[0] {
+        "pageup" => Some(0x21),
+        "pagedown" => Some(0x22),
+        f if f.len() > 1 && f.starts_with('f') => f[1..].parse::<u16>().ok().map(|n| 0x6F + n),
+        _ => None,
+    };
+    let name = match vk {
+        Some(vk) => vk_name(vk).expect("a named key"),
+        None => {
+            // The window reads the key without shift (`key_named(.., false)`): the key itself, on any layout.
+            key[0].chars().next().unwrap().to_string()
+        }
+    };
+    chord_name(&name, ctrl, alt, shift)
+}
+
+/// A chord with shift on a key that is not a letter: `ToUnicode` types the shifted character.
+fn shifted_symbol(chord: &str) -> bool {
+    let key = chord.rsplit('+').next().unwrap();
+    chord.contains("shift+") && key.len() == 1 && !key.chars().all(|c| c.is_ascii_alphabetic())
+}
+
+#[test]
+fn the_presets_are_read_from_keys_ts() {
+    let all = preset_chords();
+    for c in ["ctrl+p", "ctrl+shift+p", "ctrl+shift+a", "ctrl+f4", "alt+f12", "ctrl+\\", "ctrl+`", "ctrl+,", "ctrl+pagedown", "alt+9"] {
+        assert!(all.iter().any(|x| x == c), "{c} is not among {all:?}");
+    }
+}
+
+#[test]
+fn every_preset_chord_the_window_spells_as_the_preset_does() {
+    let wrong: Vec<(String, String)> = preset_chords()
+        .into_iter()
+        .filter(|c| !shifted_symbol(c))
+        .map(|c| (spelled(&c), c))
+        .filter(|(got, c)| got != c)
+        .collect();
+    assert!(wrong.is_empty(), "the window spells these otherwise (got, preset): {wrong:?}");
+}
+
+#[test]
+fn a_preset_chord_with_shift_on_a_symbol_reaches_the_shell() {
+    let wrong: Vec<(String, String)> = preset_chords()
+        .into_iter()
+        .filter(|c| shifted_symbol(c))
+        .map(|c| (spelled(&c), c))
+        .filter(|(got, c)| got != c)
+        .collect();
+    assert!(wrong.is_empty(), "the window spells these otherwise (got, preset): {wrong:?}");
+}
+
+#[test]
+fn a_bound_minus_chord_reaches_the_shell() {
+    assert_eq!(chord_name("-", true, false, false), "ctrl+-");
+}

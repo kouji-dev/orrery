@@ -60,6 +60,19 @@ struct Bridge {
     key: String,
     ext: String,
     surface: String,
+    /// The desktop client draws it (`params.desktop`): `state().theme.name` is `desktop`, else `terminal`.
+    desktop: bool,
+}
+
+/// The theme a Rust view reads in `state()`: `desktop` in the desktop client, `terminal` in a terminal and the
+/// cell-drawn window.
+fn theme(desktop: bool, shell: &Value) -> Value {
+    json!({
+        "name": if desktop { "desktop" } else { "terminal" },
+        // Light only when the desktop's shell says so (`look`); a terminal is the ADE's dark page.
+        "dark": shell["look"] != "light",
+        "colour": shell["colour"].as_bool().unwrap_or(true),
+    })
 }
 
 /// The running instance's events, tagged with its load.
@@ -94,6 +107,8 @@ impl WasmView {
                 key: key.to_owned(),
                 ext: ext.to_owned(),
                 surface: surface.to_owned(),
+                // The view list set it on the channel before making the view.
+                desktop: channel.params().get("desktop") == Some(&Value::Bool(true)),
             },
             slot: Arc::default(),
             latest: Arc::default(),
@@ -723,7 +738,7 @@ impl bindings::orrery::view::app::Host for Guest {
             }).collect::<Vec<_>>(),
             "focused": focused,
             "machines": crate::host::view_machines(&s),
-            "theme": { "name": "terminal", "dark": true, "colour": s.theme["colour"].as_bool().unwrap_or(true) },
+            "theme": theme(self.bridge.desktop, &s.theme),
             "settings": self.settings,
             "projects": s.saved.projects,
             "savedAgents": s.saved.agents,
@@ -868,6 +883,15 @@ mod tests {
         let mut bad = el("Text", vec![]);
         bad.props = "[1]".to_owned();
         assert!(err(vec![bad]).contains("not a JSON object"));
+    }
+
+    #[test]
+    fn the_theme_names_the_client() {
+        assert_eq!(theme(true, &json!({ "colour": true }))["name"], "desktop");
+        assert_eq!(theme(false, &json!({ "colour": false })), json!({ "name": "terminal", "dark": true, "colour": false }));
+        // The desktop's light look reaches a Rust view; no word from the shell yet is dark, in colour.
+        assert_eq!(theme(true, &json!({ "colour": true, "look": "light" }))["dark"], false);
+        assert_eq!(theme(true, &Value::Null), json!({ "name": "desktop", "dark": true, "colour": true }));
     }
 
     #[test]

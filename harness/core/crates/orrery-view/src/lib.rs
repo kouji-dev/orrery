@@ -26,6 +26,9 @@
 //! orrery_view::export_view!(Hello);
 //! ```
 //!
+//! The same tree is drawn in a terminal (monospace cells) and in the desktop client (proportional type, points):
+//! [`desktop()`] tells them apart, for a view that lays out columns.
+//!
 //! Build it with `cargo build --target wasm32-wasip2 --release` (`orrery ext dev` does it for a linked folder).
 //! Natively the crate compiles too: every call then answers [`Outcome::Error`], so a view's own logic tests with a
 //! plain `cargo test`.
@@ -201,12 +204,28 @@ pub struct Machine {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Theme {
-    /// Its name.
+    /// `desktop` in the desktop client (proportional type, sizes in points), `terminal` in a terminal and the
+    /// cell-drawn window (one monospace cell per character). See [`Theme::desktop`].
     pub name: String,
     /// Dark or light.
     pub dark: bool,
     /// False with `NO_COLOR` or a terminal without colour: draw state with words and glyphs too.
     pub colour: bool,
+}
+
+impl Theme {
+    /// The desktop client draws the view: the components draw their desktop form, text is proportional, so
+    /// columns padded with spaces do not line up. Send a `TableView` (or fixed-width cells in a monospace
+    /// `fontFamily`) there, and keep the cell layout for the terminal. Read it once, in `init`: it never changes
+    /// while the view runs.
+    pub fn desktop(&self) -> bool {
+        self.name == "desktop"
+    }
+}
+
+/// Whether the desktop client draws this view: `state().theme.desktop()`.
+pub fn desktop() -> bool {
+    state().theme.desktop()
 }
 
 /// What a program produced.
@@ -731,6 +750,9 @@ mod tests {
                 .unwrap();
         assert_eq!(s.focused.unwrap().cwd, "/w");
         assert!(s.theme.dark && s.agents.is_empty());
+        assert!(!s.theme.desktop());
+        let d: State = serde_json::from_str(r#"{"theme":{"name":"desktop"}}"#).unwrap();
+        assert!(d.theme.desktop());
     }
 
     #[test]

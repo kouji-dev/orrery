@@ -2,10 +2,12 @@
 // commits of every branch with git's own graph lines. r reads again.
 
 import { agents, focused, type Agent } from "@getorrery/app";
-import { cleanup, computed, effect, keymap, signal, Scroll, Text, View } from "@getorrery/app/ui";
+import { cleanup, computed, desktop, effect, keymap, signal, Scroll, Text, View } from "@getorrery/app/ui";
 import { branchText, loadGraph, rowText, type Graph } from "./graph";
+import DesktopGitGraph from "./desktop";
 
 export default function GitGraph() {
+  if (desktop) return <DesktopGitGraph />;
   const graph = signal<Graph | undefined>(undefined);
   let last: Agent | undefined;
   const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);

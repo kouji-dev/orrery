@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
-import { gitGrepArgs, MAX, parseMatches, rgArgs, search } from "../views/search";
+import { byFile, countHits, gitGrepArgs, globs, inFolder, MAX, openMatch, parseMatches, replaceAll, replaceIn, replaceInFile, replaceQuestion, rgArgs, search, segments } from "../views/search";
 
 describe("parseMatches", () => {
   it("reads path, line and text, without rg's ./ and Windows' \\r", () => {
@@ -53,5 +53,145 @@ describe("with the double", () => {
     app = createDouble({ answers: { [RG]: execOk("", 2, "rg: error parsing flag -e") } }).install();
     expect(await search("/p", "login")).toEqual({ ok: false, why: "rg: error parsing flag -e", fix: "Fix what it says, then press r." });
     expect(app.calls).toHaveLength(1);
+  });
+});
+
+describe("options", () => {
+  it("keeps the terminal's search by default: ignoring case, the text as typed", () => {
+    expect(rgArgs("a")).toContain("-i");
+    expect(rgArgs("a")).toContain("-F");
+    expect(gitGrepArgs("a")).not.toContain("-E");
+  });
+
+  it("matches case, whole words and regular expressions when asked", () => {
+    const rg = rgArgs("a+", { caseSensitive: true, wholeWord: true, regex: true });
+    expect(rg).not.toContain("-i");
+    expect(rg).not.toContain("-F");
+    expect(rg).toContain("-w");
+    expect(gitGrepArgs("a+", { regex: true })).toContain("-E");
+  });
+});
+
+describe("byFile", () => {
+  it("groups matches by file in the order found", () => {
+    const m = (path: string, line: number) => ({ path, line, text: "" });
+    expect(byFile([m("b", 1), m("a", 2), m("b", 3)]).map((g) => [g.path, g.matches.map((x) => x.line)])).toEqual([
+      ["b", [1, 3]],
+      ["a", [2]],
+    ]);
+    expect(byFile([])).toEqual([]);
+  });
+});
+
+describe("segments", () => {
+  it("marks every match, ignoring case by default", () => {
+    expect(segments("Login, then login", "login")).toEqual([
+      { t: "Login", hit: true },
+      { t: ", then ", hit: false },
+      { t: "login", hit: true },
+    ]);
+  });
+
+  it("reads the query as text unless regex is on", () => {
+    expect(segments("a.b axb", "a.b")).toEqual([
+      { t: "a.b", hit: true },
+      { t: " axb", hit: false },
+    ]);
+    expect(segments("a.b axb", "a.b", { regex: true }).filter((s) => s.hit)).toHaveLength(2);
+  });
+
+  it("keeps the line whole for a pattern JavaScript cannot read or that matches nothing", () => {
+    expect(segments("x", "(", { regex: true })).toEqual([{ t: "x", hit: false }]);
+    expect(segments("x", "y")).toEqual([{ t: "x", hit: false }]);
+    expect(segments("ab", "", { regex: true })).toEqual([{ t: "ab", hit: false }]);
+  });
+
+  it("honours case and whole words", () => {
+    expect(segments("Ab ab", "ab", { caseSensitive: true }).filter((s) => s.hit).map((s) => s.t)).toEqual(["ab"]);
+    expect(segments("cab ab", "ab", { wholeWord: true }).filter((s) => s.hit)).toHaveLength(1);
+  });
+});
+
+describe("opening a match", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+
+  it("puts the path inside the folder with the folder's separator", () => {
+    expect(inFolder("/p/", "src/a.ts")).toBe("/p/src/a.ts");
+    expect(inFolder("C:\\p", "a.ts")).toBe("C:\\p\\a.ts");
+  });
+
+  it("runs open-file with the file, the folder and the line, and says why it could not", async () => {
+    app = createDouble({ answers: {} }).install();
+    expect(await openMatch("/p", { path: "a.ts", line: 1, text: "" })).toBeUndefined();
+    expect(app.calls.at(-1)).toMatchObject({ args: ["open-file", ["/p/a.ts", "/p", "1"]] });
+    app.answers["run open-file"] = fail("Files is not installed");
+    expect(await openMatch("/p", { path: "a.ts", line: 1, text: "" })).toBe("Files is not installed");
+  });
+});
+
+describe("globs", () => {
+  it("passes include and exclude to rg as -g, and to git grep as pathspecs at any depth", () => {
+    const o = { include: "*.ts, src/**", exclude: " dist ,," };
+    expect(rgArgs("a", o).join(" ")).toContain("-g *.ts -g src/** -g !dist");
+    expect(gitGrepArgs("a", o).slice(-4)).toEqual(["--", ":(glob)**/*.ts", ":(glob)src/**", ":(glob,exclude)**/dist"]);
+    expect(gitGrepArgs("a", { exclude: "dist" }).slice(-3)).toEqual(["--", ".", ":(glob,exclude)**/dist"]);
+    expect(globs("")).toEqual([]);
+  });
+});
+
+describe("replaceIn", () => {
+  it("replaces on the lines asked, keeping each line's ending", () => {
+    const text = "foo a\r\nfoo b\nfoo foo\n";
+    expect(replaceIn(text, "foo", {}, "bar", [1, 3])).toEqual({ text: "bar a\r\nfoo b\nbar bar\n", count: 3 });
+    expect(replaceIn(text, "FOO", {}, "x", "all").count).toBe(4);
+    expect(replaceIn(text, "FOO", { caseSensitive: true }, "x", "all").count).toBe(0);
+  });
+
+  it("puts the replacement as typed, groups only with a regular expression", () => {
+    expect(replaceIn("a1", "a(\\d)", { regex: true }, "b$1", "all").text).toBe("b1");
+    expect(replaceIn("a.b", "a.b", {}, "$&$1", "all").text).toBe("$&$1");
+  });
+
+  it("changes nothing for a pattern that matches nothing at all, or one JavaScript cannot read", () => {
+    expect(replaceIn("abc", "x*", { regex: true }, "-", "all")).toEqual({ text: "abc", count: 0 });
+    expect(replaceIn("abc", "(", { regex: true }, "-", "all").count).toBe(0);
+  });
+
+  it("counts the hits, and asks with them", () => {
+    const ms = [{ path: "a", line: 1, text: "x x" }, { path: "b", line: 2, text: "x" }];
+    expect(countHits(ms, "x")).toBe(3);
+    expect(replaceQuestion(ms, "x", {}, "y")).toBe("Replace 3 matches in 2 files with “y”?");
+  });
+});
+
+describe("replacing files, with the double", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+
+  it("reads, replaces and writes the file inside the folder", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "foo\nfoo\n" } }).install();
+    expect(await replaceInFile("/p", "a.ts", "foo", {}, "bar", [2])).toEqual({ ok: true, count: 1 });
+    expect(app.writes).toEqual([{ path: "/p/a.ts", text: "foo\nbar\n" }]);
+  });
+
+  it("writes nothing when the line no longer holds the text", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "gone\n" } }).install();
+    expect(await replaceInFile("/p", "a.ts", "foo", {}, "bar", "all")).toEqual({ ok: true, count: 0 });
+    expect(app.writes).toEqual([]);
+  });
+
+  it("refuses a path outside the folder, and passes a refused write on", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "foo", "write /p/a.ts": refuse("may not write", "add write") } }).install();
+    expect(await replaceInFile("/p", "../q.ts", "foo", {}, "x", "all")).toMatchObject({ ok: false, why: expect.stringContaining("outside") });
+    expect(await replaceInFile("/p", "/etc/x", "foo", {}, "x", "all")).toMatchObject({ ok: false });
+    expect(await replaceInFile("/p", "a.ts", "foo", {}, "x", "all")).toEqual({ ok: false, why: "may not write", fix: "add write" });
+  });
+
+  it("replaces in every file found, and lists what failed", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "foo foo", "read /p/b.ts": "foo", "read /p/c.ts": fail("gone") } }).install();
+    const ms = ["a.ts", "b.ts", "c.ts"].map((path) => ({ path, line: 1, text: "foo" }));
+    const r = await replaceAll("/p", ms, "foo", {}, "x");
+    expect([r.count, r.files, r.failed.length]).toEqual([3, 2, 1]);
   });
 });

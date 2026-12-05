@@ -36,6 +36,9 @@ cargo xtask dev-extensions --shipped --no-install         # build and stage it w
 
 ## Limits
 
+- **In the desktop app** the line is a 24-point strip and the popup a table (`orrery_view::desktop()`). The table
+  has no selected row: the arrow keys still move the selection, which only a fold or `enter` shows; a click works.
+  Names are indented with spaces, so a group's children line up roughly in a proportional font.
 - **Needs `[requires] read = ["processes"]`**: the list names every command an agent runs. Without it the line says
   `Performance: <why>. <fix>` and the popup says the same in two lines.
 - **The line reads every 2 seconds** (`orrery_view::every(2)`: a `tick` event), shown or hidden: one read of the

@@ -270,22 +270,36 @@ pub async fn address(given: Option<&str>) -> Result<String, String> {
     if let Some(url) = recorded(&dir) {
         return Ok(url);
     }
+    start(None).await
+}
+
+/// Starts this machine's node (`orrery node up`) and waits for the address it records. `stale` is an address
+/// that answered nothing (the record of a node that is gone): only another one is taken.
+///
+/// # Errors
+///
+/// No node could be started, with the command that fixes it.
+pub async fn start(stale: Option<&str>) -> Result<String, String> {
+    let dir = orrery_config::layer::user_dir()
+        .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?
+        .join("node");
     let orrery = harness_bin();
-    let started = tokio::process::Command::new(&orrery)
-        .args(["node", "up"])
+    let mut up = tokio::process::Command::new(&orrery);
+    up.args(["node", "up"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .await;
-    if let Err(e) = started {
+        .stderr(std::process::Stdio::null());
+    // No console window flashes up over the app (window mode) while it runs.
+    #[cfg(windows)]
+    up.creation_flags(0x0800_0000);
+    if let Err(e) = up.status().await {
         return Err(format!(
             "no node runs and `{}` could not start one ({e}): run `orrery node up`, or pass `--node <url>`",
             orrery.display()
         ));
     }
     for _ in 0..50 {
-        if let Some(url) = recorded(&dir) {
+        if let Some(url) = recorded(&dir).filter(|url| Some(url.as_str()) != stale) {
             return Ok(url);
         }
         tokio::time::sleep(Duration::from_millis(200)).await;

@@ -1,12 +1,13 @@
 # orrery-ext-lsp
 
-Language-server tools: hover, definitions, references and diagnostics over a managed LSP client.
+Language-server tools: hover, definitions, references, diagnostics and symbols over a managed LSP client.
 
 **Manifest field.** `tools` — this crate is a first-party implementation of
 `ExtensionDefinition.tools`, and it loads through `orrery-host` like any third-party
 extension: the ledger shows it, a deny rule disables it, `orrery ext test` runs it.
 
-**Status.** Implemented: `hover`, `definition`, `references`, `diagnostics`.
+**Status.** Implemented: `hover`, `definition`, `references`, `diagnostics`,
+`symbols`, `workspaceSymbols`, `status`; each is also a view call of its Editor.
 Implementation plan:
 [`harness/docs/plans/06-extension-host.md`](../../../docs/plans/06-extension-host.md).
 
@@ -19,20 +20,31 @@ See [`orrery.toml`](orrery.toml) for what it provides and what it requires.
 | `read = ["$WORKSPACE/**"]` | A language server is told about files by content; `didOpen` carries the text, which has to be read first. |
 | `spawn = ["*"]` | The server binary is named by configuration — `rust-analyzer`, `gopls`, `pyright` — so the program cannot be pinned here. Policy pins it where the name is actually known. |
 
-## Tests
+## Which server serves a file
 
+By file extension: `rs` rust-analyzer, `ts tsx js jsx` typescript-language-server,
+`py` pyright-langserver. `config.toml` adds or replaces one:
+
+```toml
+[extensions.lsp.servers.go]
+command = "gopls"        # required: the program, on PATH or a full path
+args = []                # optional
+language = "go"          # optional: the LSP languageId, default the extension
 ```
-cargo test -p orrery-ext-lsp
-```
 
-Nothing yet: this crate is a scaffold. When it lands, its tests drive a stub
-server over the mock broker — no real toolchain, no network.
-
-## `symbols` is not here
-
-The scaffold's manifest declared it. `workspace/symbol` needs an indexing story
-this round did not build, so it is not declared: a manifest that lists a tool the
-extension does not have makes the ledger a lie.
+**Limits.**
+- One server per program, started in the first call's `root` (the agent's folder
+  from the Editor, else the file's folder) and kept until the process stops.
+- A row without `command` is skipped. Config is read at each call, but a running
+  server keeps the program it was started with.
+- Over 2 MB a file is not sent: the call fails with `too_large`.
+- A server that exits is reported once (`not_running`) and started again on the
+  next call. A server that hangs answers `timeout` after 30 s.
+- `workspaceSymbols` is the server's own search; a server that offers none is
+  refused with `unsupported`. No index is kept here.
+- Positions are LSP's: zero-based, columns in UTF-16 units.
+- A view call runs on the node of the focused agent's machine: a remote agent's
+  files are served by a server installed on that machine.
 
 ## Where the framing lives, and where it should live
 
@@ -50,8 +62,7 @@ bytes.
 cargo test -p orrery-ext-lsp
 ```
 
-Twenty-one cases, and **no process is started and nothing is installed**. The four
-verbs run against a fake language server in the test process — the only way
+**No process is started and nothing is installed**. The verbs run against a fake language server in the test process — the only way
 `rust-analyzer`-shaped behaviour (a `LocationLink` rather than a `Location`,
 diagnostics pushed some time after `didOpen`) is reachable on a machine that has
 no language server on it. Framing is tested separately over `&[u8]`, because it

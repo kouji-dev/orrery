@@ -4,7 +4,7 @@
 
 use std::{path::PathBuf, process::ExitCode};
 
-use orrery_app::{host, layout, node, tui, window};
+use orrery_app::{tui, window};
 
 use clap::Parser;
 
@@ -39,69 +39,21 @@ struct Args {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    if let Some(home) = &args.home {
-        // SAFETY: set before any thread starts; every later read (and the
-        // `orrery` this app runs) sees the same home.
-        unsafe { std::env::set_var("ORRERY_HOME", home) };
-    }
-    let workspace = args
-        .workspace
-        .clone()
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| PathBuf::from("."));
-    let config = match layout::AdeConfig::load(&workspace) {
-        Ok(config) => config,
+    let started = orrery_app::start(&orrery_app::Start {
+        home: args.home,
+        node: args.node,
+        workspace: args.workspace,
+        token: args.token,
+        window: args.window,
+        desktop: false,
+        dev: false,
+        version: None,
+    });
+    // `_runtime` lives until the app ends: the node's connection runs on it.
+    let orrery_app::Started { core, config, runtime: _runtime } = match started {
+        Ok(started) => started,
         Err(why) => return fail(&why),
     };
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => return fail(&format!("could not start a runtime: {e}")),
-    };
-    let core = host::Core::new(runtime.handle().clone(), workspace.clone());
-    core.serve_shell();
-    // Orrery's own agent, drawn natively in its tab (plan 53 F2/F3).
-    orrery_app::session::serve(&core, args.node.clone(), args.token.clone());
-    let mut params = serde_json::Map::new();
-    params.insert("cwd".into(), serde_json::json!(workspace.to_string_lossy()));
-    params.insert("leader".into(), serde_json::json!(config.leader));
-    let (right, left, below) = config.sizes();
-    params.insert(
-        "sizes".into(),
-        serde_json::json!({ "right": right, "left": left, "below": below }),
-    );
-    params.insert(
-        "mono".into(),
-        serde_json::json!(
-            tui::capabilities(|k| std::env::var(k).ok()).colors
-                == nsh_platform_tui::ColorDepth::Monochrome
-        ),
-    );
-    params.insert("window".into(), serde_json::json!(args.window));
-    // The release stamps this crate with the harness's version (`scripts/release/bump-harness.mjs`).
-    params.insert("version".into(), serde_json::json!(env!("CARGO_PKG_VERSION")));
-    if args.window
-        && let Some(font) = window::font(window::font_installed)
-    {
-        params.insert("font".into(), font);
-    }
-
-    // The node first; without one the shell still opens and says what to do.
-    let connected = runtime.block_on(async {
-        let url = node::address(args.node.as_deref()).await?;
-        node::Node::connect(&url, args.token.as_deref(), core.listener()).await
-    });
-    match connected {
-        Ok(node) => *core.node.lock().expect("node") = Some(node),
-        Err(why) => {
-            params.insert("nodeError".into(), serde_json::json!(why));
-        }
-    }
-    core.shell.set_params(params);
-
     if args.window {
         return window::run(&core, &config);
     }

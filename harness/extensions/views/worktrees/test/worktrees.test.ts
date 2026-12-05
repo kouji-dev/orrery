@@ -1,6 +1,24 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
-import { branchProblem, createWorktree, LIST_ARGS, loadWorktrees, newAgentIn, newPath, parseWorktrees, worktreeText } from "../views/worktrees";
+import {
+  BRANCHES_ARGS,
+  branchProblem,
+  createWorktree,
+  LIST_ARGS,
+  loadBranches,
+  loadStatus,
+  pruneWorktrees,
+  setLocked,
+  loadWorktrees,
+  newAgentIn,
+  newPath,
+  parseStatus,
+  parseWorktrees,
+  removeWorktree,
+  samePath,
+  STATUS_ARGS,
+  worktreeText,
+} from "../views/worktrees";
 
 const PORCELAIN = [
   "worktree C:/p/shop",
@@ -79,5 +97,73 @@ describe("with the double", () => {
     expect(await newAgentIn("C:/p/x")).toMatchObject({ ok: false, fix: expect.stringContaining("C:/p/x") });
     app.answers[LIST] = refuse("`worktrees` may not run `git`", 'add "git" to [requires] spawn');
     expect(await loadWorktrees("C:/p")).toMatchObject({ ok: false, why: "`worktrees` may not run `git`" });
+  });
+});
+
+describe("each worktree's state, and deleting one", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+
+  it("reads ahead, behind and the changed files from git status", () => {
+    const out = ["# branch.oid abc", "# branch.head fix/x", "# branch.upstream origin/fix/x", "# branch.ab +2 -1", "1 .M N... 100644 100644 100644 a b src/a.ts", "? new.txt", ""].join("\r\n");
+    expect(parseStatus(out)).toEqual({ ahead: 2, behind: 1, changed: 2 });
+    expect(parseStatus("# branch.head main\n")).toEqual({ changed: 0 });
+  });
+
+  it("reads a worktree's state in its own folder, and nothing when git cannot", async () => {
+    app = createDouble({ answers: { [`exec git ${STATUS_ARGS.join(" ")}`]: execOk("# branch.ab +0 -3\n") } }).install();
+    expect(await loadStatus("C:/p/shop-fix-x")).toEqual({ ahead: 0, behind: 3, changed: 0 });
+    expect(app.calls[0].args[2]).toEqual({ cwd: "C:/p/shop-fix-x" });
+    app.answers[`exec git ${STATUS_ARGS.join(" ")}`] = execOk("", 128, "fatal: cannot change to 'C:/gone'");
+    expect(await loadStatus("C:/gone")).toBeUndefined();
+  });
+
+  it("knows a folder whatever its slashes or case", () => {
+    expect(samePath("C:\\p\\Shop\\", "c:/p/shop")).toBe(true);
+    expect(samePath("C:/p/shop", "C:/p/shop-x")).toBe(false);
+  });
+
+  it("deletes with git, never forced, and says what to do when git refuses", async () => {
+    const RM = "exec git worktree remove -- C:/p/shop-fix-x";
+    app = createDouble({ answers: { [RM]: execOk("") } }).install();
+    expect(await removeWorktree("C:/p/shop", "C:/p/shop-fix-x")).toEqual({ ok: true });
+    app.answers[RM] = execOk("", 128, "fatal: 'C:/p/shop-fix-x' contains modified or untracked files, use --force to delete it");
+    expect(await removeWorktree("C:/p/shop", "C:/p/shop-fix-x")).toMatchObject({ ok: false, fix: expect.stringContaining("Commit or discard") });
+  });
+});
+
+describe("a base, lock and prune", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+
+  it("reads git without taking its lock", () => {
+    for (const args of [LIST_ARGS, STATUS_ARGS, BRANCHES_ARGS]) expect(args[0]).toBe("--no-optional-locks");
+  });
+
+  it("starts the new branch from the base picked", async () => {
+    const ADD = "exec git worktree add -b fix/login -- C:/p/shop-fix-login develop";
+    app = createDouble({ answers: { [ADD]: execOk("") } }).install();
+    expect(await createWorktree("C:/p/shop", "C:/p/shop", "fix/login", "develop")).toEqual({ ok: true, path: "C:/p/shop-fix-login" });
+  });
+
+  it("lists the local branches, and none when git cannot", async () => {
+    const KEY = `exec git ${BRANCHES_ARGS.join(" ")}`;
+    app = createDouble({ answers: { [KEY]: execOk("main\r\nfix/x\n\n") } }).install();
+    expect(await loadBranches("C:/p")).toEqual(["main", "fix/x"]);
+    app.answers[KEY] = execOk("", 128, "fatal: not a git repository");
+    expect(await loadBranches("C:/p")).toEqual([]);
+  });
+
+  it("locks, unlocks and prunes with git, and says what git refused", async () => {
+    app = createDouble({
+      answers: {
+        "exec git worktree lock -- C:/p/x": execOk(""),
+        "exec git worktree unlock -- C:/p/x": execOk("", 128, "fatal: 'C:/p/x' is not locked"),
+        "exec git worktree prune": execOk(""),
+      },
+    }).install();
+    expect(await setLocked("C:/p", "C:/p/x", true)).toEqual({ ok: true });
+    expect(await setLocked("C:/p", "C:/p/x", false)).toMatchObject({ ok: false, why: "fatal: 'C:/p/x' is not locked" });
+    expect(await pruneWorktrees("C:/p")).toEqual({ ok: true });
   });
 });

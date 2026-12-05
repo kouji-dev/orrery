@@ -8,12 +8,14 @@ order: 18.6
 
 The [ADE](../use/ade.md) knows no agent by itself. Every agent its New agent dialog offers comes from an extension
 that declares a **launcher**: the command to run, how to tell it is installed, and where to install it. Orrery
-ships five, and anyone can publish another.
+ships seven, and anyone can publish another.
 
 | Extension | Launcher | Runs | Installed when |
 |---|---|---|---|
 | `claude-code` | Claude Code | `claude` | `claude --version` runs |
 | `codex` | Codex | `codex` | `codex --version` runs |
+| `copilot` | GitHub Copilot | `copilot` | `copilot --version` runs |
+| `cursor` | Cursor | `cursor-agent` | `cursor-agent --version` runs |
 | `pi` | pi | `pi` | `pi --version` runs |
 | `gemini` | Gemini CLI | `gemini` | `gemini --version` runs |
 | `orrery` | Orrery | `orrery` (Orrery's own agent) | `orrery --version` runs |
@@ -63,6 +65,8 @@ spawn = ["aider"]
 | `resume` | How the CLI reopens a saved session: arguments added after `args`, `{session}` replaced by the session's id (`["--resume", "{session}"]`). See [Resume](#resume). Without `{session}` in it, it is refused at load. |
 | `glyph` | Its icon where a list has no room for its title (the Projects panel): one character, the nearest to its logo, like `"✻"`. Left out, the first letter of `title`. More than one character is refused at load. |
 | `color` | The glyph's colour, its brand's, as `#rrggbb` (`"#d97757"`). Left out, the text's colour. Any other form is refused at load. |
+| `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
+| `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
 
 `[requires] spawn` names the program: install shows it in the consent. Several `[[provides.launchers]]` may sit in
 one extension (a CLI with two modes, say). A launcher puts the extension in the **Workspace** group: "Works with
@@ -116,7 +120,40 @@ resume  = ["--resume", "{session}"]
 ```
 
 runs `claude --resume 0b6c1f2e` in the agent's folder. A launcher without `resume`, or an agent without a
-`session`, opens the CLI fresh in its folder, and New agent says so. Claude Code's launcher has it.
+`session`, opens the CLI fresh in its folder, and New agent says so. The launchers of Claude Code, Cursor and
+GitHub Copilot have it; Copilot's takes the id after `=` (`resume = ["--resume={session}"]`).
+
+## Model and effort
+
+A launcher may list the models and the effort levels its CLI takes. New agent then shows **Model** and **Effort**
+(in the terminal, two rows that `m` and `e` change), each starting at **default**: nothing is added, and the CLI
+runs on its own default. A pick adds its arguments after `args` and before a saved agent's `resume`:
+
+```toml
+[[provides.launchers]]
+id      = "claude"
+title   = "Claude Code"
+command = "claude"
+models  = ["fable", "opus", "sonnet", "haiku"]
+model   = ["--model", "{model}"]
+efforts = ["low", "medium", "high", "xhigh", "max"]
+effort  = ["--effort", "{effort}"]
+```
+
+Picking `opus` and `high` runs `claude --model opus --effort high`. `{model}` and `{effort}` are replaced inside an
+argument too: Codex's `effort = ["--config", "model_reasoning_effort={effort}"]`.
+
+Refused at load, each with its fix: `models` without `model` (or the reverse), likewise `efforts` and `effort`;
+`model` without `{model}`, `effort` without `{effort}`; an empty id, one with a space or a leading `-`, the same id
+twice, or more than 40 ids in a list.
+
+| Launcher | Model | Effort |
+|---|---|---|
+| Claude Code | `fable` `opus` `sonnet` `haiku` | `low` to `max` |
+| Codex | the GPT-5.6 tiers and pinned versions | `low` to `xhigh` |
+| Cursor · GitHub Copilot · Gemini CLI | the ids the old ADE offered | none |
+| pi | none: yours are whatever your keys unlock | `off` to `max` (`--thinking`) |
+| Orrery | none: they are the providers you set up | `off` to `high` (`--reasoning`) |
 
 ## What New agent lists
 
@@ -129,12 +166,28 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
 
 ## Limits
 
+- **Cursor and GitHub Copilot report no state of their own.** Their launchers set no `hooks`, so the ADE reads
+  what their terminal says (`osc`): "needs you" shows only when the CLI rings or sets its title. Their `resume`
+  arguments are the ones the CLIs document; neither CLI was installed where the launchers were written, so a
+  resume that opens fresh is the CLI refusing the id, not the launcher.
 - **`detect` runs a process** on each opening of New agent, once per launcher, and gets 2 seconds. A slow CLI may
   show as not installed.
 - **`glyph` and `color` need the Orrery release that has them**: an older one refuses the manifest for an unknown
   key. The icon is a character in the terminal and in the window; a terminal without colour shows it in the text's
   colour, and one with 256 colours or fewer in the theme's nearest accent (orange as amber). Pick a character
   most fonts have, and not one the ADE draws as a status (`●` `◆` `✓` `■` `◌`): that mark would take your colour.
+- **`models`, `model`, `efforts` and `effort` need the Orrery release that has them**: an older one refuses the
+  manifest for an unknown key, as for `glyph`.
+- **The lists are fixed when the launcher is written.** A model the CLI gains later is not offered until the
+  launcher is updated, and one your account or plan cannot run fails in the CLI, not in New agent. There is no free
+  text: run it with **Other command…** (`claude --model my-model`). Codex, GitHub Copilot, Gemini CLI and pi were not
+  installed where theirs were written: their flags and ids come from the old ADE, not from the CLIs themselves.
+- **An effort is offered for every model**, though a model may take fewer levels (Claude's Haiku takes none): the CLI
+  says so when it starts.
+- **Nothing is saved.** A saved agent (`[[agents]]`) keeps no model or effort: reopened, it runs as its CLI resumes
+  it, unless you pick again.
+- **Orrery's own agent on this computer** offers no model and no effort: it is drawn natively, not run with
+  arguments. Its effort is `[providers.<name>] reasoning`; on another machine it is offered.
 - **A wrong `command`** shows as not installed, with its `install` link: nothing says the name is misspelt.
 - **On Windows**, a bare name in `detect` and `command` is looked up on `PATH` with `PATHEXT`, so npm's
   `claude.cmd` is found as `claude`.

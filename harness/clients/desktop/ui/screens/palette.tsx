@@ -1,0 +1,153 @@
+// The command palette (board: `.o-palette`) and the keys' list. Entries are the app's (`listEntries`): the
+// shell's commands, the views Layout mode hid, extensions' commands; `run` is the shell's.
+import { cleanup, signal, Text, View } from "nsh";
+import { Icon, Input, Kbd, Muted, Scroll, ds, keymap, palette } from "@getorrery/app/ui";
+import { listEntries, type ListEntry } from "app/panels.js";
+import { params } from "app/orrery.js";
+import { screen } from "app/state.js";
+import { chordOf, chords } from "../keybind.js";
+import { COMMANDS } from "../keys.js";
+
+const shut = () => screen.set(null);
+
+/** The board's palette box, near the top of the window over a scrim; a press outside closes it. */
+function Frame(p: { children?: any; foot: string }) {
+  return (
+    <View onPress={shut} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", paddingTop: 72, backgroundColor: ds.scrimDim }}>
+      <View
+        onPress={() => {}}
+        style={{ width: 620, maxHeight: 460, flexDirection: "column", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 12, overflow: "hidden", boxShadow: ds.shadowLg }}
+      >
+        {p.children}
+        <View style={{ height: 30, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
+          <Text style={{ fontSize: 11, color: palette.dd }}>{p.foot}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** `ctrl+space` then the key, or an extension's name. */
+function Hint(p: { e: ListEntry }) {
+  if (!p.e.key) return null;
+  if (!p.e.leader) return <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.dd }}>{p.e.key}</Text>;
+  return (
+    <View style={{ flexDirection: "row", gap: 4, alignItems: "center", flexShrink: 0 }}>
+      <Kbd k={params.leader} />
+      <Kbd k={p.e.key} />
+    </View>
+  );
+}
+
+function Commands(p: { run: (what: string) => void }) {
+  const q = signal("");
+  const pick = signal(0);
+  const shown = () => {
+    const words = q().trim().toLowerCase();
+    return listEntries("commands").filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
+  };
+  // Enter reaches this twice on some backends (the field's submit and the key binding): the first one runs.
+  let ran = false;
+  const run = () => {
+    const e = shown()[pick()];
+    if (!e || ran) return;
+    ran = true;
+    p.run(e.what);
+  };
+  // `always`: nsh's default `when` leaves non-character keys (arrows, enter, esc) to a focused field.
+  cleanup(
+    keymap.bind({
+      up: () => pick.update((i) => Math.max(0, i - 1)),
+      down: () => pick.update((i) => Math.min(shown().length - 1, i + 1)),
+      enter: run,
+      escape: shut,
+    }, { when: "always" }),
+  );
+  return (
+    <Frame foot="↑↓ move  ·  enter run  ·  esc close">
+      <View style={{ height: 46, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
+        <Icon name="search" />
+        <Input
+          value={q()}
+          autoFocus
+          placeholder="Type a command"
+          // The agent's terminal is a real control and keeps the keys: the field takes them, again once the
+          // screen has settled. Enter keeps them here (a row that runs nothing leaves the field typing).
+          ref={(r: any) => {
+            for (const ms of [0, 50, 200]) setTimeout(() => r?.focus?.(), ms);
+          }}
+          submitBehavior="submit"
+          // The focused field takes Enter as its submit: the key binding below never hears it there.
+          onSubmit={run}
+          onChange={({ value }: any) => {
+            q.set(value);
+            pick.set(0);
+          }}
+          style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 30, fontSize: 15, color: palette.ink, placeholderColor: palette.dd, backgroundColor: "transparent", borderWidth: 0 }}
+        />
+      </View>
+      <Scroll style={{ flexShrink: 1, paddingVertical: 6 }}>
+        <Each of={shown()}>
+          {(e: () => ListEntry, i: () => number) => {
+            const on = () => pick() === i();
+            return (
+              <View
+                onPress={() => p.run(e().what)}
+                hoverStyle={{ backgroundColor: palette.chip }}
+                style={{ height: 34, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderLeftWidth: 2, borderColor: on() ? palette.pri : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer", flexShrink: 0 }}
+              >
+                <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontWeight: "500", color: palette.ink }}>{e().title}</Text>
+                <Hint e={e()} />
+              </View>
+            );
+          }}
+        </Each>
+        {shown().length ? null : <Muted style={{ padding: 14, fontSize: 13 }}>{`No command matches “${q().trim()}”. Esc closes; ? lists the keys.`}</Muted>}
+      </Scroll>
+    </Frame>
+  );
+}
+
+/** The keys grouped by what they act on; read-only. */
+const GROUP: Record<string, string> = {
+  "new-agent": "Agents", close: "Agents", "": "Agents",
+  layout: "Views", views: "Views", "pane.next": "Views", "pane.prev": "Views", sidebar: "Views", mode: "Views",
+  extensions: "Screens", machines: "Screens", commands: "Screens", keys: "Screens", quit: "Screens", goto: "Screens", settings: "Screens",
+};
+
+function Keys() {
+  cleanup(keymap.bind({ escape: shut, enter: shut }, { when: "notEditing" }));
+  // The leader's keys, then the commands only a direct chord runs (a preset or [keys.bind]).
+  const all = [
+    ...listEntries("keys"),
+    ...COMMANDS.filter(([what]) => chords()[what] && !what.startsWith("tab-") && !what.endsWith("-tab") && !listEntries("keys").some((e) => e.what === what)).map(([what, title]) => ({ key: "", title, what, leader: false })),
+  ];
+  const groups = ["Agents", "Views", "Screens"].map((g) => [g, all.filter((e) => (GROUP[e.what] ?? "Agents") === g)] as const);
+  return (
+    <Frame foot="esc close">
+      <View style={{ height: 46, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
+        <Text style={{ fontWeight: "600" }}>Keys</Text>
+        <Kbd k={params.leader} />
+        <Muted style={{ fontSize: 13 }}>{Object.keys(chords()).length ? "then one key, or the chord before it. Every other key belongs to the agent." : "then one key. Every other key belongs to the agent."}</Muted>
+      </View>
+      <Scroll style={{ flexShrink: 1, paddingVertical: 6 }}>
+        {groups.map(([g, list]) => (
+          <View style={{ flexShrink: 0 }}>
+            <Text style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, fontSize: 11, fontWeight: "600", color: palette.dd }}>{g}</Text>
+            {list.map((e) => (
+              <View style={{ height: 30, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, flexShrink: 0 }}>
+                <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, color: palette.d2 }}>{e.title}</Text>
+                {chordOf(e.what, e.key) ? <Kbd k={chordOf(e.what, e.key)!} /> : null}
+                {e.key ? <Kbd k={e.key} /> : null}
+              </View>
+            ))}
+          </View>
+        ))}
+      </Scroll>
+    </Frame>
+  );
+}
+
+export function Palette(p: { kind: "commands" | "keys"; run: (what: string) => void }) {
+  return p.kind === "keys" ? <Keys /> : <Commands run={p.run} />;
+}

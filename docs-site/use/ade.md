@@ -18,6 +18,12 @@ orrery --ade --window   # in a window of its own
 The agents run in the node (`orrery node`), not in the app: quitting the ADE stops nothing, and opening it again
 brings every tab back, on the first agent that needs you.
 
+**On the desktop**, [the desktop app](desktop.md) (`orrery-desktop`) is this ADE drawn for a window: proportional
+type, icons, panes you drag, menus, system notifications (`[notifications]`), a dark, light or system theme
+(**Settings → Appearance**, `[look] theme`) and its own updates. Same node, agents, extensions and
+`config-ade.toml`: an agent started in one shows in the other. The views it adds to the old ADE's features are on
+[The ADE's own extensions](ade-extensions.md), [Cost](cost.md) and [Backlog](backlog.md).
+
 ## The first run
 
 The first screen asks two things: which agent, and which folder. Agents found on this computer come first; the
@@ -25,7 +31,7 @@ others are listed with the page that installs them. **Other command…** runs an
 by itself: the same screen has **Browse extensions**, where a view such as Changes is installed only if you pick it.
 
 Each agent comes from a launcher extension ([Launchers](../extend/launchers.md)). Orrery ships one for Claude
-Code, Codex, pi, Gemini CLI and Orrery; an agent whose CLI is not on your `PATH` shows its install link instead.
+Code, Codex, Cursor, GitHub Copilot, pi, Gemini CLI and Orrery; an agent whose CLI is not on your `PATH` shows its install link instead.
 
 ## Coming from the old ADE
 

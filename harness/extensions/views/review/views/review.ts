@@ -1,7 +1,7 @@
 // What the Review view knows, apart from drawing: read the agent's diff, split it into files and hunks, keep a
 // comment per hunk, and write the comments as one message for the agent.
 
-import { exec, run, type ExecResult, type Result } from "@getorrery/app";
+import { exec, run, setShared, shared, type ExecResult, type Result, command } from "@getorrery/app";
 
 export interface Hunk {
   /** `@@ -12,6 +12,8 @@ fn main`. */
@@ -31,6 +31,8 @@ export interface Comment {
   /** `lines 12-19`, or `deleted lines 10-12`. */
   where: string;
   text: string;
+  /** The line's text, for a comment on a line: shown beside the comment. */
+  quote?: string;
 }
 
 export type Diff = { ok: true; files: FilePatch[]; untracked: string[] } | { ok: false; why: string; fix: string };
@@ -126,16 +128,91 @@ export function commentOn(comments: Comment[], file: FilePatch, hunk: Hunk): Com
   return comments.find((c) => c.path === file.path && c.header === hunk.header);
 }
 
-/** The comments as one message, grouped by file in the order they were written. */
-export function formatReview(comments: Comment[]): string {
+/** A quoted line longer than this is cut: the agent has the file, the quote only finds the line. */
+export const QUOTE_MAX = 200;
+const cut = (s: string) => (s.length > QUOTE_MAX ? `${s.slice(0, QUOTE_MAX - 1)}…` : s);
+
+/**
+ * The comments as one message, grouped by file in the order they were written: per comment its line, the note, and
+ * the quoted line under it (`> …`); `stale` marks a comment whose line moved or changed since. `note` (a word on the
+ * whole) last.
+ */
+export function formatReview(comments: Comment[], note = "", stale: (c: Comment) => boolean = () => false): string {
   const byFile = new Map<string, Comment[]>();
   for (const c of comments) byFile.set(c.path, [...(byFile.get(c.path) ?? []), c]);
   const out = ["Review of your changes. Please address each comment:"];
   for (const [path, list] of byFile) {
     out.push("", path);
-    for (const c of list) out.push(`- ${c.where}: ${c.text.replace(/\s*\n\s*/g, " ")}`);
+    for (const c of list) {
+      out.push(`- ${c.where}${stale(c) ? " (the line moved or changed since)" : ""}: ${c.text.replace(/\s*\n\s*/g, " ")}`);
+      if (c.quote) out.push(`  > ${cut(c.quote)}`);
+    }
   }
+  if (note.trim()) out.push("", note.trim());
   return out.join("\n");
+}
+
+// ── Comments on a line (the desktop's review) ───────────────────────────────
+
+/** A side of a diff, as nsh's DiffView names it. */
+export type Side = "old" | "new";
+
+/** The comment's key on a line: never a hunk's header, which starts with `@@`. */
+export const lineKey = (side: Side, line: number) => `L:${side}:${line}`;
+
+/** Where a line comment is: `{ side, line }` (line from 0), or nothing for a hunk's comment. */
+export function lineOfComment(c: Comment): { side: Side; line: number } | undefined {
+  const m = /^L:(old|new):(\d+)$/.exec(c.header);
+  return m ? { side: m[1] as Side, line: Number(m[2]) } : undefined;
+}
+
+/** Line `line` (from 0) of `side` as the file's hunks show it, without its mark; nothing outside them. */
+export function lineText(file: FilePatch, side: Side, line: number): string | undefined {
+  for (const h of file.hunks) {
+    let o = h.oldStart - 1;
+    let n = h.newStart - 1;
+    for (const l of h.lines) {
+      const k = l[0];
+      if (k === "\\") continue;
+      if ((k === " " || k === "-") && side === "old" && o === line) return l.slice(1);
+      if ((k === " " || k === "+") && side === "new" && n === line) return l.slice(1);
+      if (k !== "+") o++;
+      if (k !== "-") n++;
+    }
+  }
+  return undefined;
+}
+
+/** Set, replace or (with empty text) remove the comment on a line of `file`; the line's text is kept to quote. */
+export function setLineComment(comments: Comment[], file: FilePatch, side: Side, line: number, text: string): Comment[] {
+  const header = lineKey(side, line);
+  const rest = comments.filter((c) => !(c.path === file.path && c.header === header));
+  const t = text.trim();
+  if (!t) return rest;
+  const quote = lineText(file, side, line)?.trim();
+  const where = `${side === "old" ? "deleted line" : "line"} ${line + 1}`;
+  return [...rest, { path: file.path, header, where, text: t, ...(quote ? { quote } : {}) }];
+}
+
+/** A line comment whose quoted text is no longer at its line in `files` (the agent's diff now). */
+export function moved(c: Comment, files: FilePatch[]): boolean {
+  const at = lineOfComment(c);
+  if (!at || !c.quote) return false;
+  const f = files.find((x) => x.path === c.path);
+  return !f || lineText(f, at.side, at.line)?.trim() !== c.quote;
+}
+
+/** A file's patch alone: its header lines and every hunk, what a DiffView draws for one file. */
+export function filePatch(file: FilePatch): string {
+  return [...file.head, ...file.hunks.flatMap((h) => [h.header, ...h.lines])].join("\n") + "\n";
+}
+
+/** Lines added and deleted in a file. */
+export function counts(file: FilePatch): { added: number; deleted: number } {
+  let added = 0;
+  let deleted = 0;
+  for (const h of file.hunks) for (const l of h.lines) l[0] === "+" ? added++ : l[0] === "-" && deleted++;
+  return { added, deleted };
 }
 
 function failure(r: Result<ExecResult>): { why: string; fix: string } {
@@ -166,9 +243,97 @@ export async function loadDiff(cwd: string): Promise<Diff> {
  * Send the review to the agent: the shell command `agent.send <agent id> <text>` types the text into that
  * agent's terminal, as the person would paste it, and presses Enter.
  */
-export async function sendReview(agent: string, comments: Comment[]): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
-  const r = await run("agent.send", [agent, formatReview(comments)]);
+export async function sendReview(
+  agent: string,
+  comments: Comment[],
+  note = "",
+  stale?: (c: Comment) => boolean,
+): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
+  const r = await run("agent.send", [agent, formatReview(comments, note, stale)]);
   if (r.ok) return { ok: true };
   if ("refused" in r) return { ok: false, ...r.refused };
-  return { ok: false, why: `The review was not sent: ${r.error}`, fix: "Your comments are kept; press s to send again." };
+  return { ok: false, why: `The review was not sent: ${r.error}`, fix: "Your comments are kept; send again." };
+}
+
+// ── The feedback queue: comments kept per agent until sent ──────────────────
+
+/** Shared keys: the queue, and how many comments wait in it (for a feedback button outside the view). */
+export const QUEUE = "queue";
+export const QUEUED = "queued";
+/** Comments in one message at most; the rest stay queued for the next. */
+export const PER_MESSAGE = 50;
+
+/** One agent's part of the queue, keyed by its terminal id; its name and folder say who it was once it is gone. */
+export interface Queued {
+  agent: string;
+  name: string;
+  cwd: string;
+  machine: string;
+  comments: Comment[];
+  note: string;
+  /** What OK would send this agent now (its first `PER_MESSAGE` comments and the note): another surface that shows
+   *  the queue (the card in Orrery's own tab) sends these words, never its own. */
+  message?: string;
+}
+export type Queue = Record<string, Queued>;
+export type Problem = { why: string; fix: string };
+
+export const queuedCount = (q: Queue) => Object.values(q).reduce((n, a) => n + a.comments.length, 0);
+
+/** An agent's comments and note set (its place in the queue kept); one with no comment leaves the queue. */
+export function putAgent(q: Queue, a: { id: string; name: string; cwd: string; machine: string }, comments: Comment[], note: string): Queue {
+  const next = { ...q };
+  if (!comments.length) delete next[a.id];
+  else next[a.id] = { agent: a.id, name: a.name, cwd: a.cwd, machine: a.machine, comments, note, message: formatReview(comments.slice(0, PER_MESSAGE), note) };
+  return next;
+}
+
+/** Take out the comments that were sent, and the note with them; comments written meanwhile stay. */
+export function dropSent(q: Queue, agent: string, sent: Comment[]): Queue {
+  const a = q[agent];
+  if (!a) return q;
+  const same = (x: Comment, y: Comment) => x.path === y.path && x.header === y.header && x.text === y.text;
+  const rest = a.comments.filter((c) => !sent.some((s) => same(c, s)));
+  return putAgent(q, { id: a.agent, name: a.name, cwd: a.cwd, machine: a.machine }, rest, "");
+}
+
+/** `review.discard <agent id>`: that agent's queued comments go (asked by the card in its own tab). */
+export function serveDiscard(): () => void {
+  return command("review.discard", ([agent]) => {
+    const q = readQueue();
+    if (agent && q[agent]) saveQueue(putAgent(q, { id: agent, name: q[agent].name, cwd: q[agent].cwd, machine: q[agent].machine }, [], ""));
+  });
+}
+
+/** The queue as every view of this extension sees it, kept by the app while it runs. */
+export const readQueue = (): Queue => shared<Queue>(QUEUE) ?? {};
+export function saveQueue(q: Queue): void {
+  setShared(QUEUE, q);
+  setShared(QUEUED, queuedCount(q));
+}
+
+/**
+ * OK: each agent (or only `only`) gets its first `PER_MESSAGE` comments and its note as one message, one after the
+ * other, since the shell asks the person one question at a time. A refusal (an agent that exited or is gone, a
+ * "no") is that agent's problem; its comments stay. `diffs` (by agent) marks the comments whose line moved.
+ */
+export async function sendQueue(
+  diffs: Record<string, FilePatch[] | undefined> = {},
+  only?: string[],
+): Promise<{ sent: number; problems: Record<string, Problem> }> {
+  const problems: Record<string, Problem> = {};
+  let sent = 0;
+  for (const a of Object.values(readQueue())) {
+    if (only && !only.includes(a.agent)) continue;
+    const batch = a.comments.slice(0, PER_MESSAGE);
+    const files = diffs[a.agent];
+    const r = await sendReview(a.agent, batch, a.note, files ? (c) => moved(c, files) : undefined);
+    if (!r.ok) {
+      problems[a.agent] = { why: r.why, fix: r.fix };
+      continue;
+    }
+    sent += batch.length;
+    saveQueue(dropSent(readQueue(), a.agent, batch));
+  }
+  return { sent, problems };
 }

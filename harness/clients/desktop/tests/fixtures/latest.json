@@ -1,0 +1,15 @@
+{
+  "version": "0.30.0",
+  "notes": "New desktop app",
+  "pub_date": "2026-12-03T08:50:59.863Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "c2lnLXdpbg==",
+      "url": "https://github.com/kouji-dev/orrery-releases/releases/download/v0.30.0/Orrery_0.30.0_x64-setup.exe"
+    },
+    "darwin-aarch64": {
+      "signature": "c2lnLW1hYw==",
+      "url": "https://github.com/kouji-dev/orrery-releases/releases/download/v0.30.0/Orrery.app.tar.gz"
+    }
+  }
+}

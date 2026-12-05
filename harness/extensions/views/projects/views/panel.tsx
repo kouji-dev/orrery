@@ -3,9 +3,14 @@
 // The selected row shows what it can do on the row under it: Resume (enter) opens the agent's tab and goes on with
 // its session, Run (n, or enter with no session) opens it with a new session in the same folder, Remove (x) takes
 // it out of the list after a yes. A click on a row selects it. The first row is the filter, an input: click it (or
-// press /) and type an agent's or a project's name; ↑/↓ move while typing, escape clears it.
+// press /) and type an agent's or a project's name; ↑/↓ move while typing, escape clears it. On a project, n opens
+// New agent in its folder. a adds a project three ways (f, c, n): an existing folder (typed, or the focused agent's),
+// a clone (a URL and the folder it goes in) or a new git repository (a folder and a name).
 //
 // Limits:
+// - Clone and New run git on this computer and cannot be stopped from here: the form waits until git ends.
+// - git never asks for a password here: a repository that needs one is signed in to through a credential helper.
+// - New refuses a folder already there, even an empty one; Clone takes an empty one (git's rule).
 // - Resume and Run open on this computer, in the agent's saved folder: another machine or folder is New agent's.
 // - An agent already open is opened again in a second tab: the panel does not know which tab is which agent.
 // - Remove changes config-ade.toml only: the folder, the CLI's own session and an open tab are not touched; there
@@ -14,15 +19,26 @@
 //   letter of its id.
 // - A row has no mark for "has a session": Resume is offered when it has one.
 
-import { notify } from "@getorrery/app";
-import { Button, CH, cleanup, computed, Field, keymap, Muted, Notice, Row, Scroll, signal, Text, View } from "@getorrery/app/ui";
+import { focused, notify } from "@getorrery/app";
+import { Button, CH, cleanup, computed, desktop, Field, keymap, Muted, Notice, Row, Scroll, signal, Text, Toggle, View } from "@getorrery/app/ui";
 import {
   actionsOn,
+  ADD_KINDS,
+  ADD_SHORT,
+  addHint,
+  addProject,
+  cloneProject,
+  joinDir,
+  newProject,
+  parentDir,
+  repoName,
+  type AddKind,
   enterOn,
   hintFor,
   iconOf,
   LABEL,
   lines,
+  newAgentHere,
   openAgent,
   projects,
   removedText,
@@ -32,8 +48,10 @@ import {
   type Action,
   type Line,
 } from "./projects";
+import DesktopProjects from "./desktop";
 
 export default function Projects() {
+  if (desktop) return <DesktopProjects />;
   const filter = signal("");
   // The filter's input, to give it the keys on `/`.
   let input: any;
@@ -42,6 +60,13 @@ export default function Projects() {
   /** The row Remove asks about, by its key. */
   const asking = signal<string | undefined>(undefined);
   const problem = signal<{ why: string; fix: string } | undefined>(undefined);
+  /** Add project, while open: the three choices, or the one picked. */
+  const adding = signal<AddKind | "choose" | undefined>(undefined);
+  const folder = signal("");
+  const url = signal("");
+  const parent = signal("");
+  const name = signal("");
+  const busy = signal(false);
   const rows = computed(() => lines(projects(), savedAgents(), filter(), folded()));
   const at = () => Math.min(selected(), Math.max(0, rows().length - 1));
   const line = () => rows()[at()];
@@ -56,6 +81,10 @@ export default function Projects() {
     const l = line();
     if (!l || !actionsOn(l).includes(what)) return;
     if (what === "remove") return asking.set(l.key);
+    if (what === "here" && l.kind === "project" && l.path) {
+      const r = await newAgentHere(l.path);
+      return problem.set(r.ok ? undefined : r);
+    }
     if (l.kind !== "agent") return;
     const r = await openAgent(l.agent.name, what === "run");
     problem.set(r.ok ? undefined : r);
@@ -72,6 +101,28 @@ export default function Projects() {
     if (r.ok) notify(removedText(l));
   };
 
+  const startAdding = () => {
+    problem.set(undefined);
+    folder.set("");
+    url.set("");
+    name.set("");
+    parent.set(parentDir(focused()?.cwd));
+    adding.set("choose");
+  };
+  const add = async () => {
+    const kind = adding();
+    if (busy() || !kind || kind === "choose") return;
+    busy.set(true);
+    problem.set(undefined);
+    const r = await (kind === "clone" ? cloneProject(url(), parent()) : kind === "new" ? newProject(parent(), name()) : addProject(folder()));
+    busy.set(false);
+    if (!r.ok) return problem.set(r);
+    adding.set(undefined);
+    notify(`✓ ${r.name} added to your projects`);
+  };
+  /** A key that picks a choice while they show, else does `other`. */
+  const choice = (kind: AddKind, other?: () => void) => () => (adding() === "choose" ? adding.set(kind) : other?.());
+
   const enter = () => {
     if (isAsking()) return;
     const e = enterOn(line());
@@ -87,7 +138,10 @@ export default function Projects() {
         enter,
         "/": () => input?.focus?.(),
         // n: a new session; while Remove asks, no.
-        n: () => (isAsking() ? asking.set(undefined) : void act("run")),
+        n: choice("new", () => (isAsking() ? asking.set(undefined) : void act(line()?.kind === "project" ? "here" : "run"))),
+        f: choice("folder"),
+        c: choice("clone"),
+        a: () => (busy() ? undefined : startAdding()),
         x: () => void act("remove"),
         y: () => (isAsking() ? void remove() : undefined),
       },
@@ -101,6 +155,9 @@ export default function Projects() {
         up: () => select(at() - 1),
         down: () => select(at() + 1),
         escape: () => {
+          // git cannot be stopped from here: the form stays until it ends.
+          if (busy()) return;
+          if (adding() !== undefined) return adding.set(undefined);
           if (isAsking()) return asking.set(undefined);
           filter.set("");
           select(0);
@@ -132,15 +189,74 @@ export default function Projects() {
           />
         </View>
       </View>
+      {adding() !== undefined ? addLine() : null}
       <Scroll style={{ flexGrow: 1 }}>{body()}</Scroll>
       {problem() ? <Notice kind="er" text={`${problem()!.why} ${problem()!.fix}`} /> : null}
-      <Muted numberOfLines={1}>{` ${hintFor(line(), isAsking())}`}</Muted>
+      <Muted numberOfLines={1}>{` ${adding() !== undefined ? addHint(adding()!, busy()) : hintFor(line(), isAsking())}`}</Muted>
     </View>
   );
 
+  /** Add project: its three ways as tabs, then the picked one's fields. */
+  function addLine() {
+    const kind = adding()!;
+    return (
+      <View style={{ flexDirection: "column" }}>
+        <Toggle
+          options={ADD_KINDS.map((k) => ADD_SHORT[k])}
+          value={kind === "choose" ? "" : ADD_SHORT[kind]}
+          onChange={(o: string) => (busy() ? undefined : adding.set(ADD_KINDS.find((k) => ADD_SHORT[k] === o)!))}
+        />
+        {kind === "choose" ? null : kind === "folder" ? folderFields() : kind === "clone" ? cloneFields() : newFields()}
+      </View>
+    );
+  }
+
+  function folderFields() {
+    const here = focused()?.cwd;
+    return (
+      <View style={{ flexDirection: "column" }}>
+        <Field label="Its folder" value={folder()} onChange={({ value }: { value: string }) => folder.set(value)} onSubmit={() => void add()} placeholder="its full path" autoFocus />
+        <View style={{ flexDirection: "row", height: CH }}>
+          <Text> </Text>
+          <Button kind="primary" text={busy() ? "Adding…" : "Add"} onPress={() => void add()} />
+          <Text> </Text>
+          {here ? <Button text="This agent's folder" onPress={() => folder.set(here)} /> : null}
+        </View>
+      </View>
+    );
+  }
+
+  function cloneFields() {
+    const into = repoName(url()) && parent().trim() ? joinDir(parent(), repoName(url())) : "";
+    return (
+      <View style={{ flexDirection: "column" }}>
+        <Field label="Repository URL" value={url()} onChange={({ value }: { value: string }) => url.set(value)} onSubmit={() => void add()} placeholder="https://github.com/org/repo.git" autoFocus />
+        <Field label="Clone into" value={parent()} onChange={({ value }: { value: string }) => parent.set(value)} onSubmit={() => void add()} placeholder="the folder it goes in" />
+        {into ? <Muted numberOfLines={1}>{` → ${into}`}</Muted> : null}
+        <View style={{ flexDirection: "row", height: CH }}>
+          <Text> </Text>
+          <Button kind="primary" text={busy() ? "Cloning…" : "Clone"} onPress={() => void add()} />
+        </View>
+      </View>
+    );
+  }
+
+  function newFields() {
+    return (
+      <View style={{ flexDirection: "column" }}>
+        <Field label="In folder" value={parent()} onChange={({ value }: { value: string }) => parent.set(value)} onSubmit={() => void add()} placeholder="the folder it goes in" />
+        <Field label="Name" value={name()} onChange={({ value }: { value: string }) => name.set(value)} onSubmit={() => void add()} placeholder="my-app" autoFocus />
+        <View style={{ flexDirection: "row", height: CH }}>
+          <Text> </Text>
+          <Button kind="primary" text={busy() ? "Creating…" : "Create"} onPress={() => void add()} />
+        </View>
+      </View>
+    );
+  }
+
   function body() {
     if (projects().length === 0 && savedAgents().length === 0)
-      return <Muted>No saved agents. Coming from the old ADE? Run: orrery ade import</Muted>;
+      return <Muted>No projects yet. Press a to add one. Coming from the old ADE? Run: orrery ade import</Muted>;
     if (rows().length === 0) return <Muted>{`Nothing matches "${filter()}".`}</Muted>;
     return (
       <View style={{ flexDirection: "column" }}>

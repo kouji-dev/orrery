@@ -1,0 +1,90 @@
+//! `orrery-desktop`: the Orrery desktop client (plan 58, decision 0163). The
+//! app's startup and window runner (`orrery-app`), with the desktop's shell.
+//!
+//! `orrery-desktop --dev <checkout>` (`pnpm desktop:dev`) compiles the shell
+//! from the checkout's sources instead of the ones built in, and loads it
+//! again when one of them is saved.
+//!
+//! Limits of `--dev`: Windows only (macOS runs the checkout's shell once and
+//! never reloads); the sources are looked at twice a second; a reload starts
+//! the shell again, so what it held (an open dialog, a picked view) is gone,
+//! while agents keep running in the node; a file that does not compile keeps
+//! the last good shell and says why on stderr; a change to the Rust side
+//! needs a build.
+
+// A release build is a window's program: no console opens with it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use std::{path::PathBuf, process::ExitCode};
+
+use clap::Parser;
+
+mod update;
+
+/// The options of `orrery --ade`, and `--dev`.
+#[derive(Parser)]
+#[command(
+    name = "orrery-desktop",
+    version,
+    about = "The Orrery desktop app: agents, their terminals and extensions' views in a window"
+)]
+struct Args {
+    /// Compile the shell from this Orrery checkout and load it again when it is saved.
+    #[arg(long, value_name = "CHECKOUT")]
+    dev: Option<PathBuf>,
+    /// The Orrery home (`ORRERY_HOME`): extensions, config-ade.toml, the node's record.
+    #[arg(long, value_name = "DIR", env = "ORRERY_HOME")]
+    home: Option<PathBuf>,
+    /// The node to connect to (`http://127.0.0.1:<port>`); this machine's, started when missing, by default.
+    #[arg(long, value_name = "URL", env = "ORRERY_NODE")]
+    node: Option<String>,
+    /// The workspace the agents start in; the current folder by default.
+    #[arg(long, value_name = "DIR", env = "ORRERY_WORKSPACE")]
+    workspace: Option<PathBuf>,
+    /// The token a node on another machine issued (`orrery node token`).
+    #[arg(
+        long,
+        value_name = "TOKEN",
+        env = "ORRERY_NODE_TOKEN",
+        hide_env_values = true
+    )]
+    token: Option<String>,
+}
+
+fn main() -> ExitCode {
+    let args = Args::parse();
+    if !cfg!(any(windows, target_os = "macos")) {
+        eprintln!("orrery-desktop: Windows and macOS only; on this system run `orrery --ade`");
+        return ExitCode::FAILURE;
+    }
+    let started = orrery_app::start(&orrery_app::Start {
+        home: args.home,
+        node: args.node,
+        workspace: args.workspace,
+        token: args.token,
+        window: true,
+        desktop: true,
+        dev: args.dev.is_some(),
+        version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+    });
+    // `_runtime` lives until the app ends: the node's connection runs on it.
+    let orrery_app::Started {
+        core,
+        config,
+        runtime: _runtime,
+    } = match started {
+        Ok(started) => started,
+        Err(why) => return fail(&why),
+    };
+    // A `--dev` window is never an installed copy: `update` finds no install and offers nothing.
+    update::serve(&core);
+    orrery_app::window::run_as(&core, &config, orrery_desktop::look(args.dev))
+}
+
+/// Said where the person sees it: a release build has no console.
+fn fail(why: &str) -> ExitCode {
+    eprintln!("orrery-desktop: {why}");
+    #[cfg(windows)]
+    nsh_platform_windows::fatal_error(&format!("Orrery could not start: {why}"));
+    ExitCode::FAILURE
+}

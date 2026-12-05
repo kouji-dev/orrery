@@ -3,11 +3,14 @@
 
 pub mod bundles;
 pub mod compile;
+pub mod enabled;
 pub mod extensions;
+pub mod fsops;
 pub mod host;
 pub mod layout;
 pub mod machines;
 pub mod node;
+pub mod notify;
 pub mod saved;
 pub mod session;
 pub mod surfaces;
@@ -15,3 +18,125 @@ pub mod tui;
 pub mod views;
 pub mod wasm_views;
 pub mod window;
+
+use std::path::PathBuf;
+
+/// What `orrery --ade` and the desktop client start with.
+#[derive(Default)]
+pub struct Start {
+    /// The Orrery home (`ORRERY_HOME`).
+    pub home: Option<PathBuf>,
+    /// The node to connect to; this machine's, started when missing, by default.
+    pub node: Option<String>,
+    /// The workspace the agents start in; the current folder by default.
+    pub workspace: Option<PathBuf>,
+    /// The token a node on another machine issued.
+    pub token: Option<String>,
+    /// In a window (`params.window`): the cell-drawn window and the desktop client.
+    pub window: bool,
+    /// The desktop client (`params.desktop`, decision 0163): the components' desktop drawing, no cell font.
+    pub desktop: bool,
+    /// Started with `--dev` (`params.dev`): the shell says so (the board's DEV mark).
+    pub dev: bool,
+    /// The version the app shows (`params.version`, About). The desktop client has its own (the old ADE's line);
+    /// unset: this crate's, which the harness release stamps.
+    pub version: Option<String>,
+}
+
+static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// The version the app shows: the one [`start`] was given, else this crate's.
+pub fn version() -> &'static str {
+    VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+}
+
+/// The app's parts, started: the node connected (or why not, in the shell's `nodeError`), the shell's channel
+/// served and its launch parameters set. The runtime lives as long as the app.
+pub struct Started {
+    pub core: host::Core,
+    pub config: layout::AdeConfig,
+    pub runtime: tokio::runtime::Runtime,
+}
+
+/// Starts the app's parts (decision 0163 §2: one startup for both clients).
+///
+/// # Errors
+///
+/// A `config-ade.toml` that does not read, or no runtime, each with what to do.
+pub fn start(args: &Start) -> Result<Started, String> {
+    if let Some(home) = &args.home {
+        // SAFETY: set before any thread starts; every later read (and the
+        // `orrery` this app runs) sees the same home.
+        unsafe { std::env::set_var("ORRERY_HOME", home) };
+    }
+    let workspace = args
+        .workspace
+        .clone()
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let config = layout::AdeConfig::load(&workspace)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| format!("could not start a runtime: {e}"))?;
+    let core = host::Core::new(runtime.handle().clone(), workspace.clone());
+    core.serve_shell();
+    // Orrery's own agent, drawn natively in its tab (plan 53 F2/F3).
+    session::serve(&core, args.node.clone(), args.token.clone());
+    let mut params = serde_json::Map::new();
+    params.insert("cwd".into(), serde_json::json!(workspace.to_string_lossy()));
+    params.insert("leader".into(), serde_json::json!(config.leader));
+    // The desktop's theme (`[look] theme`); the terminal ADE keeps graphite.
+    params.insert("theme".into(), serde_json::json!(config.file.look.theme.unwrap_or_default()));
+    let (right, left, below) = config.sizes();
+    params.insert(
+        "sizes".into(),
+        serde_json::json!({ "right": right, "left": left, "below": below }),
+    );
+    params.insert(
+        "mono".into(),
+        serde_json::json!(
+            !args.desktop
+                && tui::capabilities(|k| std::env::var(k).ok()).colors
+                    == nsh_platform_tui::ColorDepth::Monochrome
+        ),
+    );
+    params.insert("window".into(), serde_json::json!(args.window));
+    params.insert("desktop".into(), serde_json::json!(args.desktop));
+    if args.dev {
+        params.insert("dev".into(), serde_json::json!(true));
+    }
+    // The release stamps this crate with the harness's version (`scripts/release/bump-harness.mjs`).
+    if let Some(v) = &args.version {
+        let _ = VERSION.set(v.clone());
+    }
+    params.insert("version".into(), serde_json::json!(version()));
+    if args.window
+        && !args.desktop
+        && let Some(font) = window::font(window::font_installed)
+    {
+        params.insert("font".into(), font);
+    }
+
+    // The node first; without one the shell still opens and says what to do.
+    let connected = runtime.block_on(async {
+        let url = node::address(args.node.as_deref()).await?;
+        match node::Node::connect(&url, args.token.as_deref(), core.listener()).await {
+            // The record of a node that is gone (the computer restarted, the node crashed): start one.
+            Err(why) if args.node.is_none() => match node::start(Some(&url)).await {
+                Ok(url) => node::Node::connect(&url, args.token.as_deref(), core.listener()).await,
+                // Nothing new was recorded: the node is there and refused us, so its own words stand.
+                Err(_) => Err(why),
+            },
+            other => other,
+        }
+    });
+    match connected {
+        Ok(node) => *core.node.lock().expect("node") = Some(node),
+        Err(why) => {
+            params.insert("nodeError".into(), serde_json::json!(why));
+        }
+    }
+    core.shell.set_params(params);
+    Ok(Started { core, config, runtime })
+}

@@ -1,5 +1,6 @@
 # Pull requests (plan 53 step F5; decisions 0142, 0143, 0144): the open pull requests of the agent's repository
-# in a tab, through `gh pr list` and `gh pr view`. Without gh, or signed out, it says so and how to fix it.
+# in a tab, through `gh pr list` and `gh pr view`; one created from the agent's branch (`gh pr create`, git for the
+# branch, its commits and a push), opened on GitHub or checked out. Without gh, or signed out, it says so and how to fix it.
 api = "orrery-ext/2"
 runtime = "none"
 
@@ -9,10 +10,10 @@ version = "0.1.0"
 
 [listing]
 title       = "Pull requests"
-description = "The open pull requests of the agent's repository in a tab, with their checks, review and description."
+description = "The pull requests of the agent's repository in a tab: create one from its branch, see checks and reviews."
 
 [requires]
-spawn = ["gh"]
+spawn = ["gh", "git"]
 
 [surface.prs]
 entry = "views/panel.tsx"

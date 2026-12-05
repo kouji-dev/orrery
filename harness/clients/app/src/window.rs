@@ -50,15 +50,67 @@ pub fn font_installed(file: &str) -> bool {
         .any(|d| d.join(file).is_file())
 }
 
-/// A block (in cells) as a child window's rectangle in pixels at `dpi`.
-pub fn pixels(b: &Block, dpi: u32) -> (i32, i32, i32, i32) {
-    let px = |cells: u16, size: u32| (u32::from(cells) * size * dpi / 96) as i32;
+/// A block (in `unit`s: cells, or points on the desktop) as a child window's rectangle in pixels at `dpi`.
+pub fn pixels(b: &Block, unit: (u32, u32), dpi: u32) -> (i32, i32, i32, i32) {
+    let px = |n: u16, size: u32| (u32::from(n) * size * dpi / 96) as i32;
     (
-        px(b.x, CELL.0),
-        px(b.y, CELL.1),
-        px(b.w, CELL.0),
-        px(b.h, CELL.1),
+        px(b.x, unit.0),
+        px(b.y, unit.1),
+        px(b.w, unit.0),
+        px(b.h, unit.1),
     )
+}
+
+/// The shell's bundle, made when the window opens and again when [`Look::stamp`] moves.
+pub type ShellSource = std::sync::Arc<dyn Fn() -> Result<nsh_engine::Bundle, String> + Send + Sync>;
+
+/// What differs between the cell-drawn window and the desktop client (decision 0163): the same runner,
+/// views, tray and keys for both.
+#[derive(Clone)]
+pub struct Look {
+    pub title: String,
+    /// The taskbar groups a client's windows by it.
+    pub app_id: String,
+    /// One unit of a block in points: a cell, or one point on the desktop.
+    pub unit: (u32, u32),
+    /// The views get `params.desktop`: the components' desktop drawing, no cell font.
+    pub desktop: bool,
+    /// The window's first size in points; the backend's own when `None`.
+    pub size: Option<(i32, i32)>,
+    pub shell: ShellSource,
+    /// When the shell's sources last changed (`--dev`): the shell loads again when it moves.
+    pub stamp: Option<std::sync::Arc<dyn Fn() -> Option<std::time::SystemTime> + Send + Sync>>,
+    /// What this program is started with again after an update, and from its shortcut.
+    pub restart: Vec<String>,
+    /// `--dev`: a file whose lines reach the shell as `dev.run` events, then it is deleted. A state of the
+    /// window is reached with no key and no click, so a check never takes the person's keyboard.
+    pub commands: Option<std::path::PathBuf>,
+    /// The window's icon, an `.ico` file, for an executable that carries none (the installer puts
+    /// `orrery.ico` beside the desktop app). Windows only.
+    pub icon: Option<std::path::PathBuf>,
+}
+
+impl Look {
+    /// `orrery --ade --window`: the shell laid out in cells (decision 0152).
+    pub fn cells() -> Self {
+        Self {
+            title: "Orrery".to_owned(),
+            app_id: "dev.getorrery.ade".to_owned(),
+            unit: CELL,
+            desktop: false,
+            size: None,
+            shell: std::sync::Arc::new(|| Ok(crate::bundles::shell())),
+            stamp: None,
+            restart: vec!["--window".to_owned()],
+            commands: None,
+            icon: None,
+        }
+    }
+}
+
+/// `orrery --ade --window`.
+pub fn run(core: &Core, config: &AdeConfig) -> std::process::ExitCode {
+    run_as(core, config, Look::cells())
 }
 
 /// A rectangle in pixels: x, y, width, height.
@@ -105,6 +157,24 @@ pub fn vk_name(vk: u16) -> Option<String> {
     Some(name.to_owned())
 }
 
+/// A key press as `[keys.bind]` spells a chord (`ctrl+shift+p`, `alt+1`, `f12`, `ctrl+up`): what the window
+/// compares with the chords the shell listens for. `name` is the key as [`vk_name`] or the keyboard names it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn chord_name(name: &str, ctrl: bool, alt: bool, shift: bool) -> String {
+    let key = match name {
+        " " => "space".to_owned(),
+        // `+` joins a chord's parts, so the key has a name; `-` is written as it is (`ctrl+-`).
+        "+" => "plus".to_owned(),
+        n => n.strip_prefix("Arrow").unwrap_or(n).to_ascii_lowercase(),
+    };
+    [(ctrl, "ctrl+"), (alt, "alt+"), (shift, "shift+")]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, m)| *m)
+        .chain([key.as_str()])
+        .collect()
+}
+
 /// One key through the leader (decision 0146 §3), as the terminal does it: `Some(key)` goes to the shell as
 /// `leader` (`None` = the leader itself) and the key is swallowed; `None` lets it through.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -117,8 +187,9 @@ pub fn leader_step(pending: &mut bool, is_leader: bool, name: &str) -> Option<Op
     is_leader.then_some(None)
 }
 
+/// The window, as `look` says: the cell-drawn one, or the desktop client's.
 #[cfg(windows)]
-pub fn run(core: &Core, config: &AdeConfig) -> std::process::ExitCode {
+pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::ExitCode {
     win::detach_console();
     let (core, config) = (core.clone(), config.clone());
     let (done, ended) = std::sync::mpsc::channel();
@@ -129,7 +200,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> std::process::ExitCode {
         .name("orrery-ui".into())
         .stack_size(8 << 20)
         .spawn(move || {
-            let code = win::run(&core, &config);
+            let code = win::run(&core, &config, &look);
             let _ = done.send(code);
             loop {
                 std::thread::park();
@@ -143,7 +214,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> std::process::ExitCode {
 }
 
 #[cfg(target_os = "macos")]
-pub fn run(core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
+pub fn run_as(core: &Core, _config: &AdeConfig, look: Look) -> std::process::ExitCode {
     use nsh_platform_macos::{AppOptions, AppSource, Limits, run_app, set_ui_sets};
     // The whole of nsh/base, as the terminal gets by default: the backend's own
     // default is its core part only, and the shell then mounts nothing.
@@ -153,11 +224,17 @@ pub fn run(core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
         limits: Limits::standalone(),
         ..AppOptions::default()
     };
-    run_app(AppSource::Bundle(crate::bundles::shell()), options)
+    match (look.shell)() {
+        Ok(bundle) => run_app(AppSource::Bundle(bundle), options),
+        Err(why) => {
+            eprintln!("orrery: the shell does not compile: {why}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
-pub fn run(core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
+pub fn run_as(core: &Core, _config: &AdeConfig, look: Look) -> std::process::ExitCode {
     use nsh_platform_linux::{AppOptions, AppSource, Limits, run_app, set_ui_sets};
     // The whole of nsh/base, as the terminal gets by default: the backend's own
     // default is its core part only, and the shell then mounts nothing.
@@ -167,12 +244,20 @@ pub fn run(core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
         limits: Limits::standalone(),
         ..AppOptions::default()
     };
-    let _ = run_app(AppSource::Bundle(crate::bundles::shell()), options);
-    std::process::ExitCode::SUCCESS
+    match (look.shell)() {
+        Ok(bundle) => {
+            let _ = run_app(AppSource::Bundle(bundle), options);
+            std::process::ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("orrery: the shell does not compile: {why}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub fn run(_core: &Core, _config: &AdeConfig) -> std::process::ExitCode {
+pub fn run_as(_core: &Core, _config: &AdeConfig, _look: Look) -> std::process::ExitCode {
     eprintln!("orrery-app: no window on this system; run `orrery --ade` without --window");
     std::process::ExitCode::FAILURE
 }
@@ -205,7 +290,7 @@ mod win {
                         SetProcessDpiAwarenessContext,
                     },
                     Input::KeyboardAndMouse::{
-                        GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE,
+                        GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE, VK_SHIFT,
                     },
                     Shell::{IShellLinkW, ShellLink},
                     WindowsAndMessaging::{
@@ -223,14 +308,12 @@ mod win {
     };
     use serde_json::{Value, json};
 
+    use super::Look;
     use crate::{
         host::Core,
         layout::AdeConfig,
         window::tray::{self, Update},
     };
-
-    /// The taskbar groups the app's windows by it.
-    const APP_ID: &str = "dev.getorrery.ade";
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -256,6 +339,8 @@ mod win {
     /// An extension's view in the window: its own VM in a child window.
     struct View {
         key: String,
+        /// Its launch parameters, without the look: `load` adds the one shown now.
+        params: serde_json::Map<String, Value>,
         ext: String,
         surface: String,
         title: String,
@@ -284,7 +369,13 @@ mod win {
     // generic over the terminal's AppView only); fold it in once views.rs takes
     // either backend. A linked view reloads on save as in the terminal; a changed
     // `[requires]` is not asked again here (Reload asks the harness).
-    fn rescan(list: &mut Vec<View>, core: &Core, config: &AdeConfig, parent: HWND) {
+    fn rescan(
+        list: &mut Vec<View>,
+        core: &Core,
+        config: &AdeConfig,
+        parent: HWND,
+        look: &Look,
+    ) {
         let installed = crate::extensions::with_views(&core.workspace);
         let mut next = Vec::new();
         for ext in &installed {
@@ -305,13 +396,16 @@ mod win {
                 // As the shell's: a view's text takes the window's colour and font from these.
                 let mut params = serde_json::Map::new();
                 params.insert("window".into(), json!(true));
-                if let Some(font) = super::font(super::font_installed) {
+                params.insert("desktop".into(), json!(look.desktop));
+                if !look.desktop
+                    && let Some(font) = super::font(super::font_installed)
+                {
                     params.insert("font".into(), font);
                 }
-                channel.set_params(params);
+                channel.set_params(params.clone());
                 core.serve_view(&channel, &key, &ext.id, surface);
                 let options = AppOptions {
-                    app_id: APP_ID.to_owned(),
+                    app_id: look.app_id.clone(),
                     host: channel.clone(),
                     size: (1, 1),
                     ..AppOptions::default()
@@ -339,6 +433,7 @@ mod win {
                     entry: decl.entry.clone(),
                     app,
                     channel,
+                    params,
                     status: Status::Ready,
                     loaded: false,
                     good: false,
@@ -379,8 +474,19 @@ mod win {
 
     fn load(view: &mut View, core: &Core) {
         view.loaded = true;
+        // The desktop's look as the shell shows it now (`light` or `dark`): the kit reads it as the view loads.
+        let look = core.shared.lock().expect("shared").theme["look"].clone();
+        if look.is_string() {
+            let mut params = view.params.clone();
+            params.insert("theme".into(), look);
+            view.channel.set_params(params);
+        }
         let is_wasm = crate::wasm_views::is_wasm(&view.entry);
         if let Some(wasm) = view.wasm.as_ref().filter(|_| is_wasm) {
+            // Its block's own VM again too: the kit there reads the look as it loads (light, dark).
+            if let Ok(bundle) = crate::bundles::view(&view.dir, &view.entry) {
+                view.app.load(App::Js(bundle));
+            }
             wasm.load(&view.dir.join(&view.entry));
             return;
         }
@@ -438,7 +544,7 @@ mod win {
 
     /// A per-user Start-menu shortcut to this program, `--window`, chosen
     /// from the tray (never made unasked).
-    fn make_shortcut(path: &std::path::Path) -> Result<(), String> {
+    fn make_shortcut(path: &std::path::Path, args: &[String]) -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let home = std::env::var_os("USERPROFILE").unwrap_or_default();
         // SAFETY: COM calls on this thread's apartment (OleInitialize above).
@@ -447,7 +553,7 @@ mod win {
                 .map_err(|e| e.to_string())?;
             link.SetPath(&HSTRING::from(exe.as_os_str()))
                 .map_err(|e| e.to_string())?;
-            link.SetArguments(&HSTRING::from("--window"))
+            link.SetArguments(&HSTRING::from(args.join(" ")))
                 .map_err(|e| e.to_string())?;
             link.SetWorkingDirectory(&HSTRING::from(home))
                 .map_err(|e| e.to_string())?;
@@ -503,6 +609,12 @@ mod win {
     /// A key down as the terminal's `key_name` names it, with whether ctrl and alt are held; `None` for
     /// anything else, a modifier alone or a dead key.
     fn key_down(msg: &MSG) -> Option<(String, bool, bool)> {
+        key_named(msg, true)
+    }
+
+    /// As [`key_down`]; `shifted: false` names the key itself whatever shift does to it (`` ` `` not `~`, `1` not
+    /// `!`): how a chord is written (`ctrl+shift+1`), on any keyboard layout.
+    fn key_named(msg: &MSG, shifted: bool) -> Option<(String, bool, bool)> {
         if !matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | NSH_KEYDOWN | NSH_SYSKEYDOWN) {
             return None;
         }
@@ -523,6 +635,12 @@ mod win {
                     // Without ctrl and alt, so ctrl+e reads `e`, as the terminal names it.
                     for k in [0x11, 0x12, 0xA2, 0xA3, 0xA4, 0xA5] {
                         state[k] = 0;
+                    }
+                    if !shifted {
+                        // Shift, both of them, and caps lock.
+                        for k in [0x10, 0xA0, 0xA1, 0x14] {
+                            state[k] = 0;
+                        }
                     }
                     // Flag 4: leaves the keyboard's dead-key state alone.
                     ToUnicode(u32::from(vk), ((bits >> 16) & 0xFF) as u32, Some(&state), &mut buf, 4)
@@ -555,7 +673,7 @@ mod win {
         }
     }
 
-    pub fn run(core: &Core, config: &AdeConfig) -> i32 {
+    pub fn run(core: &Core, config: &AdeConfig, look: &Look) -> i32 {
         // SAFETY: process setup before any window, as nsh's run_app does it.
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -569,12 +687,14 @@ mod win {
         let shell = AppView::new(
             None,
             AppOptions {
-                title: "Orrery".to_owned(),
-                app_id: APP_ID.to_owned(),
+                title: look.title.clone(),
+                app_id: look.app_id.clone(),
                 host: core.shell.clone(),
                 // The shell is our own code, run as an app on its own (0141 §2).
                 limits: Limits::standalone(),
                 notifications: true,
+                icon: look.icon.clone(),
+                size: look.size.unwrap_or(AppOptions::default().size),
                 ..AppOptions::default()
             },
         );
@@ -585,12 +705,19 @@ mod win {
                 return 1;
             }
         };
-        shell.load(App::Js(crate::bundles::shell()));
+        match (look.shell)() {
+            Ok(bundle) => shell.load(App::Js(bundle)),
+            Err(why) => {
+                fatal_error(&format!("Orrery's shell does not compile: {why}"));
+                return 1;
+            }
+        }
         shell.show();
         let main = shell.hwnd();
+        let mut shell_stamp = look.stamp.as_ref().and_then(|stamp| stamp());
 
         let mut views = Vec::new();
-        rescan(&mut views, core, config, main);
+        rescan(&mut views, core, config, main, look);
 
         // The tray: a hidden child running `tray::BUNDLE`.
         let picks: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -619,7 +746,7 @@ mod win {
         let tray_view = AppView::new(
             Some(main),
             AppOptions {
-                app_id: APP_ID.to_owned(),
+                app_id: look.app_id.clone(),
                 host: tray_channel.clone(),
                 limits: Limits::standalone(),
                 size: (1, 1),
@@ -680,6 +807,17 @@ mod win {
                             let _ = core.shell.send("leader", json!({ "key": "Escape" }));
                         }
                     }
+                    // A direct chord the shell listens for (`[keys] preset`, `[keys.bind]`), whichever window has
+                    // the focus: an agent's terminal would take it otherwise. Swallowed, as the leader is.
+                    if let Some((name, ctrl, alt)) = key_named(&msg, false) {
+                        // SAFETY: reads this thread's key state.
+                        let shift = GetKeyState(i32::from(VK_SHIFT.0)) < 0;
+                        let chord = super::chord_name(&name, ctrl, alt, shift);
+                        if core.shared.lock().expect("shared").chords.contains(&chord) {
+                            let _ = core.shell.send("chord", json!({ "chord": chord }));
+                            continue;
+                        }
+                    }
                     // As the terminal: `esc` or a press outside closes the popup, and nothing else hears it.
                     if let Some(f) = frame
                         && closes_popup(&msg, main, f)
@@ -711,11 +849,38 @@ mod win {
                 break;
             }
             if rescan_asked {
-                rescan(&mut views, core, config, main);
+                rescan(&mut views, core, config, main, look);
             }
             let poll = last_poll.elapsed() >= std::time::Duration::from_millis(500);
             if poll {
                 last_poll = std::time::Instant::now();
+            }
+            if poll
+                && let Some(file) = &look.commands
+                && let Ok(text) = std::fs::read_to_string(file)
+            {
+                let _ = std::fs::remove_file(file);
+                for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                    let _ = core.shell.send("dev.run", json!({ "line": line }));
+                }
+            }
+            // `--dev`: the shell's sources were saved. It loads again and is told the views anew; a file
+            // that does not compile keeps the last good shell.
+            if poll && let Some(stamp) = &look.stamp {
+                let now = stamp();
+                if now != shell_stamp {
+                    shell_stamp = now;
+                    match (look.shell)() {
+                        Ok(bundle) => {
+                            shell.load(App::Js(bundle));
+                            announced = Value::Null;
+                            eprintln!("orrery --dev: reloaded");
+                        }
+                        Err(why) => eprintln!(
+                            "orrery --dev: kept the last shell, this one does not compile:\n{why}"
+                        ),
+                    }
+                }
             }
             for view in &mut views {
                 if !view.loaded || reload.contains(&view.key) {
@@ -751,7 +916,7 @@ mod win {
             // Each view over its block; a view with none is hidden.
             // SAFETY: plain calls on our own windows.
             let dpi = unsafe { GetDpiForWindow(main) }.max(96);
-            frame = popup.as_ref().map(|p| super::pixels(p, dpi));
+            frame = popup.as_ref().map(|p| super::pixels(p, look.unit, dpi));
             let popup_key = popup.as_ref().map(|p| p.key.as_str());
             if popup_key.is_none() {
                 raised = None;
@@ -766,7 +931,7 @@ mod win {
                             Status::Ready | Status::Stale(_) | Status::Building
                         )
                     })
-                    .map(|b| super::pixels(b, dpi));
+                    .map(|b| super::pixels(b, look.unit, dpi));
                 if at != view.shown {
                     let hwnd = view.app.hwnd();
                     unsafe {
@@ -834,7 +999,7 @@ mod win {
                     "quit" => unsafe { PostQuitMessage(0) },
                     "shortcut" => {
                         if let Some(path) = &shortcut
-                            && let Err(why) = make_shortcut(path)
+                            && let Err(why) = make_shortcut(path, &look.restart)
                         {
                             fatal_error(&format!(
                                 "The Start-menu shortcut could not be made ({why}): {} is where it goes",
@@ -899,7 +1064,7 @@ mod win {
         shell.stop();
         if restart && let Some(exe) = exe {
             let started = std::process::Command::new(exe)
-                .arg("--window")
+                .args(&look.restart)
                 .arg("--workspace")
                 .arg(&core.workspace)
                 .spawn();
@@ -926,9 +1091,11 @@ mod tests {
             w: 20,
             h: 5,
         };
-        assert_eq!(pixels(&b, 96), (80, 48, 160, 80));
+        assert_eq!(pixels(&b, CELL, 96), (80, 48, 160, 80));
         // 150 %: the shell's cells are points, the child window's pixels.
-        assert_eq!(pixels(&b, 144), (120, 72, 240, 120));
+        assert_eq!(pixels(&b, CELL, 144), (120, 72, 240, 120));
+        // The desktop client's blocks are points already.
+        assert_eq!(pixels(&b, (1, 1), 144), (15, 4, 30, 7));
     }
 
     #[test]
@@ -973,6 +1140,23 @@ mod tests {
         assert_eq!(vk_name(0x87).as_deref(), Some("F24"));
         assert_eq!(vk_name(0x45), None, "e types a character");
         assert_eq!(vk_name(0x11), None, "ctrl alone is no key");
+    }
+
+    #[test]
+    fn a_key_press_is_named_as_a_chord_is_written() {
+        assert_eq!(chord_name("p", true, false, false), "ctrl+p");
+        assert_eq!(chord_name("P", true, false, true), "ctrl+shift+p");
+        assert_eq!(chord_name("1", false, true, false), "alt+1");
+        assert_eq!(chord_name("F12", false, false, false), "f12");
+        assert_eq!(chord_name("ArrowUp", true, true, false), "ctrl+alt+up");
+        assert_eq!(chord_name(" ", true, false, false), "ctrl+space");
+        assert_eq!(chord_name("-", true, false, false), "ctrl+-");
+        // The key is named without shift: ctrl+shift+` is that key, whatever shift types on it.
+        assert_eq!(chord_name("`", true, false, true), "ctrl+shift+`");
+        // The spelling `orrery_config::ade::parse_chord` keeps: one comparison, no second table.
+        for chord in ["ctrl+shift+p", "alt+1", "f12", "ctrl+alt+up"] {
+            assert_eq!(orrery_config::ade::parse_chord(chord).as_deref(), Ok(chord));
+        }
     }
 
     #[test]

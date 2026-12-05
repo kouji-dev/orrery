@@ -7,6 +7,7 @@ import {
   listDir,
   openTab,
   readTextFile,
+  run,
   setShared,
   writeTextFile,
   type DirEntry,
@@ -30,6 +31,10 @@ export interface Open {
   path: string;
   /** The agent's folder, to show the path inside it. */
   root: string;
+  /** The line to put the caret on, from 1. */
+  line?: number;
+  /** When it was asked: the same file asked again is shown again. */
+  at?: number;
 }
 
 const HIDDEN = new Set([".git"]);
@@ -66,9 +71,16 @@ export function sortEntries(entries: DirEntry[]): DirEntry[] {
     .sort((a, b) => Number(b.kind === "dir") - Number(a.kind === "dir") || a.name.localeCompare(b.name));
 }
 
-function problem(r: Result<unknown>, fix = "Check that the machine is connected, then press r."): Problem {
+const DENIED = /permission denied|access is denied|os error 5\b|EACCES|EPERM/i;
+const GONE = /no such file|not found|cannot find the (file|path)|os error [23]\b|ENOENT/i;
+
+const RECONNECT = "Check that the machine is connected, then press r.";
+export function problem(r: Result<unknown>, fix = RECONNECT): Problem {
   if (r.ok) return { why: "", fix: "" };
   if ("refused" in r) return r.refused;
+  if (DENIED.test(r.error)) return { why: r.error, fix: "Your user may not open this: give it access in the system, or work in another folder." };
+  // Gone since it was listed (deleted, moved, another branch): the machine is not the trouble.
+  if (fix === RECONNECT && GONE.test(r.error)) return { why: r.error, fix: "It is no longer there: press r in Files to read the folder again, then pick another." };
   return { why: r.error, fix };
 }
 
@@ -238,17 +250,93 @@ export function hasLongLine(text: string): boolean {
 /** The command another view runs to open a file here: `run("open-file", [path, root])`. */
 export const OPEN_FILE = "open-file";
 
-/** Show `path` in the File tab; `root` is the folder its name is shown inside (default the file's own folder). */
-export function openInTab(path: string | undefined, root: string | undefined): void {
+/** Show `path` in the File tab, at `line` (from 1); `root` is the folder its name is shown inside (default the file's own folder). */
+export function openInTab(path: string | undefined, root: string | undefined, line?: number): void {
   if (!path || path.includes("\0")) return;
-  setShared("open", { path, root: root || parentOf(path) } satisfies Open);
-  // The tab is named after the file (`title`), as an editor names its tabs.
+  setShared("open", { path, root: root || parentOf(path), at: Date.now(), ...(line && line > 0 ? { line } : {}) } satisfies Open);
   void openTab("file", { title: baseName(path) });
 }
 
-/** Serve `open-file [path, root]`; a missing root is `fallbackRoot()` (the focused agent's folder). */
+/** Serve `open-file [path, root, line]`; a missing root is `fallbackRoot()` (the focused agent's folder). */
 export function serveOpenFile(fallbackRoot: () => string | undefined): () => void {
-  return command(OPEN_FILE, ([path, root]) => openInTab(path, root || fallbackRoot()));
+  return command(OPEN_FILE, ([path, root, line]) => openInTab(path, root || fallbackRoot(), Number(line) || undefined));
+}
+
+// ── Changing the tree ───────────────────────────────────────────────────────
+// Files and folders change only inside the agent's folder: a path outside it is refused here, before any call.
+// A new file is a write (checked by the node against `[requires] write`); a new folder, a rename, a delete, a copy
+// and a reveal are app commands (`fs.mkdir`, `fs.rename`, `fs.remove`, `clipboard`, `reveal`).
+
+export type Done = { ok: true } | ({ ok: false } & Problem);
+
+/** Whether `path` is under `root`, and not `root` itself; a `..` step never is. */
+export function inside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel !== path && rel !== "" && !rel.split(/[\\/]/).includes("..");
+}
+
+/** Why `name` cannot be made in a folder holding `taken`; "" when it can. */
+export function badName(name: string, taken: readonly string[] = []): string {
+  const n = name.trim();
+  if (!n) return "Type a name.";
+  if (n === "." || n === "..") return "Pick another name.";
+  if (/[\\/]/.test(n)) return "A name has no / or \\: make the folder first.";
+  if (/[<>:"|?*\0]/.test(n)) return 'A name cannot hold < > : " | ? *.';
+  if (taken.some((t) => t.toLowerCase() === n.toLowerCase())) return `${n} is already there: pick another name.`;
+  return "";
+}
+
+/** The names a folder holds, as last read. */
+export function namesIn(dir: string, listings: ReadonlyMap<string, Listing>): string[] {
+  const l = listings.get(dir);
+  return l?.ok ? l.entries.map((e) => e.name) : [];
+}
+
+const outside = (root: string): Done => ({ ok: false, why: "That is outside the agent's folder.", fix: `Files changes only what is inside ${root}.` });
+
+/** An app command's answer; a command this Orrery does not serve says to update. */
+async function app(name: string, args: string[], what: string): Promise<Done> {
+  const r = await run(name, args);
+  if (r.ok) return { ok: true };
+  if ("refused" in r) return { ok: false, ...r.refused };
+  if (/is not a command/.test(r.error)) return { ok: false, why: `This Orrery cannot ${what} yet.`, fix: "Update Orrery, or do it in the agent's terminal." };
+  return { ok: false, ...problem(r) };
+}
+
+/** A new empty file `name` in `dir`. */
+export async function createFile(root: string, dir: string, name: string): Promise<Done> {
+  const path = join(dir, name.trim());
+  if (!inside(root, path)) return outside(root);
+  const r = await writeTextFile(path, "");
+  return r.ok ? { ok: true } : { ok: false, ...problem(r) };
+}
+
+export async function createFolder(root: string, dir: string, name: string): Promise<Done> {
+  const path = join(dir, name.trim());
+  return inside(root, path) ? app("fs.mkdir", [path], "make a folder") : outside(root);
+}
+
+/** `path` renamed to `name`, in the same folder. */
+export async function renamePath(root: string, path: string, name: string): Promise<Done> {
+  const to = join(parentOf(path), name.trim());
+  return inside(root, path) && inside(root, to) ? app("fs.rename", [path, to], "rename") : outside(root);
+}
+
+/** `path` deleted, a folder with all it holds. */
+export async function removePath(root: string, path: string): Promise<Done> {
+  return inside(root, path) ? app("fs.remove", [path], "delete") : outside(root);
+}
+
+/** `text` on the system clipboard. */
+export const copyText = (text: string) => app("clipboard", [text], "copy");
+
+/** `path` shown in the system's file manager (this computer only). */
+export const revealPath = (path: string) => app("reveal", [path], "show a file in the file manager");
+
+/** Where a new file or folder goes: the selected folder, the selected file's folder, else the root. */
+export function targetDir(root: string, selected: string | null | undefined, listings: ReadonlyMap<string, Listing>): string {
+  if (!selected || selected.includes("\0")) return root;
+  return isDir(selected, listings) ? selected : parentOf(selected);
 }
 
 /**

@@ -8,7 +8,7 @@ import { C, CH, CW, LOCAL, active, badge, clip, cols, machines, say, screen, sha
 import { Buttons, Gap, Panel, addTab } from "./panels.js";
 import { Badge, Button } from "./sdk/ui.js";
 
-function clock(ms?: number | null): string {
+export function clock(ms?: number | null): string {
   if (!ms) return "";
   const d = new Date(ms);
   const two = (n: number) => String(n).padStart(2, "0");
@@ -55,18 +55,18 @@ export function reconnect(name: string) {
 }
 
 /** `ssh me@devbox.example`, `relay relay.example.dev`, `local` in `width` cells: the detail is what is cut. */
-function route(m: MachineInfo, width: number): string {
+export function route(m: MachineInfo, width: number): string {
   const how = m.local ? "local" : (m.how ?? "ssh");
   const detail = m.local ? "" : (m.detail ?? m.ssh ?? "");
   return detail && width > how.length + 2 ? `${how} ${clip(detail, width - how.length - 1)}` : how;
 }
 
-function agentsOn(name: string): Tab[] {
+export function agentsOn(name: string): Tab[] {
   return tabs().filter((t) => t.kind === "agent" && t.machine === name);
 }
 
 /** Open: the machine's first tab, or New agent there. */
-function open(m: MachineInfo) {
+export function open(m: MachineInfo) {
   if (m.unused) return;
   const first = tabs().findIndex((t) => t.kind === "agent" && t.machine === m.name);
   if (first >= 0) {
@@ -95,11 +95,8 @@ function MachinesHeader() {
   );
 }
 
-export function Machines() {
-  const pick = signal(0);
-  const failed = signal<string | null>(null);
-  const chosen = () => machines()[pick()];
-  // Opening reads the relay's list again, then every 30 s while open (decision 0161).
+/** Reads the list again now, then every 30 s while the screen is open (decision 0161): call in a component. */
+export function pollMachines() {
   let timer: number | undefined;
   const poll = () => {
     call<MachineInfo[]>("machines").then((l) => Array.isArray(l) && l.length && machines.set(l), () => {});
@@ -107,17 +104,31 @@ export function Machines() {
   };
   poll();
   cleanup(() => clearTimeout(timer));
+}
+
+/** Takes `m` out of config-ade.toml; rejects with the line to show (a relay's machine leaves from its own side). */
+export function removeMachine(m: MachineInfo): Promise<void> {
+  if (m.how === "relay") return Promise.reject(`${m.name} is the relay's: run \`orrery node leave\` on ${m.name} to take it off the list.`);
+  return call("machineRemove", m.unused ? { name: m.name, unused: true } : { name: m.name }).then(
+    () => {
+      machines.update((l) => l.filter((x) => x.name !== m.name || !!x.unused !== !!m.unused));
+      say(`✓ ${m.name} removed from config-ade.toml.`);
+    },
+    (e) => Promise.reject(explain(e)),
+  );
+}
+
+export function Machines() {
+  const pick = signal(0);
+  const failed = signal<string | null>(null);
+  const chosen = () => machines()[pick()];
+  pollMachines();
   const remove = (m: MachineInfo) => {
     if (m.local) return;
-    if (m.how === "relay") return failed.set(`${m.name} is the relay's: run \`orrery node leave\` on ${m.name} to take it off the list.`);
     failed.set(null);
-    call("machineRemove", m.unused ? { name: m.name, unused: true } : { name: m.name }).then(
-      () => {
-        machines.update((l) => l.filter((x) => x.name !== m.name || !!x.unused !== !!m.unused));
-        pick.set(0);
-        say(`✓ ${m.name} removed from config-ade.toml.`);
-      },
-      (e) => failed.set(explain(e)),
+    removeMachine(m).then(
+      () => pick.set(0),
+      (e) => failed.set(String(e)),
     );
   };
   const stop = keymap.bind(
@@ -205,7 +216,7 @@ export function Machines() {
   );
 }
 
-type Step =
+export type Step =
   | { s: "form" }
   | { s: "checking" }
   | { s: "missing"; os: string; install: string }
@@ -227,7 +238,8 @@ function Check(p: { mark: string; color?: string; text: string }) {
  * side, shows ssh's own error and the check to make, and installs itself
  * there only after the person says yes (decision 0146 Limits).
  */
-export function AddMachine() {
+/** Add a machine's flow, drawn by each client: check over SSH, offer the install, then add. Call in a component. */
+export function machineForm() {
   const name = signal("");
   const address = signal("");
   const step = signal<Step>({ s: "form" });
@@ -267,6 +279,11 @@ export function AddMachine() {
     stop();
     stopEsc();
   });
+  return { name, address, step, back, connect, install };
+}
+
+export function AddMachine() {
+  const { name, address, step, back, connect, install } = machineForm();
   const st = () => step();
   return (
     <View style={{ flexGrow: 1 }}>

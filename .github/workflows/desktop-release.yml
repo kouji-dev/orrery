@@ -1,0 +1,143 @@
+name: Desktop release
+
+# The desktop app (`orrery-desktop`, decision 0163) with the harness beside it, released as the old ADE was, so an
+# installed old ADE updates into it: a `vX.Y.Z` release on kouji-dev/orrery-releases marked "latest", holding
+# Orrery_X.Y.Z_x64-setup.exe(.sig), Orrery_X.Y.Z_aarch64.dmg, Orrery.app.tar.gz(.sig) and latest.json; and
+# ade-mac-latest.json on that repository's main, which Macs read.
+#
+# By hand only, from an existing tag whose commit sets harness/clients/desktop/Cargo.toml's version to X.Y.Z
+# (past 0.29.1, the old ADE's last). `publish: false` builds, signs and uploads into a draft, and stops there.
+# Secrets: TAURI_SIGNING_PRIVATE_KEY(_PASSWORD), the old ADE's updater key; ORRERY_GH_TOKEN for orrery-releases.
+#
+# Limits: Windows x64 and Apple silicon only; unsigned for SmartScreen and Gatekeeper (ad-hoc on macOS);
+# never run yet.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (vX.Y.Z)"
+        required: true
+        type: string
+      publish:
+        description: "Publish as the latest release (off: a draft only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  RUST_VERSION: "1.97.0"
+  REPO: kouji-dev/orrery-releases
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+      - name: The tag matches the desktop crate's version
+        id: ver
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/clients/desktop/Cargo.toml | head -1)
+          if [ "v$v" != "$TAG" ]; then echo "::error::$TAG but harness/clients/desktop/Cargo.toml is $v"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Open the draft release
+        env:
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if draft=$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != "true" ]; then echo "::error::$TAG is already published in $REPO: release a new version"; exit 1; fi
+            gh release delete "$TAG" --repo "$REPO" --yes
+          fi
+          gh release create "$TAG" --repo "$REPO" --draft --latest=false --title "$TAG" --notes "Orrery $TAG"
+
+  build:
+    needs: prepare
+    strategy:
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+      - name: NSIS on PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH "${env:ProgramFiles(x86)}\NSIS"
+      - name: Build, package and sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/release/desktop-package.mjs --out dist-desktop --sign
+      - name: Upload into the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist-desktop/*-setup.exe dist-desktop/*.dmg dist-desktop/*.app.tar.gz dist-desktop/*.sig)
+          gh release upload "${{ inputs.tag }}" "${files[@]}" --repo "$REPO" --clobber
+
+  publish:
+    needs: [prepare, build]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: latest.json, and publish as the latest release
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$REPO" --dir artifacts
+          node scripts/release/desktop-latest-json.mjs --version "$VERSION" --dir artifacts --out artifacts/latest.json \
+            --repo "$REPO" --require windows-x86_64,darwin-aarch64
+          gh release upload "$TAG" artifacts/latest.json --repo "$REPO" --clobber
+          gh release edit "$TAG" --repo "$REPO" --draft=false --latest
+      - name: ade-mac-latest.json on orrery-releases main
+        run: |
+          set -euo pipefail
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" releases-repo
+          node scripts/release/desktop-latest-json.mjs --version "$VERSION" --dir artifacts \
+            --out releases-repo/ade-mac-latest.json --repo "$REPO" --only darwin
+          cd releases-repo
+          git add ade-mac-latest.json
+          if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(desktop): Mac at $TAG"
+          git push

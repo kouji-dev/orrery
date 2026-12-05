@@ -38,6 +38,10 @@ export interface Tab {
   cwd: string;
   machine: string;
   viewKey?: string;
+  /** When its terminal started, Unix ms (`terminal.list`'s `started`); none from an older node. */
+  started?: number;
+  /** The model its launcher was started with, when the shell picked it. */
+  model?: string;
   status: Signal<Status>;
   /** The last state reported that is not `needs-you`: shown again after the next input. */
   last?: Status;
@@ -55,6 +59,20 @@ export interface Tab {
   mouseModes?: Record<string, boolean | undefined>;
   /** Faint text being rewritten for a terminal (`faint` in main.tsx). */
   faint?: { on: boolean; fg: string; grey: boolean; carry: string };
+  /** A plain terminal split beside another: that one's id (the desktop's Terminal dock). */
+  beside?: string;
+}
+
+/** A plain terminal's name on the node starts with this: it runs the person's shell and is never an agent. */
+export const PLAIN = "terminal:";
+/** The plain terminals the node holds (the desktop's Terminal dock): never tabs, so never counted as agents. */
+export const shells = signal<Tab[]>([]);
+/** The desktop client's own commands (its Terminal dock): `runCommand` hands `terminal*` to it when set. */
+export const desktopCommands: { run?: (what: string) => void; pause?: (what: string) => void } = {};
+/** A plain terminal as the node lists it (`name` with or without `PLAIN`), local only. */
+export function plainTab(t: { terminal: string; name: string; command: string; cwd: string; state?: string }): Tab {
+  const name = t.name.startsWith(PLAIN) ? t.name.slice(PLAIN.length) : t.name;
+  return { id: t.terminal, terminal: t.terminal, kind: "agent", name, command: t.command, cwd: t.cwd, machine: LOCAL, status: signal<Status>(fromNode(t.state)), gen: signal(0) };
 }
 
 /** What `machines.rs` says of a machine. */
@@ -95,7 +113,7 @@ export interface ViewInfo {
   kind?: "json";
 }
 
-export type Screen = null | "migrate" | "start" | "new-agent" | "extensions" | "close" | "quit" | "commands" | "keys" | "machines" | "machine-add" | "send";
+export type Screen = null | "migrate" | "start" | "new-agent" | "extensions" | "close" | "quit" | "commands" | "keys" | "machines" | "machine-add" | "send" | "settings" | "goto" | "welcome" | "whats-new" | "layout" | "rename";
 
 export const tabs = signal<Tab[]>([]);
 export const active = signal(0);

@@ -78,3 +78,49 @@ export async function loadGraph(cwd: string): Promise<Graph> {
   if (!l.ok || l.value.code !== 0) return { ok: false, ...failure(l) };
   return { ok: true, branches: parseBranches(b.value.stdout), rows: parseLog(l.value.stdout) };
 }
+
+// ── The desktop's extras: refs one by one, and a commit's files ─────────────
+
+export type RefKind = "head" | "local" | "remote" | "tag";
+/**
+ * `HEAD -> main, origin/main, tag: v1` as refs with their kind: `HEAD -> main` is the checked-out branch; a name
+ * among `local` (the branches) is local, any other with a slash a remote one.
+ */
+export function parseRefs(refs: string, local: ReadonlySet<string>): { name: string; kind: RefKind }[] {
+  return refs
+    .split(", ")
+    .filter(Boolean)
+    .map((r) => {
+      if (r.startsWith("HEAD -> ")) return { name: r.slice(8), kind: "head" as const };
+      if (r === "HEAD") return { name: "HEAD", kind: "head" as const };
+      if (r.startsWith("tag: ")) return { name: r.slice(5), kind: "tag" as const };
+      return { name: r, kind: !local.has(r) && r.includes("/") ? ("remote" as const) : ("local" as const) };
+    });
+}
+
+export const filesArgs = (hash: string) => ["show", "--no-color", "--name-status", "--format=", hash];
+
+export interface CommitFile {
+  /** git's letter: M, A, D, R (renamed), C (copied), T (type changed). */
+  status: string;
+  path: string;
+}
+export type Files = { ok: true; files: CommitFile[] } | { ok: false; why: string; fix: string };
+
+/** `git show --name-status --format=`: `M\tpath`, `R100\told\tnew` (the new path kept). */
+export function parseFiles(out: string): CommitFile[] {
+  return out
+    .replace(/\r/g, "")
+    .split("\n")
+    .filter((l) => l.includes("\t"))
+    .map((l) => {
+      const parts = l.split("\t");
+      return { status: parts[0][0] ?? "M", path: parts[parts.length - 1] };
+    });
+}
+
+export async function loadFiles(cwd: string, hash: string): Promise<Files> {
+  const r = await exec("git", filesArgs(hash), { cwd });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  return { ok: true, files: parseFiles(r.value.stdout) };
+}

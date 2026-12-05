@@ -13,6 +13,9 @@
 //! goes to every attached connection as a `terminal.state` frame. Its process
 //! gets the terminal's id in `ORRERY_TERMINAL`.
 //!
+//! `terminal.rename` changes the name `terminal.list` shows; every connection
+//! attached to it hears `terminal.renamed`.
+//!
 //! # Limits
 //!
 //! - Output older than the last 256 KiB is gone after a reattach.
@@ -23,6 +26,8 @@
 //!   OSC and reports nothing shows `running`.
 //! - A BEL that ends an OSC sequence (a title change) is not a bell.
 //! - An OSC sequence over 1 KiB is read as far as 1 KiB.
+//! - A rename of an exited terminal reaches `terminal.list` only: nothing
+//!   streams from it any more. A rename is gone with the node, as the terminal is.
 
 use std::collections::VecDeque;
 use std::io::{Read as _, Write as _};
@@ -34,8 +39,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use indexmap::IndexMap;
 use orrery_proto::terminal::{
-    NODE_PROCESSES, StateRoute, TERMINAL_KEPT_BYTES, TerminalFrame, TerminalInfo, TerminalRequest,
-    TerminalState,
+    NODE_PROCESSES, PLAIN_PREFIX, StateRoute, TERMINAL_KEPT_BYTES, TERMINAL_NAME_MAX,
+    TerminalFrame, TerminalInfo, TerminalRequest, TerminalState,
 };
 use orrery_transport::node::{Push, Terminals};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -52,6 +57,7 @@ pub const TERMINAL_ENV: &str = "ORRERY_TERMINAL";
 enum Event {
     Output { seq: u64, data: Arc<[u8]> },
     State(TerminalState),
+    Renamed(String),
     Exit { code: i64 },
 }
 
@@ -168,7 +174,8 @@ fn osc_state(body: &str) -> Option<TerminalState> {
 }
 
 struct Term {
-    info: TerminalInfo,
+    /// Its listing; only `name` changes (`terminal.rename`).
+    info: Mutex<TerminalInfo>,
     route: StateRoute,
     live: Mutex<Live>,
     events: broadcast::Sender<Event>,
@@ -281,7 +288,7 @@ impl TerminalTable {
                 TerminalInfo {
                     state,
                     exit,
-                    ..t.info.clone()
+                    ..t.info.lock().expect("terminal").clone()
                 }
             })
             .collect()
@@ -353,7 +360,7 @@ impl TerminalTable {
         let term = Arc::new(Term {
             pid,
             route,
-            info: TerminalInfo {
+            info: Mutex::new(TerminalInfo {
                 terminal: id.clone(),
                 name: name.map_or_else(|| command.to_owned(), str::to_owned),
                 command: command.to_owned(),
@@ -361,7 +368,7 @@ impl TerminalTable {
                 started: unix_ms(),
                 state: TerminalState::Running,
                 exit: None,
-            },
+            }),
             live: Mutex::new(Live::default()),
             events: broadcast::channel(1024).0,
             master: Mutex::new(Some(pair.master)),
@@ -422,9 +429,10 @@ impl TerminalTable {
             .values()
             .filter(|t| t.live.lock().expect("terminal").exit.is_none())
             .filter_map(|t| {
+                let info = t.info.lock().expect("terminal");
                 Some(crate::processes::TermProc {
-                    terminal: t.info.terminal.clone(),
-                    name: t.info.name.clone(),
+                    terminal: info.terminal.clone(),
+                    name: info.name.clone(),
                     pid: t.pid?,
                 })
             })
@@ -493,6 +501,10 @@ impl TerminalTable {
                     Ok(Event::State(state)) => frame(TerminalFrame::State {
                         terminal: terminal.clone(),
                         state,
+                    }),
+                    Ok(Event::Renamed(name)) => frame(TerminalFrame::Renamed {
+                        terminal: terminal.clone(),
+                        name,
                     }),
                     Ok(Event::Exit { code }) => {
                         let _ = send(frame(TerminalFrame::Exit { terminal, code })).await;
@@ -597,6 +609,15 @@ impl Terminals for TerminalTable {
                 Ok(json!({}))
             }
             TerminalRequest::List {} => Ok(json!({ "terminals": self.list() })),
+            TerminalRequest::Rename { terminal, name } => {
+                let term = self.get(&terminal)?;
+                let mut info = term.info.lock().expect("terminal");
+                let name = renamed(&info.name, &name)?;
+                info.name.clone_from(&name);
+                // Under the lock, so two renames reach every connection in the order they were taken.
+                let _ = term.events.send(Event::Renamed(name.clone()));
+                Ok(json!({ "terminal": terminal, "name": name }))
+            }
             TerminalRequest::Attach { terminal } => {
                 let push = push.ok_or_else(|| {
                     "terminal.attach streams its output: send it over the node's pipe or WebSocket, not `POST /control`".to_owned()
@@ -614,9 +635,45 @@ impl Terminals for TerminalTable {
             .lock()
             .expect("terminals")
             .values()
-            .map(|t| PathBuf::from(&t.info.cwd))
+            .map(|t| PathBuf::from(&t.info.lock().expect("terminal").cwd))
             .collect()
     }
+}
+
+/// `wanted` as a terminal's new name, trimmed, or what is wrong with it. A
+/// plain terminal's name keeps [`PLAIN_PREFIX`] and an agent's never gains it.
+fn renamed(old: &str, wanted: &str) -> Result<String, String> {
+    let wanted = wanted.trim();
+    let plain = old.starts_with(PLAIN_PREFIX);
+    if plain != wanted.starts_with(PLAIN_PREFIX) {
+        return Err(if plain {
+            format!("a plain terminal's name starts `{PLAIN_PREFIX}`: send `{PLAIN_PREFIX}<name>`")
+        } else {
+            format!("an agent's name cannot start `{PLAIN_PREFIX}` (that marks a plain terminal): pick another name")
+        });
+    }
+    let shown = wanted
+        .strip_prefix(PLAIN_PREFIX)
+        .map_or(wanted, str::trim);
+    if shown.is_empty() {
+        return Err("terminal.rename: the name is empty; type one".to_owned());
+    }
+    if shown.chars().count() > TERMINAL_NAME_MAX {
+        return Err(format!(
+            "terminal.rename: the name is longer than {TERMINAL_NAME_MAX} characters; shorten it"
+        ));
+    }
+    if shown.chars().any(char::is_control) {
+        return Err(
+            "terminal.rename: the name holds a control character (a line break, a tab); type it on one line"
+                .to_owned(),
+        );
+    }
+    Ok(if plain {
+        format!("{PLAIN_PREFIX}{shown}")
+    } else {
+        shown.to_owned()
+    })
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {

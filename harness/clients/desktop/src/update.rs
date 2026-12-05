@@ -1,0 +1,558 @@
+//! The desktop client's updater (decision 0163 §6): it continues the old ADE's
+//! update line, so an installed old ADE takes this app as its next version with
+//! no step by hand. Same feed (`latest.json` on `orrery-releases`, Tauri's
+//! format), same minisign key, same install folder.
+//!
+//! The shell asks over `core.shell`: call `orrery.update { op: "state" | "check"
+//! | "install" }`; every change comes as the `update` event, `{ state: "none" |
+//! "available" | "downloading" | "ready" | "failed", version?, notes?, error? }`.
+//! `[updates] mode` of `config-ade.toml`: `notify` checks on start and every 6
+//! hours, `auto` also installs what it finds, `off` checks only when asked.
+//!
+//! Limits: only a copy the installer put there updates (Windows: `uninstall.exe`
+//! beside the exe; macOS: an `.app` outside a disk image); the download is held
+//! in memory to be verified (an installer is tens of MB, capped at [`MAX_SETUP`]); a
+//! release fetches over https only; an automatic install of
+//! one version is tried 3 times, then waits for the person; installing quits the
+//! window, while the agents keep running in the node.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use base64::Engine as _;
+use nsh_engine::HostCall;
+use orrery_app::host::Core;
+use orrery_config::ade::{AdeConfig, UpdateChannel, UpdateMode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// The old ADE's updater key (`plugins.updater.pubkey` of its `tauri.conf.json`): base64 of the minisign public
+/// key file. Releases are signed with its secret (`TAURI_SIGNING_PRIVATE_KEY`), held by the maintainers only.
+pub const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM1NzIxQTAyMThFNzMwRTUKUldUbE1PY1lBaHB5eGFUa3RvMW5iMXBkelhhQ1JqTVUyeXVHNG1UVGxZUW9HZXpMZUpTY3Q1dCsK";
+
+/// Where the old ADE reads its next version: Windows from the latest release, macOS (which may lag) from a file on
+/// the repository's main branch.
+#[cfg(target_os = "macos")]
+const STABLE: &str =
+    "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/ade-mac-latest.json";
+#[cfg(not(target_os = "macos"))]
+const STABLE: &str =
+    "https://github.com/kouji-dev/orrery-releases/releases/latest/download/latest.json";
+
+/// What the setup is run with: silent, and it starts the app again when done.
+pub const SETUP_ARGS: [&str; 2] = ["/S", "/R"];
+/// The installer's uninstaller: beside the exe only in an installed copy.
+pub const UNINSTALLER: &str = "uninstall.exe";
+/// Automatic installs of one version stop after this many: the installer ran, yet the same version is offered.
+pub const MAX_AUTO: u32 = 3;
+const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// The most a feed may hold.
+pub const MAX_FEED: u64 = 1 << 20;
+/// The most an update download may hold: it is kept in memory to be verified.
+pub const MAX_SETUP: u64 = 256 << 20;
+
+const NOT_INSTALLED: &str = "this copy was not installed by the Orrery installer, so it does not update itself: \
+                             install Orrery from getorrery.dev";
+const NOT_SIGNED: &str = "the download is not signed by Orrery, so nothing was installed: try again later, or get \
+                          Orrery from getorrery.dev";
+
+/// The update feed of a channel: beta reads `latest-beta.json` beside `latest.json`, as the old ADE does.
+pub fn feed(channel: UpdateChannel) -> String {
+    match channel {
+        UpdateChannel::Stable => STABLE.to_owned(),
+        UpdateChannel::Beta => STABLE.replace("latest.json", "latest-beta.json"),
+    }
+}
+
+/// The feed's key for this system (`std::env::consts`): `windows-x86_64`, `darwin-aarch64`.
+pub fn platform_key(os: &str, arch: &str) -> Option<String> {
+    let os = match os {
+        "windows" => "windows",
+        "macos" => "darwin",
+        _ => return None,
+    };
+    Some(format!("{os}-{arch}"))
+}
+
+/// One download of the feed.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Asset {
+    pub url: String,
+    /// Base64 of the `.sig` file.
+    pub signature: String,
+}
+
+/// A newer version, for this system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub version: String,
+    pub notes: Option<String>,
+    pub asset: Asset,
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    version: String,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    platforms: HashMap<String, Asset>,
+}
+
+/// What `latest.json` offers this version on this system: `None` when it is not newer, or has no download for the
+/// system yet (macOS may lag behind Windows).
+///
+/// # Errors
+///
+/// A feed or a version that does not read.
+pub fn offer(manifest: &str, current: &str, key: &str) -> Result<Option<Offer>, String> {
+    let m: Manifest = serde_json::from_str(manifest)
+        .map_err(|e| format!("the update feed does not read ({e}): try again later"))?;
+    let version = m.version.trim_start_matches('v').to_owned();
+    let remote = semver::Version::parse(&version).map_err(|e| {
+        format!("the update feed names version `{version}` ({e}): try again later")
+    })?;
+    let here = semver::Version::parse(current)
+        .map_err(|e| format!("this build's version `{current}` does not read ({e})"))?;
+    if remote <= here {
+        return Ok(None);
+    }
+    Ok(m.platforms.get(key).cloned().map(|asset| Offer {
+        version,
+        notes: m.notes.filter(|n| !n.trim().is_empty()),
+        asset,
+    }))
+}
+
+/// Checks `data` against the minisign `signature` (base64 of the `.sig` file) and `pubkey` (base64 of the key file),
+/// as Tauri's updater does (legacy, un-prehashed signatures allowed).
+///
+/// # Errors
+///
+/// Anything but a good signature by that key, said the same way.
+pub fn verify(data: &[u8], signature: &str, pubkey: &str) -> Result<(), String> {
+    let text = |s: &str| {
+        base64::engine::general_purpose::STANDARD
+            .decode(s.trim())
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+    };
+    let key = text(pubkey).and_then(|t| minisign_verify::PublicKey::decode(&t).ok());
+    let sig = text(signature).and_then(|t| minisign_verify::Signature::decode(&t).ok());
+    match (key, sig) {
+        (Some(key), Some(sig)) if key.verify(data, &sig, true).is_ok() => Ok(()),
+        _ => Err(NOT_SIGNED.to_owned()),
+    }
+}
+
+/// What an update replaces, when the installer put this exe there: on Windows its folder (`uninstall.exe` beside
+/// it), on macOS its `.app` (not on a disk image, not a translocated copy). A build never updates itself.
+pub fn install_target(exe: &Path, os: &str, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    match os {
+        "windows" => {
+            let dir = exe.parent()?;
+            is_file(&dir.join(UNINSTALLER)).then(|| dir.to_path_buf())
+        }
+        "macos" => {
+            let macos = exe.parent()?;
+            let contents = macos.parent()?;
+            let app = contents.parent()?;
+            let path = app.to_string_lossy();
+            let bundled = macos.file_name()? == "MacOS"
+                && contents.file_name()? == "Contents"
+                && app.extension()? == "app";
+            (bundled && !path.starts_with("/Volumes/") && !path.contains("/AppTranslocation/"))
+                .then(|| app.to_path_buf())
+        }
+        _ => None,
+    }
+}
+
+/// May an automatic install of `version` go ahead, given the record (`<version> <count>`)?
+pub fn auto_allowed(record: &str, version: &str) -> bool {
+    !matches!(parse_record(record), Some((v, n)) if v == version && n >= MAX_AUTO)
+}
+
+/// The record after one more automatic install of `version`.
+pub fn next_record(record: &str, version: &str) -> String {
+    let n = match parse_record(record) {
+        Some((v, n)) if v == version => n + 1,
+        _ => 1,
+    };
+    format!("{version} {n}")
+}
+
+fn parse_record(record: &str) -> Option<(&str, u32)> {
+    let (v, n) = record.trim().split_once(' ')?;
+    Some((v, n.parse().ok()?))
+}
+
+#[derive(Clone, Debug, Default)]
+enum State {
+    #[default]
+    None,
+    Available(Offer),
+    Downloading(Offer),
+    Ready(Offer, PathBuf),
+    Failed(String),
+}
+
+fn event(state: &State) -> Value {
+    match state {
+        State::None => json!({ "state": "none" }),
+        State::Available(o) => {
+            json!({ "state": "available", "version": o.version, "notes": o.notes })
+        }
+        State::Downloading(o) => json!({ "state": "downloading", "version": o.version }),
+        State::Ready(o, _) => json!({ "state": "ready", "version": o.version, "notes": o.notes }),
+        State::Failed(e) => json!({ "state": "failed", "error": e }),
+    }
+}
+
+#[derive(Clone)]
+struct Updater {
+    core: Core,
+    state: Arc<Mutex<State>>,
+    feed: String,
+    auto: bool,
+    key: Option<String>,
+    target: Option<PathBuf>,
+}
+
+/// Serves `orrery.update` on the shell's channel and, unless `[updates] mode = "off"`, checks on start and every 6
+/// hours. Call before the window runs.
+pub fn serve(core: &Core) {
+    // A config that does not read is the app's own start error; updates then take the defaults.
+    let updates = AdeConfig::load(Some(&core.workspace))
+        .map(|c| c.updates)
+        .unwrap_or_default();
+    let mode = updates.mode.unwrap_or_default();
+    let exe = std::env::current_exe().ok();
+    let u = Updater {
+        core: core.clone(),
+        state: Arc::default(),
+        feed: feed(updates.channel.unwrap_or_default()),
+        auto: mode == UpdateMode::Auto,
+        key: platform_key(std::env::consts::OS, std::env::consts::ARCH),
+        target: exe.and_then(|e| install_target(&e, std::env::consts::OS, Path::is_file)),
+    };
+    let served = u.clone();
+    core.shell.handle("orrery.update", move |call: HostCall| {
+        let u = served.clone();
+        let op = call.data()["op"].as_str().unwrap_or("state").to_owned();
+        match op.as_str() {
+            "state" => {
+                let mut e = u.event();
+                if let Some(notes) = installed_notes(env!("CARGO_PKG_VERSION")) {
+                    e["installed"] = notes;
+                }
+                call.resolve(e)
+            }
+            "check" | "install" => {
+                std::thread::spawn(move || {
+                    if op == "check" {
+                        u.check(true);
+                    } else {
+                        u.install();
+                    }
+                    call.resolve(u.event());
+                });
+            }
+            other => call.reject(format!(
+                "orrery.update: no op `{other}`: use state, check or install"
+            )),
+        }
+    });
+    if mode != UpdateMode::Off && u.target.is_some() {
+        std::thread::spawn(move || {
+            loop {
+                u.check(false);
+                std::thread::sleep(EVERY);
+            }
+        });
+    }
+}
+
+impl Updater {
+    fn event(&self) -> Value {
+        event(&self.state.lock().expect("update state"))
+    }
+
+    fn set(&self, state: State) {
+        let e = event(&state);
+        *self.state.lock().expect("update state") = state;
+        let _ = self.core.shell.send("update", e);
+    }
+
+    fn check(&self, asked: bool) {
+        if matches!(
+            *self.state.lock().expect("update state"),
+            State::Downloading(_) | State::Ready(..)
+        ) {
+            return;
+        }
+        let (Some(_), Some(key)) = (&self.target, &self.key) else {
+            if asked {
+                self.set(State::Failed(NOT_INSTALLED.to_owned()));
+            }
+            return;
+        };
+        match find(&self.core.rt, &self.feed, env!("CARGO_PKG_VERSION"), key) {
+            Ok(None) => self.set(State::None),
+            Ok(Some(offer)) => {
+                self.set(State::Available(offer.clone()));
+                if self.auto && self.auto_turn(&offer.version) {
+                    self.install();
+                }
+            }
+            // A failed automatic check is not worth a word: the next one may pass.
+            Err(why) if asked => self.set(State::Failed(why)),
+            Err(_) => {}
+        }
+    }
+
+    /// Counts an automatic install of `version`, or refuses past [`MAX_AUTO`].
+    fn auto_turn(&self, version: &str) -> bool {
+        let file = scratch().join("auto.txt");
+        let record = std::fs::read_to_string(&file).unwrap_or_default();
+        if !auto_allowed(&record, version) {
+            return false;
+        }
+        let _ = std::fs::create_dir_all(scratch());
+        let _ = std::fs::write(&file, next_record(&record, version));
+        true
+    }
+
+    fn install(&self) {
+        let current = self.state.lock().expect("update state").clone();
+        let (offer, file) = match current {
+            State::Available(offer) => match self.download(&offer) {
+                Ok(file) => (offer, file),
+                Err(why) => return self.set(State::Failed(why)),
+            },
+            // The download is still there: a temp folder cleaned since then means fetching it again.
+            State::Ready(offer, file) if file.is_file() => (offer, file),
+            State::Ready(offer, _) => match self.download(&offer) {
+                Ok(file) => (offer, file),
+                Err(why) => return self.set(State::Failed(why)),
+            },
+            State::Failed(_) | State::None => {
+                self.check(true);
+                if matches!(*self.state.lock().expect("update state"), State::Available(_)) {
+                    self.install();
+                }
+                return;
+            }
+            State::Downloading(_) => return,
+        };
+        let Some(target) = &self.target else {
+            return self.set(State::Failed(NOT_INSTALLED.to_owned()));
+        };
+        // What the new version says of itself, for its What's new: read once by it, then deleted.
+        let _ = std::fs::write(
+            scratch().join("installed.json"),
+            json!({ "version": offer.version, "notes": offer.notes }).to_string(),
+        );
+        match apply(&file, target) {
+            Ok(()) => self.quit(),
+            Err(why) => {
+                self.set(State::Failed(format!("version {} did not install: {why}", offer.version)))
+            }
+        }
+    }
+
+    fn download(&self, offer: &Offer) -> Result<PathBuf, String> {
+        self.set(State::Downloading(offer.clone()));
+        let file = fetch(&self.core.rt, offer, PUBKEY, &scratch())?;
+        self.set(State::Ready(offer.clone(), file.clone()));
+        Ok(file)
+    }
+
+    /// Asks the window to close as the person's quit does; a window that does not (macOS) is ended after a while.
+    fn quit(&self) {
+        self.core.shared.lock().expect("shared").quit = true;
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(10));
+            std::process::exit(0);
+        });
+    }
+}
+
+/// Reads `feed` and says what it offers `running` on `platform` (see [`offer`]). `serve` passes the embedded https
+/// feed; a test passes its own.
+///
+/// # Errors
+///
+/// The feed unreachable, refused, too large or unreadable, each said with what to do.
+pub fn find(
+    rt: &tokio::runtime::Handle,
+    feed: &str,
+    running: &str,
+    platform: &str,
+) -> Result<Option<Offer>, String> {
+    let body = get(rt, feed, MAX_FEED)?;
+    offer(&String::from_utf8_lossy(&body), running, platform)
+}
+
+/// Downloads `offer`, checks it against `pubkey`, and only then saves it in `into`. `serve` passes [`PUBKEY`]; a test
+/// passes a key of its own.
+///
+/// # Errors
+///
+/// The download failed or is too large, the signature is not `pubkey`'s, or the file could not be saved.
+pub fn fetch(
+    rt: &tokio::runtime::Handle,
+    offer: &Offer,
+    pubkey: &str,
+    into: &Path,
+) -> Result<PathBuf, String> {
+    let body = get(rt, &offer.asset.url, MAX_SETUP)?;
+    verify(&body, &offer.asset.signature, pubkey)?;
+    let name = if cfg!(target_os = "macos") {
+        format!("Orrery_{}.app.tar.gz", offer.version)
+    } else {
+        format!("Orrery_{}_setup.exe", offer.version)
+    };
+    let file = into.join(name);
+    std::fs::create_dir_all(into)
+        .and_then(|()| std::fs::write(&file, &body))
+        .map_err(|e| {
+            format!("could not save the update in {} ({e}): free some space, then try again", into.display())
+        })?;
+    Ok(file)
+}
+
+/// One GET of at most `cap` bytes. Https only outside tests, so a release never fetches over plain http.
+fn get(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u8>, String> {
+    static CRYPTO: std::sync::Once = std::sync::Once::new();
+    // The workspace's one provider (as `orrery-harness`'s `net.rs`): failing means another crate installed it.
+    CRYPTO.call_once(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+    let offline = |e: reqwest::Error| {
+        format!("could not reach the update server ({e}): check the connection, then check again")
+    };
+    let too_big = || {
+        format!(
+            "{url} is larger than an update can be ({} MB): try again later, or get Orrery from getorrery.dev",
+            cap >> 20
+        )
+    };
+    let client = reqwest::Client::builder()
+        .https_only(!cfg!(test))
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(15 * 60))
+        .user_agent(concat!("orrery-desktop/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(offline)?;
+    rt.block_on(async {
+        let mut response = client.get(url).send().await.map_err(offline)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("the update server answered {status} for {url}: try again later"));
+        }
+        if response.content_length().is_some_and(|n| n > cap) {
+            return Err(too_big());
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(offline)? {
+            body.extend_from_slice(&chunk);
+            if body.len() as u64 > cap {
+                return Err(too_big());
+            }
+        }
+        Ok(body)
+    })
+}
+
+/// The notes the last version left for this one (`installed.json`), once: the file goes as it is read. Nothing
+/// when it names another version (an install that failed, a version skipped).
+fn installed_notes(running: &str) -> Option<Value> {
+    let file = scratch().join("installed.json");
+    let left: Value = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+    if left["version"].as_str() != Some(running) {
+        return None;
+    }
+    let _ = std::fs::remove_file(&file);
+    Some(left)
+}
+
+/// Where downloads and the automatic-install record go.
+fn scratch() -> PathBuf {
+    std::env::temp_dir().join("orrery-desktop-update")
+}
+
+/// Runs the verified setup silently; it replaces the files, then starts the app again (`/R`).
+#[cfg(windows)]
+fn apply(setup: &Path, _dir: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt as _;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let run = |flags| {
+        std::process::Command::new(setup)
+            .args(SETUP_ARGS)
+            .creation_flags(flags)
+            .spawn()
+    };
+    // Out of any job this app is in, so the setup outlives the quit; a job that refuses breakaway still lets it run.
+    run(DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB)
+        .or_else(|_| run(DETACHED_PROCESS))
+        .map(drop)
+        .map_err(|e| format!("the installer would not start ({e}): run {} by hand", setup.display()))
+}
+
+/// Swaps the `.app` for the one in the archive (the old one back on a failure), then opens it once this app has quit.
+#[cfg(target_os = "macos")]
+fn apply(archive: &Path, app: &Path) -> Result<(), String> {
+    use std::process::Command;
+    let parent = app.parent().ok_or("the app has no folder")?;
+    let staging = parent.join(format!(".Orrery.update-{}", std::process::id()));
+    let backup = parent.join(format!(".Orrery.old-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
+    let denied = |e: std::io::Error| {
+        format!("{e}: this account cannot change {} (installed by another user?): get Orrery from getorrery.dev", parent.display())
+    };
+    std::fs::create_dir(&staging).map_err(denied)?;
+    let result = (|| {
+        let ok = Command::new("/usr/bin/tar")
+            .arg("-xzf")
+            .arg(archive)
+            .arg("-C")
+            .arg(&staging)
+            .status()
+            .map_err(|e| e.to_string())?
+            .success();
+        let new = std::fs::read_dir(&staging)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "app"))
+            .filter(|_| ok)
+            .ok_or("the update archive holds no app: try again later")?;
+        std::fs::rename(app, &backup).map_err(denied)?;
+        if let Err(e) = std::fs::rename(&new, app) {
+            let _ = std::fs::rename(&backup, app);
+            return Err(denied(e));
+        }
+        let _ = std::fs::remove_dir_all(&backup);
+        // A new mtime makes LaunchServices read the new bundle, as Tauri's updater does.
+        let _ = Command::new("/usr/bin/touch").arg(app).status();
+        Command::new("/bin/sh")
+            .args(["-c", "sleep 2; /usr/bin/open \"$0\""])
+            .arg(app)
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("installed, but could not reopen ({e}): open Orrery again"))
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
+    result
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn apply(_: &Path, _: &Path) -> Result<(), String> {
+    Err("the desktop app updates on Windows and macOS only".to_owned())
+}

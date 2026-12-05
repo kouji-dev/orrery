@@ -219,11 +219,14 @@ Declaring the table loads the extension; its keys are settings that extension re
 
 | Key | Meaning |
 |---|---|
+| `extensions.<id>.enabled` | `false` turns an installed extension off in every layer: Orrery's agent does not load it, and a running one drops its tools within seconds. Unset or `true`, it is on. `ratatui` cannot be turned off (`orrery remove` refuses it, and so does the desktop's switch). Written by `orrery remove` for one of Orrery's own and by the desktop's Loaded switch ([Turning one off](../use/ade-extensions.md#turning-one-off)). Must be `true` or `false`. |
 | `extensions.<id>.model` | The model an extension's `{ config: "model" }` model call uses ([Models and sessions](../extend/models-and-session.md#which-model)). |
 | `extensions.<id>.maxUsd` | Dollars the extension may spend when no run pays. See [Limits](#limits). |
 | `extensions.<id>.deferred` | `true` makes its tools always searchable, and `false` always declared. Unset, they are declared until they pass `tools.deferAt`. See [Which tools the model sees](../extend/tool-offer.md). |
 | `extensions.<id>.source` · `extensions.<id>.version` | Where an extension was installed from and which version: written by `orrery install`. |
 | `extensions.<id>.granted` | What you said yes to at install, one `aspect(target)` each (`["net(api.github.com)", "creds(github)"]`, `aspect(*)` for a whole aspect): a load grants these and no more. Written by `orrery install`; read from the user, organisation and managed layers only. Unset, everything the manifest asks for. See [Grants](../extend/install.md#grants). |
+| `extensions.cost.claudeProjects` | The folder where Claude Code keeps its sessions (`<your home>/.claude/projects`), read by the ADE's [Cost](../use/cost.md) view on the agent's machine. Unset, the view says what to write. |
+| `extensions.lsp.servers.<ext>` | The language server for files ending `.<ext>` (`[extensions.lsp.servers.go]`): `command` (required: the program, on `PATH` or a full path), `args` (a list), `language` (the server's language id, default `<ext>`). It comes before the built-in ones (`rs` rust-analyzer, `ts` `tsx` `js` `jsx` typescript-language-server, `py` pyright-langserver), so it also replaces one. A row with no `command` is skipped. Read at each call; a server already running keeps its program until the extension stops. See [Editor and language servers](../use/ade-extensions.md#editor-and-language-servers). |
 | `extensions.<id>.resident` | `true` keeps the extension's process running for the whole session; `false` lets it park after a quiet spell. Default: the manifest's `resident` (false unless it says otherwise). Must be `true` or `false`. |
 
 **Limits of `resident`:**
@@ -336,6 +339,14 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | `layout.size.left` · `layout.size.right` | The block's width in columns. |
 | `layout.size.below` | The block's height in rows. |
 | `keys.leader` | The leader key, `"ctrl+space"` by default. Pressed twice, it goes to the agent. |
+| `keys.preset` | The desktop app only: direct chords beside the leader. `"orrery"` (default): the leader only; `"vscode"`: VS Code's (`ctrl+p` Go to, `ctrl+shift+p` Commands, `ctrl+w` close, `ctrl+b` sidebar, `` ctrl+` `` terminal, `alt+1`-`alt+9` tabs…); `"intellij"`: IntelliJ's (`ctrl+shift+a` Commands, `ctrl+f4` close, `alt+1` sidebar, `alt+f12` terminal). Settings > Keys lists every chord. |
+| `keys.bind.<command>` | The desktop app only: a chord for one command, over the preset's: `goto = "ctrl+p"`. `""` takes the preset's chord away. Commands: `new-agent`, `close`, `goto`, `commands`, `keys`, `settings`, `extensions`, `machines`, `terminal`, `terminal-new`, `terminal-split`, `next-tab`, `previous-tab`, `tab-1`-`tab-9`, `sidebar`, `mode` (Agent mode and IDE mode), `quit`. A chord is modifiers then one key: `ctrl+shift+p`, `alt+1`, `f2`. |
+| `look.theme` | The desktop app only: `"dark"` (default), `"light"`, or `"system"` (follows your computer while Orrery runs). Settings > Appearance applies it at once. The terminal ADE ignores it. |
+| `welcome.seen` · `welcome.version` | The desktop app only, written by it: `seen = true` once the first screen was shown or skipped; `version` is the last version whose notes What's new showed. Delete either to see that screen again. |
+| `updates.mode` | The desktop app only: `"notify"` (default) says when a new version is out and installs it when you ask; `"auto"` installs it; `"off"` never looks. The terminal ADE ignores it. |
+| `updates.channel` | The desktop app only: `"stable"` (default) or `"beta"`. |
+| `notifications.needs-you` · `notifications.done` | The desktop app only: `true` (default) shows a system notification when an agent needs you, or is done; `false` does not. |
+| `notifications.when` | The desktop app only: `"unfocused"` (default) notifies only while another window is in front; `"always"` also while Orrery is (never for the agent in view); `"never"` turns them all off. See [Notifications](../use/desktop.md#notifications). |
 | `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. `orrery machine add <name> <ssh-address>` writes it after checking the machine answers; `orrery machine remove <name>` removes it. |
 | `migration.old-ade` | `"imported"` or `"skipped"`: your answer to bringing over the old ADE. Set, the ADE never asks again; `orrery ade import` writes the first, `orrery ade import --skip` the second. |
 | `[[projects]]` `name` · `path` | A saved project: a unique name and its folder. |
@@ -351,6 +362,23 @@ right = 39
 
 [keys]
 leader = "ctrl+space"
+preset = "vscode"
+
+[keys.bind]
+goto = "ctrl+e"
+sidebar = ""
+
+[look]
+theme = "system"
+
+[updates]
+mode = "notify"
+channel = "stable"
+
+[notifications]
+needs-you = true
+done = true
+when = "unfocused"
 
 [machines.devbox]
 ssh = "me@devbox"
@@ -378,7 +406,29 @@ session = "0b6c1f2e"
 - Under 100 columns a side block becomes an inner tab of the agent's tab, whatever its size.
 - `machines.<name>.ssh`: what `ssh` takes (`me@box`, a `Host` of your SSH config). The ADE connects with your own
   `ssh`, runs `orrery node up` there, and says SSH's own words when that fails.
+- The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `look.theme`, `updates.mode`, `updates.channel` and the three
+  `notifications` keys to your file, never the
+  workspace's, and nothing else: every other key is written by its own screen or by hand. A workspace's value still
+  wins over what Settings wrote.
+- `[updates]`: a build that was not installed (a dev build) never updates itself, whatever the mode.
+- `[notifications]`: read when an agent changes state, so a change needs no restart. `"yes"` for `needs-you` or a
+  `when` that is not one of the three fails at load, saying what it takes. On Windows a toast needs the Start-menu
+  shortcut to show Orrery's name, and Focus Assist hides it; the focus check is Windows only.
 - A leader the terminal does not send (some terminals swallow `ctrl+space`) never fires: pick another.
+- `keys.preset` and `keys.bind`: the desktop app only; the terminal ADE has the leader alone. The leader's `f` opens
+  Go to in the desktop app.
+- A chord needs `ctrl`, `alt` or `meta`, or is an F-key: a bare key would be taken from the agent as it types.
+  Refused, with the fix: an unknown command, a key that is not one, two commands on one chord in a file (both named),
+  a chord that is the leader, and `ctrl+q`, `alt+f4`, `f11` (the window's), `ctrl+c`, `ctrl+d`, `ctrl+v` (the
+  agent's).
+- A bound chord runs everywhere but in a screen or a menu (they keep their own keys), an agent's terminal included:
+  that agent never gets the chord. `ctrl+p` or `ctrl+b` in a preset hides them from a shell or a CLI that uses
+  them; take one away with `""`.
+- While an extension's view has the keys, a chord does not reach the shell; the leader does.
+- Your bind takes its chord from the command the preset gave it to. Two binds on one chord in two files (yours and
+  a workspace's) are not refused: only one of them runs.
+- `look.theme`: an agent's terminal keeps the colours its program draws. `"system"` on a computer with no light or
+  dark setting is dark.
 - `[[projects]]` and `[[agents]]`: a name twice in one file fails at load. A workspace's list replaces yours
   rather than adding to it. An agent's `project` is not checked against `[[projects]]`.
 - An agent's `launcher` that is not installed is listed and cannot be opened until it is.

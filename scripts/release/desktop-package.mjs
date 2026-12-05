@@ -1,0 +1,150 @@
+// Packages the desktop app (`orrery-desktop`, decision 0163 §6) with the harness (`orrery`) beside it, as the old
+// ADE was distributed: Windows `Orrery_<v>_x64-setup.exe` (NSIS, per-user), macOS `Orrery.app` in
+// `Orrery_<v>_aarch64.dmg` and `Orrery.app.tar.gz` (what the updater swaps in). `--sign` writes each update
+// payload's `.sig` with Tauri's signer (minisign), from TAURI_SIGNING_PRIVATE_KEY[_PASSWORD], the old ADE's key.
+//
+//   node scripts/release/desktop-package.mjs [--profile release|debug] [--out dist-desktop] [--sign] [--no-build]
+//
+// Limits: Windows x64 and Apple silicon only; macOS is ad-hoc signed (Gatekeeper asks the person to open it by
+// hand) and was never run from here; `--profile debug` makes an installer that shows a console.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cargoVersion } from './bump-harness.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const desktop = join(root, 'harness', 'clients', 'desktop');
+const packaging = join(desktop, 'packaging');
+
+export function parseArgs(argv) {
+  const opts = { profile: 'release', out: 'dist-desktop', sign: false, build: true };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--sign') opts.sign = true;
+    else if (a === '--no-build') opts.build = false;
+    else if (a === '--profile' || a === '--out') opts[a.slice(2)] = argv[++i];
+    else throw new Error(`unknown option ${a}: use --profile release|debug, --out <dir>, --sign, --no-build`);
+  }
+  if (!['release', 'debug'].includes(opts.profile)) throw new Error(`--profile ${opts.profile}: use release or debug`);
+  return opts;
+}
+
+/** What one platform's package is made of. */
+export function artifacts(version, platform) {
+  if (platform === 'win32') return { setup: `Orrery_${version}_x64-setup.exe`, payloads: [`Orrery_${version}_x64-setup.exe`] };
+  if (platform === 'darwin') return { dmg: `Orrery_${version}_aarch64.dmg`, archive: 'Orrery.app.tar.gz', payloads: ['Orrery.app.tar.gz'] };
+  throw new Error(`the desktop app packages on Windows and macOS, not ${platform}`);
+}
+
+/** Where cargo put the binaries: the shared target when set, Apple silicon's triple on a Mac. */
+export function binDir(env, platform, profile) {
+  const target = env.CARGO_TARGET_DIR || join(root, 'target');
+  return platform === 'darwin' ? join(target, 'aarch64-apple-darwin', profile) : join(target, profile);
+}
+
+export function cargoArgs(platform, profile) {
+  return [
+    'build',
+    ...(profile === 'release' ? ['--release'] : []),
+    ...(platform === 'darwin' ? ['--target', 'aarch64-apple-darwin'] : []),
+    '-p', 'orrery-desktop', '-p', 'orrery-cli', '-j', '6',
+  ];
+}
+
+/** Where makensis may be: $MAKENSIS, PATH, Tauri's copy, NSIS's own installer. */
+export function makensisCandidates(env) {
+  return [
+    env.MAKENSIS,
+    'makensis',
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'tauri', 'NSIS', 'Bin', 'makensis.exe'),
+    'C:\\Program Files (x86)\\NSIS\\makensis.exe',
+  ].filter(Boolean);
+}
+
+export function makensisArgs(version, stage, outfile) {
+  return ['/V2', `/DVERSION=${version}`, `/DSTAGE=${stage}`, `/DOUTFILE=${outfile}`, join(packaging, 'windows', 'installer.nsi')];
+}
+
+export function infoPlist(template, version) {
+  if (!/^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`version ${version} is not x.y.z`);
+  return template.replaceAll('@VERSION@', version);
+}
+
+function run(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: root, ...opts });
+  if (r.error || r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.error?.message ?? `exit ${r.status}`})`);
+}
+
+function makensis() {
+  for (const c of makensisCandidates(process.env)) {
+    if (spawnSync(c, ['/VERSION'], { stdio: 'ignore' }).status === 0) return c;
+  }
+  throw new Error('makensis not found: install NSIS (https://nsis.sourceforge.io) or set MAKENSIS to makensis.exe');
+}
+
+/** `<file>.sig` beside the file, with the release's minisign key, as `tauri build` signs updater payloads. */
+function sign(file) {
+  if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
+    throw new Error('--sign needs TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD): the old ADE\'s updater key, kept by the maintainers');
+  }
+  run('pnpm', ['dlx', '@tauri-apps/cli@2', 'signer', 'sign', file], { shell: process.platform === 'win32' });
+  if (!existsSync(`${file}.sig`)) throw new Error(`the signer wrote no ${file}.sig`);
+}
+
+function windows(version, bins, out) {
+  const { setup } = artifacts(version, 'win32');
+  const stage = join(out, 'stage');
+  rmSync(stage, { recursive: true, force: true });
+  mkdirSync(stage, { recursive: true });
+  for (const exe of ['orrery-desktop.exe', 'orrery.exe']) copyFileSync(join(bins, exe), join(stage, exe));
+  run(makensis(), makensisArgs(version, stage, join(out, setup)));
+  rmSync(stage, { recursive: true, force: true });
+  return [join(out, setup)];
+}
+
+function mac(version, bins, out) {
+  const { dmg, archive } = artifacts(version, 'darwin');
+  const bundle = join(out, 'app');
+  const app = join(bundle, 'Orrery.app');
+  rmSync(bundle, { recursive: true, force: true });
+  mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
+  mkdirSync(join(app, 'Contents', 'Resources'), { recursive: true });
+  writeFileSync(join(app, 'Contents', 'Info.plist'), infoPlist(readFileSync(join(packaging, 'macos', 'Info.plist'), 'utf8'), version));
+  copyFileSync(join(packaging, 'macos', 'Orrery.icns'), join(app, 'Contents', 'Resources', 'Orrery.icns'));
+  // The harness beside the app's exe: the app finds `orrery` there.
+  for (const exe of ['orrery-desktop', 'orrery']) {
+    copyFileSync(join(bins, exe), join(app, 'Contents', 'MacOS', exe));
+    chmodSync(join(app, 'Contents', 'MacOS', exe), 0o755);
+    const archs = execFileSync('lipo', ['-archs', join(app, 'Contents', 'MacOS', exe)], { encoding: 'utf8' }).trim();
+    if (archs !== 'arm64') throw new Error(`${exe} is '${archs}', not arm64 only`);
+  }
+  // Ad-hoc, as the old ADE: no Developer ID yet.
+  run('codesign', ['--force', '--deep', '--sign', '-', app]);
+  run('tar', ['-czf', join(out, archive), '-C', bundle, 'Orrery.app']);
+  const image = join(out, 'dmg');
+  rmSync(image, { recursive: true, force: true });
+  mkdirSync(image);
+  cpSync(app, join(image, 'Orrery.app'), { recursive: true, verbatimSymlinks: true });
+  symlinkSync('/Applications', join(image, 'Applications'));
+  run('hdiutil', ['create', '-volname', 'Orrery', '-srcfolder', image, '-ov', '-format', 'UDZO', join(out, dmg)]);
+  rmSync(image, { recursive: true, force: true });
+  return [join(out, archive)];
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const opts = parseArgs(process.argv.slice(2));
+    const version = cargoVersion(readFileSync(join(desktop, 'Cargo.toml'), 'utf8'));
+    const out = resolve(root, opts.out);
+    mkdirSync(out, { recursive: true });
+    if (opts.build) run('cargo', cargoArgs(process.platform, opts.profile));
+    const bins = binDir(process.env, process.platform, opts.profile);
+    const payloads = process.platform === 'darwin' ? mac(version, bins, out) : windows(version, bins, out);
+    if (opts.sign) payloads.forEach(sign);
+    console.log(`desktop-package: Orrery ${version} in ${out}`);
+  } catch (e) {
+    console.error(`desktop-package: ${e.message}`);
+    process.exit(1);
+  }
+}

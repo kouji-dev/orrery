@@ -21,6 +21,9 @@ install = "https://getorrery.dev/docs/start/install/"
 # Its icon where a list has no room for its title (the Projects panel): the wordmark's O, in the accent.
 glyph   = "◉"
 color   = "#c39afc"
+# New agent's Effort: `orrery --reasoning`, this run only. No models: they are the providers you set up.
+efforts = ["off", "low", "medium", "high"]
+effort  = ["--reasoning", "{effort}"]
 
 [requires]
 spawn = ["orrery"]

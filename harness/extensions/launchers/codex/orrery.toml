@@ -20,6 +20,12 @@ detect  = ["codex", "--version"]
 install = "https://github.com/openai/codex"
 # Its icon where a list has no room for its title (the Projects panel); no colour: OpenAI's mark is black and white.
 glyph   = "⬡"
+# New agent's Model and Effort, from the old ADE, not checked here (codex is not installed where this
+# was written): `--model`, and effort as a config override, there being no effort flag.
+models  = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.3-codex"]
+model   = ["--model", "{model}"]
+efforts = ["low", "medium", "high", "xhigh"]
+effort  = ["--config", "model_reasoning_effort={effort}"]
 
 [requires]
 spawn = ["codex"]

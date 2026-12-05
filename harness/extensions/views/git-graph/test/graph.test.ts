@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, execOk, refuse, type Double } from "@getorrery/app/testing";
-import { BRANCH_ARGS, branchText, loadGraph, LOG_ARGS, parseBranches, parseLog, rowText } from "../views/graph";
+import { BRANCH_ARGS, branchText, filesArgs, loadFiles, loadGraph, LOG_ARGS, parseBranches, parseFiles, parseLog, parseRefs, rowText } from "../views/graph";
 
 const US = "\x1f";
 const BRANCHES = [`*${US}main${US}origin/main${US}[ahead 1]`, ` ${US}fix/x${US}${US}`, ` ${US}old${US}origin/old${US}[gone]`, ""].join("\n");
@@ -36,7 +36,34 @@ describe("parse", () => {
   });
 });
 
+describe("refs and a commit's files", () => {
+  it("sorts the refs by kind, knowing a local branch with a slash from a remote one", () => {
+    expect(parseRefs("HEAD -> main, origin/main, fix/x, tag: v1.0", new Set(["main", "fix/x"]))).toEqual([
+      { name: "main", kind: "head" },
+      { name: "origin/main", kind: "remote" },
+      { name: "fix/x", kind: "local" },
+      { name: "v1.0", kind: "tag" },
+    ]);
+    expect(parseRefs("", new Set())).toEqual([]);
+  });
+
+  it("reads a commit's files, a rename by its new path", () => {
+    expect(parseFiles("M\tsrc/a.ts\r\nA\tnew.ts\nR100\told.ts\tmoved.ts\n\n")).toEqual([
+      { status: "M", path: "src/a.ts" },
+      { status: "A", path: "new.ts" },
+      { status: "R", path: "moved.ts" },
+    ]);
+  });
+});
+
 describe("with the double", () => {
+  it("reads a commit's files in the agent's folder", async () => {
+    const app = createDouble({ answers: { [`exec git ${filesArgs("a1b2c3d").join(" ")}`]: execOk("D\tgone.ts\n") } }).install();
+    expect(await loadFiles("/p", "a1b2c3d")).toEqual({ ok: true, files: [{ status: "D", path: "gone.ts" }] });
+    expect(app.calls[0].args[2]).toEqual({ cwd: "/p" });
+    app.uninstall();
+  });
+
   let app: Double | undefined;
   afterEach(() => app?.uninstall());
   const B = `exec git ${BRANCH_ARGS.join(" ")}`;

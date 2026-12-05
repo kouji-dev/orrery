@@ -31,10 +31,47 @@ The same way a user's does: by installing them. The build only builds; nothing i
 | `pnpm orrery:build:release` | the same, release profile (slower, closer to a release) |
 | `pnpm orrery:where` | the dev home, the target folder, and whether each binary is built |
 | `pnpm ade:try` | the ADE by hand: builds what is missing, copies `orrery`, `orrery-app` and the shipped extensions aside, links the launcher, the Changes (JSX and Rust), Files and Performance views into the dev home, and opens `orrery --ade` in this checkout (`-Scratch`: a throwaway git folder with one change; `-Workspace <folder>`: any folder). `-Build` rebuilds, `-Window` opens the window, `-Clean` stops the dev node and removes the copies |
+| `pnpm desktop:dev` | the desktop client (plan 58): builds `orrery-desktop`, runs a copy of it with `--dev <this checkout>` on the dev home and its node, and its window ("Orrery (dev)") loads the shell again when a file under `harness/clients/desktop/ui` or `harness/clients/app/ui` is saved |
 
 `pnpm ade:try` limits: PowerShell 7 (`pwsh`); the Rust views (Changes in Rust, Performance) need `rustup target add wasm32-wasip2`; it honours
 `NO_COLOR`, so a shell that sets it shows no colours; it builds where `CARGO_TARGET_DIR` points, else into the
 repository's `target/`.
+
+`pnpm desktop:dev` limits: it needs `pnpm ade:try -Build` once before (the dev node runs from that copy of `orrery`,
+with the views it links; without it the command says so); reload on Windows only (macOS opens the checkout's shell
+and never reloads); the sources are looked at twice a second; a reload starts the shell again, so an open dialog
+or a picked view is gone, while agents keep running in the node; a file that does not compile keeps the last good
+shell and the terminal says why; a Rust change needs the command again, after closing the window.
+
+To reach a state of that window with no key and no click (a check must never take the keyboard), write lines to
+`<temp>/orrery-desktop-dev/do.txt`; the window reads the file within a second and deletes it: `mode ide|agent`,
+`rail agents|off|<view key>`, `side on|off`, `below on|off`, `tab <n>`, `screen <name>|none`, `open <view key>`,
+`agent <launcher id>` (starts that agent in the workspace, as New agent's Start does: a real CLI, so stop it after),
+`agent-in <launcher id> <folder>` (the same in another folder),
+`queue on|off` (the Needs-you list), `terminal on|off|new|split|close` (the dock's plain terminals; `close` stops
+them all, unasked), `theme dark|light|system`, `open-file <path>` (as a view's `run("open-file")`: the Files
+extension opens it; a refusal is said in the status bar), or any of the shell's commands (`new-agent`, `extensions`, `machines`, `settings`, `goto`,
+`commands`, `keys`). Only with `--dev`.
+
+The desktop's flows have tests that need no window and no key: `cargo test -p orrery-desktop --test <file>` mounts
+the shell on nsh's headless engine over a fake node (`harness/clients/desktop/tests/common`) and presses and types
+through it: `chrome`, `menus`, `new_agent`, `goto`, `keys`, `terminals`, `screens`, `shell`, plus `update` (the
+updater's pure parts). Run one file at a time, as for every suite here.
+
+A node record left by a node that is gone (the computer restarted) no longer leaves the window without a node: the
+app starts one and connects to it. With `--dev` the views get the components (`@getorrery/app/ui`) from the checkout
+too, compiled as each view loads: a component changed there shows in a view at its next load (its Reload button).
+Without `--dev` a view gets the components built into the app: a view that uses a newer one does not load. A state the shell throws on (a bug in a `.tsx` while it is being edited) shows
+as an empty window, with nothing in the terminal: save a working file and it draws again.
+
+To check the desktop app's Windows installer beside an installed Orrery, without touching it:
+`node scripts/release/desktop-package.mjs --profile debug --no-build --out <folder>` builds the setup from the
+last debug build, then `Orrery_<version>_x64-setup.exe /S /FILESONLY /D=<a new folder>` writes the files and the
+uninstaller there and nothing else (no old package removed, no registry key, no shortcut, the app not started);
+`<that folder>\uninstall.exe /S` takes them away again. A full install (no `/FILESONLY`) removes a per-user install
+of the old ADE and takes its Start-menu entry: only on a machine where that is wanted. Checked 2026-12-03 in
+files-only mode: the two binaries ran from the folder, and the installed Orrery's registry keys, shortcut and
+folder were the same before and after.
 
 A build is never stale: cargo recompiles whatever changed since the last one. `pnpm orrery:dev` warns
 when the binary is older than your latest change to a `.rs`, `Cargo.toml`, `Cargo.lock` or

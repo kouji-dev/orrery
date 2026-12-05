@@ -1,12 +1,24 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createDouble, fail, refuse, type Double } from "@getorrery/app/testing";
+import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
   actionsOn,
+  addHint,
+  addProject,
+  cloneProject,
+  gitProblem,
+  joinDir,
+  nameProblem,
+  newProject,
+  parentDir,
+  parentProblem,
+  repoName,
+  urlProblem,
   enterOn,
   hintFor,
   iconOf,
   lines,
   NO_PROJECT,
+  newAgentHere,
   openAgent,
   removedText,
   removeSaved,
@@ -100,9 +112,10 @@ describe("what a row can do", () => {
     expect((e as { say: string }).say).toContain("/w/old");
   });
 
-  it("folds a project on enter and can remove it, but not 'No project'", () => {
+  it("folds a project on enter, opens New agent in its folder and can remove it, but not 'No project'", () => {
     expect(enterOn(find("# shop"))).toEqual({ fold: "shop" });
-    expect(actionsOn(find("# shop"))).toEqual(["remove"]);
+    expect(actionsOn(find("# shop"))).toEqual(["here", "remove"]);
+    expect(actionsOn({ kind: "project", key: "p", name: "p", folded: false })).toEqual(["remove"]);
     expect(enterOn(find("# No project"))).toEqual({ fold: NO_PROJECT });
     expect(actionsOn(find("# No project"))).toEqual([]);
   });
@@ -116,12 +129,12 @@ describe("what a row can do", () => {
     expect(hintFor(find("kept"), false)).toBe("↵ resume · n run · x remove");
     expect(hintFor(find("cart"), false)).toBe("↵ run · x remove");
     expect(hintFor(find("old"), false)).toBe("x remove");
-    expect(hintFor(find("# shop"), false)).toBe("↵ fold · x remove");
-    expect(hintFor(find("# No project"), false)).toBe("↵ fold");
-    expect(hintFor(undefined, false)).toBe("/ filter");
+    expect(hintFor(find("# shop"), false)).toBe("↵ fold · n agent · x remove");
+    expect(hintFor(find("# No project"), false)).toBe("↵ fold · a add project");
+    expect(hintFor(undefined, false)).toBe("/ filter · a add project");
     expect(hintFor(find("kept"), true)).toBe("y remove · n keep");
     // The panel's row is 28 cells in its default width: each fits with the cell before it.
-    for (const n of ["kept", "cart", "old", "# shop"]) expect(hintFor(find(n), false).length).toBeLessThanOrEqual(27);
+    for (const n of ["kept", "cart", "old", "# shop", "# No project"]) expect(hintFor(find(n), false).length).toBeLessThanOrEqual(27);
   });
 
   it("shows an agent's launcher's icon, or its launcher's first letter when it has none", () => {
@@ -154,6 +167,14 @@ describe("opening and removing, with the double", () => {
     expect(await openAgent("readme", false)).toMatchObject({ ok: false, why: expect.stringContaining("no launcher"), fix: expect.stringContaining("launcher") });
   });
 
+  it("opens New agent in a project's folder, and says how to do it by hand when it fails", async () => {
+    app = createDouble().install();
+    expect(await newAgentHere("/p/shop")).toMatchObject({ ok: true });
+    expect(app.calls).toContainEqual({ fn: "run", args: ["agent.new", ["/p/shop"]] });
+    app.answers["run agent.new"] = fail("no such command");
+    expect(await newAgentHere("/p/shop")).toMatchObject({ ok: false, fix: expect.stringContaining("/p/shop") });
+  });
+
   it("removes an agent or a project by name", async () => {
     app = createDouble().install();
     expect(await removeSaved("agent", "cart")).toMatchObject({ ok: true });
@@ -162,5 +183,137 @@ describe("opening and removing, with the double", () => {
     expect(app.calls).toContainEqual({ fn: "run", args: ["saved.remove", ["project", "shop"]] });
     app.answers["run saved.remove"] = fail("config-ade.toml: could not be written");
     expect(await removeSaved("agent", "cart")).toMatchObject({ ok: false, why: expect.stringContaining("could not be written") });
+  });
+});
+
+describe("clone and new: what is refused before git runs", () => {
+  it("takes https, ssh and git@host URLs and full paths; refuses the rest with the fix", () => {
+    for (const u of ["https://github.com/org/repo.git", "ssh://git@host/org/repo", "git@github.com:org/repo.git", "git@host:repo", "C:\\repos\\x", "/srv/x.git", "file:///srv/x"])
+      expect(urlProblem(u), u).toBeUndefined();
+    for (const u of ["", "repo", "./repo", "../x", "http://host/x", "https://host", "-u=evil", "https://h/a b", "ftp://h/x"]) {
+      const p = urlProblem(u);
+      expect(p, u).toBeDefined();
+      expect(p!.fix.length, u).toBeGreaterThan(0);
+    }
+    expect(urlProblem("http://host/x")!.fix).toContain("https://");
+  });
+
+  it("names the clone after the URL's last part, .git off", () => {
+    expect(repoName("https://github.com/org/shop.git")).toBe("shop");
+    expect(repoName("git@github.com:org/shop.git/")).toBe("shop");
+    expect(repoName("git@host:shop")).toBe("shop");
+    expect(repoName("C:\\repos\\shop")).toBe("shop");
+  });
+
+  it("refuses a name with separators, . or .., a forbidden character or a leading -", () => {
+    expect(nameProblem("my-app")).toBeUndefined();
+    for (const n of ["", " ", "a/b", "a\\b", ".", "..", "x..y", "a:b", "a?b", "-x"]) expect(nameProblem(n), n).toBeDefined();
+  });
+
+  it("wants the parent as a full path, and joins with its own separator", () => {
+    expect(parentProblem("")).toBeDefined();
+    expect(parentProblem("code")).toBeDefined();
+    expect(parentProblem("C:\\code")).toBeUndefined();
+    expect(joinDir("C:\\code\\", "shop")).toBe("C:\\code\\shop");
+    expect(joinDir("/home/me/code", "shop")).toBe("/home/me/code/shop");
+    expect(joinDir("C:/code", "shop")).toBe("C:/code/shop");
+    expect(parentDir("C:\\code\\shop")).toBe("C:\\code");
+    expect(parentDir("/srv/shop")).toBe("/srv");
+    expect(parentDir(undefined)).toBe("");
+  });
+
+  it("says each state's keys on the last row", () => {
+    expect(addHint("choose", false)).toBe("f folder · c clone · n new");
+    expect(addHint("clone", false)).toBe("↵ clone · esc cancel");
+    expect(addHint("clone", true)).toContain("Cloning");
+    expect(addHint("new", false)).toBe("↵ create · esc cancel");
+    for (const k of ["choose", "folder", "clone", "new"] as const) expect(addHint(k, false).length).toBeLessThanOrEqual(27);
+  });
+
+  it("reads git's words: sign-in, network, a folder in use", () => {
+    expect(gitProblem("fatal: Authentication failed for 'https://h/x'", "/c/x")).toMatchObject({ why: expect.stringContaining("sign in"), fix: expect.stringContaining("credential helper") });
+    expect(gitProblem("git@h: Permission denied (publickey).\nfatal: Could not read from remote repository.", "/c/x").fix).toContain("credential helper");
+    expect(gitProblem("fatal: unable to access 'https://h/x/': Could not resolve host: h", "/c/x")).toMatchObject({ why: expect.stringContaining("could not reach"), fix: expect.stringContaining("network") });
+    expect(gitProblem("fatal: destination path 'x' already exists and is not an empty directory.", "/c/x").why).toBe("/c/x already exists and is not empty.");
+    expect(gitProblem("", "/c/x").why).toContain("said nothing");
+  });
+});
+
+describe("clone and new, with the double (no git runs)", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+  const URL = "https://github.com/org/shop.git";
+
+  it("clones into the parent under the URL's name, then saves it", async () => {
+    app = createDouble({ answers: { [`exec git clone -- ${URL} shop`]: execOk(""), "run saved.add": { name: "shop" } } }).install();
+    expect(await cloneProject(URL, "C:\\code\\")).toEqual({ ok: true, name: "shop" });
+    expect(app.calls).toContainEqual({ fn: "exec", args: ["git", ["clone", "--", URL, "shop"], { cwd: "C:\\code" }] });
+    expect(app.calls).toContainEqual({ fn: "run", args: ["saved.add", ["project", "C:\\code\\shop"]] });
+  });
+
+  it("runs nothing for a refused URL, parent, or a remote agent's machine", async () => {
+    app = createDouble({ state: { focused: { id: "t", name: "a", command: "x", args: [], cwd: "/w", machine: "devbox", state: "running" } as never } }).install();
+    expect(await cloneProject("repo", "C:\\code")).toMatchObject({ ok: false });
+    expect(await cloneProject(URL, "code")).toMatchObject({ ok: false, why: expect.stringContaining("full path") });
+    expect(await cloneProject(URL, "C:\\code")).toMatchObject({ ok: false, why: expect.stringContaining("devbox") });
+    expect(await newProject("C:\\code", "../x")).toMatchObject({ ok: false });
+    expect(app.calls.filter((c) => c.fn === "exec" || c.fn === "run")).toEqual([]);
+  });
+
+  it("says no git, sign-in, network, cancelled, a missing parent and a refusal, and saves nothing", async () => {
+    const key = `exec git clone -- ${URL} shop`;
+    app = createDouble({ answers: { [key]: fail("could not run `git`: program not found; check it is installed and on the PATH") } }).install();
+    expect(await cloneProject(URL, "C:\\code")).toMatchObject({ ok: false, why: "git is not installed on this computer." });
+    app.answers[key] = execOk("", 128, "fatal: Authentication failed for 'https://github.com/org/shop.git/'");
+    expect(await cloneProject(URL, "C:\\code")).toMatchObject({ ok: false, fix: expect.stringContaining("credential helper") });
+    app.answers[key] = execOk("", 128, "fatal: unable to access 'x': Could not resolve host: github.com");
+    expect(await cloneProject(URL, "C:\\code")).toMatchObject({ ok: false, fix: expect.stringContaining("network") });
+    app.answers[key] = { code: null, stdout: "", stderr: "", truncated: false } as never;
+    expect(await cloneProject(URL, "C:\\code")).toMatchObject({ ok: false, why: expect.stringContaining("stopped") });
+    app.answers[key] = fail("`C:\\code` is not a folder on the node's machine: pass an existing `cwd`");
+    expect(await cloneProject(URL, "C:\\code")).toMatchObject({ ok: false, why: "C:\\code does not exist on this computer." });
+    app.answers[key] = refuse("`projects` may not run `git`", 'add "git" to [requires] spawn');
+    expect(await cloneProject(URL, "C:\\code")).toEqual({ ok: false, why: "`projects` may not run `git`", fix: 'add "git" to [requires] spawn' });
+    expect(app.calls.some((c) => c.fn === "run")).toBe(false);
+  });
+
+  it("makes a new repository where no folder is, then saves it", async () => {
+    app = createDouble({
+      answers: {
+        "exec git --version": fail("`C:\\code\\app` is not a folder on the node's machine: pass an existing `cwd`"),
+        "exec git init app": execOk("Initialized empty Git repository"),
+        "run saved.add": { name: "app" },
+      },
+    }).install();
+    expect(await newProject("C:\\code", " app ")).toEqual({ ok: true, name: "app" });
+    expect(app.calls).toContainEqual({ fn: "exec", args: ["git", ["init", "app"], { cwd: "C:\\code" }] });
+    expect(app.calls).toContainEqual({ fn: "run", args: ["saved.add", ["project", "C:\\code\\app"]] });
+  });
+
+  it("refuses a folder already there before git init runs", async () => {
+    app = createDouble({ answers: { "exec git --version": execOk("git version 2.47") } }).install();
+    expect(await newProject("C:\\code", "app")).toMatchObject({ ok: false, why: "C:\\code\\app already exists.", fix: expect.stringContaining("Existing folder") });
+    expect(app.calls.some((c) => c.fn === "exec" && (c.args[1] as string[])[0] === "init")).toBe(false);
+  });
+});
+
+describe("adding a project", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+
+  it("saves the folder with saved.add and answers the name the app gave it", async () => {
+    app = createDouble({ answers: { "run saved.add": { name: "shop" } } }).install();
+    expect(await addProject("  C:/p/shop ")).toEqual({ ok: true, name: "shop" });
+    expect(app.calls).toContainEqual({ fn: "run", args: ["saved.add", ["project", "C:/p/shop"]] });
+  });
+
+  it("asks for a folder before calling, and shows a refusal or an error with the fix", async () => {
+    app = createDouble().install();
+    expect(await addProject(" ")).toMatchObject({ ok: false, why: "Type the project's folder." });
+    expect(app.calls).toEqual([]);
+    app.answers["run saved.add"] = refuse("C:/nope does not exist on this computer", "Type the path of a folder that exists.");
+    expect(await addProject("C:/nope")).toEqual({ ok: false, why: "C:/nope does not exist on this computer", fix: "Type the path of a folder that exists." });
+    app.answers["run saved.add"] = fail("config-ade.toml: could not be written");
+    expect(await addProject("C:/p")).toMatchObject({ ok: false, why: expect.stringContaining("could not be written"), fix: expect.stringContaining("config-ade.toml") });
   });
 });

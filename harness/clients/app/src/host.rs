@@ -73,6 +73,14 @@ pub struct Shared {
     pub quit: bool,
     /// Views to load again (the shell's Reload).
     pub reload: Vec<String>,
+    /// The direct chords the shell listens for now (`orrery.chords`), as `[keys.bind]` spells them: the window
+    /// catches these before the focused view or terminal hears them. Empty while a screen has the keys.
+    pub chords: Vec<String>,
+    /// The commands views declared (`{ key, ext, name }`): a shell that starts again asks for them
+    /// (`orrery.viewCommands`), since a view declares its commands once, as it loads.
+    /// shortcut: a removed extension's commands stay listed until the app closes (running one answers that its
+    /// view is gone); clear them in `rescan` if that ever confuses.
+    pub commands: Vec<Value>,
     /// The extensions changed (an install): read them again.
     pub rescan: bool,
     /// Refused machine calls, by view key, for its block.
@@ -167,7 +175,7 @@ impl Core {
                     );
                 }
                 // `terminal.state` (decision 0151): what the CLI is doing, also after a replay.
-                "terminal.exit" | "terminal.state" | "node.lost" => {
+                "terminal.exit" | "terminal.state" | "terminal.renamed" | "node.lost" => {
                     // An agent's `working` and `done` are JSON surfaces' `turn.start` and `turn.end`.
                     if t == "terminal.state"
                         && let Some(state) = frame["state"].as_str()
@@ -256,6 +264,59 @@ impl Core {
                 call.reply(result.map(|text| json!({ "text": text })));
             });
         });
+        // `orrery.remove { id }`: `orrery remove <id>`, asked for on the Add-ons screen.
+        let core = self.clone();
+        ch.handle("orrery.remove", move |call| {
+            let id = call.data()["id"].as_str().unwrap_or_default().to_owned();
+            let shared = Arc::clone(&core.shared);
+            std::thread::spawn(move || {
+                let result = run_harness(&["remove", &id]);
+                shared.lock().expect("shared").rescan = true;
+                call.reply(result.map(|text| json!({ "text": text })));
+            });
+        });
+        // `orrery.viewShared`: every value a view shared (`setShared`), for a shell that starts after it was set.
+        let core = self.clone();
+        ch.handle("orrery.viewShared", move |call| {
+            let s = core.shared.lock().expect("shared");
+            let all: Vec<Value> = s
+                .kv
+                .iter()
+                .map(|((ext, key), value)| json!({ "ext": ext, "key": key, "value": value }))
+                .collect();
+            call.resolve(json!(all));
+        });
+        let core = self.clone();
+        ch.handle("orrery.chords", move |call| {
+            let chords = call.data()["chords"]
+                .as_array()
+                // `ctrl+minus` and `ctrl+-` are one chord: kept as the window names the key (`-`).
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|c| c.as_str())
+                        .map(|c| match c.strip_suffix("minus") {
+                            Some(mods) if mods.is_empty() || mods.ends_with('+') => format!("{mods}-"),
+                            _ => c.to_owned(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            core.shared.lock().expect("shared").chords = chords;
+            call.resolve(Value::Null);
+        });
+        let core = self.clone();
+        ch.handle("orrery.viewCommands", move |call| {
+            // A shell asks this as it starts. What views asked the shell before (`view.ask`) will never be
+            // answered by the one that is gone: say so now, instead of leaving each to its 30 s timeout.
+            let mut s = core.shared.lock().expect("shared");
+            let left: Vec<Reply> = s.asks.drain().map(|(_, reply)| reply).collect();
+            let commands = json!(s.commands);
+            drop(s);
+            for reply in left {
+                reply(Err("The window started again before it answered. Try again.".to_owned()));
+            }
+            call.resolve(commands);
+        });
         let core = self.clone();
         ch.handle("orrery.views", move |call| {
             let views = core.shared.lock().expect("shared").views.clone();
@@ -294,7 +355,13 @@ impl Core {
             let mut s = core.shared.lock().expect("shared");
             s.focus = call.data()["tab"].clone();
             s.tabs = call.data()["tabs"].clone();
-            s.theme = call.data()["theme"].clone();
+            let theme = call.data()["theme"].clone();
+            // The desktop went light or dark: every view loads again, with the new look in its params.
+            if theme["look"] != s.theme["look"] && !s.theme.is_null() {
+                let keys: Vec<String> = s.channels.keys().cloned().collect();
+                s.reload.extend(keys);
+            }
+            s.theme = theme;
             s.machines = call.data()["machines"].clone();
             let state = app_state(&s);
             for channel in s.channels.values() {
@@ -348,6 +415,9 @@ impl Core {
         crate::machines::serve(self);
         crate::surfaces::serve(self);
         crate::saved::serve(self);
+        crate::fsops::serve(self);
+        crate::notify::serve(self);
+        crate::enabled::serve(self);
     }
 
     /// A view's channel (decision 0143): machine calls with its own ids, and
@@ -472,6 +542,13 @@ impl Core {
                 );
             }
             "command" | "notify" => {
+                if d["op"] == "command" {
+                    let mut s = self.shared.lock().expect("shared");
+                    let one = json!({ "key": k, "ext": e, "name": d["name"] });
+                    if !s.commands.contains(&one) {
+                        s.commands.push(one);
+                    }
+                }
                 let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": d }));
                 reply(Ok(Value::Null));
             }
@@ -492,6 +569,8 @@ impl Core {
                 let name = d["key"].as_str().unwrap_or_default().to_owned();
                 let mut s = self.shared.lock().expect("shared");
                 s.kv.insert((e.to_owned(), name.clone()), d["value"].clone());
+                // The shell hears it too (`view.shared`): a count a bar shows, like Review's queued comments.
+                let _ = shell.send("view.shared", json!({ "ext": e, "key": name, "value": d["value"] }));
                 // Every view of the extension hears it.
                 let prefix = format!("{e}:");
                 for (key, channel) in &s.channels {

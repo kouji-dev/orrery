@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 /// How often the views read again, at most.
 pub const EVERY: Duration = Duration::from_secs(2);
 
+/// The desktop's monospace stack (design/ds/orrery `--font-mono`): numbers line up in proportional type.
+pub const MONO: &str = "\"JetBrains Mono\", \"Cascadia Mono\", Consolas, monospace";
+
 /// The popup's last line.
 pub const HINT: &str = " ↑↓ move · enter folds a group · r refresh · esc close";
 
@@ -52,6 +55,8 @@ fn muted(s: impl Into<String>) -> Node {
 #[derive(Default)]
 pub struct Line {
     reading: Reading,
+    /// The desktop client draws it: `line_desktop`.
+    desktop: bool,
 }
 
 impl Line {
@@ -99,8 +104,64 @@ fn line_tree(load: Option<&Outcome<Processes>>) -> Node {
         .child(open(button("details ›").prop("kind", "ghost")))
 }
 
+/// A number in the desktop's strip: monospace, 12 pt.
+fn num(s: impl Into<String>) -> Node {
+    text(s).style(json!({ "fontFamily": MONO, "fontSize": 12 }))
+}
+
+fn small(s: impl Into<String>) -> Node {
+    muted(s).style(json!({ "fontSize": 12 }))
+}
+
+/// The desktop's footer strip (24 pt): CPU, memory, processes and a frame, numbers monospace, `Details` at the end.
+fn line_desktop(load: Option<&Outcome<Processes>>) -> Node {
+    let strip = view().style(json!({ "flexDirection": "row", "alignItems": "center", "height": 24, "gap": 6, "paddingHorizontal": 10 }));
+    // The figures and the button each open: not nested, so one press opens once.
+    let stats = view()
+        .style(json!({ "flexDirection": "row", "alignItems": "center", "gap": 6, "flexGrow": 1, "flexBasis": 0, "minWidth": 0, "cursor": "pointer" }))
+        .on("press", "open");
+    let say = |s: String| strip.clone().child(small(s).prop("numberOfLines", 1).style(json!({ "fontSize": 12, "flexShrink": 1 })));
+    // The kit's failure line, cut to one line to fit the strip: the mark, why, and Retry (it also retries by itself).
+    let failed = |s: String| {
+        strip
+            .clone()
+            .child(el("Icon").prop("name", "x-circle").prop("size", 13).prop("tone", "er"))
+            .child(
+                small(s)
+                    .prop("numberOfLines", 1)
+                    .style(json!({ "fontSize": 12, "flexGrow": 1, "flexShrink": 1, "flexBasis": 0, "minWidth": 0 })),
+            )
+            .child(button("Retry").prop("kind", "ghost").prop("size", "sm").on("press", "retry"))
+    };
+    let p = match load {
+        Some(Outcome::Ok(p)) => p,
+        Some(Outcome::Refused { why, fix }) => return failed(model::refused_line(why, fix)),
+        Some(Outcome::Error(e)) => return failed(model::refused_line(e, "")),
+        None => return say("Performance · reading…".into()),
+    };
+    let Totals { cpu, memory, count } = totals(p);
+    let dot = || el("Dim").text("·").style(json!({ "fontSize": 12 }));
+    let stats = stats
+        .child(el("Icon").prop("name", "cpu").prop("size", 13))
+        .child(small("CPU"))
+        .child(num(model::cpu_whole(cpu)))
+        .child(dot())
+        .child(small("Memory"))
+        .child(num(model::memory(memory)))
+        .child(dot())
+        .child(num(count.to_string()))
+        .child(small(if count == 1 { "process" } else { "processes" }))
+        .child(dot())
+        .child(small("Frame"))
+        .child(num(model::frame_whole(p.app.frame)));
+    strip
+        .child(stats)
+        .child(button("Details").prop("kind", "ghost").prop("size", "sm").on("press", "open"))
+}
+
 impl View for Line {
     fn init(&mut self, _props: orrery_view::Value) {
+        self.desktop = orrery_view::desktop();
         orrery_view::bind_key("enter");
         // The line is a meter: it reads again by itself, on the `tick` it asks for.
         orrery_view::every(2);
@@ -108,12 +169,18 @@ impl View for Line {
     }
 
     fn render(&self) -> Node {
+        if self.desktop {
+            return line_desktop(self.reading.load.as_ref());
+        }
         line_tree(self.reading.load.as_ref())
     }
 
     fn handle(&mut self, e: Event) {
         match e.handler.as_str() {
             "open" | "key:enter" => self.open(),
+            "retry" => {
+                self.reading.read(true);
+            }
             _ => {}
         }
         self.reading.read(false);
@@ -128,6 +195,8 @@ pub struct Popup {
     reading: Reading,
     folded: HashSet<String>,
     selected: usize,
+    /// The desktop client draws it: a `TableView`.
+    desktop: bool,
 }
 
 impl Popup {
@@ -155,6 +224,72 @@ impl Popup {
             self.folded.insert(group.clone());
         }
         self.selected = self.rows().iter().position(|r| r.key == group).unwrap_or(0);
+    }
+
+    /// A press on row `key`: a group's head folds; any other row is selected.
+    fn pick(&mut self, key: &str) {
+        if let Some(at) = self.rows().iter().position(|r| r.key == key) {
+            if self.rows()[at].folds {
+                self.fold(at);
+            } else {
+                self.selected = at;
+            }
+        }
+    }
+
+    /// The desktop's popup: the summary, then the processes as the board's table (`.o-table`), numbers monospace
+    /// and right-aligned.
+    fn desktop_body(&self) -> Node {
+        let say = |lines: Vec<String>| {
+            view()
+                .style(json!({ "padding": 12, "gap": 4 }))
+                .children(lines.into_iter().map(|l| text(l).style(json!({ "fontSize": 13 }))))
+        };
+        let p = match &self.reading.load {
+            None => return say(vec!["Reading Orrery's processes…".into()]),
+            Some(Outcome::Refused { why, fix }) => return say(vec![why.clone(), fix.clone()]),
+            Some(Outcome::Error(e)) => return say(vec![e.clone()]),
+            Some(Outcome::Ok(p)) => p,
+        };
+        let col = |key: &str, title: &str, width: Option<u32>, num: bool| {
+            let mut c = json!({ "key": key, "title": title });
+            if let Some(w) = width {
+                c["width"] = json!(w);
+            }
+            if num {
+                c["align"] = json!("right");
+                c["mono"] = json!(true);
+            }
+            c
+        };
+        let columns = json!([
+            col("name", "Name", None, false),
+            col("kind", "Kind", Some(16), false),
+            col("pid", "PID", Some(8), true),
+            col("cpu", "CPU", Some(8), true),
+            col("memory", "Memory", Some(10), true),
+            col("frame", "A frame", Some(10), true),
+        ]);
+        let rows: Vec<_> = self
+            .rows()
+            .iter()
+            .map(|r| {
+                let [name, kind, pid, cpu, memory, frame] = &r.cols;
+                let lead = format!("{}{}", " ".repeat(r.indent), r.glyph.map(|g| format!("{g} ")).unwrap_or_default());
+                json!({ "key": r.key, "name": format!("{lead}{name}"), "kind": kind, "pid": pid, "cpu": cpu, "memory": memory, "frame": frame })
+            })
+            .collect();
+        view()
+            .style(json!({ "flex": 1, "flexDirection": "column" }))
+            .child(text(model::summary(&totals(p))).style(json!({ "fontSize": 13, "paddingVertical": 8, "paddingHorizontal": 12 })))
+            .child(
+                scroll().style(json!({ "flexGrow": 1 })).child(
+                    el("TableView")
+                        .prop("columns", columns)
+                        .prop("rows", rows)
+                        .on("press", "row"),
+                ),
+            )
     }
 
     fn body(&self) -> Node {
@@ -198,6 +333,7 @@ fn row(r: &Row, selected: bool) -> Node {
 
 impl View for Popup {
     fn init(&mut self, _props: orrery_view::Value) {
+        self.desktop = orrery_view::desktop();
         for k in ["up", "down", "enter", "r"] {
             orrery_view::bind_key(k);
         }
@@ -205,6 +341,12 @@ impl View for Popup {
     }
 
     fn render(&self) -> Node {
+        if self.desktop {
+            return view()
+                .style(json!({ "flex": 1, "flexDirection": "column" }))
+                .child(self.desktop_body())
+                .child(muted(HINT.trim_start()).style(json!({ "fontSize": 12, "paddingVertical": 6, "paddingHorizontal": 12 })));
+        }
         view()
             .style(json!({ "flex": 1, "flexDirection": "column" }))
             .child(self.body())
@@ -219,15 +361,11 @@ impl View for Popup {
             "key:up" => self.selected = self.selected.saturating_sub(1),
             "key:down" => self.selected += 1,
             "key:enter" => self.fold(self.selected),
-            h if h.starts_with("pick:") => {
-                let key = &h["pick:".len()..];
-                if let Some(at) = self.rows().iter().position(|r| r.key == key) {
-                    // A press on a group's head folds it; on any other row it selects.
-                    if self.rows()[at].folds {
-                        self.fold(at);
-                    } else {
-                        self.selected = at;
-                    }
+            h if h.starts_with("pick:") => self.pick(&h["pick:".len()..]),
+            // The desktop's table reports the row pressed.
+            "row" => {
+                if let Some(key) = e.data["key"].as_str() {
+                    self.pick(key);
                 }
             }
             _ => {}
@@ -393,6 +531,59 @@ mod tests {
         assert_eq!(t[2].1, " Not declared.");
         assert_eq!(t[3].1, " Add it.");
         assert_eq!(t.last().unwrap().1, HINT);
+    }
+
+    #[test]
+    fn on_the_desktop_the_line_is_a_strip_and_the_popup_a_table() {
+        let a = flatten(&line_desktop(Some(&Outcome::Ok(model::tests::board()))));
+        let t: Vec<&str> = a.iter().filter_map(|e| e.text.as_deref()).collect();
+        assert_eq!(
+            t,
+            ["CPU", "4%", "·", "Memory", "1.3 GB", "·", "6", "processes", "·", "Frame", "6 ms", "Details"]
+        );
+        assert!(a[0].props.contains(r#""height":24"#));
+        // strip, figures, the cpu icon, `CPU`, then the first number.
+        assert!(a[4].props.contains("JetBrains Mono"), "numbers are monospace");
+        let opens = a.iter().filter(|e| e.on == [("press".to_owned(), "open".to_owned())]).count();
+        assert_eq!(opens, 2, "the figures and the button");
+
+        let mut p = Popup { desktop: true, ..popup() };
+        let a = flatten(&p.render());
+        let table = a.iter().find(|e| e.kind == "TableView").expect("a table");
+        let props = orrery_view::__json(&table.props);
+        assert_eq!(props["columns"][4]["title"], "Memory");
+        assert_eq!(props["columns"][4]["mono"], true);
+        assert_eq!(props["rows"][0]["name"], " ▾ orrery --ade");
+        assert_eq!(props["rows"][0]["memory"], "210 MB");
+        assert_eq!(props["rows"][9]["kind"], "agent on devbox");
+        assert!(!a.iter().any(|e| e.kind == "Row"), "no cell-padded rows");
+        // A press on a head folds it.
+        p.handle(Event::new("row", r#"{"key":"app","name":"x"}"#));
+        assert!(p.folded.contains(model::APP));
+        // The terminal's popup is unchanged by the flag's default.
+        assert!(!Popup::default().desktop);
+    }
+
+    #[test]
+    fn on_the_desktop_a_failed_read_is_the_kits_failure_line_with_retry() {
+        let e = Outcome::Error("no answer in 30 s".into());
+        let a = flatten(&line_desktop(Some(&e)));
+        let kinds: Vec<&str> = a.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, ["View", "Icon", "Muted", "Button"]);
+        assert_eq!(a[1].props, r#"{"name":"x-circle","size":13,"tone":"er"}"#);
+        assert_eq!(a[2].text.as_deref(), Some("Performance: no answer in 30 s."));
+        assert!(a[2].props.contains(r#""numberOfLines":1"#), "one line, cut");
+        assert_eq!(a[3].text.as_deref(), Some("Retry"));
+        assert_eq!(a[3].on, [("press".to_owned(), "retry".to_owned())]);
+        // A refusal says its fix on the same line.
+        let r = Outcome::Refused { why: "Not declared.".into(), fix: "Add it.".into() };
+        let a = flatten(&line_desktop(Some(&r)));
+        assert_eq!(a[2].text.as_deref(), Some("Performance: Not declared. Add it."));
+        // Retry reads at once, not two seconds later.
+        let mut l = Line { reading: loaded(e), desktop: true };
+        let before = l.reading.at;
+        l.handle(Event::new("retry", "null"));
+        assert_ne!(l.reading.at, before);
     }
 
     #[test]

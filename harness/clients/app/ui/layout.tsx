@@ -67,7 +67,8 @@ function next() {
 }
 
 /** Writes the layout as drawn now: every view beside a tab, by region, in order; the hidden ones too. */
-function save(said: string) {
+/** Writes the layout as it is now to config-ade.toml (`[layout]`); `said` starts the line that names the file. */
+export function save(said: string) {
   // Only the panes are the layout's: a tab, footer or popup view keeps its manifest's place.
   const placed = views().filter((v) => v.place === "pane.left" || v.place === "pane.right" || v.place === "below");
   const draft = {
@@ -77,9 +78,17 @@ function save(said: string) {
     size: sizes(),
     hidden: hiddenViews(),
   };
+  write(draft, said);
+}
+
+/** Writes a draft (`right`, `left`, `below`, `size`, `hidden`) as `save` does; refused, `undo` puts the screen back. */
+export function write(draft: object, said: string, undo?: () => void) {
   call<{ file: string }>("layout", draft).then(
     (r) => say(`✓ ${said} ${r?.file ?? "config-ade.toml"}`),
-    (e) => say(`✗ ${explain(e)}`),
+    (e) => {
+      undo?.();
+      say(`✗ ${explain(e)}${undo ? " (the layout is back as it was: fix that, then try again)" : ""}`);
+    },
   );
 }
 

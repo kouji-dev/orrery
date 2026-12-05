@@ -98,6 +98,46 @@ pub enum ViewRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
     },
+    /// Make one folder inside `cwd` (its parent exists). Answers `{}`.
+    #[serde(rename = "view.mkdir")]
+    Mkdir {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The new folder: absolute, or relative to `cwd`.
+        path: String,
+        /// The agent's folder: `path` must be inside it, never it.
+        cwd: String,
+    },
+    /// Rename or move `from` to `to`, both inside `cwd`; `to` must not exist.
+    /// Answers `{}`.
+    #[serde(rename = "view.rename")]
+    Rename {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// What is renamed: absolute, or relative to `cwd`.
+        from: String,
+        /// Its new path: absolute, or relative to `cwd`.
+        to: String,
+        /// The agent's folder: both paths must be inside it, never it.
+        cwd: String,
+    },
+    /// Delete a file, a link (never what it points to) or a folder with all
+    /// it holds, inside `cwd`. Answers `{}`.
+    #[serde(rename = "view.remove")]
+    Remove {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// What is deleted: absolute, or relative to `cwd`.
+        path: String,
+        /// The agent's folder: `path` must be inside it, never it.
+        cwd: String,
+    },
     /// A folder's entries. Answers `{ entries: [{ name, dir }] }`.
     #[serde(rename = "view.list")]
     List {
@@ -174,6 +214,9 @@ impl ViewRequest {
             Self::Exec { ext, surface, .. }
             | Self::Read { ext, surface, .. }
             | Self::Write { ext, surface, .. }
+            | Self::Mkdir { ext, surface, .. }
+            | Self::Rename { ext, surface, .. }
+            | Self::Remove { ext, surface, .. }
             | Self::List { ext, surface, .. }
             | Self::Watch { ext, surface, .. }
             | Self::Call { ext, surface, .. }

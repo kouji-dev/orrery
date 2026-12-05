@@ -20,6 +20,9 @@ members = [
   # The app, `orrery --ade` (plan 53 stream C), on Native Shell. Not a default
   # member: it needs Rust 1.97 and is built by name.
   "harness/clients/app",
+  # The desktop client (plan 58): the same node, extensions and components as the app, in a window of its own.
+  # Not a default member, as the app.
+  "harness/clients/desktop",
   "harness/xtask",
   # Orrery Cloud: the control plane server (platform plan 03). Not a default
   # member: built and tested by name, like the ADE.
@@ -74,6 +77,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The node's Ed25519 key and the client tokens it signs (platform plan 01).
 # Already in the tree under rustls: no second crypto stack.
 ring = "0.17"
+# The desktop client's updates are signed as the old ADE's (Tauri's minisign): verify only, no signing.
+minisign-verify = "0.2"
 tempfile = "3.27.0"
 # gitoxide: the ADE's git backend, and now `orrery-ext-git`. One pin, so the two
 # trees link one copy. No network features — clone/push/fetch/pull stay on the

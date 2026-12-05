@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -29,6 +29,10 @@ use serde_json::{Value, json};
 /// A language server did not answer, or answered badly.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum LspError {
+    /// No server is configured for the file, or the one configured is not
+    /// installed: the message says what to set or install.
+    #[error("{0}")]
+    NoServer(String),
     /// The server could not be started or has gone.
     #[error("the language server is not running: {0}")]
     NotRunning(String),
@@ -101,6 +105,12 @@ pub struct LspClient {
     /// republishes the **whole** set for a file, so appending would show a
     /// person errors they have already fixed.
     diagnostics: Mutex<HashMap<String, Vec<Value>>>,
+    /// What the server said it can do, from `initialize`.
+    capabilities: Mutex<Value>,
+    /// `initialize` has been answered.
+    ready: AtomicBool,
+    /// Work the server reports with `$/progress` (indexing), by token: its title.
+    progress: Mutex<HashMap<String, String>>,
     root_uri: String,
 }
 
@@ -124,6 +134,9 @@ impl LspClient {
             initialized: Mutex::new(false),
             open: Mutex::new(HashMap::new()),
             diagnostics: Mutex::new(HashMap::new()),
+            capabilities: Mutex::new(Value::Null),
+            ready: AtomicBool::new(false),
+            progress: Mutex::new(HashMap::new()),
             root_uri: root_uri.into(),
         }
     }
@@ -159,19 +172,54 @@ impl LspClient {
                             "definition": { "linkSupport": true },
                             "references": {},
                             "publishDiagnostics": {},
+                            "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
                         },
+                        "workspace": { "symbol": {} },
+                        // Without it a server never reports its indexing, and a slow
+                        // first answer cannot be told from a hung one.
+                        "window": { "workDoneProgress": true },
                     },
                 }),
             )
             .await;
-        if let Err(e) = result {
-            // Put it back, so a transient failure is retried rather than
-            // leaving the client permanently "initialized" against a server
-            // that never was.
-            *self.initialized.lock() = false;
-            return Err(e);
+        match result {
+            Ok(answer) => *self.capabilities.lock() = answer["capabilities"].clone(),
+            Err(e) => {
+                // Put it back, so a transient failure is retried rather than
+                // leaving the client permanently "initialized" against a server
+                // that never was.
+                *self.initialized.lock() = false;
+                return Err(e);
+            }
         }
+        self.ready.store(true, Ordering::SeqCst);
         self.transport.notify("initialized", json!({})).await
+    }
+
+    /// The server answered `initialize`.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::SeqCst)
+    }
+
+    /// The server said it offers `capability` (`documentSymbolProvider`):
+    /// `true` or an options object, as the protocol allows.
+    #[must_use]
+    pub fn supports(&self, capability: &str) -> bool {
+        !matches!(
+            self.capabilities.lock().get(capability),
+            None | Some(Value::Null | Value::Bool(false))
+        )
+    }
+
+    /// What the server reports it is busy with (`$/progress`), if anything:
+    /// the title of the oldest work still running.
+    pub async fn busy(&self) -> Option<String> {
+        self.collect().await;
+        let progress = self.progress.lock();
+        let mut titles: Vec<&String> = progress.values().collect();
+        titles.sort();
+        titles.first().map(|t| (*t).clone())
     }
 
     /// Tell the server about a document, once per version.
@@ -255,6 +303,10 @@ impl LspClient {
     /// Move pushed notifications into the per-document store.
     async fn collect(&self) {
         for (method, params) in self.transport.drain_notifications().await {
+            if method == "$/progress" {
+                self.track_progress(&params);
+                continue;
+            }
             if method != "textDocument/publishDiagnostics" {
                 continue;
             }
@@ -268,6 +320,26 @@ impl LspClient {
             // Replace, never append: a publish is the **whole** set for that
             // file, so appending would keep showing errors already fixed.
             self.diagnostics.lock().insert(uri.to_owned(), items);
+        }
+    }
+
+    /// `$/progress`: `begin` names the work, `end` finishes it.
+    fn track_progress(&self, params: &Value) {
+        let token = match &params["token"] {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let value = &params["value"];
+        let mut progress = self.progress.lock();
+        match value["kind"].as_str() {
+            Some("begin") => {
+                let title = value["title"].as_str().unwrap_or("working").to_owned();
+                progress.insert(token, title);
+            }
+            Some("end") => {
+                progress.remove(&token);
+            }
+            _ => {}
         }
     }
 

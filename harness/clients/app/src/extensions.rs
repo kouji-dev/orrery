@@ -275,6 +275,11 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
                     // Its icon in a list with no room for its title (the Projects panel).
                     "glyph": l.glyph,
                     "color": l.color,
+                    // New agent's Model and Effort picks, and the arguments each adds after `args`.
+                    "models": l.models,
+                    "model": l.model,
+                    "efforts": l.efforts,
+                    "effort": l.effort,
                     "found": found,
                     // It came with Orrery, nothing was installed for it.
                     "shipped": with_orrery,

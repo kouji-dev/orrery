@@ -10,8 +10,8 @@ import { Buttons, Gap, Panel, useKeys } from "./panels.js";
 /** What `orrery ade import --check --json` found: `{ found, projects, agents, skipped, migration }`. */
 export const found = signal<any>(null);
 
-const count = (v: unknown) => (Array.isArray(v) ? v.length : Number(v ?? 0));
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+export const count = (v: unknown) => (Array.isArray(v) ? v.length : Number(v ?? 0));
+export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Asks the host once at start; shows the question when the old ADE's data is there and nothing was answered. */
 export function checkMigration() {
@@ -31,10 +31,11 @@ export function checkMigration() {
 /** Where the first run goes after the answer. */
 const next = () => screen.set(tabs().length ? null : "start");
 
-export function MigratePanel() {
+/** The question's state and its answer, drawn by the terminal's panel and the desktop's dialog. */
+export function migrationModel() {
   const busy = signal(false);
   const r = () => found() ?? {};
-  const skipped = () => (Array.isArray(r().skipped) ? r().skipped : []);
+  const skipped = (): any[] => (Array.isArray(r().skipped) ? r().skipped : []);
   const answer = (yes: boolean) => {
     if (busy()) return;
     busy.set(true);
@@ -52,6 +53,11 @@ export function MigratePanel() {
       },
     );
   };
+  return { busy, r, skipped, answer };
+}
+
+export function MigratePanel() {
+  const { busy, r, skipped, answer } = migrationModel();
   useKeys({ enter: () => answer(true), escape: () => answer(false) });
   return (
     <Panel title="Bring over your projects and agents?" hint="enter · esc" width={92}>

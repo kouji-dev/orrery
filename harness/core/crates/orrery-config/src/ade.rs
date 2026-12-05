@@ -17,9 +17,22 @@
 //!
 //! [keys]
 //! leader = "ctrl+space"
+//! preset = "vscode"             # or "intellij"; "orrery" (the default): the leader only
+//!
+//! [keys.bind]                   # the desktop app's direct chords, over the preset's
+//! goto = "ctrl+p"
+//! sidebar = ""                  # no chord, even the preset's
+//!
+//! [look]
+//! theme = "light"               # or "dark" (the default), "system"
 //!
 //! [machines.box]
 //! ssh = "me@box"
+//!
+//! [notifications]
+//! needs-you = true              # the default
+//! done = true                   # the default
+//! when = "unfocused"            # or "always", "never"
 //!
 //! [migration]
 //! old-ade = "imported"          # or "skipped" (decision 0159)
@@ -72,12 +85,24 @@ pub struct AdeConfig {
     /// `[keys]`.
     #[serde(default)]
     pub keys: Keys,
+    /// `[look]`: the desktop app's theme. The terminal ADE ignores it.
+    #[serde(default)]
+    pub look: Look,
+    /// `[welcome]`: what the desktop app has shown once (the first screen, the notes of a version).
+    #[serde(default)]
+    pub welcome: Welcome,
     /// `[machines.<name>]`: other computers, reached over SSH.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub machines: BTreeMap<String, Machine>,
     /// `[migration]`: what the person said to bringing over the old ADE.
     #[serde(default)]
     pub migration: Migration,
+    /// `[updates]`: how the desktop app updates itself (decision 0163 §5). The terminal ADE ignores it.
+    #[serde(default)]
+    pub updates: Updates,
+    /// `[notifications]`: when the desktop app shows a system notification about an agent.
+    #[serde(default)]
+    pub notifications: Notifications,
     /// `[[projects]]`: saved projects (decision 0159 §4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<Project>,
@@ -190,6 +215,199 @@ pub struct Keys {
     /// The one leader key; [`DEFAULT_LEADER`] when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leader: Option<String>,
+    /// The desktop app's direct chords: `orrery` (leader only) when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<KeyPreset>,
+    /// `[keys.bind]`: command -> chord, over the preset's; `""` takes the preset's chord away.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bind: BTreeMap<String, String>,
+}
+
+/// `[keys] preset`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyPreset {
+    /// The leader only.
+    #[default]
+    Orrery,
+    /// VS Code's chords.
+    Vscode,
+    /// IntelliJ's chords.
+    Intellij,
+}
+
+/// The shell's commands a chord can run (`[keys.bind]`'s keys).
+pub const KEY_COMMANDS: &[&str] = &[
+    "new-agent", "close", "goto", "commands", "keys", "settings", "extensions", "machines", "terminal",
+    "terminal-new", "terminal-split", "next-tab", "previous-tab", "tab-1", "tab-2", "tab-3", "tab-4", "tab-5",
+    "tab-6", "tab-7", "tab-8", "tab-9", "sidebar", "mode", "quit",
+];
+
+/// Named keys a chord may end with, besides one character and `f1`-`f24`.
+const NAMED_KEYS: &[&str] = &[
+    "space", "enter", "escape", "tab", "backspace", "delete", "insert", "up", "down", "left", "right", "home",
+    "end", "pageup", "pagedown", "plus", "minus",
+];
+
+/// `ctrl+shift+p` in the one spelling the app binds (modifiers ctrl, alt, shift, meta, in that order), or why it
+/// cannot be a chord. A chord needs ctrl, alt or meta, or is an F-key: a bare key would be taken from the agent's
+/// terminal as it types.
+///
+/// # Errors
+///
+/// What is wrong, and what to write.
+pub fn parse_chord(spec: &str) -> Result<String, String> {
+    let (mut ctrl, mut alt, mut shift, mut meta, mut key) = (false, false, false, false, None);
+    for part in spec.split('+') {
+        let p = part.trim().to_ascii_lowercase();
+        match p.as_str() {
+            "ctrl" | "control" => ctrl = true,
+            "alt" | "option" => alt = true,
+            "shift" => shift = true,
+            "meta" | "cmd" | "super" | "win" => meta = true,
+            _ if key.is_some() => return Err(format!("`{spec}` has two keys: write one key after the modifiers, like `ctrl+shift+p`")),
+            k if k.chars().count() == 1 && "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./".contains(k) => key = Some(p),
+            k if NAMED_KEYS.contains(&k) => key = Some(p),
+            k if k.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n)) => key = Some(p),
+            _ => return Err(format!("`{spec}`: `{}` is not a key: write it like `ctrl+shift+p`, `alt+1` or `f2`", part.trim())),
+        }
+    }
+    let Some(key) = key else {
+        return Err(format!("`{spec}` has no key: write it like `ctrl+shift+p`, `alt+1` or `f2`"));
+    };
+    let fkey = key.len() > 1 && key.starts_with('f') && key[1..].bytes().all(|b| b.is_ascii_digit());
+    if !(ctrl || alt || meta || fkey) {
+        return Err(format!("`{spec}` would be taken from the agent as it types: add ctrl, alt or meta, or use an F-key"));
+    }
+    let chord: String = [(ctrl, "ctrl+"), (alt, "alt+"), (shift, "shift+"), (meta, "meta+")]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, m)| *m)
+        .chain([key.as_str()])
+        .collect();
+    let why = match chord.as_str() {
+        "ctrl+q" => Some("the window keeps it to quit"),
+        "alt+f4" => Some("the window keeps it to close"),
+        "f11" => Some("the window keeps it for full screen"),
+        "ctrl+c" => Some("an agent needs it to stop what it is doing"),
+        "ctrl+d" => Some("an agent's terminal needs it to end its input"),
+        "ctrl+v" => Some("an agent's terminal needs it to paste"),
+        _ => None,
+    };
+    match why {
+        Some(why) => Err(format!("`{chord}` cannot be bound: {why}; pick another chord")),
+        None => Ok(chord),
+    }
+}
+
+/// `[welcome]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Welcome {
+    /// The first screen was seen (or skipped): it does not open by itself again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<bool>,
+    /// The version whose notes were shown: What's new opens once for each newer one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// `[look]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    /// `dark` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+}
+
+/// `[look] theme`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Graphite.
+    #[default]
+    Dark,
+    /// Paper.
+    Light,
+    /// The system's, followed while the app runs.
+    System,
+}
+
+/// `[updates]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Updates {
+    /// `notify` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<UpdateMode>,
+    /// `stable` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<UpdateChannel>,
+}
+
+/// `[updates] mode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateMode {
+    /// Installed when found, the app restarted when it is idle.
+    Auto,
+    /// Said when found; installed when the person asks.
+    #[default]
+    Notify,
+    /// Never looked for.
+    Off,
+}
+
+/// `[updates] channel`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    /// Releases.
+    #[default]
+    Stable,
+    /// Releases and the builds before them.
+    Beta,
+}
+
+/// `[notifications]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Notifications {
+    /// An agent turns `needs-you`; on when unset.
+    #[serde(default, rename = "needs-you", skip_serializing_if = "Option::is_none")]
+    pub needs_you: Option<bool>,
+    /// An agent's turn ends (`done`); on when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<bool>,
+    /// `unfocused` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<NotifyWhen>,
+}
+
+/// `[notifications] when`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotifyWhen {
+    /// Only while the window does not have the focus.
+    #[default]
+    Unfocused,
+    /// Also while it has the focus (never for the tab in view).
+    Always,
+    /// None.
+    Never,
+}
+
+impl NotifyWhen {
+    /// The file's word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            NotifyWhen::Unfocused => "unfocused",
+            NotifyWhen::Always => "always",
+            NotifyWhen::Never => "never",
+        }
+    }
 }
 
 /// `[machines.<name>]`.
@@ -211,7 +429,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below and hidden, [layout.size] left, right and below, [keys] leader, [machines.<name>] ssh, [migration] old-ade, [[projects]] name and path, and [[agents]] name, project, launcher, folder, branch and session";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below and hidden, [layout.size] left, right and below, [keys] leader and preset, [keys.bind] <command>, [look] theme, [welcome] seen and version, [updates] mode and channel, [notifications] needs-you, done and when, [machines.<name>] ssh, [migration] old-ade, [[projects]] name and path, and [[agents]] name, project, launcher, folder, branch and session";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -233,6 +451,17 @@ impl AdeConfig {
         l.size.right = c.size.right.or(l.size.right);
         l.size.below = c.size.below.or(l.size.below);
         self.keys.leader = closer.keys.leader.or(self.keys.leader);
+        self.keys.preset = closer.keys.preset.or(self.keys.preset);
+        self.keys.bind.extend(closer.keys.bind);
+        self.look.theme = closer.look.theme.or(self.look.theme);
+        self.welcome.seen = closer.welcome.seen.or(self.welcome.seen);
+        self.welcome.version = closer.welcome.version.or(self.welcome.version.take());
+        self.updates.mode = closer.updates.mode.or(self.updates.mode);
+        self.updates.channel = closer.updates.channel.or(self.updates.channel);
+        let (n, c) = (&mut self.notifications, closer.notifications);
+        n.needs_you = c.needs_you.or(n.needs_you);
+        n.done = c.done.or(n.done);
+        n.when = c.when.or(n.when);
         self.machines.extend(closer.machines);
         self.migration.old_ade = closer.migration.old_ade.or(self.migration.old_ade);
         if !closer.projects.is_empty() {
@@ -299,6 +528,30 @@ impl AdeConfig {
             return Err(bad(format!(
                 "[keys] leader is empty: write a key like \"{DEFAULT_LEADER}\", or remove it for the default"
             )));
+        }
+        let leader = parse_chord(config.leader()).ok();
+        let mut chords: BTreeMap<String, &str> = BTreeMap::new();
+        for (command, chord) in &config.keys.bind {
+            if !KEY_COMMANDS.contains(&command.as_str()) {
+                return Err(bad(format!(
+                    "[keys.bind] `{command}` is not a command: use one of {}",
+                    KEY_COMMANDS.join(", ")
+                )));
+            }
+            if chord.trim().is_empty() {
+                continue;
+            }
+            let chord = parse_chord(chord).map_err(|e| bad(format!("[keys.bind] {command}: {e}")))?;
+            if leader.as_deref() == Some(chord.as_str()) {
+                return Err(bad(format!(
+                    "[keys.bind] {command} = \"{chord}\" is the leader: pick another chord, or change [keys] leader"
+                )));
+            }
+            if let Some(other) = chords.insert(chord.clone(), command.as_str()) {
+                return Err(bad(format!(
+                    "[keys.bind] `{other}` and `{command}` are both on {chord}: give one of them another chord, or remove it"
+                )));
+            }
         }
         for (name, m) in &config.machines {
             if m.ssh.trim().is_empty() {
@@ -417,7 +670,12 @@ pub fn set(path: &Path, key: &[&str], value: impl Into<toml_edit::Item>) -> Resu
                 .as_table_mut()
                 .ok_or_else(|| format!("`{t}` is not a table: fix the file, then try again"))?;
         }
-        at.insert(last, value);
+        // `Item::None` takes the key out (a Settings row's Reset).
+        if value.is_none() {
+            at.remove(last);
+        } else {
+            at.insert(last, value);
+        }
         Ok(())
     })
 }
@@ -728,6 +986,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn updates_are_two_keys_and_anything_else_is_refused() {
+        let c = AdeConfig::parse("[updates]\nmode = \"auto\"\nchannel = \"beta\"\n", "t").unwrap();
+        assert_eq!(c.updates.mode, Some(UpdateMode::Auto));
+        assert_eq!(c.updates.channel, Some(UpdateChannel::Beta));
+        assert!(AdeConfig::parse("[updates]\nmode = \"weekly\"\n", "t").is_err());
+        // Unset: the app notifies, on the stable channel.
+        let unset = AdeConfig::parse("", "t").unwrap().updates;
+        assert_eq!(
+            (unset.mode.unwrap_or_default(), unset.channel.unwrap_or_default()),
+            (UpdateMode::Notify, UpdateChannel::Stable)
+        );
+    }
+
+    #[test]
+    fn notifications_are_three_keys_layered_and_a_bad_value_is_refused() {
+        let unset = AdeConfig::parse("", "t").unwrap().notifications;
+        assert_eq!(
+            (
+                unset.needs_you.unwrap_or(true),
+                unset.done.unwrap_or(true),
+                unset.when.unwrap_or_default()
+            ),
+            (true, true, NotifyWhen::Unfocused)
+        );
+        let user = AdeConfig::parse(
+            "[notifications]\nneeds-you = false\ndone = false\nwhen = \"always\"\n",
+            "t",
+        )
+        .unwrap();
+        let ws = AdeConfig::parse("[notifications]\ndone = true\n", "t").unwrap();
+        let n = user.over(ws).notifications;
+        assert_eq!(
+            (n.needs_you, n.done, n.when),
+            (Some(false), Some(true), Some(NotifyWhen::Always)),
+            "the workspace wins key by key"
+        );
+        let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
+        assert!(err("[notifications]\nwhen = \"sometimes\"\n").contains("unknown variant"));
+        assert!(err("[notifications]\ndone = \"yes\"\n").contains("bool"));
+        assert!(err("[notifications]\nsound = true\n").contains("remove it"));
+    }
+
+    #[test]
     fn removing_a_saved_agent_or_a_project_keeps_the_rest_of_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
@@ -957,6 +1258,47 @@ leader = \"ctrl+b\"
             err("[[agents]]\nname = \"a\"\nlauncher = \"x\"\nfolder = \"/a\"\nmodel = \"m\"\n")
                 .contains("remove it")
         );
+    }
+
+    #[test]
+    fn keys_take_a_preset_and_chords_checked_and_layered() {
+        let c = AdeConfig::parse("[keys]\npreset = \"vscode\"\n[keys.bind]\ngoto = \"Ctrl+P\"\nsidebar = \"\"\n[look]\ntheme = \"light\"\n", "t").unwrap();
+        assert_eq!(c.keys.preset, Some(KeyPreset::Vscode));
+        assert_eq!(c.keys.bind["goto"], "Ctrl+P");
+        assert_eq!(c.look.theme, Some(Theme::Light));
+        assert_eq!(AdeConfig::default().look.theme.unwrap_or_default(), Theme::Dark);
+        let ws = AdeConfig::parse("[keys.bind]\ncommands = \"ctrl+shift+a\"\n", "t").unwrap();
+        let both = c.over(ws);
+        assert_eq!((both.keys.bind.len(), both.keys.preset), (3, Some(KeyPreset::Vscode)), "binds merge by command");
+        let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
+        assert!(err("[keys]\npreset = \"emacs\"\n").contains("unknown variant"));
+        assert!(err("[keys.bind]\nfly = \"ctrl+f\"\n").contains("not a command"));
+        assert!(err("[keys.bind]\ngoto = \"p\"\n").contains("add ctrl, alt or meta"));
+        assert!(err("[keys.bind]\ngoto = \"ctrl+nope\"\n").contains("not a key"));
+        assert!(err("[keys.bind]\nquit = \"ctrl+q\"\n").contains("pick another chord"));
+        assert!(err("[keys.bind]\ngoto = \"ctrl+space\"\n").contains("is the leader"));
+        let two = err("[keys.bind]\ngoto = \"ctrl+p\"\ncommands = \"control+P\"\n");
+        assert!(two.contains("`commands` and `goto`") && two.contains("ctrl+p"), "{two}");
+        assert!(err("[look]\ntheme = \"pink\"\n").contains("unknown variant"));
+        assert_eq!(parse_chord("Shift+Ctrl+p").unwrap(), "ctrl+shift+p");
+        assert_eq!(parse_chord("f2").unwrap(), "f2");
+        assert_eq!(parse_chord("alt+1").unwrap(), "alt+1");
+        assert_eq!(parse_chord("ctrl+`").unwrap(), "ctrl+`");
+        assert!(parse_chord("ctrl+shift").is_err());
+    }
+
+    #[test]
+    fn set_with_no_value_takes_the_key_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        set(&path, &["keys", "bind", "goto"], toml_edit::value("ctrl+p")).unwrap();
+        assert_eq!(AdeConfig::read(&path).unwrap().keys.bind["goto"], "ctrl+p");
+        set(&path, &["keys", "bind", "goto"], toml_edit::Item::None).unwrap();
+        assert!(AdeConfig::read(&path).unwrap().keys.bind.is_empty());
+        // A second chord on a taken one is refused, nothing written.
+        set(&path, &["keys", "bind", "goto"], toml_edit::value("ctrl+p")).unwrap();
+        assert!(set(&path, &["keys", "bind", "commands"], toml_edit::value("ctrl+p")).is_err());
+        assert_eq!(AdeConfig::read(&path).unwrap().keys.bind.len(), 1);
     }
 
     #[test]

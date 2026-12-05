@@ -2,7 +2,7 @@
 // file, open one (the shell's `open-file`, which the Files extension answers), and each row's props for
 // `@getorrery/app/ui`'s Row: the Rust view (`../../changes-rs`) sends the same props, so both draw alike.
 
-import { exec, run, type ExecResult, type Result } from "@getorrery/app";
+import { exec, listDir, readTextFile, run, writeTextFile, type ExecResult, type Result } from "@getorrery/app";
 import type { Span, Token } from "@getorrery/app/ui";
 
 export type Kind = "modified" | "added" | "deleted" | "renamed" | "copied" | "type" | "untracked" | "conflict";
@@ -27,9 +27,18 @@ export interface Changes {
   unstaged: FileChange[];
   /** The branch checked out, or the short sha of a detached HEAD; "" until read. */
   branch: string;
+  /** HEAD is a commit, not a branch: `branch` is its short sha. */
+  detached?: boolean;
 }
 
 export type Load = { ok: true; changes: Changes } | { ok: false; why: string; fix: string };
+
+/**
+ * What the desktop panel draws as a whole: `none` (no agent), `loading` until the folder's first answer (the kit's
+ * Loading at the full size, so the header and the commit box do not pop in around a small list), then `ready`.
+ */
+export const phase = (cwd: string | undefined, state: Load | undefined): "none" | "loading" | "ready" =>
+  !cwd ? "none" : state ? "ready" : "loading";
 
 const KINDS: Record<string, Kind> = {
   M: "modified",
@@ -115,17 +124,34 @@ export function headText(branch: string, files: number): string {
   return `${branch} · ${files} file${files === 1 ? "" : "s"} `;
 }
 
+/** git's words that have a known way out: the first that matches gives the fix. */
+const FIXES: [RegExp, string][] = [
+  [/has no upstream branch/i, "Push it with Set upstream: it goes to the remote under the same name and is tracked from then on."],
+  [/could not resolve host|unable to access|failed to connect|could not read from remote|connection (timed out|refused)|network is unreachable/i, "You look offline, or the remote is down: check the connection, then try again."],
+  [/authentication failed|permission denied \(publickey\)|could not read username/i, "Sign in to the remote (your credential manager or SSH key), then try again."],
+  [/\[rejected\]|non-fast-forward|fetch first/i, "The remote has commits you do not have: pull first, then push."],
+  [/not possible to fast-forward|divergent branches/i, "Your branch and the remote both have new commits: merge or rebase them in a terminal, then push."],
+  [/would be overwritten by (checkout|merge|switch)/i, "Commit or stash your changes to those files first, then try again."],
+  [/no configured push destination|does not appear to be a git repository|no such remote/i, "Add a remote first: git remote add origin <url>."],
+  [/please tell me who you are|empty ident/i, "Tell git who you are: git config --global user.name \"Your Name\" and user.email you@example.com."],
+  [/is not a valid branch name/i, "Use letters, digits, -, _, / and . for a branch name, without spaces."],
+  [/already exists/i, "Pick another name, or switch to the one that exists."],
+  [/CONFLICT|unmerged/i, "Fix the files marked U, stage them, then commit."],
+  [/patch does not apply|corrupt patch/i, "The file changed since it was read: press r, then try again."],
+];
+
 /** What to show for a git run that failed, or a call the node did not run. */
 export function failure(r: Result<ExecResult>): { why: string; fix: string } {
   if (!r.ok) {
     if ("refused" in r) return r.refused;
     return { why: r.error, fix: "Check that the machine is connected, then press r to try again." };
   }
-  const stderr = r.value.stderr.trim();
+  const stderr = (r.value.stderr.trim() || r.value.stdout.trim()).split("\n").slice(0, 4).join("\n");
   if (/not a git repository/i.test(stderr)) {
     return { why: "This folder is not a git repository.", fix: "Open an agent in a git repository, or run `git init` here." };
   }
-  return { why: stderr || `git exited with code ${r.value.code}.`, fix: "Fix what git says, then press r." };
+  const fix = FIXES.find(([re]) => re.test(stderr))?.[1];
+  return { why: stderr || `git exited with code ${r.value.code}.`, fix: fix ?? "Fix what git says, then press r." };
 }
 
 /** git reads that leave `.git/index` as it is: a rewrite would wake the panel's own watch of the folder, without end. */
@@ -141,10 +167,314 @@ export async function loadChanges(cwd: string): Promise<Load> {
   if (!staged.ok || staged.value.code !== 0) return { ok: false, ...failure(staged) };
   // `symbolic-ref` names an unborn branch too; it exits 1 on a detached HEAD, which shows its short sha.
   let head = await exec("git", [QUIET, "symbolic-ref", "--short", "-q", "HEAD"], { cwd });
-  if (head.ok && head.value.code === 1) head = await exec("git", [QUIET, "rev-parse", "--short", "HEAD"], { cwd });
+  const detached = head.ok && head.value.code === 1;
+  if (detached) head = await exec("git", [QUIET, "rev-parse", "--short", "HEAD"], { cwd });
   if (!head.ok || head.value.code !== 0) return { ok: false, ...failure(head) };
   const changes = combine(parseStatus(status.value.stdout), parseNumstat(unstaged.value.stdout), parseNumstat(staged.value.stdout));
-  return { ok: true, changes: { ...changes, branch: head.value.stdout.trim() } };
+  return { ok: true, changes: { ...changes, branch: head.value.stdout.trim(), ...(detached ? { detached } : {}) } };
+}
+
+// ── The branch against its remote, and what is half done ──────────────────────────────────────────────────────
+
+export type Pending = "" | "merge" | "rebase" | "cherry-pick";
+
+export interface Sync {
+  /** `origin/main`, or "" when the branch tracks nothing. */
+  upstream: string;
+  ahead: number;
+  behind: number;
+  /** The upstream was deleted on the remote. */
+  gone: boolean;
+  /** A merge, rebase or cherry-pick stopped half way: nothing destructive is offered until it ends. */
+  pending: Pending;
+}
+
+/** `%(upstream:short)\0%(upstream:track,nobracket)`: `origin/main\0ahead 1, behind 2`, `…\0gone`, `\0`. */
+export function parseTrack(line: string): Omit<Sync, "pending"> {
+  const [upstream = "", track = ""] = line.replace(/\n$/, "").split("\0");
+  const n = (word: string) => Number(new RegExp(`${word} (\\d+)`).exec(track)?.[1] ?? 0);
+  return { upstream, ahead: n("ahead"), behind: n("behind"), gone: track === "gone" };
+}
+
+/** `git rev-parse --revs-only --symbolic` names only the refs that exist: which operation stopped half way. */
+export function parsePending(out: string): Pending {
+  if (/REBASE_HEAD/.test(out)) return "rebase";
+  if (/MERGE_HEAD/.test(out)) return "merge";
+  if (/CHERRY_PICK_HEAD/.test(out)) return "cherry-pick";
+  return "";
+}
+
+/** The upstream and ahead/behind of `branch` (none for a detached HEAD), and any operation half done. */
+export async function loadSync(cwd: string, branch: string, detached = false): Promise<Sync> {
+  let track = { upstream: "", ahead: 0, behind: 0, gone: false };
+  if (!detached && branch) {
+    const r = await exec("git", [QUIET, "for-each-ref", "--format=%(upstream:short)%00%(upstream:track,nobracket)", `refs/heads/${branch}`], { cwd });
+    if (r.ok && r.value.code === 0) track = parseTrack(r.value.stdout);
+  }
+  const p = await exec("git", [QUIET, "rev-parse", "--revs-only", "--symbolic", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD"], { cwd });
+  return { ...track, pending: p.ok && p.value.code === 0 ? parsePending(p.value.stdout) : "" };
+}
+
+/** What a half-done operation means for the person: why nothing destructive is offered, and how to end it. */
+export function pendingText(p: Pending): { why: string; fix: string } | undefined {
+  if (!p) return undefined;
+  const verb = p === "cherry-pick" ? "cherry-pick" : p;
+  return {
+    why: `A ${verb} is in progress: discard, stash and switching are off until it ends.`,
+    fix: p === "merge" ? "Fix the files marked U, stage them and commit, or run git merge --abort in a terminal." : `Fix the files marked U, stage them and run git ${verb} --continue, or git ${verb} --abort, in a terminal.`,
+  };
+}
+
+/** The badge after the branch: `↑2 ↓1`, `no upstream`, `upstream gone`, or "" when in step. */
+export function syncText(s: Sync | undefined, detached = false): string {
+  if (!s || detached) return "";
+  if (!s.upstream) return "no upstream";
+  if (s.gone) return "upstream gone";
+  return [s.ahead ? `↑${s.ahead}` : "", s.behind ? `↓${s.behind}` : ""].filter(Boolean).join(" ");
+}
+
+// ── Actions: each is the person's own press; none runs on its own ────────────────────────────────────────────
+
+export type Done = { ok: true } | { ok: false; why: string; fix: string };
+
+/** Run git at the repository's root; ok on exit 0, else git's words and the fix. */
+async function act(cwd: string, args: string[]): Promise<Done> {
+  const r = await exec("git", args, { cwd: await repoRoot(cwd) });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  return { ok: true };
+}
+
+/** Stage every change git lists (untracked files too): only on the person's Stage all. */
+export const stageAll = (cwd: string) => act(cwd, ["add", "--all"]);
+/** Unstage everything, the edits kept; `-- .` so it works before the first commit too. */
+export const unstageAll = (cwd: string) => act(cwd, ["reset", "-q", "--", "."]);
+
+/**
+ * Put a file back as the index has it (the staged part stays). An untracked file is deleted; a conflict is
+ * refused: it is resolved, not thrown away.
+ */
+export function discard(cwd: string, c: FileChange): Promise<Done> {
+  if (c.kind === "conflict") return Promise.resolve({ ok: false, why: `${c.path} has a conflict.`, fix: "Fix the conflict and stage the file, or abort the merge in a terminal." });
+  if (c.kind === "untracked") return act(cwd, ["clean", "-f", "-q", ...(c.path.endsWith("/") ? ["-d"] : []), "--", c.path]);
+  return act(cwd, ["restore", "--worktree", "--", c.path]);
+}
+
+/** Every change thrown away, staged and untracked included: `reset --hard`, then `clean -fd`. Asked first. */
+export async function discardAll(cwd: string): Promise<Done> {
+  const r = await act(cwd, ["reset", "--hard", "-q"]);
+  return r.ok ? act(cwd, ["clean", "-f", "-d", "-q"]) : r;
+}
+
+/** Why a commit cannot run yet, with what to do; undefined when it can. An amend may keep the last message. */
+export function commitProblem(message: string, staged: number, amend: boolean, pending: Pending = ""): { why: string; fix: string } | undefined {
+  if (amend && pending) return { why: `A ${pending} is in progress: amending now would mix it into the last commit.`, fix: "Finish or abort it first." };
+  if (!amend && !message.trim()) return { why: "The commit has no message.", fix: "Say what the change does in the message box, then commit." };
+  if (!amend && staged === 0 && pending !== "merge") return { why: "Nothing is staged.", fix: "Stage the files to commit with + (or Stage all), then commit." };
+  return undefined;
+}
+
+/** `git commit -m <message>`; amend: `--amend`, keeping the last message when the box is empty. */
+export function commit(cwd: string, message: string, amend = false): Promise<Done> {
+  const words = message.trim() ? ["-m", message.trim()] : ["--no-edit"];
+  return act(cwd, ["commit", "-q", ...(amend ? ["--amend"] : []), ...words]);
+}
+
+/** The remote a new branch goes to: `origin` when there is one, else the first; "" for none. */
+export async function remoteOf(cwd: string): Promise<string> {
+  const r = await exec("git", [QUIET, "remote"], { cwd: await repoRoot(cwd) });
+  const names = r.ok && r.value.code === 0 ? r.value.stdout.split("\n").map((s) => s.trim()).filter(Boolean) : [];
+  return names.includes("origin") ? "origin" : (names[0] ?? "");
+}
+
+/**
+ * Push; never forced. `setUpstream`: a branch that tracks nothing goes to the remote under its name and is tracked
+ * (`--set-upstream`). A detached HEAD is refused: there is no branch to push.
+ */
+export async function push(cwd: string, branch: string, opts: { setUpstream?: boolean; detached?: boolean } = {}): Promise<Done> {
+  if (opts.detached) return { ok: false, why: "HEAD is not on a branch.", fix: "Create a branch from the branch menu, then push it." };
+  if (!opts.setUpstream) return act(cwd, ["push"]);
+  const remote = await remoteOf(cwd);
+  if (!remote) return { ok: false, why: "This repository has no remote.", fix: "Add a remote first: git remote add origin <url>." };
+  return act(cwd, ["push", "--set-upstream", remote, branch]);
+}
+/** Pull, fast-forward only: a branch that went its own way is never merged behind the person's back. */
+export const pull = (cwd: string) => act(cwd, ["pull", "--ff-only"]);
+export const fetch = (cwd: string) => act(cwd, ["fetch"]);
+
+/** The forge's new pull request page for the branch, in the browser (GitHub's `gh`). */
+export async function openPr(cwd: string): Promise<Done> {
+  const r = await exec("gh", ["pr", "create", "--web"], { cwd: await repoRoot(cwd) });
+  if (r.ok && r.value.code === 0) return { ok: true };
+  if (!r.ok && !("refused" in r)) return { ok: false, why: r.error, fix: "Install the GitHub CLI (gh) and run gh auth login, then try again." };
+  const f = failure(r);
+  return { ok: false, why: f.why, fix: /already exists/i.test(f.why) ? "It is open already: the link above goes to it." : /auth|log ?in/i.test(f.why) ? "Run gh auth login in a terminal, then try again." : f.fix };
+}
+
+// ── Branches ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface Branch {
+  name: string;
+  current: boolean;
+  /** Only on this remote: switching creates the local branch, tracking it. */
+  remote?: string;
+}
+
+/** `%(refname)\0%(HEAD)` per line: local branches first, then remote ones no local branch has. */
+export function parseBranches(out: string): Branch[] {
+  const local: Branch[] = [];
+  const remote: Branch[] = [];
+  for (const line of out.split("\n")) {
+    const [ref = "", head = ""] = line.split("\0");
+    if (ref.startsWith("refs/heads/")) local.push({ name: ref.slice(11), current: head === "*" });
+    else if (ref.startsWith("refs/remotes/") && !ref.endsWith("/HEAD")) {
+      const [r, ...rest] = ref.slice(13).split("/");
+      remote.push({ name: rest.join("/"), current: false, remote: r });
+    }
+  }
+  const have = new Set(local.map((b) => b.name));
+  const seen = new Set<string>();
+  return [...local, ...remote.filter((b) => !have.has(b.name) && !seen.has(b.name) && seen.add(b.name))];
+}
+
+export async function loadBranches(cwd: string): Promise<{ ok: true; branches: Branch[] } | { ok: false; why: string; fix: string }> {
+  const r = await exec("git", [QUIET, "for-each-ref", "--format=%(refname)%00%(HEAD)", "refs/heads", "refs/remotes"], { cwd: await repoRoot(cwd) });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  return { ok: true, branches: parseBranches(r.value.stdout) };
+}
+
+/** Why a new branch's name will not do, before git is asked. */
+export function branchProblem(name: string, branches: Branch[]): { why: string; fix: string } | undefined {
+  const n = name.trim();
+  if (!n) return { why: "The branch has no name.", fix: "Type a name, such as feat/retry-webhooks." };
+  if (/\s|\.\.|[~^:?*[\\]|^[-/.]|[/.]$|\.lock$|@\{/.test(n)) return { why: `"${n}" is not a valid branch name.`, fix: "Use letters, digits, -, _, / and . for a branch name, without spaces." };
+  if (branches.some((b) => !b.remote && b.name === n)) return { why: `A branch named ${n} exists already.`, fix: "Pick another name, or switch to it from the list." };
+  return undefined;
+}
+
+/** Switch; git refuses when a change would be lost, and its words say which files. */
+export const switchTo = (cwd: string, name: string) => act(cwd, ["switch", name]);
+/** A new branch from HEAD, switched to; the changes come along. */
+export const createBranch = (cwd: string, name: string) => act(cwd, ["switch", "-c", name.trim()]);
+
+// ── Stash ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface Stash {
+  /** `stash@{0}` */
+  ref: string;
+  /** `On main: wip` */
+  text: string;
+}
+
+export function parseStashes(out: string): Stash[] {
+  return out
+    .split("\n")
+    .filter((l) => l.includes("\0"))
+    .map((l) => {
+      const [ref, text] = l.split("\0");
+      return { ref, text };
+    });
+}
+
+export async function loadStashes(cwd: string): Promise<{ ok: true; stashes: Stash[] } | { ok: false; why: string; fix: string }> {
+  const r = await exec("git", [QUIET, "stash", "list", "--format=%gd%x00%s"], { cwd: await repoRoot(cwd) });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  return { ok: true, stashes: parseStashes(r.value.stdout) };
+}
+
+/** Put every change away, untracked files too; git exits 0 with nothing to save, so that is read from its words. */
+export async function stashSave(cwd: string, message: string): Promise<Done> {
+  const r = await exec("git", ["stash", "push", "--include-untracked", ...(message.trim() ? ["-m", message.trim()] : [])], { cwd: await repoRoot(cwd) });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  if (/no local changes to save/i.test(r.value.stdout + r.value.stderr)) return { ok: false, why: "There are no changes to stash.", fix: "A stash holds changes not yet committed: change a file first." };
+  return { ok: true };
+}
+/** Bring a stash's changes back; the stash stays until dropped. */
+export const stashApply = (cwd: string, ref: string) => act(cwd, ["stash", "apply", ref]);
+/** Delete a stash for good. Asked first. */
+export const stashDrop = (cwd: string, ref: string) => act(cwd, ["stash", "drop", ref]);
+
+// ── Hunks ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface Patch {
+  /** The lines before the first hunk: `diff --git`, `index`, `---`, `+++`. */
+  head: string[];
+  /** Each hunk's lines, its `@@` line first; a line keeps its `\r`. */
+  hunks: string[][];
+  binary: boolean;
+}
+
+/** One file's `git diff` as its head and hunks. */
+export function parseDiff(text: string): Patch {
+  const lines = text.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  const head: string[] = [];
+  const hunks: string[][] = [];
+  for (const l of lines) {
+    if (l.startsWith("@@")) hunks.push([l]);
+    else if (hunks.length) hunks[hunks.length - 1].push(l);
+    else head.push(l);
+  }
+  return { head, hunks, binary: head.some((l) => /^Binary files .* differ/.test(l) || l === "GIT binary patch") };
+}
+
+/** A patch of one hunk alone, as `git apply` reads it. */
+export const hunkPatch = (p: Patch, i: number) => `${[...p.head, ...p.hunks[i]].join("\n")}\n`;
+
+/** `@@ -12,6 +12,8 @@ fn` → `lines 12–19`: the hunk's place in the new file, for its header. */
+export function hunkPlace(header: string): string {
+  const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(header);
+  if (!m) return header;
+  const start = Number(m[1]);
+  const n = m[2] === undefined ? 1 : Number(m[2]);
+  return n <= 1 ? `line ${start}` : `lines ${start}–${start + n - 1}`;
+}
+
+/** The file's change as hunks: staged is the index against HEAD, unstaged the file against the index. */
+export async function loadPatch(cwd: string, c: FileChange, staged: boolean): Promise<{ ok: true; patch: Patch } | { ok: false; why: string; fix: string }> {
+  if (c.kind === "untracked") return { ok: true, patch: { head: [], hunks: [], binary: false } };
+  const paths = c.from && staged ? [c.from, c.path] : [c.path];
+  const r = await exec("git", [QUIET, "diff", ...(staged ? ["--cached"] : []), "--no-color", "--no-ext-diff", "-M", "--", ...paths], { cwd: await repoRoot(cwd) });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  return { ok: true, patch: parseDiff(r.value.stdout) };
+}
+
+export type HunkAction = "stage" | "unstage" | "discard";
+const APPLY: Record<HunkAction, string[]> = { stage: ["--cached"], unstage: ["--cached", "-R"], discard: ["-R"] };
+
+/**
+ * Stage, unstage or throw away one hunk: the hunk is written to the repository's git folder (`git apply` reads
+ * a patch from a file; a view's `exec` has no stdin) and applied there. Discard is asked first.
+ */
+export async function applyHunk(cwd: string, p: Patch, i: number, how: HunkAction): Promise<Done> {
+  const root = await repoRoot(cwd);
+  const dir = await exec("git", [QUIET, "rev-parse", "--absolute-git-dir"], { cwd: root });
+  if (!dir.ok || dir.value.code !== 0) return { ok: false, ...failure(dir) };
+  const file = `${dir.value.stdout.trim()}/orrery-hunk.patch`;
+  const w = await writeTextFile(file, hunkPatch(p, i));
+  if (!w.ok) return "refused" in w ? { ok: false, ...w.refused } : { ok: false, why: w.error, fix: "Check that the machine is connected, then try again." };
+  return act(cwd, ["apply", ...APPLY[how], "--whitespace=nowarn", file]);
+}
+
+/** Over this, a file's change is not drawn (a diff of it would stall the view). */
+export const HUGE = 1024 * 1024;
+
+/** The larger side's size in bytes, from git and the folder; 0 for a side that cannot be read (the read says why). */
+export async function changeSize(cwd: string, c: FileChange, staged: boolean): Promise<number> {
+  const root = await repoRoot(cwd);
+  const blob = async (spec: string) => {
+    const r = await exec("git", [QUIET, "cat-file", "-s", spec], { cwd: root });
+    return r.ok && r.value.code === 0 ? Number(r.value.stdout.trim()) || 0 : 0;
+  };
+  const disk = async () => {
+    const at = c.path.lastIndexOf("/");
+    const r = await listDir(at < 0 ? root : absolute(root, c.path.slice(0, at)));
+    return (r.ok && r.value.find((e) => e.name === c.path.slice(at + 1))?.size) || 0;
+  };
+  const fresh = c.kind === "added" || c.kind === "untracked" || c.kind === "copied";
+  const sizes = staged
+    ? [fresh ? 0 : await blob(`HEAD:${c.from ?? c.path}`), c.kind === "deleted" ? 0 : await blob(`:${c.path}`)]
+    : [c.kind === "untracked" ? 0 : await blob(`:${c.path}`), c.kind === "deleted" ? 0 : await disk()];
+  return Math.max(...sizes);
 }
 
 const roots = new Map<string, string>();
@@ -167,6 +497,52 @@ export async function stage(cwd: string, path: string): Promise<{ ok: true } | {
   const r = await exec("git", ["add", "--", path], { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true };
+}
+
+/** `git reset -q -- <path>`: out of the index, the edit kept; it works before the first commit too. */
+export async function unstage(cwd: string, path: string): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
+  const r = await exec("git", ["reset", "-q", "--", path], { cwd: await repoRoot(cwd) });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  return { ok: true };
+}
+
+/** The two sides of a file's change, `\n` line ends, or why they cannot be shown. */
+export type Sides = { ok: true; old: string; new: string } | { ok: false; why: string; fix: string };
+
+const lf = (t: string) => t.replace(/\r\n?/g, "\n");
+const binary = (t: string) => t.slice(0, 8000).includes("\0");
+
+/**
+ * A file's change as two texts: staged is the last commit against the index, unstaged the index against the file
+ * on disk. A side the file is not on (added, deleted, untracked) is empty.
+ */
+export async function loadSides(cwd: string, c: FileChange, staged: boolean): Promise<Sides> {
+  const root = await repoRoot(cwd);
+  if ((await changeSize(cwd, c, staged)) > HUGE)
+    return { ok: false, why: "This file is over 1 MB: its change is not drawn.", fix: "Open it in Files, or run git diff on it in a terminal." };
+  const show = async (spec: string): Promise<string | Sides> => {
+    const r = await exec("git", [QUIET, "show", spec], { cwd: root });
+    if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+    return r.value.stdout;
+  };
+  const from = c.from ?? c.path;
+  const fresh = c.kind === "added" || c.kind === "untracked" || c.kind === "copied";
+  let old: string | Sides = "";
+  let now: string | Sides = "";
+  if (staged) {
+    if (!fresh) old = await show(`HEAD:${from}`);
+    if (c.kind !== "deleted") now = await show(`:${c.path}`);
+  } else {
+    if (c.kind !== "untracked") old = await show(`:${c.path}`);
+    if (c.kind !== "deleted") {
+      const r = await readTextFile(absolute(root, c.path));
+      now = r.ok ? r.value : { ok: false, why: "refused" in r ? r.refused.why : r.error, fix: "refused" in r ? r.refused.fix : "Check that the machine is connected, then press r." };
+    }
+  }
+  if (typeof old !== "string") return old;
+  if (typeof now !== "string") return now;
+  if (binary(old) || binary(now)) return { ok: false, why: "This is a binary file.", fix: "Open it with another program to see what changed." };
+  return { ok: true, old: lf(old), new: lf(now) };
 }
 
 /** A git path under the repository's root as an absolute path. */
@@ -271,5 +647,8 @@ export const MARK: Record<Kind, string> = {
   conflict: "U",
 };
 
-/** The two key lines under the list. */
-export const HINTS = ["s stage · ↑↓ move · r refresh", "t tree/flat · enter open"];
+/** The key lines under the list, the diff and the branch and stash lists. */
+export const HINTS = ["s stage/unstage · S all · U unstage all · x discard · X all", "c commit · a amend · C commit+push · p push · P pull · f fetch", "b branches · z stashes · d diff · t tree · enter open · r refresh"];
+export const DIFF_HINTS = ["[ ] hunk · h stage/unstage hunk · x discard hunk", "esc back · r refresh"];
+export const BRANCH_HINTS = ["enter switch · n new branch · esc back"];
+export const STASH_HINTS = ["z stash all · enter apply · D drop · esc back"];

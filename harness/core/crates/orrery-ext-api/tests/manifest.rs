@@ -914,11 +914,58 @@ fn a_launcher_names_its_glyph_and_its_colour() {
         "crates/orrery-ext-provider-claude-code",
         "crates/orrery-ext-provider-gemini",
         "launchers/codex",
+        "launchers/copilot",
+        "launchers/cursor",
         "launchers/pi",
         "launchers/orrery",
     ] {
         let m = ExtensionManifest::from_path(root.join(rel).join("orrery.toml")).unwrap();
         assert!(m.launchers().iter().all(|l| l.glyph.is_some()), "{rel}");
+    }
+}
+
+/// A launcher lists the models and efforts its CLI takes, and the arguments that pick one.
+#[test]
+fn a_launcher_lists_its_models_and_efforts() {
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    let l = &m.launchers()[0];
+    assert!(l.models.is_empty() && l.model.is_empty() && l.efforts.is_empty() && l.effort.is_empty());
+    let with = |lines: &str| LAUNCHER.replacen("[requires]", &format!("{lines}\n\n[requires]"), 1);
+    let ok = "models = [\"opus\", \"sonnet\"]\nmodel = [\"--model\", \"{model}\"]\nefforts = [\"low\", \"high\"]\neffort = [\"--config\", \"reasoning={effort}\"]";
+    let m = ExtensionManifest::from_toml_str(&with(ok), "claude-code/orrery.toml").unwrap();
+    let l = &m.launchers()[0];
+    assert_eq!(l.models, ["opus", "sonnet"]);
+    assert_eq!(l.model, ["--model", "{model}"]);
+    assert_eq!(l.efforts, ["low", "high"]);
+    assert_eq!(l.effort, ["--config", "reasoning={effort}"]);
+    // Efforts alone are fine: a CLI whose models are not a fixed list.
+    ExtensionManifest::from_toml_str(&with("efforts = [\"low\"]\neffort = [\"--effort\", \"{effort}\"]"), "x/orrery.toml").unwrap();
+    let many = format!(
+        "models = [{}]\nmodel = [\"--model\", \"{{model}}\"]",
+        (0..41).map(|i| format!("\"m{i}\"")).collect::<Vec<_>>().join(", ")
+    );
+    for (lines, says) in [
+        ("models = [\"opus\"]".to_owned(), "`models` without `model`"),
+        ("model = [\"--model\", \"{model}\"]".to_owned(), "`model` without `models`"),
+        ("efforts = [\"low\"]".to_owned(), "`efforts` without `effort`"),
+        ("effort = [\"--effort\", \"{effort}\"]".to_owned(), "`effort` without `efforts`"),
+        ("models = [\"opus\"]\nmodel = [\"--model\"]".to_owned(), "`model` without `{model}`"),
+        ("efforts = [\"low\"]\neffort = [\"--effort\", \"{model}\"]".to_owned(), "`effort` without `{effort}`"),
+        ("models = [\"\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(), "entry \"\""),
+        ("models = [\"big one\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(), "no spaces"),
+        ("models = [\"--yolo\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(), "no leading `-`"),
+        ("efforts = [\"low\", \"low\"]\neffort = [\"--effort\", \"{effort}\"]".to_owned(), "twice in `efforts`"),
+        (many, "keep it to 40"),
+    ] {
+        let err = ExtensionManifest::from_toml_str(&with(&lines), "claude-code/orrery.toml").unwrap_err();
+        assert!(err.to_string().contains(says), "{lines}: {err}");
+    }
+    // Orrery's own launchers load with theirs.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
+    let claude = ExtensionManifest::from_path(root.join("crates/orrery-ext-provider-claude-code/orrery.toml")).unwrap();
+    assert_eq!(claude.launchers()[0].effort, ["--effort", "{effort}"]);
+    for rel in ["launchers/codex", "launchers/copilot", "launchers/cursor", "launchers/pi", "launchers/orrery", "crates/orrery-ext-provider-gemini"] {
+        ExtensionManifest::from_path(root.join(rel).join("orrery.toml")).unwrap();
     }
 }
 

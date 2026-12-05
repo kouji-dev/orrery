@@ -1,0 +1,22 @@
+# Backlog: the tickets of the focused agent's workspace, kept in `.orrery/backlog.json` there, to do, doing or
+# done; add, edit, move, delete, and start an agent on one (New agent opened in the folder through the shell
+# command `agent.new`, the ticket's text on the clipboard).
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "backlog"
+version = "0.1.0"
+
+[listing]
+title       = "Backlog"
+description = "Keep a list of tickets for each project and start an agent on any of them."
+
+[requires]
+read  = ["$WORKSPACE/.orrery/backlog.json"]
+write = ["$WORKSPACE/.orrery", "$WORKSPACE/.orrery/backlog.json"]
+
+[surface.backlog]
+entry = "views/panel.tsx"
+place = "tab"
+title = "Backlog"

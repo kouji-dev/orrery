@@ -1,0 +1,31 @@
+# A launcher (decision 0148): data only, no process. New agent in the ADE lists it when
+# `copilot --version` runs on the machine, and links to its install page when it does not.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "copilot"
+version = "0.1.0"
+
+[listing]
+title       = "GitHub Copilot"
+description = "Run the GitHub Copilot CLI in a tab of the ADE, beside your other agents and their views."
+
+[[provides.launchers]]
+id      = "copilot"
+title   = "GitHub Copilot"
+command = "copilot"
+args    = []
+detect  = ["copilot", "--version"]
+install = "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"
+# A saved agent reopens its session (decision 0159 §5): `--resume` takes its value after `=`.
+resume  = ["--resume={session}"]
+# Its icon where a list has no room for its title (the Projects panel); no colour: GitHub's mark is black and white.
+glyph   = "⊙"
+# New agent's Model, from the old ADE, not checked here (copilot is not installed where this was
+# written); a plan can refuse one, `auto` always works. No effort: its levels vary by model.
+models  = ["auto", "claude-sonnet-5.5", "claude-opus-5.5", "claude-fable-5.1", "claude-haiku-5.5", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.3-codex", "gemini-4-argon", "grok-4.7", "kimi-k3"]
+model   = ["--model", "{model}"]
+
+[requires]
+spawn = ["copilot"]

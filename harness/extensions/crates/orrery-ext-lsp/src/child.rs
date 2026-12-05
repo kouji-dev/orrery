@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::io::BufReader;
 use std::process::{Child, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -45,6 +46,9 @@ pub struct ChildTransport {
     child: Mutex<Option<Child>>,
     pending: Pending,
     notifications: Arc<Mutex<Vec<(String, Value)>>>,
+    /// False once the server's stdout ended: a request then fails at once
+    /// rather than waiting out its timeout for a reader that is gone.
+    alive: Arc<AtomicBool>,
     timeout_ms: u64,
 }
 
@@ -96,6 +100,8 @@ impl ChildTransport {
         let reader_pending = Arc::clone(&pending);
         let reader_notifications = Arc::clone(&notifications);
         let reader_stdin = Arc::clone(&stdin);
+        let alive = Arc::new(AtomicBool::new(true));
+        let reader_alive = Arc::clone(&alive);
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
@@ -115,6 +121,7 @@ impl ChildTransport {
                     // request must be failed, or its caller waits out its whole
                     // timeout for an answer that is never coming.
                     Ok(None) | Err(_) => {
+                        reader_alive.store(false, Ordering::SeqCst);
                         let waiting: Vec<_> = reader_pending.lock().drain().collect();
                         for (_, tx) in waiting {
                             let _ = tx.send(Err(LspError::NotRunning(
@@ -132,6 +139,7 @@ impl ChildTransport {
             child: Mutex::new(Some(child)),
             pending,
             notifications,
+            alive,
             timeout_ms: DEFAULT_TIMEOUT_MS,
         })
     }
@@ -144,6 +152,11 @@ impl ChildTransport {
     }
 
     fn send(&self, frame: &Value) -> Result<(), LspError> {
+        if !self.alive.load(Ordering::SeqCst) {
+            return Err(LspError::NotRunning(
+                "the language server exited".to_owned(),
+            ));
+        }
         let body = serde_json::to_vec(frame)
             .map_err(|e| LspError::Transport(format!("could not encode a frame: {e}")))?;
         let mut held = self.stdin.lock();
@@ -189,28 +202,43 @@ fn route(
                 .lock()
                 .push((method.to_owned(), frame["params"].clone()));
         }
+        // Progress is the one reverse request accepted: refused, a server
+        // reports no indexing, and a slow first answer looks hung.
+        (Some("window/workDoneProgress/create"), Some(id)) => {
+            reply(
+                stdin,
+                &json!({ "jsonrpc": "2.0", "id": id, "result": null }),
+            );
+        }
         // The server calling *us*. Answered, not ignored: a server waiting
         // forever on `workspace/configuration` is the most common way a
         // language server appears to hang. This client implements none of the
         // reverse methods, and `-32601` is how the protocol says so.
         (Some(_), Some(id)) => {
-            let reply = json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": {
-                    "code": -32601,
-                    "message": "this client implements no server-to-client requests",
-                },
-            });
-            if let Ok(body) = serde_json::to_vec(&reply) {
-                let mut held = stdin.lock();
-                if let Some(stdin) = held.as_mut() {
-                    let _ = write_message(stdin, &body);
-                }
-            }
+            reply(
+                stdin,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": {
+                        "code": -32601,
+                        "message": "this client implements no server-to-client requests",
+                    },
+                }),
+            );
         }
         // Neither a method nor an id: not a JSON-RPC frame at all.
         (None, None) => {}
+    }
+}
+
+/// Answer a server-to-client request.
+fn reply(stdin: &Stdin, frame: &Value) {
+    if let Ok(body) = serde_json::to_vec(frame) {
+        let mut held = stdin.lock();
+        if let Some(stdin) = held.as_mut() {
+            let _ = write_message(stdin, &body);
+        }
     }
 }
 

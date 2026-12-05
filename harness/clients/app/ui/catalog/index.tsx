@@ -11,6 +11,8 @@ import { call, explain, on } from "../orrery.js";
 import { CatalogNode } from "./node.js";
 import { color, muted } from "./look.js";
 import { pending, Screen, type Ctx, type Send } from "./screen.js";
+import { desktop } from "../sdk/ui.js";
+import { DeskNode, DeskTab } from "./desktop.js";
 
 export { CatalogNode, fromSurface } from "./node.js";
 
@@ -25,6 +27,8 @@ export interface OrreryTabProps {
   visible?: () => boolean;
   /** The session's id once attached, for the tab's name. */
   onSession?: (id: string) => void;
+  /** The shell's view opener (the desktop's "open changes →", the review card): a view's `<ext>:<surface>` key. */
+  open?: (viewKey: string) => void;
 }
 
 /** One Orrery session in an app tab. */
@@ -79,6 +83,8 @@ export function OrreryTab(p: OrreryTabProps) {
     call("session.close", { key: p.id }).catch(() => {});
   });
 
+  // The desktop draws the board's transcript (desktop.tsx): mounted once, its parts follow the signals.
+  if (desktop) return <DeskTab id={p.id} open={p.open} state={state} conn={conn} failed={failed} said={said} send={send} draft={draft} />;
   const body = () => {
     if (failed()) {
       return (
@@ -125,7 +131,7 @@ export function JsonSurface(p: { surface: any; onPressed?: () => void }) {
           <Text>{d().refused}</Text>
         </View>
       ) : d().node ? (
-        <CatalogNode node={d().node} at={s().key} act={act} />
+        desktop ? <DeskNode node={d().node} at={s().key} act={act} /> : <CatalogNode node={d().node} at={s().key} act={act} />
       ) : (
         <Text style={{ color: muted }}>{`${s().title ?? s().surface} · nothing to show`}</Text>
       )}

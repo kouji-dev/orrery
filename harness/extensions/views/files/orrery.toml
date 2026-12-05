@@ -3,7 +3,11 @@
 # `listDir`, `readTextFile`, `watch` and `writeTextFile` on the agent's machine, checked by its node against
 # `read` and `write` below, and `git` (through `exec`, so `spawn = ["git"]` asks for consent): `status` for the
 # marks on each row, `show HEAD:` and `diff HEAD` for a file's changes. Other views open a file with
-# `run("open-file", [path, root])`.
+# `run("open-file", [path, root, line])`. A new file is a `write`; a new folder, a rename, a delete, a copied
+# path and a reveal are the app's commands (`fs.mkdir`, `fs.rename`, `fs.remove`, `clipboard`, `reveal`), each
+# refused by the view first for a path outside the agent's folder. Beside the text: a Markdown preview, `git blame`,
+# `git log --follow` and `git show <commit>:` (all read only, through `spawn`), and local history: a copy at each
+# save written to `.orrery/history/` in the agent's folder (a `write`, its folders `fs.mkdir`, old copies `fs.remove`).
 api = "orrery-ext/2"
 runtime = "none"
 

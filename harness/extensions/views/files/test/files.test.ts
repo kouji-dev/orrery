@@ -237,11 +237,14 @@ describe("with the double", () => {
     expect(await app.runCommand(OPEN_FILE, ["/p/src/a.ts"])).toBe(true);
     expect(await app.runCommand(OPEN_FILE, ["/q/b.ts", "/q"])).toBe(true);
     expect(app.calls.filter((c) => c.fn === "setShared" || c.fn === "openTab").map((c) => c.args)).toEqual([
-      ["open", { path: "/p/src/a.ts", root: "/p" }],
+      ["open", { path: "/p/src/a.ts", root: "/p", at: expect.any(Number) }],
       ["file", { title: "a.ts" }],
-      ["open", { path: "/q/b.ts", root: "/q" }],
+      ["open", { path: "/q/b.ts", root: "/q", at: expect.any(Number) }],
       ["file", { title: "b.ts" }],
     ]);
+    // A line from Search puts the caret there.
+    await app.runCommand(OPEN_FILE, ["/q/b.ts", "/q", "12"]);
+    expect(app.calls.filter((c) => c.fn === "setShared").at(-1)?.args[1]).toMatchObject({ path: "/q/b.ts", line: 12 });
     stop();
     expect(await app.runCommand(OPEN_FILE, ["/p/a.ts"])).toBe(false);
   });

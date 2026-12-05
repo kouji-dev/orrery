@@ -9,6 +9,8 @@
 //! {"t":"terminal.exit","terminal":"t-01","code":0}
 //! {"t":"terminal.notify","id":"r3","terminal":"t-01","state":"working"}
 //! {"t":"terminal.state","terminal":"t-01","state":"working"}
+//! {"t":"terminal.rename","id":"r4","terminal":"t-01","name":"review · shop"}
+//! {"t":"terminal.renamed","terminal":"t-01","name":"review · shop"}
 //! ```
 //!
 //! A terminal's state is read the way its launcher says (decision 0151):
@@ -28,6 +30,15 @@ pub const TERMINAL_PREFIX: &str = "terminal.";
 /// node's terminal table beside `terminal.*`: `{"t":"node.processes","app":24608}`
 /// (or `"app": null`). Answers `{ app, agents, extensions }`.
 pub const NODE_PROCESSES: &str = "node.processes";
+
+/// The longest name `terminal.rename` takes, in characters (after the
+/// [`PLAIN_PREFIX`], when there is one).
+pub const TERMINAL_NAME_MAX: usize = 80;
+
+/// The name prefix of a plain terminal (the desktop's Terminal dock), not an
+/// agent. A rename keeps it or keeps it away, so a rename never turns one kind
+/// into the other.
+pub const PLAIN_PREFIX: &str = "terminal:";
 
 /// Output bytes a terminal keeps for a reattach: 256 KiB.
 pub const TERMINAL_KEPT_BYTES: usize = 256 * 1024;
@@ -105,6 +116,17 @@ pub enum TerminalRequest {
     /// Every terminal. Answers `{ terminals: [TerminalInfo] }`.
     #[serde(rename = "terminal.list")]
     List {},
+    /// A new name, trimmed: 1 to [`TERMINAL_NAME_MAX`] characters, no
+    /// control characters. A name starting [`PLAIN_PREFIX`] stays so, and one
+    /// that does not cannot gain it. Answers `{ terminal, name }`; every
+    /// attached connection hears `terminal.renamed`.
+    #[serde(rename = "terminal.rename")]
+    Rename {
+        /// Which terminal.
+        terminal: String,
+        /// What to call it now.
+        name: String,
+    },
     /// The kept output, then live frames on the same connection. Answers
     /// `{ terminal, seq }`, `seq` being the last one the replay covers.
     #[serde(rename = "terminal.attach")]
@@ -204,6 +226,14 @@ pub enum TerminalFrame {
         /// What it is doing now.
         state: TerminalState,
     },
+    /// It was renamed (`terminal.rename`), by this connection or another.
+    #[serde(rename = "terminal.renamed")]
+    Renamed {
+        /// Which terminal.
+        terminal: String,
+        /// Its name now.
+        name: String,
+    },
 }
 
 #[cfg(test)]
@@ -267,5 +297,31 @@ mod tests {
             serde_json::to_string(&frame).unwrap(),
             r#"{"t":"terminal.state","terminal":"t-01","state":"working"}"#
         );
+    }
+
+    #[test]
+    fn a_rename_and_its_frame_round_trip() {
+        let wire = r#"{"t":"terminal.rename","terminal":"t-01","name":"new name"}"#;
+        let rename: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.rename","id":"r1","terminal":"t-01","name":"new name"}"#)
+                .unwrap();
+        assert_eq!(
+            rename,
+            TerminalRequest::Rename {
+                terminal: "t-01".into(),
+                name: "new name".into()
+            }
+        );
+        assert_eq!(serde_json::to_string(&rename).unwrap(), wire);
+        let frame = TerminalFrame::Renamed {
+            terminal: "t-01".into(),
+            name: "new name".into(),
+        };
+        let text = serde_json::to_string(&frame).unwrap();
+        assert_eq!(
+            text,
+            r#"{"t":"terminal.renamed","terminal":"t-01","name":"new name"}"#
+        );
+        assert_eq!(serde_json::from_str::<TerminalFrame>(&text).unwrap(), frame);
     }
 }

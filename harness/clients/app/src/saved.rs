@@ -123,6 +123,36 @@ pub fn remove(workspace: &Path, kind: &str, name: &str) -> Result<(), String> {
     Err(format!("no saved {kind} `{name}` in config-ade.toml: it is gone already (the ADE reads the list again when it opens)"))
 }
 
+/// Saves the folder `folder` as a project in the person's config-ade.toml (`[[projects]]`), named after the
+/// folder (`shop`, then `shop-2` when taken). Answers its name; a folder saved already answers the name it has.
+///
+/// # Errors
+///
+/// The folder is not one, or the file cannot be written, each with what to do.
+pub fn add_project(workspace: &Path, folder: &str) -> Result<String, String> {
+    let folder = folder.trim();
+    let path = Path::new(folder);
+    if folder.is_empty() || !path.is_dir() {
+        return Err(format!(
+            "`{folder}` is not a folder on this computer: give the full path of the project's folder"
+        ));
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| folder.to_owned());
+    // The same folder, however it was typed (`C:\a\b\`, `C:/a/b`): one project.
+    let same = |a: &str| Path::new(a).components().eq(path.components());
+    let all = ade::AdeConfig::load(Some(workspace)).unwrap_or_default();
+    if let Some(p) = all.projects.iter().find(|p| same(&p.path)) {
+        return Ok(p.name.clone());
+    }
+    let file = ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+    let project = ade::Project { name, path: folder.to_owned() };
+    let added = ade::import(&file, &[project], &[], None).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    Ok(added.projects.first().map(|p| p.name.clone()).unwrap_or_default())
+}
+
 /// `orrery ade import --check --json`, once: what the first run asks about.
 pub fn check(core: &Core) -> Result<Value, String> {
     if let Some(v) = core.shared.lock().expect("shared").migration.clone() {
@@ -193,6 +223,16 @@ pub fn serve(core: &Core) {
         }
         call.reply(r.map(|()| Value::Null));
     });
+    // The Projects panel's Add (`orrery.savedAdd { folder }`): the file, then every view's state.
+    let c = core.clone();
+    core.shell.handle("orrery.savedAdd", move |call| {
+        let folder = call.data()["folder"].as_str().unwrap_or_default().to_owned();
+        let r = add_project(&c.workspace, &folder);
+        if r.is_ok() {
+            refresh(&c);
+        }
+        call.reply(r.map(|name| json!({ "name": name })));
+    });
     // Asked at start, so the first run's question is ready when the shell asks.
     let c = core.clone();
     std::thread::spawn(move || {
@@ -203,6 +243,14 @@ pub fn serve(core: &Core) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_is_added_only_for_a_folder_that_exists() {
+        let ws = tempfile::tempdir().unwrap();
+        let err = add_project(ws.path(), "Z:/no/such/folder/here").unwrap_err();
+        assert!(err.contains("is not a folder"), "{err}");
+        assert!(add_project(ws.path(), "  ").unwrap_err().contains("full path"));
+    }
 
     #[test]
     fn a_saved_agent_with_a_session_opens_with_its_resume() {

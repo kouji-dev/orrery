@@ -111,8 +111,129 @@ pub fn save(workspace: &Path, draft: &serde_json::Value) -> Result<std::path::Pa
     Ok(path)
 }
 
+/// A setting a screen may write (the desktop's Settings): its key in `config-ade.toml`, and the value to write
+/// (`"true"` / `"false"` become a TOML boolean for a switch). Anything else is refused: the shell never writes a
+/// key this list does not name.
+///
+/// # Errors
+///
+/// The key is not one a screen writes, or the value does not hold; each says what to write.
+fn semver_like(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= 40
+        && v.starts_with(|c: char| c.is_ascii_digit())
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+}
+
+/// One key a screen writes, checked: what goes into the file for it.
+///
+/// # Errors
+///
+/// The key is not one a screen writes, or the value does not hold; each says what to write.
+pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
+    let text = || -> Result<toml_edit::Item, String> { Ok(toml_edit::value(value)) };
+    match key {
+        ["keys", "leader"] => parse_leader(value).ok_or_else(|| {
+            format!("`{value}` is not a key: write it like `ctrl+space` or `ctrl+b`")
+        }).and_then(|_| text()),
+        ["keys", "preset"] if ["orrery", "vscode", "intellij"].contains(&value) => text(),
+        ["keys", "preset"] => Err(format!("`{value}` is not a key preset: orrery, vscode or intellij")),
+        // An empty chord takes the bind out: the preset's chord is back.
+        ["keys", "bind", _] if value.is_empty() => Ok(toml_edit::Item::None),
+        ["keys", "bind", command] if !ade::KEY_COMMANDS.contains(command) => Err(format!(
+            "`{command}` is not a command a chord runs: {}",
+            ade::KEY_COMMANDS.join(", ")
+        )),
+        ["keys", "bind", _] => ade::parse_chord(value).map(toml_edit::value),
+        ["look", "theme"] if ["dark", "light", "system"].contains(&value) => text(),
+        ["look", "theme"] => Err(format!("`{value}` is not a theme: dark, light or system")),
+        ["welcome", "seen"] => match value {
+            "true" => Ok(toml_edit::value(true)),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!("`{value}` is not true or false for [welcome] seen")),
+        },
+        // A version as the app prints it: digits and dots, with an optional pre-release.
+        ["welcome", "version"] if semver_like(value) => text(),
+        ["welcome", "version"] => Err(format!("`{value}` is not a version: write it like 0.30.0")),
+        ["notifications", k @ ("needs-you" | "done")] => match value {
+            "true" => Ok(toml_edit::value(true)),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!("`{value}` is not on or off for [notifications] {k}: true or false")),
+        },
+        ["notifications", "when"] if ["unfocused", "always", "never"].contains(&value) => text(),
+        ["notifications", "when"] => Err(format!(
+            "`{value}` is not when to notify: unfocused, always or never"
+        )),
+        ["updates", "mode"] if ["auto", "notify", "off"].contains(&value) => text(),
+        ["updates", "mode"] => Err(format!(
+            "`{value}` is not an update mode: auto, notify or off"
+        )),
+        ["updates", "channel"] if ["stable", "beta"].contains(&value) => text(),
+        ["updates", "channel"] => Err(format!(
+            "`{value}` is not an update channel: stable or beta"
+        )),
+        other => Err(format!(
+            "`{}` is not a setting this screen writes: edit config-ade.toml by hand",
+            other.join(".")
+        )),
+    }
+}
+
 /// The shell's `orrery.layout`: saves the draft and has the views placed again.
 pub fn serve(core: &crate::host::Core) {
+    // `orrery.setting { key: [..], value }`: one key of the person's config-ade.toml, as writing it by hand.
+    core.shell.handle("orrery.setting", move |call| {
+        let key: Vec<String> = call.data()["key"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
+        let key: Vec<&str> = key.iter().map(String::as_str).collect();
+        let value = call.data()["value"].as_str().unwrap_or_default().to_owned();
+        let written = setting(&key, &value).and_then(|item| {
+            let path = ade::user_path()
+                .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+            ade::set(&path, &key, item).map_err(|e| e.to_string())?;
+            Ok(path)
+        });
+        match written {
+            Ok(path) => call.resolve(serde_json::json!({ "file": path.display().to_string() })),
+            Err(why) => call.reject(why),
+        }
+    });
+    // `orrery.about`: where things are, for the Settings screen.
+    let c = core.clone();
+    core.shell.handle("orrery.about", move |call| {
+        let node = c.node.lock().expect("node").is_some();
+        let file = ade::AdeConfig::load(Some(&c.workspace)).unwrap_or_default();
+        call.resolve(serde_json::json!({
+            "version": crate::version(),
+            "home": orrery_config::layer::user_dir().map(|d| d.display().to_string()),
+            "userFile": ade::user_path().map(|p| p.display().to_string()),
+            "workspaceFile": ade::workspace_path(&c.workspace).display().to_string(),
+            "leader": file.leader(),
+            "keys": {
+                "preset": file.keys.preset.unwrap_or_default(),
+                "bind": file.keys.bind,
+            },
+            "look": { "theme": file.look.theme.unwrap_or_default() },
+            "welcome": { "seen": file.welcome.seen.unwrap_or(false), "version": file.welcome.version },
+            // As the file names them, installed or not: the Layout dialog lists a view that is not installed too.
+            "layout": {
+                "right": file.layout.right, "left": file.layout.left,
+                "below": file.layout.below, "hidden": file.layout.hidden,
+            },
+            "updates": {
+                "mode": file.updates.mode.unwrap_or_default(),
+                "channel": file.updates.channel.unwrap_or_default(),
+            },
+            "notifications": {
+                "needs-you": file.notifications.needs_you.unwrap_or(true),
+                "done": file.notifications.done.unwrap_or(true),
+                "when": file.notifications.when.unwrap_or_default(),
+            },
+            "node": { "running": node },
+        }));
+    });
     let c = core.clone();
     core.shell.handle("orrery.layout", move |call| {
         match save(&c.workspace, call.data()) {
@@ -145,6 +266,35 @@ pub fn parse_leader(spec: &str) -> Option<(bool, bool, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_writes_only_the_settings_it_is_given_and_only_values_that_hold() {
+        assert!(setting(&["keys", "leader"], "ctrl+b").is_ok());
+        assert!(setting(&["keys", "leader"], "nonsense key").unwrap_err().contains("ctrl+space"));
+        assert!(setting(&["updates", "mode"], "off").is_ok());
+        assert!(setting(&["updates", "mode"], "sometimes").unwrap_err().contains("auto, notify or off"));
+        assert!(setting(&["updates", "channel"], "beta").is_ok());
+        // A switch is written as a TOML boolean, so the file reads it back.
+        assert_eq!(setting(&["notifications", "done"], "false").unwrap().as_bool(), Some(false));
+        assert_eq!(setting(&["notifications", "needs-you"], "true").unwrap().as_bool(), Some(true));
+        assert!(setting(&["notifications", "done"], "yes").unwrap_err().contains("true or false"));
+        assert_eq!(setting(&["notifications", "when"], "always").unwrap().as_str(), Some("always"));
+        assert!(setting(&["notifications", "when"], "sometimes").unwrap_err().contains("unfocused, always or never"));
+        assert!(setting(&["keys", "preset"], "intellij").is_ok());
+        assert!(setting(&["keys", "preset"], "emacs").unwrap_err().contains("orrery, vscode or intellij"));
+        assert_eq!(setting(&["keys", "bind", "goto"], "Ctrl+P").unwrap().as_str(), Some("ctrl+p"));
+        assert!(setting(&["keys", "bind", "goto"], "").unwrap().is_none(), "empty: the bind goes");
+        assert!(setting(&["keys", "bind", "fly"], "ctrl+f").unwrap_err().contains("not a command"));
+        assert!(setting(&["keys", "bind", "goto"], "p").unwrap_err().contains("add ctrl"));
+        assert!(setting(&["look", "theme"], "system").is_ok());
+        assert!(setting(&["welcome", "seen"], "true").is_ok());
+        assert!(setting(&["welcome", "seen"], "yes").unwrap_err().contains("true or false"));
+        assert!(setting(&["welcome", "version"], "0.30.1-beta.2").is_ok());
+        assert!(setting(&["welcome", "version"], "latest\n[keys]").unwrap_err().contains("0.30.0"));
+        assert!(setting(&["look", "theme"], "pink").unwrap_err().contains("dark, light or system"));
+        // Anything else is the person's to write by hand: a screen cannot reach it.
+        assert!(setting(&["machines", "x", "ssh"], "a@b").unwrap_err().contains("by hand"));
+    }
 
     #[test]
     fn the_layout_places_a_view_before_its_manifest_does() {
