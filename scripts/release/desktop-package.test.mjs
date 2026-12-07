@@ -21,10 +21,12 @@ test('the files are named as the old ADE\'s, so its feed and updater take them',
 
 test('both binaries are built, into the shared target when set', () => {
   assert.deepEqual(cargoArgs('win32', 'release'), ['build', '--release', '-p', 'orrery-desktop', '-p', 'orrery-cli', '-j', '6']);
-  assert.ok(cargoArgs('darwin', 'debug').includes('aarch64-apple-darwin'));
+  assert.ok(cargoArgs('darwin', 'debug', 'x64').includes('aarch64-apple-darwin'));
+  assert.ok(!cargoArgs('darwin', 'release', 'arm64').includes('--target'));
   assert.ok(!cargoArgs('darwin', 'debug').includes('--release'));
   assert.ok(binDir({ CARGO_TARGET_DIR: 'T' }, 'win32', 'debug').endsWith('debug'));
-  assert.ok(binDir({ CARGO_TARGET_DIR: 'T' }, 'darwin', 'release').includes('aarch64-apple-darwin'));
+  assert.ok(binDir({ CARGO_TARGET_DIR: 'T' }, 'darwin', 'release', 'x64').includes('aarch64-apple-darwin'));
+  assert.ok(binDir({ CARGO_TARGET_DIR: 'T' }, 'darwin', 'release', 'arm64').endsWith('release'));
 });
 
 test('makensis gets the version, the staged binaries and the output', () => {

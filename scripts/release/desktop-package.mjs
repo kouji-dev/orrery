@@ -38,16 +38,20 @@ export function artifacts(version, platform) {
 }
 
 /** Where cargo put the binaries: the shared target when set, Apple silicon's triple on a Mac. */
-export function binDir(env, platform, profile) {
+/** Whether this Mac builds for another arch (`--target aarch64-apple-darwin`); on Apple silicon it builds natively. */
+const cross = (platform, arch) => platform === 'darwin' && arch !== 'arm64';
+
+export function binDir(env, platform, profile, arch = process.arch) {
   const target = env.CARGO_TARGET_DIR || join(root, 'target');
-  return platform === 'darwin' ? join(target, 'aarch64-apple-darwin', profile) : join(target, profile);
+  return cross(platform, arch) ? join(target, 'aarch64-apple-darwin', profile) : join(target, profile);
 }
 
-export function cargoArgs(platform, profile) {
+// A native build on Apple silicon: with `--target`, the first Codemagic build lost the proc-macro `rquickjs_macro`.
+export function cargoArgs(platform, profile, arch = process.arch) {
   return [
     'build',
     ...(profile === 'release' ? ['--release'] : []),
-    ...(platform === 'darwin' ? ['--target', 'aarch64-apple-darwin'] : []),
+    ...(cross(platform, arch) ? ['--target', 'aarch64-apple-darwin'] : []),
     '-p', 'orrery-desktop', '-p', 'orrery-cli', '-j', '6',
   ];
 }
