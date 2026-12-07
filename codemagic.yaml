@@ -116,6 +116,14 @@ workflows:
           rustup toolchain install
           rustup target add aarch64-apple-darwin
           corepack enable
+          # Xcode 27's linker (ld-27106) leaves a proc-macro rustc 1.97 cannot read (E0463 on rquickjs_macro): the
+          # newest Xcode 26 builds. shortcut: drop this once the pinned Rust reads Xcode 27's output.
+          ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode-26*.app 2>/dev/null | sort -V | tail -n1)
+          if [ -z "$x" ]; then echo "no Xcode 26 on this machine: pick one in codemagic.yaml (environment.xcode)"; exit 1; fi
+          echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$CM_ENV"
+          echo "SDKROOT=$(DEVELOPER_DIR="$x/Contents/Developer" xcrun --sdk macosx --show-sdk-path)" >> "$CM_ENV"
+          DEVELOPER_DIR="$x/Contents/Developer" ld -v 2>&1 | head -1
           echo "PATH=$PATH" >> "$CM_ENV"
       - name: Build, package and sign
         script: |
