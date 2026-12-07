@@ -136,11 +136,16 @@ pub fn look(dev: Option<PathBuf>) -> Look {
         desktop: true,
         size: Some((1280, 800)),
         restart: Vec::new(),
-        // The installer writes it beside the app; a build run from the target folder has none.
+        // The installer writes it beside the app; a dev window (copied to %TEMP%) takes the repo's.
         icon: std::env::current_exe()
             .ok()
             .and_then(|exe| Some(exe.parent()?.join("orrery.ico")))
-            .filter(|ico| ico.is_file()),
+            .filter(|ico| ico.is_file())
+            .or_else(|| {
+                dev.is_some()
+                    .then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/windows/orrery.ico"))
+                    .filter(|ico| ico.is_file())
+            }),
         ..cells
     };
     match dev {
