@@ -331,7 +331,8 @@ pub const PUSH_DEPTH: usize = 256;
 pub enum NodeAnswer {
     /// Answered now.
     Reply(crate::reply::Reply),
-    /// Taken; its reply comes later through the connection's [`Push`].
+    /// Taken; its reply comes later through the connection's [`Push`], or
+    /// never for a post (`terminal.ack` without an `id`).
     Pushed,
 }
 
@@ -875,10 +876,19 @@ impl Sessions {
                     ),
                 )));
             };
+            // `terminal.ack` without an `id` is a post: nothing is written back (decision 0166).
+            let post = t == orrery_proto::terminal::TERMINAL_ACK && req_id.is_none() && push.is_some();
             let (raw, push) = (raw.clone(), push.cloned());
             let answered = tokio::task::spawn_blocking(move || terminals.answer(&raw, push)).await;
+            if post {
+                return Some(NodeAnswer::Pushed);
+            }
             return Some(NodeAnswer::Reply(match answered {
                 Ok(Ok(value)) => Reply::ok(req_id, value),
+                // `terminal.answer` to a question gone (decision 0173): the one coded refusal.
+                Ok(Err(why)) if why == orrery_proto::terminal::NOT_ASKING_MESSAGE => {
+                    Reply::failed(req_id, orrery_proto::terminal::NOT_ASKING, why)
+                }
                 Ok(Err(why)) => Reply::err(req_id, why),
                 Err(e) => Reply::err(req_id, format!("{t} stopped before it finished: {e}")),
             }));

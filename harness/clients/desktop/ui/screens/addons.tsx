@@ -7,10 +7,14 @@ import { question } from "../bits.js";
 import { AGENT, WORKSPACE, asksLines, grouped, kindsOf, loadExtensions, onlyFiller, rolesOf, sortRows, switchable, tagsOf, updateLabel, type ExtFilter, type Role, type ExtSort, type Row as Ext } from "app/extensions.js";
 import { say, screen } from "app/state.js";
 
-/** A full-body screen drawn as the boards' settings-like dialog: a nav column, then a head with a close, a body and a foot bar. */
+/**
+ * The boards' settings-like dialog (Settings, Add-ons, Machines) over a dimmed window: a nav column, then a head with
+ * a close, a body and a foot bar. The board's size, shrinking with a small window; the body scrolls inside.
+ */
 export function Frame(p: { icon: string; title: string; sub: string; nav?: any; head: string; headSub?: string; right?: any; foot?: any; children?: any }) {
   return (
-    <View style={{ flexGrow: 1, flexDirection: "row", backgroundColor: ds.panel }}>
+    <Modal bare title={p.title} width={900} height={640} onClose={() => screen.set(null)}>
+    <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row", backgroundColor: ds.panel }}>
       <View style={{ width: 204, flexShrink: 0, flexDirection: "column", gap: 0, paddingVertical: 13, paddingHorizontal: 11, backgroundColor: palette.bar, borderRightWidth: 1, borderColor: ds.hair }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingTop: 5, paddingHorizontal: 8, paddingBottom: 12 }}>
           <View style={{ width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: palette.bgAc, flexShrink: 0 }}>
@@ -38,6 +42,7 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
         ) : null}
       </View>
     </View>
+    </Modal>
   );
 }
 

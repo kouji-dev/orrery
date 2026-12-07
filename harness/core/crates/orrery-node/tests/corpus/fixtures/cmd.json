@@ -1,0 +1,16 @@
+{
+  "args": [
+    "/d",
+    "/k"
+  ],
+  "cols": 100,
+  "note": "cmd: echo, dir /b, color, a prompt change, cls.",
+  "program": "cmd",
+  "recorded": "2026-12-05",
+  "resizes": [],
+  "rows": 30,
+  "seconds": 7,
+  "versions": {
+    "cmd /d /c ver": "Microsoft Windows [Version 10.0.26300.10075]"
+  }
+}

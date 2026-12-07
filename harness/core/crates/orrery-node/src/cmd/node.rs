@@ -172,7 +172,13 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
         NodeCommand::Status => status(cli),
         NodeCommand::Token { name } => token(name),
         NodeCommand::Run { listen } => run(cli, listen.as_deref()),
-        NodeCommand::Notify { terminal, state } => notify(terminal.as_deref(), *state),
+        NodeCommand::Notify {
+            terminal,
+            state,
+            ask,
+            text,
+            stdin,
+        } => notify(terminal.as_deref(), *state, *ask, text.as_deref(), *stdin),
         #[cfg(not(feature = "cloud"))]
         NodeCommand::Join { .. } => orrery_cli_core::cmd::no_cloud("orrery node join"),
         #[cfg(not(feature = "cloud"))]
@@ -2206,22 +2212,79 @@ fn post_control(base: &str, body: &serde_json::Value) -> std::io::Result<String>
         .unwrap_or_default())
 }
 
+/// The most of a hook's stdin `orrery node notify --stdin` reads.
+const NOTIFY_STDIN_MAX: u64 = 64 * 1024;
+
+/// The `terminal.notify` body (decisions 0151, 0173). `hook` is the hook's
+/// stdin when `--stdin` was given: its `message` is the text when `text` is
+/// not; JSON that does not read is no text, never an error.
+fn notify_body(
+    terminal: &str,
+    state: orrery_cli_core::args::AgentState,
+    ask: Option<orrery_cli_core::args::AskKind>,
+    text: Option<&str>,
+    hook: Option<&[u8]>,
+) -> Result<serde_json::Value, String> {
+    use orrery_cli_core::args::{AgentState, AskKind};
+    let mut body = serde_json::json!({ "t": "terminal.notify", "terminal": terminal, "state": state.as_str() });
+    let Some(ask) = ask else { return Ok(body) };
+    if state != AgentState::NeedsYou {
+        return Err(format!(
+            "`--ask` says what a needs-you asks: write `--state needs-you --ask permission`, not `--state {}`",
+            state.as_str()
+        ));
+    }
+    body["ask"] = match ask {
+        AskKind::Permission => "permission".into(),
+    };
+    let message = || {
+        serde_json::from_slice::<serde_json::Value>(hook?)
+            .ok()?
+            .get("message")?
+            .as_str()
+            .map(str::to_owned)
+    };
+    if let Some(text) = text.map(str::to_owned).or_else(message) {
+        body["text"] = text.into();
+    }
+    Ok(body)
+}
+
 /// `orrery node notify`: what an agent CLI's hooks run (decision 0151). It
 /// prints nothing and never exits 2, which a hook reads as "block".
-fn notify(terminal: Option<&str>, state: orrery_cli_core::args::AgentState) -> ! {
+fn notify(
+    terminal: Option<&str>,
+    state: orrery_cli_core::args::AgentState,
+    ask: Option<orrery_cli_core::args::AskKind>,
+    text: Option<&str>,
+    stdin: bool,
+) -> ! {
+    use std::io::Read as _;
+    let quit = |why: String| -> ! {
+        eprintln!("orrery node notify: {why}");
+        // Even a usage mistake: exit 2 is "block" to a hook.
+        std::process::exit(Exit::TaskFailed as i32)
+    };
+    // A mistake in the hook's line shows wherever it runs, in a terminal or not.
+    if let Err(why) = notify_body("", state, ask, None, None) {
+        quit(why);
+    }
     let from_env = std::env::var(crate::terminal::TERMINAL_ENV).ok();
     let Some(terminal) = terminal.or(from_env.as_deref()).filter(|t| !t.is_empty()) else {
         // Not in a node's terminal (the CLI started by hand): nothing to tell.
         std::process::exit(0);
     };
-    let quit = |why: String| -> ! {
-        eprintln!("orrery node notify: {why}");
-        std::process::exit(Exit::TaskFailed as i32)
-    };
+    // The text counts only with `--ask`: without it, stdin is not read.
+    let hook = (stdin && ask.is_some() && text.is_none()).then(|| {
+        let mut read = Vec::new();
+        // Unreadable stdin is no text, as unreadable JSON is.
+        let _ = std::io::stdin().take(NOTIFY_STDIN_MAX).read_to_end(&mut read);
+        read
+    });
     let Some(node) = running(&node_dir()) else {
         quit("no node runs on this machine: the terminal it names has gone with it".into());
     };
-    let body = serde_json::json!({ "t": "terminal.notify", "terminal": terminal, "state": state.as_str() });
+    let body = notify_body(terminal, state, ask, text, hook.as_deref()).unwrap_or_else(|why| quit(why));
     match post_control(&node.http, &body) {
         // A refusal is its words as plain text; an answer is JSON (`{}`).
         Ok(answer) if serde_json::from_str::<serde_json::Value>(&answer).is_ok() => {
@@ -2617,6 +2680,24 @@ fn uninstall_service(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Decision 0173: what a hook's `notify` sends.
+    #[test]
+    fn notify_says_what_a_needs_you_asks() {
+        use orrery_cli_core::args::{AgentState, AskKind};
+        let plain = notify_body("t-1", AgentState::NeedsYou, None, None, Some(b"{}")).unwrap();
+        assert_eq!(plain, serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "needs-you" }));
+        let hook = br#"{"hook_event_name":"Notification","message":"Claude needs your permission to use Bash"}"#;
+        let asked = notify_body("t-1", AgentState::NeedsYou, Some(AskKind::Permission), None, Some(hook)).unwrap();
+        assert_eq!(asked["ask"], "permission");
+        assert_eq!(asked["text"], "Claude needs your permission to use Bash");
+        let given = notify_body("t-1", AgentState::NeedsYou, Some(AskKind::Permission), Some("mine"), Some(hook)).unwrap();
+        assert_eq!(given["text"], "mine", "`--text` wins");
+        let broken = notify_body("t-1", AgentState::NeedsYou, Some(AskKind::Permission), None, Some(b"{not json")).unwrap();
+        assert!(broken.get("text").is_none(), "unreadable JSON is no text");
+        let wrong = notify_body("t-1", AgentState::Working, Some(AskKind::Permission), None, None).unwrap_err();
+        assert!(wrong.contains("--state needs-you --ask permission"), "{wrong}");
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()

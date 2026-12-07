@@ -16,6 +16,7 @@ description = "The pull requests of the agent's repository in a tab: create one 
 spawn = ["gh", "git"]
 
 [surface.prs]
+shows = "repository"
 entry = "views/panel.tsx"
 place = "tab"
 title = "Pull requests"

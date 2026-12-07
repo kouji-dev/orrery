@@ -52,6 +52,9 @@ use bindings::orrery::view::types::{Event, Outcome, Refusal, Tree};
 /// How long a machine call waits for its node.
 const ANSWER: Duration = Duration::from_secs(30);
 
+/// The reserved `run` name orrery-view's `set_setting` sends (no new WIT call): it never reaches the command list.
+const SET_SETTING: &str = "orrery:set-setting";
+
 /// What a view's thread needs to answer its imports.
 #[derive(Clone)]
 struct Bridge {
@@ -62,6 +65,65 @@ struct Bridge {
     surface: String,
     /// The desktop client draws it (`params.desktop`): `state().theme.name` is `desktop`, else `terminal`.
     desktop: bool,
+    /// What the view asked `tree.tsx` to hold.
+    asked: Arc<Mutex<Asked>>,
+    /// This load's asks, held until it takes the events.
+    gate: Arc<Mutex<Gate>>,
+}
+
+/// The asks an instance makes while it starts (`init`, its first `render`), held until it takes the events: a timer
+/// asked for then would fire at an instance that is not there yet, and its event went nowhere (`after(0, …)` in a
+/// dialog's first read: it stayed on its loading notice).
+#[derive(Default)]
+struct Gate {
+    open: bool,
+    early: Vec<String>,
+}
+
+/// Sends `chord` to `tree.tsx` and holds it for one that starts later.
+fn ask(channel: &HostChannel, asked: &Mutex<Asked>, chord: &str) {
+    let n = asked.lock().expect("asked").take(chord);
+    let _ = channel.send("wasm.keys", json!({ "chord": chord, "n": n }));
+}
+
+/// What a view asked of `tree.tsx` and it must still hold: its bound keys, its `every`, an `after` that has not
+/// fired. The view starts before `tree.tsx` listens when the window does, and each ask is sent once: `tree.tsx`
+/// asks for these when it starts (`op: "asked"`), by number so one that also reached it live is taken in once.
+#[derive(Default)]
+struct Asked {
+    last: u64,
+    held: Vec<(u64, String)>,
+}
+
+/// The id of `after:<ms>:<id>`.
+fn after_id(chord: &str) -> Option<&str> {
+    chord.strip_prefix("after:")?.split_once(':').map(|(_, id)| id)
+}
+
+impl Asked {
+    /// Takes `chord` in, as `tree.tsx` does: a `cancel` drops what it stops, a newer `after` replaces the older one
+    /// of its id. Answers its number.
+    fn take(&mut self, chord: &str) -> u64 {
+        self.last += 1;
+        if let Some(id) = chord.strip_prefix("cancel:") {
+            self.held.retain(|(_, c)| after_id(c) != Some(id) && !(id == "tick" && c.starts_with("every:")));
+        } else if let Some(id) = after_id(chord) {
+            self.held.retain(|(_, c)| after_id(c) != Some(id));
+            self.held.push((self.last, chord.to_owned()));
+        } else if !self.held.iter().any(|(_, c)| c == chord) {
+            self.held.push((self.last, chord.to_owned()));
+        }
+        self.last
+    }
+
+    /// The event `handler` came back: an `after` of that id has fired.
+    fn fired(&mut self, handler: &str) {
+        self.held.retain(|(_, c)| after_id(c) != Some(handler));
+    }
+
+    fn list(&self) -> Value {
+        self.held.iter().map(|(n, chord)| json!({ "chord": chord, "n": n })).collect()
+    }
 }
 
 /// The theme a Rust view reads in `state()`: `desktop` in the desktop client, `terminal` in a terminal and the
@@ -109,22 +171,26 @@ impl WasmView {
                 surface: surface.to_owned(),
                 // The view list set it on the channel before making the view.
                 desktop: channel.params().get("desktop") == Some(&Value::Bool(true)),
+                asked: Arc::default(),
+                gate: Arc::default(),
             },
             slot: Arc::default(),
             latest: Arc::default(),
             report: Arc::default(),
             tree: Arc::new(Mutex::new(Value::Null)),
         };
-        let (slot, tree) = (Arc::clone(&view.slot), Arc::clone(&view.tree));
+        let (slot, tree, asked) = (Arc::clone(&view.slot), Arc::clone(&view.tree), Arc::clone(&view.bridge.asked));
         channel.handle("orrery.wasm", move |call| {
             let d = call.data().clone();
             match d["op"].as_str().unwrap_or_default() {
                 "tree" => call.resolve(tree.lock().expect("tree").clone()),
+                "asked" => call.resolve(asked.lock().expect("asked").list()),
                 "event" => {
                     let event = Event {
                         handler: d["handler"].as_str().unwrap_or_default().to_owned(),
                         data: d.get("data").unwrap_or(&Value::Null).to_string(),
                     };
+                    asked.lock().expect("asked").fired(&event.handler);
                     if let Some((_, tx)) = slot.lock().expect("slot").as_ref() {
                         let _ = tx.send(event);
                     }
@@ -140,7 +206,8 @@ impl WasmView {
     /// `init` and first `render` are good.
     pub fn load(&self, wasm: &Path) {
         let generation = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
-        let (bridge, path) = (self.bridge.clone(), wasm.to_path_buf());
+        let (mut bridge, path) = (self.bridge.clone(), wasm.to_path_buf());
+        bridge.gate = Arc::default();
         let (slot, latest, report, tree) = (
             Arc::clone(&self.slot),
             Arc::clone(&self.latest),
@@ -324,9 +391,11 @@ fn run(
     let channel = bridge.channel.clone();
     let say = |s: Status| *report.lock().expect("report") = Some(s);
     let publish = |t: Value| {
-        *tree.lock().expect("tree") = t.clone();
-        let _ = channel.send("wasm.tree", t);
+        if let Some(t) = changed(tree, t) {
+            let _ = channel.send("wasm.tree", t);
+        }
     };
+    let (asked, gate) = (Arc::clone(&bridge.asked), Arc::clone(&bridge.gate));
     let (mut store, view, first) = match start(path, bridge) {
         Ok(started) => started,
         Err(Failure::Trap(why) | Failure::Tree(why)) => {
@@ -357,6 +426,15 @@ fn run(
         // The old instance's sender goes: its thread ends after its call.
         *s = Some((generation, tx));
     }
+    // Its events reach it from here on: what it asked while starting goes out now.
+    let early = {
+        let mut g = gate.lock().expect("gate");
+        g.open = true;
+        std::mem::take(&mut g.early)
+    };
+    for chord in early {
+        ask(&channel, &asked, &chord);
+    }
     publish(first);
     say(Status::Ready);
     let mut bad_tree = false;
@@ -386,6 +464,17 @@ fn run(
             }
         }
     }
+}
+
+/// `t` to send, kept as the last tree; None when it equals the last one (a 1 s `tick` drawing the same tree sends
+/// nothing, and `tree.tsx` reads nothing again).
+fn changed(last: &Mutex<Value>, t: Value) -> Option<Value> {
+    let mut last = last.lock().expect("tree");
+    if *last == t {
+        return None;
+    }
+    *last = t.clone();
+    Some(t)
 }
 
 enum Failure {
@@ -716,6 +805,8 @@ fn agent(t: &Value) -> Value {
     json!({
         "id": t["terminal"], "name": t["name"], "command": t["command"].as_str().unwrap_or_default(),
         "args": [], "cwd": t["cwd"], "machine": machine, "state": state,
+        // The desktop's session (decision 0164 §6): its launcher id (null: a shell) and branch, when the shell sends them.
+        "run": t.get("run").cloned().unwrap_or(Value::Null), "branch": t.get("branch").cloned().unwrap_or(Value::Null),
     })
 }
 
@@ -748,6 +839,12 @@ impl bindings::orrery::view::app::Host for Guest {
     }
 
     fn run(&mut self, name: String, args: Vec<String>) -> Outcome {
+        // orrery-view's `set_setting`: the kit's `saveSetting`, with its checks against the manifest's `[settings]`.
+        if name == SET_SETTING {
+            let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
+            let op = json!({ "op": "setSetting", "key": arg(0), "value": arg(1) });
+            return outcome(self.app(op), |v| v);
+        }
         outcome(
             self.app(json!({ "op": "run", "name": name, "args": args })),
             |v| v,
@@ -771,10 +868,14 @@ impl bindings::orrery::view::app::Host for Guest {
     }
 
     fn bind_key(&mut self, chord: String) {
-        let _ = self
-            .bridge
-            .channel
-            .send("wasm.keys", json!({ "chord": chord }));
+        {
+            let mut g = self.bridge.gate.lock().expect("gate");
+            if !g.open {
+                g.early.push(chord);
+                return;
+            }
+        }
+        ask(&self.bridge.channel, &self.bridge.asked, &chord);
     }
 
     fn exec(&mut self, cmd: String, args: Vec<String>, cwd: Option<String>) -> Outcome {
@@ -886,6 +987,37 @@ mod tests {
     }
 
     #[test]
+    fn what_a_view_asked_is_held_for_a_tree_that_starts_late() {
+        let mut a = Asked::default();
+        for c in ["r", "every:1", "r", "after:0:work", "after:200:save", "after:0:work"] {
+            a.take(c);
+        }
+        // A key asked twice is held once, and a newer `after` replaces the older one of its id.
+        assert_eq!(a.list(), json!([{ "chord": "r", "n": 1 }, { "chord": "every:1", "n": 2 }, { "chord": "after:200:save", "n": 5 }, { "chord": "after:0:work", "n": 6 }]));
+        // Fired or cancelled, an `after` is not asked again; `cancel:tick` stops every `every`.
+        a.fired("work");
+        a.take("cancel:save");
+        a.take("cancel:tick");
+        assert_eq!(a.list(), json!([{ "chord": "r", "n": 1 }]));
+        // An id with a colon in it, as `after(0, "work:1")` sends.
+        a.take("after:0:work:1");
+        a.fired("work:1");
+        assert_eq!(a.list(), json!([{ "chord": "r", "n": 1 }]));
+    }
+
+    #[test]
+    fn an_equal_tree_is_sent_once() {
+        let last = Mutex::new(Value::Null);
+        let a = json!({ "nodes": [{ "kind": "Text", "text": "a" }] });
+        let b = json!({ "nodes": [{ "kind": "Text", "text": "b" }] });
+        assert_eq!(changed(&last, a.clone()), Some(a.clone()));
+        assert_eq!(changed(&last, a.clone()), None);
+        assert_eq!(changed(&last, b.clone()), Some(b.clone()));
+        assert_eq!(*last.lock().unwrap(), b);
+        assert_eq!(changed(&last, a.clone()), Some(a));
+    }
+
+    #[test]
     fn the_theme_names_the_client() {
         assert_eq!(theme(true, &json!({ "colour": true }))["name"], "desktop");
         assert_eq!(theme(false, &json!({ "colour": false })), json!({ "name": "terminal", "dark": true, "colour": false }));
@@ -907,5 +1039,148 @@ mod tests {
         assert!(
             matches!(outcome(Ok(json!({ "text": "hi" })), |v| v["text"].clone()), Outcome::Ok(s) if s == "\"hi\"")
         );
+    }
+
+    /// The desktop's "Changes (Rust)" (`harness/extensions/examples/changes-rs`), run by this host as the desktop
+    /// runs it: `params.desktop`, a focused session in a git repository with one changed file, its calls answered
+    /// by the node's own `view.*` answerer (policy and all) over a pipe.
+    mod changes_rs {
+        use super::super::*;
+        use std::path::PathBuf;
+        use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+        /// A node on the other end of a pipe whose `view.*` answers are the node's own, `ws` its one workspace.
+        async fn node(core: &Core, manifest: orrery_ext_api::ExtensionManifest, ws: &Path) -> crate::node::Node {
+            use orrery_transport::view::{ViewFailure, Views};
+            let (app_side, node_side) = tokio::io::duplex(1 << 20);
+            let (app_r, app_w) = tokio::io::split(app_side);
+            let (node_r, node_w) = tokio::io::split(node_side);
+            let views = Arc::new(Views::new(Arc::new(move |ext: &str| {
+                (manifest.name.as_str() == ext).then(|| manifest.clone()).ok_or_else(|| format!("`{ext}` is not installed"))
+            })));
+            let ws = vec![ws.to_path_buf()];
+            let out = Arc::new(tokio::sync::Mutex::new(node_w));
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(node_r).lines();
+                let _hello = lines.next_line().await.unwrap();
+                out.lock().await.write_all(b"{\"format\":\"json\",\"protocol\":\"1.0\"}\n").await.unwrap();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let raw: Value = serde_json::from_str(&line).unwrap();
+                    let (views, ws, o) = (Arc::clone(&views), ws.clone(), Arc::clone(&out));
+                    tokio::spawn(async move {
+                        let id = raw["id"].clone();
+                        let reply = match views.answer(&raw, &ws, None).await {
+                            Ok(v) => json!({ "t": "reply", "reqId": id, "ok": true, "value": v }),
+                            Err(ViewFailure::Refused(r)) => json!({ "t": "reply", "reqId": id, "ok": false, "error": r.to_string(), "refused": r }),
+                            Err(ViewFailure::Error(e)) => json!({ "t": "reply", "reqId": id, "ok": false, "error": e }),
+                        };
+                        let _ = o.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
+                    });
+                }
+            });
+            crate::node::Node::lines(app_r, app_w, core.listener()).await.unwrap()
+        }
+
+        fn git(dir: &Path, args: &[&str]) {
+            let ok = std::process::Command::new("git").args(args).current_dir(dir).output().expect("git runs").status.success();
+            assert!(ok, "git {args:?}");
+        }
+
+        /// Every text the tree draws, joined.
+        fn texts(tree: &Value) -> String {
+            tree["nodes"].as_array().into_iter().flatten().filter_map(|n| n["text"].as_str().or(n["props"]["text"].as_str()).or(n["props"]["label"].as_str())).collect::<Vec<_>>().join(" | ")
+        }
+
+        /// Loads `wasm` with a session focused on a repository holding `src/a.ts` changed; what it drew within 20 s
+        /// once it names the file (or the last tree it drew), and its status.
+        fn drawn(wasm: &Path) -> (Status, String) {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let repo = tempfile::tempdir().unwrap();
+            git(repo.path(), &["init", "-q", "-b", "main"]);
+            git(repo.path(), &["config", "user.email", "t@t"]);
+            git(repo.path(), &["config", "user.name", "t"]);
+            std::fs::create_dir_all(repo.path().join("src")).unwrap();
+            std::fs::write(repo.path().join("src/a.ts"), "a\n").unwrap();
+            git(repo.path(), &["add", "."]);
+            git(repo.path(), &["commit", "-q", "-m", "one"]);
+            std::fs::write(repo.path().join("src/a.ts"), "a\nb\n").unwrap();
+            let cwd = repo.path().to_string_lossy().into_owned();
+
+            let ext = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/examples/changes-rs");
+            let manifest = orrery_ext_api::ExtensionManifest::from_path(ext.join("orrery.toml")).unwrap();
+            let core = Core::new(rt.handle().clone(), repo.path().to_path_buf());
+            let n = rt.block_on(node(&core, manifest, repo.path()));
+            *core.node.lock().unwrap() = Some(n);
+            // What the desktop's shell posts (`orrery.focus`): the shown session, with its `run` and `branch`.
+            {
+                let tab = json!({ "terminal": "t1", "name": "api", "command": "claude", "cwd": cwd, "machine": crate::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
+                let mut s = core.shared.lock().unwrap();
+                s.focus = tab.clone();
+                s.tabs = json!([tab]);
+                s.theme = json!({ "colour": true, "look": "dark" });
+            }
+            let channel = HostChannel::new();
+            let mut params = serde_json::Map::new();
+            params.insert("window".into(), json!(true));
+            params.insert("desktop".into(), json!(true));
+            channel.set_params(params);
+            core.serve_view(&channel, "changes-rs:panel", "changes-rs", "panel");
+            let view = WasmView::new(&core, &channel, "changes-rs:panel", "changes-rs", "panel");
+            view.load(wasm);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let mut status = None;
+            loop {
+                if let Some(s) = view.take_status() {
+                    status = Some(s);
+                }
+                let t = texts(&view.tree.lock().unwrap());
+                if t.contains("a.ts") || Instant::now() > deadline {
+                    // Its block as the desktop draws it (`ui/tree.tsx` with `params.desktop`): what shows there.
+                    let mut config = nsh_engine::EngineConfig::new(crate::bundles::tree());
+                    config.host = channel.clone();
+                    config.ui_sets = vec![nsh_base::registry()];
+                    config.viewport = nsh_core::Size::new(nsh_core::Points(900.0), nsh_core::Points(600.0));
+                    let mut app = nsh_testing::Headless::start(config).expect("the block starts");
+                    let _ = app.wait_for("text:/a\\.ts/");
+                    let shown = app.screen().texts().join(" | ");
+                    drop(app);
+                    drop(view);
+                    drop(rt);
+                    return (status.unwrap_or(Status::Building), format!("{t}\nblock: {shown}"));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        /// The built view the desktop loads: the surface's `entry`, as `orrery ext dev` left it (the dev build,
+        /// `cargo xtask dev-extensions`, rebuilds it when its source is newer). It must be the current source's: on
+        /// the desktop it draws the dialog (`desktop::Desk`), not a terminal's panel.
+        #[test]
+        fn the_checked_out_build_is_the_current_source() {
+            let wasm = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/examples/changes-rs/views/panel.wasm");
+            if !wasm.is_file() {
+                eprintln!("SKIPPED: changes-rs is not built: `orrery ext dev harness/extensions/examples/changes-rs`");
+                return;
+            }
+            let (status, drawn) = drawn(&wasm);
+            assert_eq!(status, Status::Ready);
+            assert!(drawn.contains("a.ts"), "{drawn}");
+            assert!(drawn.contains("UNSTAGED") && drawn.contains("Stage all | src | 1 | a.ts"), "an older build, or a terminal's panel on the desktop: {drawn}");
+        }
+
+        /// The same crate built now (`cargo build --target wasm32-wasip2 --release` in its folder).
+        #[test]
+        fn a_fresh_build_lists_the_changed_file_of_the_focused_session() {
+            let Some(target) = std::env::var_os("CARGO_TARGET_DIR") else { return };
+            let wasm = PathBuf::from(target).join("wasm32-wasip2/release/changes_rs.wasm");
+            if !wasm.is_file() {
+                eprintln!("SKIPPED: build changes-rs for wasm32-wasip2 first");
+                return;
+            }
+            let (status, drawn) = drawn(&wasm);
+            assert_eq!(status, Status::Ready);
+            // The host, the node's checks and the desktop's block all work: the tree and its file row show.
+            assert!(drawn.contains("block: 1 change") && drawn.contains("UNSTAGED | 1") && drawn.contains("Stage all | src | 1 | a.ts | +1 | M | main"), "{drawn}");
+        }
     }
 }

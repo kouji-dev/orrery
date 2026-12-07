@@ -40,8 +40,59 @@ pub enum Update {
     Failed,
 }
 
-/// What the tray shows for these tabs (the shell's `tabs`, as views read them).
-pub fn menu(tabs: &Value, shortcut_missing: bool, update: Update) -> Value {
+/// How many sessions the desktop's menu lists before "N more…".
+const SHOWN: usize = 9;
+
+/// What the tray shows for these tabs (the shell's `tabs`, as views read them): the terminal ADE's agents, or the
+/// desktop's sessions (decision 0164: a shell or an agent, each a tab while its terminal runs).
+pub fn menu(tabs: &Value, shortcut_missing: bool, update: Update, desktop: bool) -> Value {
+    let (tooltip, mut items) = if desktop { sessions(tabs) } else { agents(tabs) };
+    tail(&mut items, shortcut_missing, update);
+    json!({ "tooltip": tooltip, "items": items })
+}
+
+/// The desktop's sessions: needs you first, then the running ones, then those whose program ended; a press
+/// shows that session (`session:<name>`), the tenth and later behind "N more…" (the window).
+fn sessions(tabs: &Value) -> (String, Vec<Value>) {
+    let rank = |t: &Value| match t["state"].as_str().unwrap_or("idle") {
+        "needs-you" => 0,
+        "exited" | "done" => 2,
+        _ => 1,
+    };
+    let mut list: Vec<&Value> = tabs
+        .as_array()
+        .map(|a| a.iter().filter(|t| t["kind"] != "view").collect())
+        .unwrap_or_default();
+    // Stable: each group keeps the tabs' order.
+    list.sort_by_key(|t| rank(t));
+    let waiting = list.iter().filter(|t| rank(t) == 0).count();
+    let running = list.iter().filter(|t| rank(t) < 2).count();
+    let tooltip = match (running, waiting) {
+        (0, _) => "Orrery: no session running".to_owned(),
+        (n, 0) => format!("Orrery: {n} session{} running", plural(n)),
+        (n, w) => format!(
+            "Orrery: {n} session{} running, {w} need{} you",
+            plural(n),
+            if w == 1 { "s" } else { "" }
+        ),
+    };
+    let mut items = Vec::new();
+    if list.is_empty() {
+        items.push(json!({ "id": "none", "label": "No session running", "disabled": true }));
+    }
+    for t in list.iter().take(SHOWN) {
+        let name = t["name"].as_str().unwrap_or("session");
+        let state = t["state"].as_str().unwrap_or("idle").replace('-', " ");
+        items.push(json!({ "id": format!("session:{name}"), "label": format!("{name}: {state}") }));
+    }
+    if list.len() > SHOWN {
+        items.push(json!({ "id": "open", "label": format!("{} more…", list.len() - SHOWN) }));
+    }
+    (tooltip, items)
+}
+
+/// The terminal ADE's agents, the leader's number of their tab each.
+fn agents(tabs: &Value) -> (String, Vec<Value>) {
     let agents: Vec<(usize, &Value)> = tabs
         .as_array()
         .map(|a| {
@@ -79,6 +130,11 @@ pub fn menu(tabs: &Value, shortcut_missing: bool, update: Update) -> Value {
         };
         items.push(json!({ "id": id, "label": format!("{name}: {state}") }));
     }
+    (tooltip, items)
+}
+
+/// Open, the shortcut, the update and Quit, under the list.
+fn tail(items: &mut Vec<Value>, shortcut_missing: bool, update: Update) {
     items.push(json!({ "separator": true }));
     items.push(json!({ "id": "open", "label": "Open Orrery" }));
     if shortcut_missing {
@@ -99,7 +155,6 @@ pub fn menu(tabs: &Value, shortcut_missing: bool, update: Update) -> Value {
     }
     items.push(json!({ "separator": true }));
     items.push(json!({ "id": "quit", "label": "Quit Orrery" }));
-    json!({ "tooltip": tooltip, "items": items })
 }
 
 fn plural(n: usize) -> &'static str {
@@ -126,7 +181,7 @@ mod tests {
             { "kind": "view", "name": "Changes" },
             { "kind": "agent", "name": "codex", "state": "needs-you" },
         ]);
-        let m = menu(&tabs, false, Update::NotOffered);
+        let m = menu(&tabs, false, Update::NotOffered, false);
         assert_eq!(m["tooltip"], "Orrery: 2 agents, 1 needs you");
         assert_eq!(
             labels(&m),
@@ -145,7 +200,7 @@ mod tests {
 
     #[test]
     fn empty_says_so_and_offers_shortcut_and_update() {
-        let m = menu(&Value::Null, true, Update::Installed);
+        let m = menu(&Value::Null, true, Update::Installed, false);
         assert_eq!(m["tooltip"], "Orrery: no agent running");
         assert_eq!(m["items"][0]["disabled"], true);
         let l = labels(&m);
@@ -160,8 +215,53 @@ mod tests {
                 .map(|i| json!({ "kind": "agent", "name": format!("a{i}"), "state": "working" }))
                 .collect(),
         );
-        let m = menu(&tabs, false, Update::NotOffered);
+        let m = menu(&tabs, false, Update::NotOffered, false);
         assert_eq!(m["items"][8]["id"], "tab:9");
         assert_eq!(m["items"][9]["id"], "open");
+    }
+
+    #[test]
+    fn the_desktop_lists_sessions_shells_too_needs_you_first_then_running_then_ended() {
+        // On the desktop a shell's terminal is a tab of kind `agent` too; a file's tab is a view.
+        let tabs = json!([
+            { "kind": "agent", "name": "pwsh · api", "state": "exited" },
+            { "kind": "view", "name": "main.rs" },
+            { "kind": "agent", "name": "pwsh · web", "state": "running" },
+            { "kind": "agent", "name": "claude · api", "state": "needs-you" },
+            { "kind": "orrery", "name": "orrery · shop", "state": "working" },
+        ]);
+        let m = menu(&tabs, false, Update::NotOffered, true);
+        assert_eq!(m["tooltip"], "Orrery: 3 sessions running, 1 needs you");
+        assert_eq!(
+            labels(&m),
+            [
+                "claude · api: needs you",
+                "pwsh · web: running",
+                "orrery · shop: working",
+                "pwsh · api: exited",
+                "---",
+                "Open Orrery",
+                "---",
+                "Quit Orrery"
+            ]
+        );
+        // A press shows that session by name: the desktop's tabs are not the leader's numbers.
+        assert_eq!(m["items"][0]["id"], "session:claude · api");
+    }
+
+    #[test]
+    fn the_desktop_caps_at_nine_then_n_more_opens_the_window() {
+        let tabs = Value::Array(
+            (0..12)
+                .map(|i| json!({ "kind": "agent", "name": format!("s{i}"), "state": "running" }))
+                .collect(),
+        );
+        let m = menu(&tabs, false, Update::NotOffered, true);
+        assert_eq!(m["items"][8]["id"], "session:s8");
+        assert_eq!(m["items"][9]["label"], "3 more…");
+        assert_eq!(m["items"][9]["id"], "open");
+        let empty = menu(&Value::Null, false, Update::NotOffered, true);
+        assert_eq!(empty["tooltip"], "Orrery: no session running");
+        assert_eq!(labels(&empty)[0], "No session running");
     }
 }

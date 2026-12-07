@@ -1,73 +1,41 @@
 // One agent's terminal (decision 0145 §2), for both shells: the terminal's, laid out in cells, and the desktop
 // client's, in points (decision 0163).
-import { cleanup, effect, signal } from "nsh";
+import * as nsh from "nsh";
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Terminal } from "nsh/base";
-import { ask, explain, params, subscribe, typeTo } from "./orrery.js";
-import { CH, CW, fromNode, layoutMode, refocus, say, screen, viewFocus, type Tab } from "./state.js";
+import { ask, call, explain, on, params, typeTo } from "./orrery.js";
+import { attachTerminal, type Elsewhere } from "./attach.js";
 
-/** The modes a program sets in its output that change what its keys send: the last one said wins. */
+/** The terminals, by tab id, drawn at another client's size: their pane says so. */
+export const sizedElsewhere = signal<Record<string, boolean>>({});
+import { CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
+import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
+import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, colourState, faint, findMatches, MATCH_CAP, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Caret, type Match, type TermColours } from "./sgr.js";
+
+/** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
 function modes(tab: Tab, text: string) {
-  const last = (on: string, off: string) => {
-    const [a, b] = [text.lastIndexOf(on), text.lastIndexOf(off)];
-    return a === b ? undefined : a > b;
-  };
-  tab.paste = last("\x1b[?2004h", "\x1b[?2004l") ?? tab.paste;
-  tab.appCursor = last("\x1b[?1h", "\x1b[?1l") ?? tab.appCursor;
-  // Mouse reports (any of xterm's three) and their SGR encoding: the host sends clicks only then.
-  const was = [tab.mouse, tab.sgr, tab.motion];
-  const levels = (tab.mouseModes ??= {});
-  for (const m of ["1000", "1002", "1003"]) levels[m] = last(`\x1b[?${m}h`, `\x1b[?${m}l`) ?? levels[m];
-  tab.mouse = !!(levels["1000"] || levels["1002"] || levels["1003"]);
-  // The moves it reads: with a button held (`?1002`), or all of them (`?1003`).
-  tab.motion = levels["1003"] ? 2 : levels["1002"] ? 1 : 0;
-  tab.sgr = last("\x1b[?1006h", "\x1b[?1006l") ?? tab.sgr;
-  if (was[0] !== tab.mouse || was[1] !== tab.sgr || was[2] !== tab.motion) modesRev.update((n) => n + 1);
+  if (trackModes(tab, text)) modesRev.update((n) => n + 1);
 }
 /** Rises when a program changes what its mouse reads: the host is told again (`keysToAgent`). */
 export const modesRev = signal(0);
 
-/** `--ink-3` as a program's foreground: nsh draws a neutral grey as its secondary text. */
-const MUTED_FG = "\x1b[38;2;138;139;140m";
-export type FaintState = { on: boolean; fg: string; grey: boolean; carry: string };
-/**
- * nsh 0.6.1's Terminal draws faint text (SGR 2: a placeholder, a hint) at full strength in a terminal. There
- * the faint text of a neutral colour gets the muted grey as its colour, and its own colour back when faint
- * ends. A window draws faint itself.
- *
- * shortcut: `38:2::r:g:b` (colons) is not read as a colour, and faint text in a colour stays as bright as
- * nsh draws it; upgrade when nsh draws SGR 2.
- */
-export function faint(st: FaintState, text: string): string {
-  if (text.includes("\x1bc")) Object.assign(st, { on: false, fg: "39", grey: false });
-  text = st.carry + text;
-  // An escape cut by the chunk's end waits for its rest.
-  const cut = text.match(/\x1b(?:\[[0-9;:]*)?$/);
-  st.carry = cut ? cut[0] : "";
-  if (cut) text = text.slice(0, cut.index);
-  return text.replace(/\x1b\[([0-9;]*)m/g, (seq: string, body: string) => {
-    const ps = body === "" ? ["0"] : body.split(";");
-    for (let i = 0; i < ps.length; i++) {
-      const n = Number(ps[i] || 0);
-      if (n === 0) Object.assign(st, { on: false, fg: "39" });
-      else if (n === 2) st.on = true;
-      else if (n === 22) st.on = false;
-      else if (n === 39 || (n >= 30 && n <= 37) || (n >= 90 && n <= 97)) st.fg = String(n);
-      else if (n === 38 || n === 48 || n === 58) {
-        // `38;5;n` or `38;2;r;g;b`: the colour's own numbers are not codes.
-        const take = ps[i + 1] === "5" ? 3 : ps[i + 1] === "2" ? 5 : 1;
-        if (n === 38) st.fg = ps.slice(i, i + take).join(";");
-        i += take - 1;
-      }
-    }
-    const neutral = st.fg === "39" || st.fg === "37" || st.fg === "97";
-    if (st.on && neutral) {
-      st.grey = true;
-      return seq + MUTED_FG;
-    }
-    if (!st.grey) return seq;
-    st.grey = false;
-    return `${seq}\x1b[${st.fg}m`;
-  });
+/** A window's terminal colours now: the old ADE's palette for the look shown, on what the terminal sits on. */
+const windowLook = (): TermColours => ({
+  ansi: lookName() === "light" ? ANSI_LIGHT : ANSI_DARK,
+  fg: palette.ink,
+  bg: desktop ? ds.bg : palette.term,
+});
+
+/** The tab whose terminal shows the find row (the desktop's). */
+export const findOpen = signal<string | null>(null);
+/** What a terminal sends for the find key when that key is a terminal's own (`ctrl+f`, VS Code's): caught there, so the
+ *  key opens the row only while a terminal has the keys (a file's ctrl+f stays its own). Empty: none. */
+export const findBytes = signal("");
+/** Opens the find row over `tab`'s terminal: the palette, the pane's … menu and the keys. */
+export function openFind(tab: Tab | undefined) {
+  if (!desktop) return say("✗ Find in terminal is in the desktop app; here, use your terminal's own search");
+  if (!tab || tab.kind !== "agent" || !tab.terminal) return say("✗ Find works in a session's terminal: show a running session, then try again");
+  findOpen.set(tab.id);
 }
 
 /** What the terminal client typed, as this tab's program reads it. */
@@ -98,60 +66,82 @@ export function AgentTerminal(p: {
   const tab = p.tab();
   const id = tab.id;
   let term: any;
+  // Held until the terminal is laid out: written before, a snapshot was drawn into nsh's first 80 by 24 grid and
+  // wrapped there, then torn when the grid took the box's size.
+  let laid = false;
   let early: string[] = [];
-  // One write a frame, not one a chunk: each write redraws the rows shown, and nsh frees what a redraw replaced
-  // only once the app is idle. A stream of small chunks (a build's log, a model's answer) held about a gigabyte
-  // more each second it lasted, up to 10 GB, until it stopped.
-  let held = "";
-  let later: any = null;
-  const flush = () => {
-    later = null;
-    const text = held;
-    held = "";
-    if (text) term?.write(text);
-  };
+  // Written as it comes: the host sends a terminal's output at most once a frame (`Outbox` in host.rs), the first
+  // chunk at once. Held here for a timer instead, every echo waited 16 ms or more, and a flood of chunks starved
+  // the timer (nsh frees what a redraw replaced only once the app is idle: one write a chunk held gigabytes).
   const write = (text: string) => {
-    held += text;
-    later ??= setTimeout(flush, 16);
+    term?.write(text);
   };
-  const stopOut = subscribe("terminal.output", id, (f) => {
-    modes(tab, String(f.text ?? ""));
-    const text = params.window ? f.text : faint((tab.faint ??= { on: false, fg: "39", grey: false, carry: "" }), String(f.text ?? ""));
-    term ? write(text) : early.push(text);
-  });
-  const stopExit = subscribe("terminal.exit", id, () => tab.status.set("exited"));
-  // What the CLI is doing (decision 0151), sent on a change and after every replay.
-  const report = (s: unknown) => {
+  // The colours the program set, as the window rewrites them (`windowColours`); a snapshot starts them over.
+  let colours = colourState();
+  const shape = signal<Caret>("block");
+  // What the CLI is doing (decision 0151), sent on a change and after every attach.
+  const report = (s: unknown, a?: unknown) => {
     const now = fromNode(s);
     if (now !== "needs-you") tab.last = now;
     if (tab.status() !== "exited") tab.status.set(now);
+    tab.ask?.set(now === "needs-you" ? askFrom(a) : null);
   };
-  const stopState = subscribe("terminal.state", id, (f) => report(f.state));
+  /** Another client's size, while it holds: the terminal draws that grid (`style` below). */
+  const elsewhere = signal<Elsewhere | null>(null);
+  const sub = attachTerminal(
+    tab.terminal,
+    { ask: (json) => ask(tab.machine, json), on: (kind, cb) => on(kind, (f) => f?.terminal === id && cb(f)) },
+    {
+      reset: () => {
+        colours = colourState();
+        tab.faint = undefined;
+        shape.set("block");
+        // The snapshot sets again the modes still on; `modes` then tells the host of a mouse mode gone.
+        Object.assign(tab, { paste: undefined, appCursor: undefined, sgr: undefined, mouseModes: {} });
+        early = [];
+      },
+      output: (raw) => {
+        modes(tab, raw);
+        if (params.window) shape.set(caretShape(raw, shape()));
+        const text = params.window
+          ? windowColours(colours, raw, windowLook())
+          : faint((tab.faint ??= { on: false, fg: "39", grey: false, carry: "" }), raw);
+        laid ? write(text) : early.push(text);
+      },
+      state: report,
+      exit: () => tab.status.set("exited"),
+      sized: (by) => {
+        elsewhere.set(by);
+        sizedElsewhere.update((m) => ({ ...m, [id]: !!by }));
+      },
+      failed: (e) => say(`✗ ${tab.name}: ${explain(e)}`),
+    },
+  );
+  // Its component goes only when its tab closes: a hidden terminal stays mounted, and attached.
   cleanup(() => {
-    stopOut();
-    stopExit();
-    stopState();
+    sub.detach();
+    sizedElsewhere.update(({ [id]: _, ...rest }) => rest);
   });
-  // Attached again when its machine is back: the replay is the whole kept
-  // output, so the screen is reset first (decision 0145 §2).
+  // Attached again when its machine is back or the shell reloads: a new snapshot.
   effect(() => {
-    if (tab.gen() > 0) {
-      // What waits to be written is of the screen that is reset: dropped with it.
-      held = "";
-      if (term) term.write("\x1bc");
-      else early = [];
-    }
-    ask<{ state?: string }>(tab.machine, { t: "terminal.attach", terminal: tab.terminal }).then(
-      (r) => r?.state && report(r.state),
-      (e) => say(`✗ ${tab.name}: ${explain(e)}`),
-    );
+    tab.gen();
+    sub.attach();
   });
+  /** The box in points: another client's grid, letterboxed in the top left, while its size holds.
+   *  shortcut: the cell is measured as the box over this client's last columns and rows; a box resized while
+   *  another client's size holds can be one cell off until the person types. */
+  const size = () => {
+    const [w, h] = [p.box().w * uw, p.box().h * uh];
+    const by = elsewhere();
+    if (!by) return { w, h };
+    return { w: Math.min(w, (by.pty.cols * w) / by.mine.cols), h: Math.min(h, (by.pty.rows * h) / by.mine.rows) };
+  };
   // The keys come back to the agent whenever nothing else holds them: no view
   // focused, no screen (New agent, Extensions…) and not laying out.
   // nsh drops a focus request for what is not laid out yet (a terminal just
   // mounted, or shown again) or outside the open panel's scope, so it is asked
   // again after the next layouts.
-  const wants = () => p.visible() && (p.focused?.() ?? true) && !viewFocus() && !screen() && !layoutMode();
+  const wants = () => p.visible() && (p.focused?.() ?? true) && !viewFocus() && !screen() && !layoutMode() && findOpen() !== id;
   const focusSoon = () => {
     for (const ms of [0, 50, 200]) setTimeout(() => wants() && term?.focus(), ms);
   };
@@ -159,28 +149,266 @@ export function AgentTerminal(p: {
     refocus();
     if (wants()) focusSoon();
   });
+  // A window's mouse, while the program reads it: nsh's Terminal reports none (a press only focuses it, the wheel
+  // scrolls its scrollback, a drag selects), so a layer over it takes the pointer and sends the program's reports
+  // (the terminal client catches the mouse before nsh: `tui.rs`). Shift held: the layer lets go, the drag selects.
+  let grid = { cols: 0, rows: 0 };
+  const lineHeight = Number(p.look?.lineHeight ?? 18);
+  const shift = signal(false);
+  let lastMove = "";
+  let wheel = 0;
+  const send = (kind: string, e: any, button = "left") => {
+    const m = e?.modifiers ?? {};
+    if (m.shift || !grid.cols || !tab.mouse) return;
+    const { w, h } = size();
+    const [col, row] = cellAt(e.position?.x ?? 0, e.position?.y ?? 0, w, h, grid.cols, grid.rows, lineHeight);
+    // A move within the cell last reported sends nothing (nsh already sends at most one move a frame).
+    const moving = kind === "move" || kind === "drag";
+    const at = `${kind} ${col} ${row}`;
+    if (moving && at === lastMove) return;
+    lastMove = moving ? at : "";
+    const event = { kind, button, col, row, alt: !!m.alt, ctrl: !!m.control, sgr: !!tab.sgr, motion: tab.motion ?? 0 };
+    call<string | null>("mouse", event)
+      .then((text) => text && typeTo(tab.machine, tab.terminal, text))
+      .catch(() => {});
+  };
+  // A link in a window's terminal: under the pointer while ctrl (cmd on macOS) is held, it is underlined and a press
+  // opens it in the browser or the mail app; only while the program has not taken the mouse (then the click is its).
+  // shortcut: read from the live screen's rows: scrolled back into the scrollback, the row under the pointer is not
+  // the one read, and a link cut by the line's end opens only its first row's part.
+  const mac = String((nsh as any).platform?.os ?? "") === "macos";
+  const held = (m: any) => !!(mac ? m?.platform : m?.control);
+  const link = signal<{ url: string; x: number; y: number; w: number } | null>(null);
+  let asked = 0;
+  const hoverLink = (e: any) => {
+    const n = ++asked;
+    if (!held(e?.modifiers) || !grid.cols || tab.mouse || !term?.text) return link() && link.set(null);
+    const { w, h } = size();
+    const [col, row] = cellAt(e.position?.x ?? 0, e.position?.y ?? 0, w, h, grid.cols, grid.rows, lineHeight);
+    // The ref's text comes back later (it crosses to the view): only the last move's answer counts.
+    Promise.resolve(term.text()).then((text: unknown) => {
+      if (n !== asked) return;
+      const lines = String(text ?? "").split("\n");
+      // The screen's rows are the last `rows` lines; fewer lines than rows sit at the top.
+      const found = urlAt(lines[Math.max(0, lines.length - grid.rows) + row] ?? "", col);
+      if (!found) return link() && link.set(null);
+      const cw = w / (grid.cols + 0.5);
+      if (link()?.url !== found.url || link()?.x !== found.start * cw)
+        link.set({ url: found.url, x: found.start * cw, y: h - grid.rows * lineHeight + row * lineHeight, w: (found.end - found.start) * cw });
+    }, () => undefined);
+  };
+  const openLink = (url: string) => {
+    const open = (nsh as any).openUrl as ((u: string) => Promise<unknown>) | undefined;
+    if (!open) return say("✗ Links do not open from this Orrery: copy the address into your browser");
+    open(url).catch((e: unknown) => say(`✗ ${url} did not open: ${explain(e)}. Copy it into your browser`));
+  };
+  const linkLayer = () => {
+    const l = params.window && (modesRev(), !tab.mouse) ? link() : null;
+    return l && p.visible() ? (
+      <View
+        testID={`link:${id}`}
+        accessibilityLabel={`Open ${l.url}`}
+        tooltip={l.url}
+        focusable={false}
+        onPress={(e: any) => {
+          link.set(null);
+          if (held(e?.modifiers)) openLink(l.url);
+          else term?.focus();
+        }}
+        onMouseMove={(e: any) => !held(e?.modifiers) && link.set(null)}
+        onMouseLeave={() => link.set(null)}
+        style={{ position: "absolute", left: p.box().x * uw + l.x, top: p.box().y * uh + l.y, width: l.w, height: lineHeight, borderBottomWidth: 1, borderColor: palette.ac, cursor: "pointer" }}
+      />
+    ) : null;
+  };
+  const mouseLayer = () =>
+    params.window && (modesRev(), tab.mouse) && !shift() ? (
+      <View
+        testID={`mouse:${id}`}
+        focusable={false}
+        {...(desktop ? { onFileDrop: dropped } : {})}
+        onPressDown={(e: any) => send("down", e)}
+        onPressUp={(e: any) => send("up", e)}
+        // The keys come with the press, as a press on the terminal itself gives them.
+        onPress={() => term?.focus()}
+        // The right button opens no menu here: the program has it, pressed and let go.
+        onContextMenu={(e: any) => {
+          send("down", e, "right");
+          send("up", e, "right");
+        }}
+        onMouseMove={(e: any) => {
+          if (!e.pressedButton) shift.set(!!e.modifiers?.shift);
+          send(e.pressedButton ? "drag" : "move", e, e.pressedButton ?? "left");
+        }}
+        // A notch is a line; a touchpad's points add up to one. At most 10 reports a turn.
+        onWheel={(e: any) => {
+          wheel += e.deltaMode === "lines" ? e.delta.y : e.delta.y / lineHeight;
+          const n = Math.trunc(wheel);
+          wheel -= n;
+          for (let i = 0; i < Math.min(Math.abs(n), 10); i++) send(n < 0 ? "wheelUp" : "wheelDown", e);
+        }}
+        style={{
+          position: "absolute",
+          left: p.visible() ? p.box().x * uw : -4096 * CW,
+          top: p.box().y * uh,
+          width: size().w,
+          height: size().h,
+        }}
+      />
+    ) : null;
+  // ── Find (the desktop's): the terminal's own text (scrollback and screen) searched here. nsh's Terminal 0.6.1 has no
+  // way to scroll to a line or mark one, so the current match is outlined only while it is on the screen.
+  // shortcut: the outline assumes the view follows the end; scrolled back by hand it sits where the line would be.
+  const finding = () => desktop && findOpen() === id;
+  const query = signal("");
+  const caseOn = signal(false);
+  const found = signal<{ matches: Match[]; lines: number; at: number }>({ matches: [], lines: 0, at: -1 });
+  let field: any;
+  /** Reads the text again (new output counts) and moves `step` matches (0: the first, for a new query). */
+  const search = (step: number) => {
+    if (!term?.text) return;
+    const [q, cs] = [untracked(query), untracked(caseOn)];
+    Promise.resolve(term.text()).then((text: unknown) => {
+      const lines = String(text ?? "").split("\n");
+      const matches = findMatches(lines, q, cs);
+      const n = matches.length;
+      const was = untracked(found).at;
+      found.set({ matches, lines: lines.length, at: !n ? -1 : step === 0 ? 0 : (Math.max(was, 0) + step + n) % n });
+    }, () => undefined);
+  };
+  effect(() => {
+    if (!finding()) return;
+    query();
+    caseOn();
+    search(0);
+  });
+  const closeFind = () => {
+    findOpen.set(null);
+    query.set("");
+    found.set({ matches: [], lines: 0, at: -1 });
+  };
+  // Enter is the field's (`onSubmit`); shift+enter and esc are the row's while it is open, even in its field.
+  effect(() => {
+    if (!finding()) return;
+    cleanup(keymap.bind({ escape: closeFind, "shift+enter": () => search(-1) }, { when: "always" }));
+  });
+  const said = () => {
+    const f = found();
+    if (!query()) return "";
+    if (!f.matches.length) return "No results";
+    return `${f.at + 1} of ${f.matches.length >= MATCH_CAP ? "10 000+" : f.matches.length}`;
+  };
+  const FIND_W = 360;
+  const findRow = () => (
+    <View
+      testID={`find:${id}`}
+      style={{ position: "absolute", top: p.box().y * uh + 8, left: Math.max(p.box().x * uw, p.box().x * uw + size().w - FIND_W - 14), width: FIND_W, height: 38, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 6, paddingRight: 4, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair, borderRadius: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.35)" }}
+    >
+      <SearchField
+        autoFocus
+        ref={(r: any) => {
+          field = r;
+          for (const ms of [0, 50]) setTimeout(() => field?.focus?.(), ms);
+        }}
+        placeholder="Find"
+        accessibilityLabel="Find in the terminal"
+        value={query()}
+        onChange={({ value }: { value: string }) => query.set(value)}
+        onSubmit={() => search(1)}
+        // The row stays open after enter: its field keeps the keys.
+        submitBehavior="submit"
+      />
+      <Text style={{ numberOfLines: 1, flexShrink: 0, minWidth: 64, fontSize: 12, color: query() && !found().matches.length ? palette.er : palette.d }}>{said()}</Text>
+      <Chip
+        text="Aa"
+        on={caseOn()}
+        onPress={() => {
+          caseOn.update((v) => !v);
+          field?.focus?.();
+        }}
+      />
+      <IconButton icon="arrow-up" label="Previous match" title="Previous (Shift+Enter)" onPress={() => search(-1)} />
+      <IconButton icon="arrow-down" label="Next match" title="Next (Enter)" onPress={() => search(1)} />
+      <Close onPress={closeFind} />
+    </View>
+  );
+  // Made once each time it opens: its field keeps the keys while what it shows changes.
+  const findShown = computed(() => (finding() && p.visible() ? findRow() : null));
+  const markShown = () => {
+    const f = finding() ? found() : null;
+    const m = f?.matches[f.at];
+    if (!f || !m || !grid.rows || !p.visible()) return null;
+    const row = m.line - Math.max(0, f.lines - grid.rows);
+    if (row < 0 || row >= grid.rows) return null;
+    const { w, h } = size();
+    const cw = w / (grid.cols + 0.5);
+    return (
+      <View
+        testID={`match:${id}`}
+        focusable={false}
+        style={{ position: "absolute", left: p.box().x * uw + m.start * cw, top: p.box().y * uh + h - grid.rows * lineHeight + row * lineHeight, width: (m.end - m.start) * cw, height: lineHeight, borderRadius: 2, borderWidth: 1, borderColor: palette.ac, backgroundColor: ds.ring }}
+      />
+    );
+  };
+
+  // ── Paste an image, drop files (the desktop's): their paths typed as the session's program reads them ──────────
+  const away = () => tab.machine !== LOCAL && (say(`✗ The file is on this computer and ${tab.name} runs on ${tab.machine}: copy it there, then type its path`), true);
+  const typePaths = (paths: string[]) => typeTo(tab.machine, tab.terminal, forProgram(tab, paths.map((x) => quotePath(tab.command, x)).join(" ") + " ", true));
+  // A paste with no text: nsh's Terminal reads the clipboard's text only, so a bracketed paste of nothing is an
+  // image (or files) on the clipboard. The host saves the image and the path is typed instead.
+  // shortcut: a program that asked for no bracketed paste hears nothing of an empty paste, so it gets no image.
+  const pasteImage = () => {
+    if (away()) return;
+    call<{ path: string | null }>("pasteImage").then(
+      (r) => (r?.path ? typePaths([r.path]) : say("✗ The clipboard holds no text and no image: copy what to paste first")),
+      (e) => say(`✗ The image was not pasted: ${explain(e)}`),
+    );
+  };
+  const dropped = (e: any) => {
+    const paths: string[] = (e?.uris ?? []).map(pathOfUri).filter(Boolean);
+    if (!paths.length || away()) return;
+    typePaths(paths);
+    term?.focus();
+  };
+
   return (
+    <>
     <Terminal
+      // Shift let go over the terminal: the mouse layer comes back.
+      // Ctrl (cmd) held over a link: `linkLayer` underlines it.
+      {...(params.window ? { onMouseMove: (e: any) => (shift() && !e.modifiers?.shift && shift.set(false), hoverLink(e)) } : {})}
       ref={(r: any) => {
         term = r;
-        for (const text of early) r.write(text);
-        early = [];
         if (wants()) focusSoon();
       }}
+      {...(desktop ? { onFileDrop: dropped, testID: `term:${id}` } : {})}
       onData={({ data }: { data: string }) => {
+        if (desktop && data && data === untracked(findBytes)) return openFind(tab);
+        if (desktop && data === "\x1b[200~\x1b[201~") return pasteImage();
         if (p.onInput?.(data)) return;
         typeTo(tab.machine, tab.terminal, data);
+        // Typing takes the size back: the node applies this client's size once it has the keys.
+        const mine = sub.typed();
+        if (mine) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, ...mine }).catch(() => {});
         // "needs you" lasts until the next input, then the last reported state shows (decision 0151 §7).
-        if (tab.status() === "needs-you") tab.status.set(tab.last ?? "running");
+        if (tab.status() === "needs-you") (tab.status.set(tab.last ?? "running"), tab.ask?.set(null));
       }}
       onResize={({ cols, rows }: { cols: number; rows: number }) => {
-        ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, cols, rows }).catch(() => {});
+        grid = { cols, rows };
+        if (!laid) {
+          laid = true;
+          for (const text of early) write(text);
+          early = [];
+        }
+        if (sub.resized({ cols, rows })) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, cols, rows }).catch(() => {});
       }}
       onBell={() => p.tab().status.set("needs-you")}
       accessibilityLabel={p.tab().name}
       // A terminal's row is one cell (16 points); nsh's default of 18 left the last rows of the box unused and
       // the program's rows three lower than the box (a click landed on the wrong row). A window keeps nsh's.
       {...(params.window ? {} : { lineHeight: CH })}
+      // `lookName()` first: the palette changes in place with the look, so the caret follows it.
+      cursorStyle={params.window && lookName() ? caretStyle(shape(), wants(), palette.ink) : undefined}
       {...(p.look ?? {})}
       // Always laid out at the agent's box, shown or not: a hidden one sits out of sight at the same size.
       // Taken out of the layout instead (`display: none`), nsh shrank it to one row and the program was
@@ -190,10 +418,15 @@ export function AgentTerminal(p: {
         position: "absolute",
         left: p.visible() ? p.box().x * uw : -4096 * CW,
         top: p.box().y * uh,
-        width: p.box().w * uw,
-        height: p.box().h * uh,
+        width: size().w,
+        height: size().h,
         opacity: p.visible() ? 1 : 0,
       }}
     />
+    {mouseLayer()}
+    {linkLayer()}
+    {markShown()}
+    {findShown()}
+    </>
   );
 }

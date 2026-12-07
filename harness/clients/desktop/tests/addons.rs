@@ -23,7 +23,7 @@ fn addons(node: &Node) -> nsh_testing::Headless {
         ]),
     );
     let mut app = start(node);
-    app.wait_for("text:Spawn").unwrap();
+    app.wait_for("id:rail >> label:New session").unwrap();
     app.press(&bar_icon(&app, ADDONS)).unwrap();
     app.wait_for("text:Jira").unwrap();
     app
@@ -136,4 +136,19 @@ fn the_sort_pick_puts_the_recently_updated_first() {
     app.press("text:Recently updated").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     assert!(rect(&app, "text:Jira").y < rect(&app, "text:Anthropic").y, "Jira was updated last: it comes first");
+}
+
+#[test]
+fn esc_a_terminal_kept_closes_the_question_and_leaves_add_ons_open() {
+    let node = Node::new();
+    let mut app = addons(&node);
+    app.wait_for("label:Load Anthropic").unwrap();
+    app.press(&switch(&app, "Anthropic")).unwrap();
+    app.wait_for("text:Turn off Anthropic?").unwrap();
+    // The agent's terminal kept the keys behind the screen: its Esc reaches the shell, not the program.
+    app.type_text("label:claude · shop", "\u{1b}").unwrap();
+    app.wait_for_gone("text:Turn off Anthropic?", GONE).unwrap();
+    app.wait_for("text:Jira").unwrap();
+    node.never(&mut app, "extEnabled", |_| true);
+    node.never(&mut app, "input", |_| true);
 }

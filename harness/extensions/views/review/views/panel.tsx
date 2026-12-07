@@ -19,6 +19,7 @@ import {
   readQueue,
   saveQueue,
   sendQueue,
+  serveComment,
   serveDiscard,
   setComment,
   type Comment,
@@ -32,8 +33,12 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const said = (p: Problem) => `${cap(p.why).replace(/\.?$/, ".")} ${cap(p.fix).replace(/\.?$/, ".")}`;
 const who = (q: Queued) => ({ id: q.agent, name: q.name, cwd: q.cwd, machine: q.machine });
 
+// Served as the module loads: the app loads every installed view at start, shown or not, so other views can comment
+// and the card can discard before Review's tab is ever opened.
+serveDiscard();
+serveComment();
+
 export default function Review() {
-  cleanup(serveDiscard());
   if (desktop) return <DesktopReview />;
   const diff = signal<Diff | undefined>(undefined);
   const at = signal(0);

@@ -34,27 +34,24 @@ fn wait_showing(app: &mut Headless, part: &str) {
 }
 
 #[test]
-fn the_wheel_scrolls_the_rail_of_forty_saved_agents() {
+fn the_wheel_scrolls_the_rail_of_forty_sessions() {
     let node = Node::new();
-    let agents: Vec<_> = (0..40)
-        .map(|i| json!({ "name": format!("agent-{i:02}"), "launcher": "claude", "folder": format!("C:/p/a{i:02}"), "session": true, "missing": false }))
-        .collect();
-    node.answer("saved", json!({ "projects": [], "savedAgents": agents }));
+    let list: Vec<_> = (0..40).map(|i| json!({ "name": format!("session-{i:02}"), "dir": format!("C:/p/a{i:02}") })).collect();
+    node.answer("sessions", json!({ "folders": [], "sessions": list, "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
     // One open agent: with none, Start is over the window.
     node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
     let mut app = start_desktop(&node);
-    app.wait_for("text:agent-39").unwrap();
-    let last = rect(&app, "text:agent-39");
-    // 40 rows of 42 points: the last is far under the window.
-    assert!(last.y > 800.0, "agent-39 is at {last:?}");
+    app.wait_for("text:session-39").unwrap();
+    let last = rect(&app, "text:session-39");
+    // 40 rows: the last is far under the window.
+    assert!(last.y > 800.0, "session-39 is at {last:?}");
 
-    down(&mut app, "text:agent-02", 300.0);
-    assert_eq!(rect(&app, "text:agent-39").y, last.y - 300.0);
-    // Past the end: the last row comes to rest above Spawn, inside the window.
-    down(&mut app, "text:agent-10", 5000.0);
-    let end = rect(&app, "text:agent-39");
-    let spawn = rect(&app, "text:Spawn");
-    assert!(end.y < spawn.y && end.y > spawn.y - 60.0, "agent-39 at {end:?}, Spawn at {spawn:?}");
+    down(&mut app, "text:session-02", 100.0);
+    assert_eq!(rect(&app, "text:session-39").y, last.y - 100.0);
+    // Past the end: the last row comes to rest at the rail's foot, above the 22-point bottom strip.
+    down(&mut app, "text:session-10", 5000.0);
+    let end = rect(&app, "text:session-39");
+    assert!(end.y + end.h <= 800.0 - 22.0 && end.y > 800.0 - 22.0 - 100.0, "session-39 at {end:?}");
 }
 
 #[test]
@@ -64,9 +61,9 @@ fn the_wheel_moves_go_tos_window_over_two_hundred_files() {
     let paths: Vec<_> = (0..200).map(|i| format!("zz/row-{i:03}.rs")).collect();
     node.answer("files", json!({ "paths": paths, "capped": false }));
     let mut app = start_desktop(&node);
-    app.wait_for("text:/^claude · shop · C:/p/shop$/").unwrap();
+    app.wait_for("text:claude · shop").unwrap();
     app.press(&bar_icon(&app, GOTO)).unwrap();
-    let field = "text:Go to an agent, a view, a command, a file or a project";
+    let field = "text:Go to a session, a folder, a view, a command or a file";
     app.wait_for(field).unwrap();
     node.wait_call(&mut app, "files", |_| true);
     app.type_text(field, "zz").unwrap();
@@ -91,7 +88,7 @@ fn the_wheel_scrolls_add_ons() {
         .collect();
     node.answer("browse", json!(list));
     let mut app = start_desktop(&node);
-    app.wait_for("text:Spawn").unwrap();
+    app.wait_for("text:Commands").unwrap();
     app.press(&bar_icon(&app, ADDONS)).unwrap();
     app.wait_for("text:Ext 39").unwrap();
     let last = rect(&app, "text:Ext 39");

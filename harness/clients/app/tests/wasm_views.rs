@@ -162,6 +162,131 @@ fn next(build: &mut Rebuild) -> Build {
     }
 }
 
+/// The fixture running in its block: the host, its node, the block drawn by `ui/tree.tsx`. Dropped in order, the
+/// runtime last.
+struct Block {
+    app: Headless,
+    _view: WasmView,
+    core: Core,
+    _ext: tempfile::TempDir,
+    _ws: tempfile::TempDir,
+    _rt: tokio::runtime::Runtime,
+}
+
+/// Starts the fixture in a block with the channel's `params` (`desktop`, `theme`), the shell's `theme` (`colour`)
+/// and a focused agent on branch `feat-x`.
+fn block(wasm: &Path, params: Value, theme: Value) -> Block {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let (ext, manifest) = extension(wasm);
+    let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
+    let n = rt.block_on(node(&core, manifest, ws.path()));
+    *core.node.lock().unwrap() = Some(n);
+    {
+        let tab = json!({ "terminal": "t1", "name": "api", "command": "claude", "cwd": ws.path(), "machine": "local", "state": "running", "kind": "agent", "run": "claude", "branch": "feat-x" });
+        let mut s = core.shared.lock().unwrap();
+        s.focus = tab.clone();
+        s.tabs = json!([tab]);
+        s.theme = theme;
+    }
+    let channel = HostChannel::new();
+    if let Value::Object(p) = params {
+        channel.set_params(p);
+    }
+    core.serve_view(&channel, "fx:panel", "fx", "panel");
+    let view = WasmView::new(&core, &channel, "fx:panel", "fx", "panel");
+    view.load(&ext.path().join("views/panel.wasm"));
+    assert_eq!(status(&view), Status::Ready);
+    let bundle = orrery_app::bundles::view(ext.path(), "views/panel.wasm").expect("tree.tsx");
+    let mut config = EngineConfig::new(bundle);
+    config.host = channel;
+    config.ui_sets = vec![nsh_base::registry()];
+    // Tall enough for every row of the fixture.
+    config.viewport = Size::new(Points(80.0 * 8.0), Points(60.0 * 16.0));
+    let mut app = Headless::start(config).expect("the block starts");
+    app.wait_for("text:count 0").unwrap();
+    Block { app, _view: view, core, _ext: ext, _ws: ws, _rt: rt }
+}
+
+#[test]
+fn a_rust_view_draws_what_a_typescript_view_draws() {
+    let Some(wasm) = fixture() else { return };
+    let mut b = block(&wasm, json!({}), json!({ "colour": true }));
+    let app = &mut b.app;
+
+    // `Agent.branch`: the focused session's, as the host sends it.
+    app.wait_for("text:branch feat-x").unwrap();
+
+    // A slotted child is the Modal's `footer`: on screen, and its press reaches the guest.
+    app.press("text:Open").unwrap();
+    app.wait_for("text:Done").unwrap();
+    app.wait_for("text:inside").unwrap();
+    app.press("text:Done").unwrap();
+    app.wait_for("text:done pressed").unwrap();
+    app.wait_for_gone("text:inside", Duration::from_secs(5)).unwrap();
+
+    // `after` fires once; the one cancelled never does.
+    app.press("text:Later").unwrap();
+    app.wait_for("text:laters 1 nevers 0").unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+    assert!(app.shows("laters 1 nevers 0"), "{:?}", app.screen().texts());
+
+    // `set_setting` reaches the app's `setSetting`, which refuses a key `fx` does not declare, with why and fix.
+    app.press("text:Save setting").unwrap();
+    app.wait_for("text:/setting refused: .*nope.* is not a setting .*fx.* \\/ Declare it/")
+        .unwrap();
+
+    // A press carries its position.
+    app.press("text:Where").unwrap();
+    app.wait_for("text:pressed at x known").unwrap();
+
+    // A Field's `change` carries the value; a key bound with `bind_key_always` fires while the Field has the keys.
+    app.type_text("text:type here", "hi").unwrap();
+    app.wait_for("text:typed hi saved 0").unwrap();
+    app.press_key("ctrl+e").unwrap();
+    app.wait_for("text:typed hi saved 1").unwrap();
+
+    // A Check's `change` carries true.
+    app.press("text:/Agree/").unwrap();
+    app.wait_for("text:checked true").unwrap();
+    drop(b);
+}
+
+#[test]
+fn a_token_follows_light_dark_and_no_colour() {
+    let Some(wasm) = fixture() else { return };
+    let colour = |params: Value, theme: Value| {
+        let mut b = block(&wasm, params, theme);
+        let colourless = theme_off(&b);
+        let read = |b: &Block| {
+            let s = b.app.screen();
+            (s.span_style("text:tok").unwrap().color, s.span_style("text:plain").unwrap().color)
+        };
+        if colourless {
+            // The host's answer to the block's first state call turns colour off: wait for it to draw.
+            b.app
+                .wait_until("tok drawn without colour", Duration::from_secs(10), |s| {
+                    s.span_style("text:tok").map(|t| t.color) == s.span_style("text:plain").map(|t| t.color)
+                })
+                .unwrap();
+        } else {
+            b.app.wait_for("text:tok").unwrap();
+        }
+        read(&b)
+    };
+    let (dark, dark_plain) = colour(json!({ "desktop": true, "theme": "dark" }), json!({ "colour": true }));
+    let (light, _) = colour(json!({ "desktop": true, "theme": "light" }), json!({ "colour": true }));
+    let (none, none_plain) = colour(json!({ "desktop": true, "theme": "dark" }), json!({ "colour": false }));
+    assert_ne!(dark, dark_plain, "$ok draws in its colour");
+    assert_ne!(dark, light, "$ok follows light and dark");
+    assert_eq!(none, none_plain, "no colour: $ok draws as plain text");
+}
+
+/// The shell's theme says no colour.
+fn theme_off(b: &Block) -> bool {
+    b.core.shared.lock().unwrap().theme["colour"] == false
+}
+
 #[test]
 fn a_saved_crate_is_built_again_and_a_failed_build_says_why() {
     let tools = tempfile::tempdir().unwrap();
@@ -267,6 +392,9 @@ fn a_rust_view_draws_hears_presses_is_refused_and_says_when_it_traps() {
     // The host's broadcast (a tab took the focus) reaches `handle` as `state`, through the block.
     let _ = events.send("app.state", serde_json::json!({ "focused": null, "tabs": [], "theme": { "colour": true } }));
     app.wait_for("text:/states [2-9]/").unwrap();
+    // A timer asked for in `init`, before the instance could hear events and before this block listened, still
+    // fires, once: the asks are held until it takes the events, and a block that starts later asks for them.
+    app.wait_for("text:boots 1").unwrap();
     app.wait_for("text:stars").unwrap();
     app.wait_for("text:/Sparkle is not a component this ADE draws/")
         .unwrap();

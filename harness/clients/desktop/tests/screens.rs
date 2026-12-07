@@ -12,6 +12,16 @@ fn one_agent(node: &Node) {
 
 const COMMANDS: &str = "text:Type a command";
 
+/// The shell is up; with no session open the first run offers New session, which these tests close.
+fn ready(app: &mut nsh_testing::Headless) {
+    app.wait_for("text:Commands").unwrap();
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    if app.shows("Create") {
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("text:Create", GONE).unwrap();
+    }
+}
+
 #[test]
 fn commands_filters_as_you_type_and_enter_runs_the_one_picked() {
     let node = Node::new();
@@ -38,7 +48,7 @@ fn keys_lists_the_presets_chords() {
     let mut app = start(&node);
     app.wait_for("text:keys").unwrap();
     app.press("text:keys").unwrap();
-    app.wait_for("text:Go to a file, agent or command").unwrap();
+    app.wait_for("text:Go to a session, a file or a command").unwrap();
     app.wait_for("text:ctrl+p").unwrap();
     app.wait_for("text:ctrl+shift+p").unwrap();
     app.wait_for("text:ctrl+shift+n").unwrap();
@@ -47,7 +57,7 @@ fn keys_lists_the_presets_chords() {
 fn settings(node: &Node) -> nsh_testing::Headless {
     one_agent(node);
     let mut app = start(node);
-    app.wait_for("text:Spawn").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.wait_for("text:[keys] leader").unwrap();
     app
@@ -111,6 +121,45 @@ fn settings_updates_and_notifications_rows_write_their_keys() {
     setting(&node, &mut app, json!(["notifications", "needs-you"]), "false");
 }
 
+#[test]
+fn settings_is_a_dialog_the_backdrop_and_esc_close() {
+    let node = Node::new();
+    // No agent's terminal open: one holding the focus takes esc first (said in the report, not this screen's).
+    let mut app = start(&node);
+    ready(&mut app);
+    app.press(&bar_icon(&app, SETTINGS)).unwrap();
+    app.wait_for("text:[keys] leader").unwrap();
+    // Centred at the board's width over the 1280-point window, not filling it: the shell stays behind.
+    let nav = rect(&app, "text:Appearance");
+    assert!(nav.x > 150.0, "the dialog starts at {}: it fills the window", nav.x);
+    app.wait_for("text:Commands").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("text:[keys] leader", GONE).unwrap();
+
+    app.press(&bar_icon(&app, SETTINGS)).unwrap();
+    app.wait_for("text:[keys] leader").unwrap();
+    // A press on the backdrop, left of the dialog, closes it.
+    app.press(&at(&app, 20.0, 400.0)).unwrap();
+    app.wait_for_gone("text:[keys] leader", GONE).unwrap();
+}
+
+#[test]
+fn addons_and_machines_are_dialogs_too() {
+    let node = Node::new();
+    let mut app = addons(&node);
+    assert!(rect(&app, "text:Extensions for your workspace and for Orrery's agent").x > 150.0);
+    app.press(&at(&app, 20.0, 400.0)).unwrap();
+    app.wait_for_gone("text:Extensions for your workspace and for Orrery's agent", GONE).unwrap();
+
+    app.press(&bar_icon(&app, MACHINES)).unwrap();
+    app.wait_for("text:+ Add a machine").unwrap();
+    assert!(rect(&app, "text:Every computer Orrery runs agents on").x > 150.0);
+    // Its x closes it.
+    let close = squares_near(&app, 28.0, "text:+ Add a machine").pop().expect("the head's x");
+    app.press(&close).unwrap();
+    app.wait_for_gone("text:+ Add a machine", GONE).unwrap();
+}
+
 /// Files installed; Changes listed and not, asking to run git.
 fn addons(node: &Node) -> nsh_testing::Headless {
     one_agent(node);
@@ -126,7 +175,7 @@ fn addons(node: &Node) -> nsh_testing::Headless {
         ]),
     );
     let mut app = start(node);
-    app.wait_for("text:Spawn").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, ADDONS)).unwrap();
     app.wait_for("text:Changes").unwrap();
     app.wait_for("text:Files").unwrap();
@@ -164,7 +213,7 @@ fn add_a_machine_is_refused_until_its_name_and_address_hold() {
     let node = Node::new();
     one_agent(&node);
     let mut app = start(&node);
-    app.wait_for("text:Spawn").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, MACHINES)).unwrap();
     app.wait_for("text:+ Add a machine").unwrap();
     app.press("text:+ Add a machine").unwrap();
@@ -192,15 +241,17 @@ fn the_layout_dialog_saves_a_view_moved_to_another_pane() {
     one_agent(&node);
     node.answer("views", json!([view("changes:panel", "Changes", "pane.right"), view("files:tree", "Files", "pane.left")]));
     let mut app = start(&node);
-    app.wait_for("text:Spawn").unwrap();
+    app.wait_for("text:Commands").unwrap();
     app.press("text:Commands").unwrap();
     app.type_text(COMMANDS, "layout").unwrap();
     app.wait_for("text:Layout: move the blocks beside the tab").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for("text:RIGHT").unwrap();
-    app.wait_for("text:LEFT").unwrap();
+    // The desktop has no left column: Right and Bottom only, a view placed left listed under Right.
+    app.wait_for_gone("text:LEFT", GONE).unwrap();
+    app.wait_for("text:files:tree").unwrap();
 
-    app.press("text:Right").unwrap();
+    app.press("text:Right >> nth=0").unwrap();
     app.press("text:Bottom").unwrap();
     app.wait_for("text:BOTTOM").unwrap();
     node.never(&mut app, "layout", |_| true);
@@ -210,6 +261,41 @@ fn the_layout_dialog_saves_a_view_moved_to_another_pane() {
     assert_eq!(saved["right"], json!([]));
     assert_eq!(saved["left"], json!(["files:tree"]));
     assert_eq!(saved["size"], json!({ "right": 39, "left": 32, "below": 10 }));
+}
+
+#[test]
+fn esc_closes_settings_over_an_open_sessions_terminal() {
+    let node = Node::new();
+    one_agent(&node);
+    let mut app = start(&node);
+    app.wait_for("text:Commands").unwrap();
+    app.press(&bar_icon(&app, SETTINGS)).unwrap();
+    app.wait_for("text:[keys] leader").unwrap();
+    // The terminal is a real control: the shell's catcher takes the keys from it while the dialog is open.
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("text:[keys] leader", GONE).unwrap();
+    // Nothing typed behind the dialog reached the session's program.
+    node.never(&mut app, "input", |_| true);
+}
+
+#[test]
+fn closing_the_window_says_how_many_sessions_keep_running() {
+    let node = Node::new();
+    node.terminals(json!([
+        agent("t-01", "claude · shop", "C:/p/shop", "running"),
+        agent("t-02", "claude · api", "C:/p/api", "needs-you"),
+    ]));
+    let mut app = start(&node);
+    app.wait_for("text:Commands").unwrap();
+    app.send_host_event("leader", json!({ "key": "q" })).unwrap();
+    app.wait_for("text:Close the window · 2 sessions keep running").unwrap();
+    app.wait_for("text:Stop all and quit").unwrap();
+    node.never(&mut app, "quit", |_| true);
+    app.press("text:Close window").unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
+    // Closing the window stops nothing.
+    node.never(&mut app, "request:terminal.close", |_| true);
 }
 
 #[test]
@@ -242,9 +328,10 @@ fn welcome_ticks_a_view_and_skip_writes_it_was_seen() {
     app.press("text:Skip").unwrap();
     node.wait_call(&mut app, "setting", |d| d["key"] == json!(["welcome", "seen"]) && d["value"] == "true");
     node.never(&mut app, "install", |_| true);
-    // Then the first run's Start.
+    // Then the empty state offers New session; no dialog opens by itself.
     app.wait_for_gone("text:Welcome to Orrery", GONE).unwrap();
-    app.wait_for("text:FOLDER").unwrap();
+    app.wait_for("text:New session…").unwrap();
+    app.wait_for_gone("text:FOLDER", GONE).unwrap();
 }
 
 /// The app updated itself to 0.30.0, whose notes were not seen yet; an agent is open.
@@ -271,7 +358,7 @@ fn whats_new_opens_by_itself_after_an_update() {
 fn whats_new_shows_the_installed_versions_notes() {
     let node = Node::new();
     let mut app = updated(&node);
-    app.wait_for("text:Spawn").unwrap();
+    ready(&mut app);
     app.press("text:Commands").unwrap();
     app.type_text(COMMANDS, "what").unwrap();
     app.wait_for("text:What's new").unwrap();
@@ -282,4 +369,107 @@ fn whats_new_shows_the_installed_versions_notes() {
     app.press("text:Got it").unwrap();
     node.wait_call(&mut app, "setting", |d| d["key"] == json!(["welcome", "version"]) && d["value"] == "0.30.0");
     app.wait_for_gone("text:What's new in Orrery 0.30.0", GONE).unwrap();
+}
+
+#[test]
+fn notifications_sound_writes_its_key() {
+    let node = Node::new();
+    let mut app = settings(&node);
+    app.press("text:Notifications").unwrap();
+    app.wait_for("text:[notifications] sound, cue").unwrap();
+    // Sound is a list (`tests/settings_sound_trace.rs` has its cues): None turns it off.
+    app.press("label:Sound").unwrap();
+    app.press("text:/^None$/").unwrap();
+    setting(&node, &mut app, json!(["notifications", "sound"]), "false");
+}
+
+/// Settings › About on a Windows desktop, one session in a folder of code.
+fn about_on_windows(node: &Node) -> nsh_testing::Headless {
+    one_agent(node);
+    node.channel.handle("orrery.sessions", |call| {
+        call.resolve(json!({ "folders": [], "sessions": [{ "name": "shop", "dir": "C:/Users/me/code/shop" }, { "name": "api", "dir": "C:/Users/me/code/api" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    let mut app = start_desktop(node);
+    ready(&mut app);
+    app.press(&bar_icon(&app, SETTINGS)).unwrap();
+    app.press("text:About").unwrap();
+    app.wait_for("text:Send feedback…").unwrap();
+    app
+}
+
+/// With `[feedback] url = ""` (the host says sending is off) Send feedback opens the mail app, no dialog
+/// (`tests/feedback.rs` has the dialog).
+#[test]
+fn send_feedback_off_opens_a_mail_with_the_version_and_system_only() {
+    let node = Node::new();
+    node.answer("feedback", json!({ "on": false, "version": "0.30.0", "system": "Windows", "mail": "maintainer@example.test" }));
+    let mut app = about_on_windows(&node);
+    app.press("text:Send feedback…").unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert!(!app.shows("Enter: a new line · Ctrl+Enter: send"), "no dialog with sending off");
+    let urls = app.screen().opened_urls().to_vec();
+    assert_eq!(urls.len(), 1, "{urls:?}");
+    let url = &urls[0];
+    assert!(url.starts_with("mailto:maintainer@example.test?subject=%5BOrrery%5D%20Feedback&body="), "{url}");
+    assert!(url.contains("Orrery%200.30.0%20%C2%B7%20Windows"), "the version and the system: {url}");
+    // Nothing personal: no path, no session's name.
+    for private in ["Users", "shop", "api", "%3A"] {
+        assert!(!url.contains(private), "{private} in {url}");
+    }
+    // The same mail from Commands.
+    app.press_key("escape").unwrap();
+    app.press("text:Commands").unwrap();
+    app.wait_for(COMMANDS).unwrap();
+    app.type_text(COMMANDS, "feedback").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(app.screen().opened_urls().len(), 2);
+    assert_eq!(app.screen().opened_urls()[1], *url);
+}
+
+#[test]
+fn the_defender_row_copies_the_line_for_the_folder_of_the_code() {
+    let node = Node::new();
+    let mut app = about_on_windows(&node);
+    app.wait_for("text:Slow checkouts on Windows?").unwrap();
+    let line = r"Add-MpPreference -ExclusionPath 'C:\Users\me\code'";
+    app.wait_for(&format!("text:{line}")).unwrap();
+    app.press("text:Copy").unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(app.screen().clipboard(), Some(line));
+}
+
+#[test]
+fn the_defender_row_is_windows_only() {
+    let node = Node::new();
+    let mut app = settings(&node);
+    app.press("text:About").unwrap();
+    app.wait_for("text:Send feedback…").unwrap();
+    assert!(!app.shows("Slow checkouts on Windows?"));
+}
+
+#[test]
+fn commands_open_the_log_file_and_say_where_it_is_or_why_not() {
+    for (answer, said) in [
+        (Ok(json!({ "path": "C:/Users/me/.orrery/logs/desktop.log" })), "✓ Opened C:/Users/me/.orrery/logs/desktop.log"),
+        (Err("The log did not open (no app): open C:/Users/me/.orrery/logs/desktop.log by hand".to_owned()), "✗ The log did not open (no app): open C:/Users/me/.orrery/logs/desktop.log by hand"),
+    ] {
+        let node = Node::new();
+        one_agent(&node);
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = asked.clone();
+        node.channel.handle("orrery.openLog", move |call| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            call.reply(answer.clone());
+        });
+        let mut app = start(&node);
+        ready(&mut app);
+        app.press("text:Commands").unwrap();
+        app.wait_for(COMMANDS).unwrap();
+        app.type_text(COMMANDS, "log").unwrap();
+        app.wait_for("text:Open the log file").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for(&format!("text:{said}")).unwrap();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 }

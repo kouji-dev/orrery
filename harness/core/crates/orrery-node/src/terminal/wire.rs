@@ -1,0 +1,459 @@
+//! The protocol: requests read into [`Ask`], and events, listings and replies
+//! written as `orrery-proto` terminal frames. The only module that names those
+//! types. v1 and v2 are two adapters: [`v1`] and [`v2`].
+//!
+//! Knows nothing of how anything is done.
+
+use base64::Engine as _;
+use orrery_proto::terminal::{
+    AskKind as WireAskKind, AttachReply, NODE_PROCESSES, NOT_ASKING_MESSAGE, StateRoute,
+    TERMINAL_ANSWER_MAX, TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TerminalAsk, TerminalFrame,
+    TerminalInfo, TerminalRequest, TerminalState,
+};
+use serde_json::{Value, json};
+
+use super::Event;
+use super::log::ChunkSeq;
+use super::signals::{Activity, AskKind, Asked, Route};
+use super::size::TerminalSize;
+use super::stream::SubId;
+
+const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
+
+/// Output bytes kept for a v1 replay.
+pub const V1_KEPT_BYTES: usize = TERMINAL_KEPT_BYTES;
+
+/// A request, read.
+#[derive(Debug)]
+pub enum Ask {
+    /// `node.processes`: `app` is a process id or none.
+    Processes { app: Option<u32> },
+    /// Start a program.
+    Open {
+        command: String,
+        args: Vec<String>,
+        cwd: Option<String>,
+        size: TerminalSize,
+        name: Option<String>,
+        route: Route,
+    },
+    /// Keys.
+    Input { terminal: String, data: Vec<u8> },
+    /// A size asked for.
+    Resize { terminal: String, size: TerminalSize },
+    /// Stop and forget.
+    Close { terminal: String },
+    /// What its hooks say it is doing, and what a needs-you asks.
+    Notify {
+        terminal: String,
+        said: Activity,
+        asked: Option<(AskKind, Option<String>)>,
+    },
+    /// Keys typed only if the question `ask` is still the one asked.
+    Answer { terminal: String, ask: u64, input: Vec<u8> },
+    /// Every terminal.
+    List,
+    /// A new name.
+    Rename { terminal: String, name: String },
+    /// Stream it: `v2` with a snapshot, else the v1 replay.
+    Attach { terminal: String, v2: bool },
+    /// End a subscription.
+    Detach { sub: SubId },
+    /// A subscription took every chunk up to `seq`.
+    Ack { sub: SubId, seq: ChunkSeq },
+}
+
+/// Read a request.
+///
+/// # Errors
+///
+/// What is wrong with it, saying what to do.
+pub fn read(raw: &Value) -> Result<Ask, String> {
+    let t = raw.get("t").and_then(Value::as_str).unwrap_or_default();
+    if t == NODE_PROCESSES {
+        let app = match raw.get("app") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
+                format!("{NODE_PROCESSES}: `app` is a process id or null, not {v}")
+            })?),
+        };
+        return Ok(Ask::Processes { app });
+    }
+    let request: TerminalRequest = serde_json::from_value(raw.clone())
+        .map_err(|e| format!("{t}: {e}; see decision 0145 for its fields"))?;
+    Ok(match request {
+        TerminalRequest::Open {
+            command,
+            args,
+            cwd,
+            cols,
+            rows,
+            name,
+            state,
+        } => Ask::Open {
+            command,
+            args,
+            cwd,
+            size: TerminalSize::new(cols, rows),
+            name,
+            route: match state.unwrap_or_default() {
+                StateRoute::Bell => Route::Bell,
+                StateRoute::Hooks => Route::Hooks,
+                _ => Route::Osc,
+            },
+        },
+        TerminalRequest::Input { terminal, data } => Ask::Input {
+            terminal,
+            data: B64
+                .decode(data.as_bytes())
+                .map_err(|e| format!("terminal.input: `data` is not base64: {e}"))?,
+        },
+        TerminalRequest::Resize {
+            terminal,
+            cols,
+            rows,
+        } => Ask::Resize {
+            terminal,
+            size: TerminalSize::new(cols, rows),
+        },
+        TerminalRequest::Close { terminal } => Ask::Close { terminal },
+        TerminalRequest::Notify {
+            terminal,
+            state,
+            ask,
+            text,
+        } => Ask::Notify {
+            terminal,
+            said: match state {
+                TerminalState::Working => Activity::Working,
+                TerminalState::NeedsYou => Activity::NeedsYou,
+                TerminalState::Done => Activity::Done,
+                _ => return Err("terminal.notify takes `working`, `needs-you` or `done`".to_owned()),
+            },
+            // `ask` counts only with `needs-you`.
+            asked: match ask.filter(|_| state == TerminalState::NeedsYou) {
+                None => None,
+                Some(WireAskKind::Permission) => Some((AskKind::Permission, text.as_deref().and_then(clean))),
+                Some(_) => return Err("terminal.notify: `ask` takes `permission`".to_owned()),
+            },
+        },
+        TerminalRequest::Answer { terminal, ask, input } => {
+            let input = B64
+                .decode(input.as_bytes())
+                .map_err(|e| format!("terminal.answer: `input` is not base64: {e}"))?;
+            if input.is_empty() || input.len() > TERMINAL_ANSWER_MAX {
+                return Err(format!(
+                    "terminal.answer types 1 to {TERMINAL_ANSWER_MAX} bytes, not {}: send the launcher's `answers` keys, or `terminal.input` for more",
+                    input.len()
+                ));
+            }
+            Ask::Answer { terminal, ask, input }
+        }
+        TerminalRequest::List {} => Ask::List,
+        TerminalRequest::Rename { terminal, name } => Ask::Rename { terminal, name },
+        TerminalRequest::Attach { terminal, v } => Ask::Attach {
+            terminal,
+            v2: match v {
+                None | Some(1) => false,
+                Some(2) => true,
+                Some(v) => {
+                    return Err(format!(
+                        "terminal.attach: this node speaks `v` 1 and 2, not {v}; update the node's Orrery"
+                    ));
+                }
+            },
+        },
+        TerminalRequest::Detach { sub } => Ask::Detach { sub: SubId(sub) },
+        TerminalRequest::Ack { sub, seq } => Ask::Ack {
+            sub: SubId(sub),
+            seq: ChunkSeq(seq),
+        },
+        _ => {
+            return Err(format!(
+                "`{t}` is not a terminal request this node knows; update Orrery"
+            ));
+        }
+    })
+}
+
+/// A question's words as a terminal keeps them: control characters dropped
+/// (line breaks and tabs become spaces), trimmed, at most
+/// [`TERMINAL_ASK_TEXT_MAX`] characters; nothing left is no text.
+fn clean(text: &str) -> Option<String> {
+    let text: String = text
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect();
+    let text: String = text.trim().chars().take(TERMINAL_ASK_TEXT_MAX).collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// `terminal.answer` to a question no longer asked.
+#[must_use]
+pub fn not_asking() -> String {
+    NOT_ASKING_MESSAGE.to_owned()
+}
+
+/// What a needs-you asks, on the wire.
+fn ask(a: &Asked) -> TerminalAsk {
+    TerminalAsk {
+        id: a.id,
+        kind: match a.kind {
+            AskKind::Permission => WireAskKind::Permission,
+        },
+        text: a.text.clone(),
+    }
+}
+
+/// `terminal.attach` without a way to stream back.
+#[must_use]
+pub fn attach_needs_a_stream() -> String {
+    "terminal.attach streams its output: send it over the node's pipe or WebSocket, not `POST /control`".to_owned()
+}
+
+fn state(activity: Activity) -> TerminalState {
+    match activity {
+        Activity::Running => TerminalState::Running,
+        Activity::Working => TerminalState::Working,
+        Activity::Done => TerminalState::Done,
+        Activity::NeedsYou => TerminalState::NeedsYou,
+        Activity::Exited => TerminalState::Exited,
+    }
+}
+
+/// One row of `terminal.list`.
+pub struct Row<'a> {
+    pub terminal: &'a str,
+    pub name: &'a str,
+    pub command: &'a str,
+    pub cwd: &'a str,
+    pub started: u64,
+    pub activity: Activity,
+    pub ask: Option<&'a Asked>,
+    pub exit: Option<i64>,
+}
+
+/// `terminal.list`'s answer.
+#[must_use]
+pub fn list(rows: &[Row<'_>]) -> Value {
+    let rows: Vec<TerminalInfo> = rows
+        .iter()
+        .map(|r| TerminalInfo {
+            terminal: r.terminal.to_owned(),
+            name: r.name.to_owned(),
+            command: r.command.to_owned(),
+            cwd: r.cwd.to_owned(),
+            started: r.started,
+            state: state(r.activity),
+            ask: r.ask.map(ask),
+            exit: r.exit,
+        })
+        .collect();
+    json!({ "terminals": rows })
+}
+
+/// The v1 adapter: a replay, then every event as it comes.
+pub mod v1 {
+    use base64::Engine as _;
+
+    use super::{B64, ChunkSeq, Event, TerminalFrame, Value, ask, json, state};
+    use super::super::signals::Activity;
+
+    /// The answer to a v1 attach.
+    #[must_use]
+    pub fn attached(terminal: &str, seq: ChunkSeq, activity: Activity) -> Value {
+        json!({ "terminal": terminal, "seq": seq.0, "state": state(activity) })
+    }
+
+    /// The replay: the kept bytes as one output frame.
+    #[must_use]
+    pub fn replay(terminal: &str, seq: ChunkSeq, kept: &[u8]) -> Value {
+        frame(TerminalFrame::Output {
+            terminal: terminal.to_owned(),
+            seq: seq.0,
+            data: B64.encode(kept),
+        })
+    }
+
+    /// `event` as a v1 frame; `None` for what v1 does not hear (a size).
+    #[must_use]
+    pub fn event(terminal: &str, event: &Event) -> Option<Value> {
+        let terminal = terminal.to_owned();
+        Some(frame(match event {
+            Event::Output { seq, data } => TerminalFrame::Output {
+                terminal,
+                seq: seq.0,
+                data: B64.encode(data),
+            },
+            Event::State { activity, asked } => TerminalFrame::State {
+                terminal,
+                state: state(*activity),
+                ask: asked.as_ref().map(ask),
+            },
+            Event::Renamed(name) => TerminalFrame::Renamed {
+                terminal,
+                name: name.clone(),
+            },
+            Event::Exit { code } => TerminalFrame::Exit {
+                terminal,
+                code: *code,
+            },
+            Event::Size(_) => return None,
+        }))
+    }
+
+    pub(super) fn frame(f: TerminalFrame) -> Value {
+        serde_json::to_value(f).unwrap_or_default()
+    }
+}
+
+/// The v2 adapter: a snapshot, then frames that carry the subscription.
+pub mod v2 {
+    use base64::Engine as _;
+
+    use super::{
+        AttachReply, B64, ChunkSeq, Event, SubId, TerminalFrame, TerminalSize, Value, ask, state,
+    };
+    use super::super::signals::{Activity, Asked};
+
+    fn size(s: TerminalSize) -> orrery_proto::terminal::TerminalSize {
+        orrery_proto::terminal::TerminalSize {
+            cols: s.cols,
+            rows: s.rows,
+        }
+    }
+
+    /// The answer to a v2 attach.
+    #[must_use]
+    pub fn attached(
+        terminal: &str,
+        sub: SubId,
+        seq: ChunkSeq,
+        (activity, asked): (Activity, Option<&Asked>),
+        at: TerminalSize,
+        snapshot: &[u8],
+    ) -> Value {
+        serde_json::to_value(AttachReply {
+            terminal: terminal.to_owned(),
+            sub: sub.0,
+            seq: seq.0,
+            state: state(activity),
+            ask: asked.map(ask),
+            size: size(at),
+            snapshot: B64.encode(snapshot),
+        })
+        .unwrap_or_default()
+    }
+
+    /// `terminal.resync`.
+    #[must_use]
+    pub fn resync(
+        terminal: &str,
+        sub: SubId,
+        seq: ChunkSeq,
+        at: TerminalSize,
+        snapshot: &[u8],
+    ) -> Value {
+        super::v1::frame(TerminalFrame::Resync {
+            terminal: terminal.to_owned(),
+            sub: sub.0,
+            seq: seq.0,
+            size: size(at),
+            snapshot: B64.encode(snapshot),
+        })
+    }
+
+    /// `event` as a frame to `sub`.
+    #[must_use]
+    pub fn event(terminal: &str, sub: SubId, event: &Event) -> Value {
+        if let Event::Size(s) = event {
+            return super::v1::frame(TerminalFrame::Size {
+                terminal: terminal.to_owned(),
+                sub: sub.0,
+                cols: s.cols,
+                rows: s.rows,
+            });
+        }
+        let mut frame = super::v1::event(terminal, event).unwrap_or_default();
+        if let Some(obj) = frame.as_object_mut() {
+            obj.insert("sub".to_owned(), sub.0.into());
+        }
+        frame
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn requests_read_into_asks() {
+        let attach = read(&json!({ "t": "terminal.attach", "terminal": "t-01", "v": 2 })).unwrap();
+        assert!(matches!(attach, Ask::Attach { v2: true, .. }));
+        let v1 = read(&json!({ "t": "terminal.attach", "terminal": "t-01" })).unwrap();
+        assert!(matches!(v1, Ask::Attach { v2: false, .. }));
+        let v3 = read(&json!({ "t": "terminal.attach", "terminal": "t-01", "v": 3 })).unwrap_err();
+        assert!(v3.contains("update"), "{v3}");
+        let ack = read(&json!({ "t": "terminal.ack", "sub": 7, "seq": 42 })).unwrap();
+        assert!(matches!(ack, Ask::Ack { sub: SubId(7), seq: ChunkSeq(42) }));
+        let bad = read(&json!({ "t": "terminal.input", "terminal": "t", "data": "!" })).unwrap_err();
+        assert!(bad.contains("base64"), "{bad}");
+        let notify =
+            read(&json!({ "t": "terminal.notify", "terminal": "t", "state": "exited" })).unwrap_err();
+        assert!(notify.contains("working"), "{notify}");
+        let app = read(&json!({ "t": "node.processes", "app": "me" })).unwrap_err();
+        assert!(app.contains("a process id or null"), "{app}");
+    }
+
+    /// Decision 0173: what a hook says it asks, and an answer's limits.
+    #[test]
+    fn an_ask_is_read_and_its_text_cleaned() {
+        let notify = |state: &str, text: &str| {
+            read(&json!({ "t": "terminal.notify", "terminal": "t", "state": state, "ask": "permission", "text": text }))
+        };
+        let Ask::Notify { asked, .. } = notify("needs-you", "Allow\n\x1b[31mBash\x07?").unwrap() else {
+            panic!("a notify")
+        };
+        assert_eq!(asked, Some((AskKind::Permission, Some("Allow [31mBash?".into()))));
+        let Ask::Notify { asked, .. } = notify("working", "x").unwrap() else { panic!("a notify") };
+        assert_eq!(asked, None, "`ask` counts only with needs-you");
+        let Ask::Notify { asked, .. } = notify("needs-you", "\x1b\n").unwrap() else { panic!("a notify") };
+        assert_eq!(asked, Some((AskKind::Permission, None)), "nothing left is no text");
+        let Ask::Notify { asked, .. } = notify("needs-you", &"é".repeat(400)).unwrap() else { panic!("a notify") };
+        assert_eq!(asked.unwrap().1.unwrap().chars().count(), TERMINAL_ASK_TEXT_MAX);
+        let unknown = read(&json!({ "t": "terminal.notify", "terminal": "t", "state": "needs-you", "ask": "question" }))
+            .unwrap_err();
+        assert!(unknown.contains("permission"), "{unknown}");
+        let answer = |input: &[u8]| read(&json!({ "t": "terminal.answer", "terminal": "t", "ask": 1, "input": B64.encode(input) }));
+        assert!(matches!(answer(b"1").unwrap(), Ask::Answer { ask: 1, .. }));
+        let long = answer(&[b'1'; 65]).unwrap_err();
+        assert!(long.contains("1 to 64 bytes"), "{long}");
+    }
+
+    #[test]
+    fn v2_frames_carry_the_subscription_and_v1_frames_do_not() {
+        let out = Event::Output {
+            seq: ChunkSeq(3),
+            data: Arc::from(&b"hi"[..]),
+        };
+        let one = v1::event("t-01", &out).unwrap();
+        assert_eq!(one, json!({ "t": "terminal.output", "terminal": "t-01", "seq": 3, "data": "aGk=" }));
+        let two = v2::event("t-01", SubId(7), &out);
+        assert_eq!(two["sub"], 7);
+        let size = Event::Size(TerminalSize::new(100, 30));
+        assert!(v1::event("t-01", &size).is_none());
+        assert_eq!(
+            v2::event("t-01", SubId(7), &size),
+            json!({ "t": "terminal.size", "terminal": "t-01", "sub": 7, "cols": 100, "rows": 30 })
+        );
+        let reply = v2::attached("t-01", SubId(7), ChunkSeq(3), (Activity::Running, None), TerminalSize::new(80, 24), b"\x1bc");
+        assert_eq!(reply["size"], json!({ "cols": 80, "rows": 24 }));
+        assert_eq!(reply["snapshot"], "G2M=");
+        assert_eq!(reply["state"], "running");
+    }
+}

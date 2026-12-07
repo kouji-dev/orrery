@@ -1,0 +1,172 @@
+[
+  {
+    "name": "pwsh7-psreadline",
+    "note": "PowerShell 7 with PSReadLine: syntax colours while typing, an inline prediction from the seeded history, the list view (F2), an error, cls.",
+    "program": "pwsh",
+    "args": ["-NoProfile", "-NoLogo", "-NoExit", "-Command", "Set-PSReadLineOption -HistorySavePath '{hist}' -PredictionSource History; function prompt { 'PS demo> ' }"],
+    "history": "Get-Date -Format yyyy",
+    "versions": [["pwsh", "-NoProfile", "-Command", "'pwsh ' + $PSVersionTable.PSVersion + ', PSReadLine ' + (Get-Module -ListAvailable PSReadLine | Select-Object -First 1).Version"]],
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 3500 },
+      { "type": "Write-Host 'hello' -ForegroundColor Green" }, { "send": "\r", "wait": 300 },
+      { "wait": 800, "type": "Get-D" },
+      { "wait": 800, "send": "\u001bOQ" },
+      { "wait": 1000, "send": "\u001bOQ" },
+      { "wait": 600, "send": "\u001b" },
+      { "wait": 300, "type": "nosuchcommand -x 1" }, { "send": "\r" },
+      { "wait": 1500, "type": "1..3 | ForEach-Object { $_ * 2 }" }, { "send": "\r" },
+      { "wait": 800, "type": "cls" }, { "send": "\r" },
+      { "wait": 800, "type": "\"after cls\"" }, { "send": "\r" }
+    ]
+  },
+  {
+    "name": "powershell5",
+    "note": "Windows PowerShell 5.1 with its own PSReadLine: colours while typing, a listing, an error, cls.",
+    "program": "powershell",
+    "args": ["-NoProfile", "-NoLogo", "-NoExit", "-Command", "Set-PSReadLineOption -HistorySavePath '{hist}'; function prompt { 'PS demo> ' }"],
+    "versions": [["powershell", "-NoProfile", "-Command", "'powershell ' + $PSVersionTable.PSVersion + ', PSReadLine ' + (Get-Module -ListAvailable PSReadLine | Select-Object -First 1).Version"]],
+    "files": { "notes.txt": "one\r\ntwo\r\n", "readme.md": "# demo\r\n" },
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 3500 },
+      { "type": "Get-ChildItem -Name" }, { "send": "\r" },
+      { "wait": 1000, "type": "Write-Error 'oops'" }, { "send": "\r" },
+      { "wait": 1000, "type": "Write-Host 'warm' -ForegroundColor Yellow -BackgroundColor DarkBlue" }, { "send": "\r" },
+      { "wait": 800, "type": "cls" }, { "send": "\r" },
+      { "wait": 800, "type": "'after cls'" }, { "send": "\r" }
+    ]
+  },
+  {
+    "name": "cmd",
+    "note": "cmd: echo, dir /b, color, a prompt change, cls.",
+    "program": "cmd",
+    "args": ["/d", "/k"],
+    "files": { "notes.txt": "one\r\n", "readme.md": "# demo\r\n" },
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 1500, "type": "echo hello" }, { "send": "\r" },
+      { "wait": 500, "type": "dir /b" }, { "send": "\r" },
+      { "wait": 500, "type": "color 0a" }, { "send": "\r" },
+      { "wait": 500, "type": "prompt [demo]$G" }, { "send": "\r" },
+      { "wait": 500, "type": "echo green" }, { "send": "\r" },
+      { "wait": 500, "type": "cls" }, { "send": "\r" },
+      { "wait": 500, "type": "color" }, { "send": "\r" },
+      { "wait": 500, "type": "echo after cls" }, { "send": "\r" }
+    ]
+  },
+  {
+    "name": "gitbash",
+    "note": "Git Bash: ls --color, a long line that wraps, tab completion, clear.",
+    "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+    "args": ["--noprofile", "--norc", "-i"],
+    "env": { "LANG": "C.UTF-8" },
+    "versions": [["C:\\Program Files\\Git\\bin\\bash.exe", "--version"]],
+    "files": { "notes.txt": "one\n", "readme.md": "# demo\n", "run.sh": "echo run\n" },
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 2000, "type": "mkdir -p src && ls --color=always -F" }, { "send": "\r" },
+      { "wait": 600, "type": "echo the quick brown fox jumps over the lazy dog, the quick brown fox jumps over the lazy dog, the quick brown fox jumps over the lazy dog, the end" }, { "send": "\r" },
+      { "wait": 600, "type": "cat rea" }, { "send": "\t" },
+      { "wait": 400, "send": "\r" },
+      { "wait": 600, "type": "clear" }, { "send": "\r" },
+      { "wait": 600, "type": "echo after clear" }, { "send": "\r" }
+    ]
+  },
+  {
+    "name": "pager-less",
+    "note": "A pager: seq into less, two pages down, quit (the alternate screen in and out).",
+    "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+    "args": ["--noprofile", "--norc", "-i"],
+    "env": { "LANG": "C.UTF-8" },
+    "versions": [["C:\\Program Files\\Git\\usr\\bin\\less.exe", "--version"]],
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 2000, "type": "seq 1 300 | less" }, { "send": "\r" },
+      { "wait": 1200, "send": " " },
+      { "wait": 500, "send": " " },
+      { "wait": 500, "send": "q" },
+      { "wait": 500, "type": "echo after the pager" }, { "send": "\r" }
+    ]
+  },
+  {
+    "name": "vim-resize",
+    "note": "A full-screen program: vim edits a file, the terminal is resized while it runs, then it quits.",
+    "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+    "args": ["--noprofile", "--norc", "-i"],
+    "env": { "LANG": "C.UTF-8" },
+    "versions": [["C:\\Program Files\\Git\\usr\\bin\\vim.exe", "--version"]],
+    "files": { "notes.txt": "first line\nsecond line\nthird line\n" },
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 2000, "type": "vim -u NONE -N -i NONE notes.txt" }, { "send": "\r" },
+      { "wait": 2000, "send": "Ohello from vim\u001b" },
+      { "wait": 400, "send": ":set number\r" },
+      { "wait": 600, "resize": [80, 24] },
+      { "wait": 1000, "send": "Go\u6f22\u5b57 wide\u001b" },
+      { "wait": 400, "resize": [100, 30] },
+      { "wait": 1000, "send": ":q!\r" },
+      { "wait": 800, "type": "echo after vim" }, { "send": "\r" }
+    ]
+  },
+  {
+    "name": "flood-resize",
+    "note": "A flood (seq 1 5000) with the terminal resized twice in the middle of the output.",
+    "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+    "args": ["--noprofile", "--norc", "-i"],
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 2000, "type": "seq 1 5000" }, { "send": "\r" },
+      { "wait": 60, "resize": [120, 40] },
+      { "wait": 120, "resize": [90, 25] },
+      { "wait": 2500 }
+    ]
+  },
+  {
+    "name": "colours",
+    "note": "Every colour form: the 16, bright, 256, truecolour (semicolons and colons), faint, italic, reverse, underline (and curly, coloured), hidden, strike, blink, overline; the pen left set at the end.",
+    "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+    "args": ["--noprofile", "--norc", "-i"],
+    "files": { "colours.sh": "printf 'basic : '; for i in 30 31 32 33 34 35 36 37; do printf '\\e[%sm%s\\e[0m ' $i $i; done; echo\nprintf 'bright: '; for i in 90 91 92 93 94 95 96 97; do printf '\\e[%sm%s\\e[0m ' $i $i; done; echo\nprintf 'bg    : '; for i in 40 41 42 43 44 45 46 47 100 101 102 103 104 105 106 107; do printf '\\e[%sm%s\\e[0m ' $i $i; done; echo\nfor i in $(seq 0 255); do printf '\\e[38;5;%sm#' $i; done; printf '\\e[0m\\n'\nfor i in $(seq 0 63); do printf '\\e[48;2;%s;100;%sm ' $((i*4)) $((255-i*4)); done; printf '\\e[0m\\n'\nprintf '\\e[38:2::255:128:0mcolon-rgb\\e[0m \\e[38:5:208mcolon-256\\e[0m \\e[48:2:0:0:128mcolon-bg\\e[0m\\n'\nprintf '\\e[1mbold\\e[22m \\e[2mfaint\\e[22m \\e[1;2mboth\\e[22m \\e[3mitalic\\e[23m \\e[4munder\\e[24m \\e[4:3mcurly\\e[4:0m \\e[21mdouble\\e[24m \\e[5mblink\\e[25m \\e[7mreverse\\e[27m \\e[8mhidden\\e[28m \\e[9mstrike\\e[29m \\e[53mover\\e[55m \\e[4;58;5;196mul-colour\\e[59;24m \\e[97;2;3mprediction\\e[0m\\n'\nprintf '\\e[1;35;48;5;236m'\n" },
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 2000, "type": "bash colours.sh" }, { "send": "\r" },
+      { "wait": 1200 }
+    ]
+  },
+  {
+    "name": "modes",
+    "note": "Cursor shapes, hide and show, bracketed paste, mouse modes, application keys, the alternate screen, OSC titles, OSC 9;4 progress and OSC 9 and 777 notifications; some left on at the end.",
+    "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+    "args": ["--noprofile", "--norc", "-i"],
+    "files": { "modes.sh": "printf '\\e]0;demo title\\a'\nprintf '\\e]2;second title\\e\\\\'\nprintf '\\e]9;4;1;40\\a'; printf '\\e]9;4;0;0\\a'\nprintf '\\e]9;build done\\a'\nprintf '\\e]777;notify;demo;done\\a'\nfor n in 1 2 3 4 5 6 0; do printf '\\e[%s q' $n; echo \"shape $n\"; done\nprintf '\\e[?25l'; echo hidden; printf '\\e[?25h'; echo shown\nprintf '\\e[?2004h'; echo paste on; printf '\\e[?2004l'; echo paste off\nprintf '\\e[?1000h\\e[?1002h\\e[?1003h\\e[?1006h'; echo mouse on; printf '\\e[?1006l\\e[?1003l\\e[?1002l\\e[?1000l'; echo mouse off\nprintf '\\e[?1049h\\e[H\\e[2Jon the alternate screen'; sleep 0.3; printf '\\e[?1049l'; echo back\nprintf '\\e7\\e[5;20Hsaved and moved\\e8'; echo restored\nprintf '\\e[?1h\\e=\\e[5 q\\e[?1002h\\e[?1006h\\e[?25l\\e]0;left on\\a'; echo left on\n" },
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 2000, "type": "bash modes.sh" }, { "send": "\r" },
+      { "wait": 1500 }
+    ]
+  },
+  {
+    "name": "unicode",
+    "note": "Wide (CJK, full-width), emoji (with a skin tone, a family ZWJ, a flag, a variation selector), combining marks, box drawing, a wide character at the right edge.",
+    "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+    "args": ["--noprofile", "--norc", "-i"],
+    "env": { "LANG": "C.UTF-8" },
+    "files": { "unicode.sh": "echo '漢字かなカナ 한국어 中文字符 全角ＡＢＣ'\necho 'emoji: 😀 🚀 👍🏽 👨‍👩‍👧 🇫🇷 ❤️ ✅ x'\necho 'combining: é ñ å Z̤̈ ḁ̴̢ end'\necho 'box: ┌─┐│└┘ ░▒▓█ ←↑→↓'\nprintf '%99s漢\\n' '<'\nprintf '%98s😀\\n' '<'\nprintf '%97s漢字\\n' '<'\n" },
+    "cols": 100, "rows": 30,
+    "steps": [
+      { "wait": 2000, "type": "bash unicode.sh" }, { "send": "\r" },
+      { "wait": 1200 }
+    ]
+  },
+  {
+    "name": "pi-idle",
+    "note": "pi at its start screen, nothing sent (no model call).",
+    "program": "cmd",
+    "args": ["/d", "/c", "pi"],
+    "env": { "USERPROFILE": "{demo}" },
+    "versions": [["cmd", "/d", "/c", "pi", "--version"]],
+    "cols": 100, "rows": 30,
+    "steps": [ { "wait": 8000 } ]
+  }
+]

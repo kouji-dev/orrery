@@ -225,6 +225,9 @@ Declaring the table loads the extension; its keys are settings that extension re
 | `extensions.<id>.deferred` | `true` makes its tools always searchable, and `false` always declared. Unset, they are declared until they pass `tools.deferAt`. See [Which tools the model sees](../extend/tool-offer.md). |
 | `extensions.<id>.source` · `extensions.<id>.version` | Where an extension was installed from and which version: written by `orrery install`. |
 | `extensions.<id>.granted` | What you said yes to at install, one `aspect(target)` each (`["net(api.github.com)", "creds(github)"]`, `aspect(*)` for a whole aspect): a load grants these and no more. Written by `orrery install`; read from the user, organisation and managed layers only. Unset, everything the manifest asks for. See [Grants](../extend/install.md#grants). |
+| `extensions.changes.list` | How the desktop's Changes dialog lists the changed files: `"tree"` (folders, the default) or `"flat"` (one row a file, its folder after it). Written by the dialog's Tree / Flat switch and by Settings · Views · Changes list; written by hand, the dialog shows it the next time it opens. Any other value reads as `"tree"`. |
+| `extensions.files.autosave` | When the Files File tab saves by itself: `"off"` (the default: only `ctrl+s`), `"focus"` (when the text or its tab loses the focus) or `"delay"` (a second after the last edit). Never a file that is not UTF-8, over 2 MB, an image, or changed on disk since it was read. Read when the File tab starts. Any other value reads as `"off"`. See [Files](../use/ade-extensions.md#what-each-one-shows). |
+| `extensions.<id>.<key>` (a view's own) | A key an extension's view writes itself, from its own screen (as Changes writes `list`): only a key its `orrery.toml` declares under `[settings]` (`list = ["tree", "flat"]`), with one of the values listed there, in your home's config.toml. Anything else is refused with the fix. |
 | `extensions.cost.claudeProjects` | The folder where Claude Code keeps its sessions (`<your home>/.claude/projects`), read by the ADE's [Cost](../use/cost.md) view on the agent's machine. Unset, the view says what to write. |
 | `extensions.lsp.servers.<ext>` | The language server for files ending `.<ext>` (`[extensions.lsp.servers.go]`): `command` (required: the program, on `PATH` or a full path), `args` (a list), `language` (the server's language id, default `<ext>`). It comes before the built-in ones (`rs` rust-analyzer, `ts` `tsx` `js` `jsx` typescript-language-server, `py` pyright-langserver), so it also replaces one. A row with no `command` is skipped. Read at each call; a server already running keeps its program until the extension stops. See [Editor and language servers](../use/ade-extensions.md#editor-and-language-servers). |
 | `extensions.<id>.resident` | `true` keeps the extension's process running for the whole session; `false` lets it park after a quiet spell. Default: the manifest's `resident` (false unless it says otherwise). Must be `true` or `false`. |
@@ -336,22 +339,43 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 |---|---|
 | `layout.left` · `layout.right` · `layout.below` | The views in that block, in order, each `"<extension>:<surface>"` (`["changes:panel"]`). A view named nowhere goes where its manifest's `place` says. Default: empty. |
 | `layout.hidden` | Views hidden in layout mode, each `"<extension>:<surface>"`: drawn nowhere, whatever `place` or a block says, until shown again. Layout mode writes it; a workspace's list replaces yours. Default: empty. |
+| `layout.rail` | The desktop app only: `"full"` (default) shows each session as a row; `"icons"` shows a 48-point rail of the sessions in no folder and the folders, a folder's sessions in a popover. The top bar's Sidebar button writes it. A wrong word fails with the two it takes. The terminal ADE ignores it. |
+| `layout.mode` | The desktop app only: the mode it opens in. `"ide"` (default) puts the sessions as tabs in the top bar and docks the panes; `"agent"` shows one session, large. The top bar's Agent / IDE switch writes it. A wrong word fails with the two it takes. The terminal ADE ignores it. |
+| `layout.motion` | The desktop app only: its own motion (the sidebar's slide, the working mark's turn, the logo's fade). `"system"` (default) follows the computer's reduce-motion setting; `"on"` always moves; `"off"` never does. Settings › Appearance › Motion writes it. A wrong word fails with the three it takes. The terminal ADE ignores it. |
 | `layout.size.left` · `layout.size.right` | The block's width in columns. |
 | `layout.size.below` | The block's height in rows. |
 | `keys.leader` | The leader key, `"ctrl+space"` by default. Pressed twice, it goes to the agent. |
-| `keys.preset` | The desktop app only: direct chords beside the leader. `"orrery"` (default): the leader only; `"vscode"`: VS Code's (`ctrl+p` Go to, `ctrl+shift+p` Commands, `ctrl+w` close, `ctrl+b` sidebar, `` ctrl+` `` terminal, `alt+1`-`alt+9` tabs…); `"intellij"`: IntelliJ's (`ctrl+shift+a` Commands, `ctrl+f4` close, `alt+1` sidebar, `alt+f12` terminal). Settings > Keys lists every chord. |
-| `keys.bind.<command>` | The desktop app only: a chord for one command, over the preset's: `goto = "ctrl+p"`. `""` takes the preset's chord away. Commands: `new-agent`, `close`, `goto`, `commands`, `keys`, `settings`, `extensions`, `machines`, `terminal`, `terminal-new`, `terminal-split`, `next-tab`, `previous-tab`, `tab-1`-`tab-9`, `sidebar`, `mode` (Agent mode and IDE mode), `quit`. A chord is modifiers then one key: `ctrl+shift+p`, `alt+1`, `f2`. |
+| `keys.preset` | The desktop app only: direct chords beside the leader. `"orrery"` (default): the leader, `ctrl+b` for the sidebar and `ctrl+w` close; `"vscode"`: VS Code's (`ctrl+p` Go to, `ctrl+shift+p` Commands, `ctrl+w` close, `ctrl+b` sidebar, `alt+1`-`alt+9` tabs…); `"intellij"`: IntelliJ's (`ctrl+shift+a` Commands, `ctrl+w` close, `alt+1` sidebar). `ctrl+w` closes the focused pane, or the shown tab (a file's, a view's, or a session's with one pane), in every preset; a terminal keeps it (`keys.terminal`). Settings > Keys lists every chord. |
+| `keys.terminal` | The desktop app only: commands whose chord is left to the program while a session's terminal has the keys, `["back", "forward"]`; anywhere else the chord runs as usual. Unset: `["close"]`, so `ctrl+w` reaches the shell or the agent's CLI (delete a word) and closes a file's or a view's tab. A list you write replaces that default: `["back"]` gives `ctrl+w` back to the window in a terminal too, and `[]` takes every chord, `ctrl+w` closing the session's tab from its terminal. Any command of `keys.bind` but `find` (it already runs only in a terminal); an unknown one is refused with the list. Settings > Keys writes it (each row's In a terminal switch). |
+| `keys.bind.<command>` | The desktop app only: a chord for one command, over the preset's: `goto = "ctrl+p"`. `""` takes the preset's chord away. Commands: `new-agent`, `close`, `goto`, `commands`, `keys`, `settings`, `extensions`, `machines`, `next-tab`, `previous-tab`, `tab-1`-`tab-9`, `pane-left`, `pane-right`, `pane-up`, `pane-down` (the focused pane of a group; every preset has `ctrl+alt` and an arrow), `sidebar`, `mode` (Agent mode and IDE mode), `quit`, `commit` and `push` (open Changes; pressed while it shows, commit or push), `graph` (the Git graph tab), `performance` (the processes), `split` (split the focused pane, or unsplit it), `find` (the find row over the shown session's terminal; a `ctrl` and one letter, VS Code's and IntelliJ's `ctrl+f`, works only while a terminal has the keys), `next-waiting` (show the next session that needs you), `back` and `forward` (what was shown before and after; every preset has `alt+shift+left` and `alt+shift+right`). Deprecated: `terminal`, `terminal-new` and `terminal-split` (the bottom Terminal is gone) are still accepted so an older file loads; their chord only says to start a shell with New session. They go in a later release. A chord is modifiers then one key: `ctrl+shift+p`, `alt+1`, `f2`. |
 | `look.theme` | The desktop app only: `"dark"` (default), `"light"`, or `"system"` (follows your computer while Orrery runs). Settings > Appearance applies it at once. The terminal ADE ignores it. |
 | `welcome.seen` · `welcome.version` | The desktop app only, written by it: `seen = true` once the first screen was shown or skipped; `version` is the last version whose notes What's new showed. Delete either to see that screen again. |
 | `updates.mode` | The desktop app only: `"notify"` (default) says when a new version is out and installs it when you ask; `"auto"` installs it; `"off"` never looks. The terminal ADE ignores it. |
 | `updates.channel` | The desktop app only: `"stable"` (default) or `"beta"`. |
 | `notifications.needs-you` · `notifications.done` | The desktop app only: `true` (default) shows a system notification when an agent needs you, or is done; `false` does not. |
+| `notifications.sound` | The desktop app only: `true` (default) plays the system's notification sound with each notification; `false` shows it silently. See [Notifications](../use/desktop.md#notifications). |
 | `notifications.when` | The desktop app only: `"unfocused"` (default) notifies only while another window is in front; `"always"` also while Orrery is (never for the agent in view); `"never"` turns them all off. See [Notifications](../use/desktop.md#notifications). |
+| `feedback.url` | The desktop app only: where [Send feedback](../use/desktop.md#send-feedback) posts, a form-to-mail endpoint over https. Default: unset, Web3Forms, `"https://api.web3forms.com/submit"`, which sends only with a `feedback.key`. `""` turns sending off: Send feedback opens your mail app instead. Not `https://` fails at load with the fix. Read at each send, so a change needs no restart. The terminal ADE ignores it. |
+| `feedback.key` | The desktop app only: the service's access key, posted as `access_key`. Default: unset: Orrery ships none (decision 0174), so with the default `url` sending is off and Send feedback opens your mail app. With another `url`, an empty key sends none. Never shown in a message or the log. The terminal ADE ignores it. |
 | `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. `orrery machine add <name> <ssh-address>` writes it after checking the machine answers; `orrery machine remove <name>` removes it. |
-| `migration.old-ade` | `"imported"` or `"skipped"`: your answer to bringing over the old ADE. Set, the ADE never asks again; `orrery ade import` writes the first, `orrery ade import --skip` the second. |
+| `migration.old-ade` | `"imported"` or `"skipped"`: your answer to bringing over the old ADE. Set, the ADE never asks again; `orrery ade import` writes the first, `orrery ade import --skip` the second; the desktop app's **Import** and **Don't ask again** write them too. |
 | `[[projects]]` `name` · `path` | A saved project: a unique name and its folder. |
 | `[[agents]]` `name` · `launcher` · `folder` | A saved agent: a unique name, a launcher's id (`claude`, `codex`, …) and the folder it runs in. |
 | `[[agents]]` `project` · `branch` · `session` | Optional: a `[[projects]]` name; the branch, shown only; the CLI's session id, reopened through the launcher's [`resume`](../extend/launchers.md#resume). |
+| `terminal.shell` | The desktop app only: the default shell, a `[[shells]]` `name` in the same file. Default: unset, the system's shell. Settings › Terminals writes it. |
+| `[[shells]]` `name` · `command` · `args` | The desktop app only: a shell a session can run. `name` unique in the file and not empty; `command` the program (`pwsh.exe`), not empty; `args` optional, default `[]`. |
+| `[[folders]]` `name` | The desktop app only: a group of sessions in the rail, no directory. `name` unique in the file and not empty. The file's order is the rail's. |
+| `[[sessions]]` `name` | The desktop app only: a terminal you keep. `name` unique in the file and not empty; its terminal has the same name. The file's order is the rail's, within its folder. |
+| `[[sessions]]` `folder` · `dir` · `branch` | Optional: a `[[folders]]` name in the same file (unset: in no folder, listed first); the directory it starts in (unset: your home folder); the branch, shown. |
+| `[[tabs]]` `panes` · `split` · `name` · `shown` | The desktop app only, written by it as tabs change: a top bar tab, in order. `panes`: 1 to 3 `[[sessions]]` names; `split`: `"row"` or `"column"` (with two or three panes); `name`: a group's name (unset: "first +N"); `shown = true`: the tab in front, on one tab at most. |
+| `[[tabs]]` `file` · `from` | The desktop app only: a file's tab (no `panes`): the file's path, and the session it was opened from. |
+| `[[sessions]]` `run` · `shell` · `session` · `machine` | Optional: a launcher's id, an agent's CLI runs in it (unset: a shell); a `[[shells]]` name in the same file (unset: `terminal.shell`); the CLI's session id, resumed through its launcher; a `[machines.<name>]` (unset: this computer). |
+| `new-session.run` | The desktop app only: what New session's **Run** starts picked on, a launcher's id or a `[[shells]]` name. Not empty. Default: unset, the default shell; one not installed or not in `[[shells]]` falls back to it. Settings › Terminals writes it. |
+| `new-session.branch` | The desktop app only: proposed for a new branch; `{name}` is the session's typed name, slugged. Must be a branch name once `{name}` is put in. Default: unset, nothing proposed. |
+| `new-session.worktrees` | The desktop app only: where **In a new worktree** makes it, as `<this>/<branch>`; `{repo}` is the repository's folder, a leading `~` your home folder. A whole path: a relative one is refused. Default: unset, `{repo}-worktrees`. |
+| `new-session.model` | The desktop app only: the model New session starts picked on, while **Run** is `run`'s agent. One that agent does not list: its own default, said once. Default: unset, the CLI's own. Settings › Terminals writes it, and clears it when `run` changes. |
+| `new-session.effort` | The desktop app only: the effort New session starts picked on, while **Run** is `run`'s agent. One that agent does not list: none added, said once. Default: unset, none. Settings › Terminals writes it, and clears it when `run` changes. |
+| `welcome.sessions` | The desktop app only, written by it: `true` once `[[projects]]` and `[[agents]]` were imported as folders and sessions, or the list was first changed. Set, the import never runs again. |
 
 ```toml
 [layout]
@@ -379,6 +403,16 @@ channel = "stable"
 needs-you = true
 done = true
 when = "unfocused"
+sound = true
+cue = "system"                # or "ping", "chime", "pop", "glass", "submarine": Orrery's own, the toast silent
+volume = 70                   # 0 to 100, Orrery's cue only
+
+[log]
+trace = false                 # true: every event and call of the desktop's window in logs/desktop.log
+
+[feedback]
+url = ""
+key = "your-web3forms-access-key"
 
 [machines.devbox]
 ssh = "me@devbox"
@@ -397,6 +431,31 @@ launcher = "claude"
 folder = "/home/me/worktrees/checkout-fix"
 branch = "feat/checkout-fix"
 session = "0b6c1f2e"
+
+[terminal]
+shell = "pwsh"
+
+[[shells]]
+name = "pwsh"
+command = "pwsh.exe"
+args = ["-NoLogo"]
+
+[[folders]]
+name = "payments"
+
+[[sessions]]
+name = "stripe-retry"
+folder = "payments"
+dir = "/home/me/code/payments"
+branch = "agent/stripe-retry"
+run = "claude"
+
+[new-session]
+run = "claude"
+branch = "agent/{name}"
+worktrees = "{repo}-worktrees"
+model = "opus"
+effort = "high"
 ```
 
 **Limits of `config-ade.toml`:**
@@ -406,14 +465,22 @@ session = "0b6c1f2e"
 - Under 100 columns a side block becomes an inner tab of the agent's tab, whatever its size.
 - `machines.<name>.ssh`: what `ssh` takes (`me@box`, a `Host` of your SSH config). The ADE connects with your own
   `ssh`, runs `orrery node up` there, and says SSH's own words when that fails.
-- The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `look.theme`, `updates.mode`, `updates.channel` and the three
-  `notifications` keys to your file, never the
+- The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `keys.terminal`, `look.theme`, `updates.mode`, `updates.channel`, the
+  `notifications` keys, `log.trace` and the five `new-session` keys to your file, never the
   workspace's, and nothing else: every other key is written by its own screen or by hand. A workspace's value still
   wins over what Settings wrote.
 - `[updates]`: a build that was not installed (a dev build) never updates itself, whatever the mode.
 - `[notifications]`: read when an agent changes state, so a change needs no restart. `"yes"` for `needs-you` or a
   `when` that is not one of the three fails at load, saying what it takes. On Windows a toast needs the Start-menu
-  shortcut to show Orrery's name, and Focus Assist hides it; the focus check is Windows only.
+  shortcut to show Orrery's name, and Focus Assist hides it; the focus check is Windows only. `cue` other than
+  `"system"` plays Orrery's own cue at `volume` (0 to 100; `volume = 150` or an unknown `cue` fails at load, and the
+  notification falls back to the defaults); no sound device or a failed play is silence and one log line.
+- `[log] trace`: the desktop app only, applied at once from Settings; it stops by itself at 20 MB written. Each line is
+  an event's direction, name and size: payloads are never written.
+  See [Trace events](../use/desktop.md#trace-events).
+- `[feedback] url` and `key`: the post goes to that address as it is, with the version and the system; a service
+  other than Web3Forms must take the same JSON (`access_key`, `subject`, `from_name`, `replyto`) and answer `success`.
+  The key is readable by anyone with the file. Settings writes neither.
 - A leader the terminal does not send (some terminals swallow `ctrl+space`) never fires: pick another.
 - `keys.preset` and `keys.bind`: the desktop app only; the terminal ADE has the leader alone. The leader's `f` opens
   Go to in the desktop app.
@@ -424,7 +491,19 @@ session = "0b6c1f2e"
 - A bound chord runs everywhere but in a screen or a menu (they keep their own keys), an agent's terminal included:
   that agent never gets the chord. `ctrl+p` or `ctrl+b` in a preset hides them from a shell or a CLI that uses
   them; take one away with `""`.
-- While an extension's view has the keys, a chord does not reach the shell; the leader does.
+- While an extension's view has the keys:
+  - **the desktop app** catches every bound chord before the view hears it and runs the command (`ctrl+w` closes
+    a file's or a view's tab). A view beside a session leaves the keys with its terminal: a chord of
+    `keys.terminal` then goes to that view, which drops it. The leader works everywhere;
+  - **the terminal ADE** has no chords: every key but the leader goes to the view.
+- `ctrl+w` and `keys.terminal`: unset is not empty. Unset keeps `ctrl+w` in a terminal; `terminal = []` takes it there
+  too. Settings writes the whole list on every switch, so after one change the default no longer applies: turn
+  Close's In a terminal off again to get it back, or delete the key.
+- With `ctrl+w` left to a terminal, a session's tab closes from it only by the leader's `w`, the tab's ✕ or its
+  menu.
+- IntelliJ's `ctrl+f4` close is gone: a command has one chord per preset. Bind it back with
+  `keys.bind.close = "ctrl+f4"` (then `ctrl+w` is free again).
+- A workspace's `keys.terminal` replaces yours whole, default included.
 - Your bind takes its chord from the command the preset gave it to. Two binds on one chord in two files (yours and
   a workspace's) are not refused: only one of them runs.
 - `look.theme`: an agent's terminal keeps the colours its program draws. `"system"` on a computer with no light or
@@ -432,6 +511,23 @@ session = "0b6c1f2e"
 - `[[projects]]` and `[[agents]]`: a name twice in one file fails at load. A workspace's list replaces yours
   rather than adding to it. An agent's `project` is not checked against `[[projects]]`.
 - An agent's `launcher` that is not installed is listed and cannot be opened until it is.
+- `[[shells]]`, `[[folders]]`, `[[sessions]]`: a name twice in one file, an empty name or `command`, a session's
+  `folder` or `shell` or a `terminal.shell` that names nothing in the same file each fail at load with the fix. A
+  workspace's list replaces yours rather than adding to it, so a workspace file cannot name a shell from yours.
+- The desktop writes folders, sessions and shells to your file only, never a workspace's: one set in a workspace's
+  file is shown and cannot be changed from the app. An edit or a rename keeps the row's place; renaming a folder or
+  a shell renames it in its sessions; removing a folder leaves its sessions in no folder; removing a shell gives its
+  sessions the default, and clears `terminal.shell` when it was the default.
+- The one-time import reads your file only, the first time the desktop lists sessions with neither `[[folders]]`
+  nor `[[sessions]]`: each project becomes a folder, each saved agent a session (`dir` its folder, `run` its
+  launcher). A project made later in the terminal ADE does not appear as a folder. The terminal ADE keeps
+  `[[projects]]` and `[[agents]]`; after the import the two lists no longer follow each other.
+- `[[tabs]]`: the desktop writes the whole list about 300 ms after a change, to your file only. A file and `panes` in
+  one tab, no panes, more than 3, `from` without `file`, or `shown` on two tabs fail at load with the fix. A pane
+  naming a session that is gone is not an error: its pane is dropped at start (said in a warning), and a tab left
+  with none. Panes' sizes in a group are not saved: they last the run. A workspace's list replaces yours.
+- A new `dir` or `run` applies when the session's terminal starts again. `dir` is the directory as written: the
+  shell's own `cd` afterwards does not change it.
 
 ## `[cloud]` and `[handoff]`
 

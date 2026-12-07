@@ -1,30 +1,51 @@
 // The desktop shell's own state and its layout, in points (decision 0163). Everything else it knows (tabs,
 // views, machines, the node) is the app's (`app/state.js`, `app/wiring.js`): nothing is copied here.
-import { computed, signal, windowSize } from "nsh";
-import { current, hiddenViews, popup, screen, sizes, tabs, views, type ViewInfo } from "app/state.js";
-import { type Lists, type Region } from "./arrange.js";
+import * as nsh from "nsh";
+import { computed, effect, signal, untracked, windowSize, type Signal } from "nsh";
+import { call, explain, on, post } from "app/orrery.js";
+import { active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, views, type Tab, type ViewInfo } from "app/state.js";
+import { FILE_VIEW, buttonsFor, isChanges, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
+import { closeTab as closeAppTab } from "app/panels.js";
+import { deskTabs, focusPane, focusedPane, openFile, openSession, openViewTab, paneToNewTab, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { paneView, paneViews } from "app/geometry.js";
+import { HEAD as GIT_HEAD, parseHead } from "./spawn.js";
+import { home as homeDir, sessions, type Session } from "./sessions.js";
 
-/** Agent mode: one session, large. IDE mode: tabs, with the side and bottom panes docked. */
-export const mode = signal<"agent" | "ide">("agent");
-/** The left rail is shown (under `NARROW` it is collapsed whatever this says). */
+/** Agent mode: one session, large. IDE mode (the default, `[layout] mode`): tabs, with the side and bottom panes docked. */
+export const mode = signal<"agent" | "ide">("ide");
+/** The left rail is full; false: the icons-only rail (under `NARROW` it is hidden whatever this says). */
 export const railOpen = signal(true);
 /** The view placed `pane.left` the IDE rail shows under its agents (`agents`: the first one). */
 export const railTab = signal<string>("agents");
-/** The side and bottom panes are open (the action bar's buttons, a pane's ✕). */
-export const sideOpen = signal(false);
-export const belowOpen = signal(false);
+/** Kept for the screens that still set it: a session's panel is its own now (`panelOf`). */
+export const sideOpen = signal(true);
+/** The bottom pane is open (a pane's header button, its ✕); drawn only while a view is placed `below`. */
+export const belowOpen = signal(true);
 /** The Needs-you queue is open (the top bar's bell). */
 export const queueOpen = signal(false);
 /** The IDE rail's agents take this share of its height; the left view the rest. Not saved: it lasts the run. */
 export const railSplit = signal(0.55);
 
 /** Switches the mode: IDE docks the side and bottom panes, Agent mode puts them away until asked (the board). */
-export function setMode(m: "agent" | "ide") {
+export function setMode(m: "agent" | "ide", save = true) {
+  const was = untracked(mode);
   mode.set(m);
   sideOpen.set(m === "ide");
   belowOpen.set(m === "ide");
+  // Written as `[layout] mode`, so the next start opens in it.
+  if (save && m !== was)
+    call("setting", { key: ["layout", "mode"], value: m }).catch((e) => say(`✗ The mode is shown but not saved: ${explain(e)}. Set [layout] mode in config-ade.toml by hand.`));
 }
+/** `[layout] mode`, read once at start: `agent` opens in Agent mode; unset or `ide`, IDE mode. And `[layout] motion`. */
+export const loadMode = () =>
+  call<{ layout?: { mode?: string; motion?: string } }>("about").then(
+    (a) => {
+      const m = a?.layout?.motion;
+      if (m === "on" || m === "off") motionSetting.set(m);
+      if (a?.layout?.mode === "agent") setMode("agent", false);
+    },
+    () => undefined,
+  );
 
 /**
  * How many of the shell's own layers (a menu, a dialog, a tooltip) are over the body. A view is a child
@@ -41,17 +62,18 @@ export function overlay(): () => void {
   };
 }
 
-/** The board's fixed sizes, in points. */
-export const TOP = 44;
-/** Agent mode: the session's line, then its action bar. */
-export const HEAD = 26;
-export const BAR = 34;
-export const PANE_HEAD = 34;
-/** IDE mode: the centre is a card, 6 points in from the body and 1 of border (the board's editor pane). */
-export const INSET = 7;
-export const RAIL_HEAD = 34;
-export const STATUS = 24;
-export const FOOTER = 24;
+/** The board's fixed sizes, in points (`design/desktop/desktop.dc.html#density`, tokens `--desk-*`). */
+export const TOP = 32;
+/** A pane's header (its session's name, directory, views) and its panel's title row. */
+export const PANE_HEAD = 28;
+/** The panes are cards 4 points in from the body (`.ss-main`'s padding), 4 apart, each with 1 of border. */
+export const INSET = 4;
+export const EDGE = 1;
+export const RAIL_HEAD = 28;
+/** The one bottom strip: the status items, then the footer views (`--desk-status-h`). */
+export const STATUS = 22;
+/** The icons-only rail's width (`--desk-rail-compact-w`). */
+export const RAIL_ICONS = 48;
 /** A splitter's band: the shell's own points beside a view, so the view's window never covers the grip. */
 export const GRIP = 4;
 /** Under this width the rail collapses. */
@@ -71,132 +93,475 @@ export const W = computed(() => Math.max(640, Math.floor(windowSize().width)));
 export const H = computed(() => Math.max(400, Math.floor(windowSize().height)));
 export const narrow = computed(() => W() < NARROW);
 
-const placed = (place: ViewInfo["place"]) => views().filter((v) => v.place === place && v.kind !== "json");
-/** The views placed `pane.left`: the IDE rail's tabs under its agents. */
-// `hiddenViews`, not the host's flag: a Hide shows at once, before the host has read the file again.
-export const leftViews = computed(() => placed("pane.left").filter((v) => !hiddenViews().includes(v.key)));
-export const footerViews = computed(() => placed("footer").filter((v) => !v.hidden));
-/** The left view the IDE rail shows, when it has one. */
-export const leftView = computed(() => (mode() === "ide" ? (leftViews().find((v) => v.key === railTab()) ?? leftViews()[0]) : undefined));
+// ── The rail opening and closing (`railOpen` flipped): its drawn width moves, the layout does not ──────────────
+/** `[layout] motion`: `system` (unset) follows the computer's reduce-motion setting; `on` or `off` whatever it says. */
+export const motionSetting = signal<"system" | "on" | "off">("system");
+// `reduceMotion` is served by `nsh` itself (nsh 0.6.1 moved `nsh/accessibility` there); a host without it: full motion.
+const systemReduces = () => Boolean((nsh as any).reduceMotion?.());
+/** False: every motion of the shell lands at once (the rail's slide, the logo's cross-fade, the working mark's turn). */
+export const motion = computed(() => motionSetting() === "on" || (motionSetting() === "system" && !systemReduces()));
+/** `motion()` as a plain value, for code that reads it at each step (an ES module's live binding, kept by `watchFocus`). */
+export let MOTION = true;
+/** The rail's opening or closing, in milliseconds (eased out). */
+export const RAIL_MS = 200;
+/** `from` to `to` over `ms`, eased out, each step given to `set`, then `done`; returns what stops it. */
+export function tween(from: number, to: number, ms: number, set: (v: number) => void, done?: () => void): () => void {
+  let timer: any;
+  if (!untracked(motion) || from === to) {
+    set(to);
+    done?.();
+    return () => undefined;
+  }
+  const t0 = Date.now();
+  const step = () => {
+    const k = Math.min(1, (Date.now() - t0) / ms);
+    set(k >= 1 ? to : from + (to - from) * (1 - (1 - k) ** 3));
+    if (k >= 1) done?.();
+    else timer = setTimeout(step, 16);
+  };
+  step();
+  return () => clearTimeout(timer);
+}
+/** The rail's drawn width while it moves; null at rest. It is drawn over the centre meanwhile, which is laid out at
+ *  the icons' width: the terminals are resized once per toggle (at the start of closing, the end of opening). */
+export const railDraw = signal<number | null>(null);
+const moving = computed(() => railDraw() !== null);
+let railWas: boolean | null = null;
+let railStop = () => undefined as void;
+/** Runs the motion when the form changed since the last call (the rail calls it as `railOpen` changes). */
+export function followRail(open: boolean) {
+  const was = railWas;
+  railWas = open;
+  if (was === null || was === open) return;
+  untracked(() => {
+    railStop();
+    if (narrow()) return railDraw.set(null);
+    const to = open ? railFullW() : RAIL_ICONS;
+    railStop = tween(railDraw() ?? (open ? RAIL_ICONS : railFullW()), to, RAIL_MS, (v) => railDraw.set(Math.round(v)), () => railDraw.set(null));
+  });
+}
+/** The form as it is now, with no motion (read from the file at start). */
+export function settleRail() {
+  railStop();
+  railDraw.set(null);
+  railWas = untracked(railOpen);
+}
+/** The rail shows its icons only: folded by the person (a narrow window hides it instead); rows while it moves. */
+export const railIcons = computed(() => !railOpen() && !narrow() && !moving());
+/** The full rail: the one that has a splitter. */
+export const railFull = computed(() => railOpen() && !narrow() && !moving());
 
-const sideWanted = () => sideOpen() && current()?.kind !== "view";
-const belowWanted = () => belowOpen() && current()?.kind !== "view";
-/** The bottom dock shows its Terminal tab (the plain terminals) rather than a `below` view. */
-export const dockTerminals = signal(false);
-/** The plain terminal the dock's Terminal tab shows (its left one when split). */
-export const shellShown = signal<string | null>(null);
-/** The plain terminal that has the keys; `null`: the agent has them. */
-export const shellFocus = signal<string | null>(null);
-/** The split's share of the dock's width for its left terminal. Not saved: it lasts the run. */
-export const shellSplit = signal(0.5);
-/** The view each pane shows now, when it is open. */
-export const rightView = computed(() => (sideWanted() ? paneView("right") : undefined));
-export const belowView = computed(() => (belowWanted() && !dockTerminals() ? paneView("below") : undefined));
-/** The dock shows the plain terminals: its Terminal tab is picked, or there is no `below` view to show. */
-export const terminalsShown = computed(() => belowWanted() && !belowView());
-export const rightViews = computed(() => paneViews("right"));
+const placed = (place: ViewInfo["place"]) => views().filter((v) => v.place === place && v.kind !== "json");
+/** The desktop has no views column left of the centre (decision 0164 §6): `[layout] left` is ignored, its views are buttons on the session. */
+export const leftViews = computed<ViewInfo[]>(() => []);
+export const footerViews = computed(() => placed("footer").filter((v) => !v.hidden));
+export const leftView = computed<ViewInfo | undefined>(() => undefined);
+
+// ── A session, as its views see it (decision 0164 §6) ───────────────────────────────────────────────────────
+
+/** The session a tab is: matched by name, as the node names its terminal. */
+export const sessionOf = (t: Tab | undefined): Session | undefined => (t ? sessions().find((s) => s.name === t.name) : undefined);
+/** What runs in it: a launcher's id (Orrery's own tab is Orrery), or null for a shell. */
+export const runOf = (t: Tab | undefined): string | null => sessionOf(t)?.run ?? (t?.kind === "orrery" ? "orrery" : null);
+/** Its directory: the one it started in (the configured one when the node does not say). */
+export const dirOf = (t: Tab): string => t.cwd || sessionOf(t)?.dir || homeDir();
+type Repo = { top: string; branch: string } | null;
+// shortcut: asked once per directory and machine for the run; a `git init` or a checkout later shows after a restart.
+const repos = new Map<string, Signal<Repo | undefined>>();
+/** Its directory's repository (git's `rev-parse`, through the host): undefined while asked, null when there is none. */
+export function repoOf(t: Tab): Repo | undefined {
+  if (t.kind === "view") return null;
+  const dir = dirOf(t);
+  const key = `${t.machine}\n${dir}`;
+  let s = repos.get(key);
+  if (!s) {
+    const made = signal<Repo | undefined>(undefined);
+    repos.set(key, made);
+    s = made;
+    untracked(() =>
+      call<{ code: number; out: string }>("git", { folder: dir, machine: t.machine, args: GIT_HEAD }).then(
+        (r) => made.set(r?.code === 0 ? parseHead(r.out) : null),
+        () => made.set(null),
+      ),
+    );
+  }
+  return s();
+}
+/** The branch shown: the configured one, else git's (none when detached or not a repository). */
+export const branchOf = (t: Tab): string => {
+  const b = sessionOf(t)?.branch || repoOf(t)?.branch || "";
+  return b === "HEAD" ? "" : b;
+};
+/** The views it can open as a tab (the pane menu's Open view). */
+export const tabViewsOf = (t: Tab): ViewInfo[] =>
+  t.kind === "view" ? [] : tabViewsFor(views().filter((v) => v.kind !== "json") as (ViewInfo & { shows?: string })[], hiddenViews(), { repo: !!repoOf(t), agent: !!runOf(t) });
+/** Opens a view (the app's `openView`, set by `main.tsx`): what the pane menu's Open view calls. */
+export const viewOpen: { open?: (key: string) => unknown } = {};
+/** The session a view's tab reads from: the last one focused (the app tells the views the same, `trackFocus`). */
+export const viewSession = signal<string | null>(null);
+/** The views that apply to it (`shows`), in the header's order. */
+export const buttonsOf = (t: Tab): ViewInfo[] =>
+  t.kind === "view" ? [] : buttonsFor(views().filter((v) => v.kind !== "json") as (ViewInfo & { shows?: string })[], hiddenViews(), { repo: !!repoOf(t), agent: !!runOf(t) });
+
+/** The view open in each pane's panel, by the pane's id: remembered for this run, never saved. */
+export const panelOf = signal<Record<string, string>>({});
+/** The panel's width, every pane's: dragged, it lasts the run. */
+export const panelW = signal(320);
+
+// ── The shown tab's panes (decision 0167): each pane a session's terminal, placed in its rectangle ───────────────
+
+/** The tab in front. */
+export const shownDesk = computed<DeskTab | undefined>(() => deskTabs().find((t) => t.id === shownTab()));
+/** Its panes, in order (none for a file tab). */
+export const shownPanes = computed<Pane[]>(() => shownDesk()?.panes ?? []);
+/** A session's terminal: the running one, else the last with its name (an exited one); none while stopped. */
+export function termOf(session: string): Tab | undefined {
+  const all = tabs().filter((t) => t.kind !== "view" && t.name === session);
+  return all.find((t) => t.kind === "orrery" || alive(t.status())) ?? all[all.length - 1];
+}
+/** The pane showing `t`'s session, in any tab (reactive). */
+export const paneIdOf = (t: Tab | undefined): string | undefined => (t && t.kind !== "view" ? whereIn({ tabs: deskTabs(), shown: null, focus: null }, t.name)?.pane : undefined);
+export { FILE_VIEW };
+
+/** The view a session's panel shows: the one picked for its pane, while it still applies (Changes never: a dialog). */
+export function panelView(t: Tab | undefined): ViewInfo | undefined {
+  const key = t ? panelOf()[paneIdOf(t) ?? t.name] : "";
+  return key ? buttonsOf(t!).find((v) => v.key === key && !isChanges(v)) : undefined;
+}
+/** A view's button pressed: its panel opens in that pane, or closes when it was the one open. */
+export const togglePanel = (t: Tab, key: string) => {
+  const id = untracked(() => paneIdOf(t)) ?? t.name;
+  panelOf.update((m) => ({ ...m, [id]: m[id] === key ? "" : key }));
+};
+export const closePanel = (t: Tab) => {
+  const id = untracked(() => paneIdOf(t)) ?? t.name;
+  panelOf.update((m) => ({ ...m, [id]: "" }));
+};
+
+/** The terminals the centre shows, in its panes' order (stopped panes have none); a file's or a view's tab: the view's tab. */
+export const panes = computed<Tab[]>(() => {
+  const k = viewKeyOf(shownDesk());
+  if (k) return tabs().filter((t) => t.kind === "view" && t.viewKey === k);
+  return shownPanes().map((p) => termOf(p.session)).filter((t): t is Tab => !!t);
+});
+/** Split pressed with nothing said: a group's focused pane leaves for its own tab; one pane asks what goes beside it. */
+export function toggleSplit() {
+  const t = untracked(shownDesk);
+  const f = untracked(focusedPane);
+  if (!t || viewKeyOf(t) || !f) return;
+  if (t.panes.length > 1) return paneToNewTab(f);
+  splitPane(f, "row");
+}
+/** The bottom pane's view: open, beside a session, and a view placed `below` (none: the pane is closed). */
+export const belowView = computed(() => (belowOpen() && current()?.kind !== "view" ? paneView("below") : undefined));
 export const belowViews = computed(() => paneViews("below"));
 
 /** `[layout.size]` is in columns and rows (decision 0146 §2): a column is 8 points here, a row 16. */
-export const railW = computed(() => (railOpen() && !narrow() ? Math.min(Math.max(220, sizes().left * 8), Math.floor(W() * 0.4)) : 0));
-export const rightW = computed(() => (rightView() ? Math.min(Math.max(280, sizes().right * 8 + 120), Math.floor(W() * 0.5)) : 0));
-export const belowH = computed(() => (belowView() || terminalsShown() ? Math.min(Math.max(140, sizes().below * 16 + 60), Math.floor(H() * 0.5)) : 0));
+export const railFullW = computed(() => Math.min(Math.max(220, sizes().left * 8), Math.floor(W() * 0.4)));
+/** The rail's width in the layout (the centre starts there): the icons' while it moves. */
+export const railW = computed(() => (narrow() ? 0 : railOpen() && !moving() ? railFullW() : RAIL_ICONS));
+/** The rail's width as drawn: moving, its motion's. */
+export const railShownW = computed(() => (narrow() ? 0 : (railDraw() ?? railW())));
+/** How far open it is drawn, 0 (icons) to 1 (full). */
+export const railOpenness = computed(() => (railDraw() === null ? (railIcons() ? 0 : 1) : Math.max(0, Math.min(1, (railDraw()! - RAIL_ICONS) / Math.max(1, railFullW() - RAIL_ICONS)))));
+export const belowH = computed(() => (belowView() ? Math.min(Math.max(140, sizes().below * 16 + 60), Math.floor(H() * 0.5)) : 0));
 /** Points back to `[layout.size]`'s columns and rows, inside the terminal layout mode's bounds. */
 export const toSize = {
   left: (w: number) => Math.max(3, Math.min(120, Math.round(w / 8))),
-  right: (w: number) => Math.max(3, Math.min(120, Math.round((w - 120) / 8))),
   below: (h: number) => Math.max(3, Math.min(40, Math.round((h - 60) / 16))),
 };
-export const footerH = computed(() => footerViews().length * FOOTER);
-
-/** The body: everything between the top bar and the footers. */
-export const body = computed<Rect>(() => ({ x: 0, y: TOP, w: W(), h: H() - TOP - STATUS - footerH() }));
-/** The centre column: the session's header (or the IDE's session bar), then the agent's terminal or a view's tab. */
+/** The body: everything between the top bar and the bottom strip. */
+export const body = computed<Rect>(() => ({ x: 0, y: TOP, w: W(), h: H() - TOP - STATUS }));
+/** The centre column: the session's panes, then the bottom dock. */
 export const centre = computed<Rect>(() => {
   const b = body();
-  return { x: railW(), y: b.y, w: b.w - railW() - rightW(), h: b.h - belowH() };
+  return { x: railW(), y: b.y, w: b.w - railW(), h: b.h - belowH() };
 });
-/** What is above the terminal in the centre: the session bar in IDE mode; the session's line and action bar in Agent mode. */
-export const headH = computed(() => (!tabs().length ? 0 : mode() === "ide" ? INSET + PANE_HEAD : HEAD + BAR));
-/** The IDE rail's agents section: the rest of the rail when no left view is shown. */
-export const agentsH = computed(() => {
-  const h = body().h;
-  if (!leftView()) return h;
-  return Math.max(120, Math.min(h - RAIL_HEAD - GRIP - 80, Math.round(h * railSplit())));
-});
-/** Where the agent's terminal is drawn. */
-export const terminalBox = computed<Rect>(() => {
-  const c = centre();
-  if (mode() === "ide") return { x: c.x + INSET + 10, y: c.y + headH() + 8, w: Math.max(80, c.w - 2 * INSET - 20), h: Math.max(48, c.h - headH() - INSET - 16) };
-  return { x: c.x + 12, y: c.y + headH() + 8, w: Math.max(80, c.w - 24), h: Math.max(48, c.h - headH() - 16) };
-});
-/** The columns and rows a new agent's terminal gets (13-point mono: 7.8 by 18 points a cell). */
-export const terminalSize = () => ({ cols: Math.max(20, Math.floor(terminalBox().w / 7.8)), rows: Math.max(6, Math.floor(terminalBox().h / 18)) });
+/** The IDE rail's agents section: the whole rail (no view under it on the desktop). */
+export const agentsH = computed(() => body().h);
 
-/** The popup's whole frame (decision 0160 §7), centred over the body. */
+/** The panes' room: the centre, 4 in from each side. */
+export const paneArea = computed<Rect>(() => {
+  const c = centre();
+  return { x: c.x + INSET, y: c.y + INSET, w: c.w - 2 * INSET, h: c.h - 2 * INSET };
+});
+/** Each tab's panes' shares along its split, dragged on their splitters: they last the run. */
+export const shares = signal<Record<string, number[]>>({});
+const sharesOf = (t: DeskTab): number[] => {
+  const s = shares()[t.id];
+  return s && s.length === t.panes.length ? s : t.panes.map(() => 1 / t.panes.length);
+};
+/** A pane is never narrower or lower than this while its splitter is dragged. */
+export const PANE_MIN = 160;
+/** Each pane of `t` laid out as if shown, a splitter's band between two (every tab's, so a terminal keeps its size). */
+export function paneRects(t: DeskTab): Record<string, Rect> {
+  const a = paneArea();
+  const row = t.split === "row";
+  const room = (row ? a.w : a.h) - GRIP * Math.max(0, t.panes.length - 1);
+  const out: Record<string, Rect> = {};
+  let at = row ? a.x : a.y;
+  sharesOf(t).forEach((f, i) => {
+    const size = i === t.panes.length - 1 ? (row ? a.x + a.w : a.y + a.h) - at : Math.round(room * f);
+    out[t.panes[i].id] = row ? { x: at, y: a.y, w: size, h: a.h } : { x: a.x, y: at, w: a.w, h: size };
+    at += size + GRIP;
+  });
+  return out;
+}
+export const allRects = computed<Record<string, Rect>>(() => Object.assign({}, ...deskTabs().map(paneRects)));
+/** A pane's whole box (its card: border, header, terminal, panel); the room's when it is in no tab. */
+export const paneRect = (pane: string | null | undefined): Rect => (pane ? allRects()[pane] : undefined) ?? paneArea();
+/** The shown tab's splitters: between pane `i` and the next, over their band. */
+export const splitters = computed(() => {
+  const t = shownDesk();
+  if (!t || t.panes.length < 2) return [];
+  const r = paneRects(t);
+  return t.panes.slice(0, -1).map((p, i) => {
+    const b = r[p.id];
+    const row = t.split === "row";
+    return { tab: t.id, i, axis: (row ? "x" : "y") as "x" | "y", rect: row ? { x: b.x + b.w, y: b.y, w: GRIP, h: b.h } : { x: b.x, y: b.y + b.h, w: b.w, h: GRIP } };
+  });
+});
+/** Pane `i` of `tab` dragged to `size` points along its split; the next one gives or takes the difference. */
+export function setPaneSize(tab: string, i: number, size: number) {
+  const t = untracked(deskTabs).find((x) => x.id === tab);
+  if (!t || i + 1 >= t.panes.length) return;
+  const a = untracked(paneArea);
+  const room = (t.split === "row" ? a.w : a.h) - GRIP * (t.panes.length - 1);
+  const f = [...untracked(() => sharesOf(t))];
+  const both = f[i] + f[i + 1];
+  const min = Math.min(both / 2, PANE_MIN / Math.max(1, room));
+  f[i] = Math.max(min, Math.min(both - min, size / Math.max(1, room)));
+  f[i + 1] = both - f[i];
+  shares.update((m) => ({ ...m, [tab]: f }));
+}
+/** Pane `i`'s size along its tab's split, for its splitter's start. */
+export function paneSize(tab: string, i: number): number {
+  const t = deskTabs().find((x) => x.id === tab);
+  const r = t ? paneRects(t)[t.panes[i]?.id] : undefined;
+  return r ? (t!.split === "row" ? r.w : r.h) : 0;
+}
+
+
+/** The box of the pane showing `t`: the whole room for a file's view, and for a terminal in no pane. */
+export function paneBox(t: Tab | undefined): Rect {
+  return paneRect(paneIdOf(t));
+}
+/** The panel's width in a pane (its splitter's band included); 0 when none is open. */
+export function panelWidth(t: Tab): number {
+  return panelView(t) ? Math.max(200, Math.min(panelW(), paneBox(t).w - 240)) : 0;
+}
+/** Inside a pane's card border, under its header. */
+export function innerOfRect(b: Rect): Rect {
+  return { x: b.x + EDGE, y: b.y + EDGE + PANE_HEAD, w: b.w - 2 * EDGE, h: b.h - 2 * EDGE - PANE_HEAD };
+}
+/** Inside `t`'s pane: its panel's top, and its terminal's with the panel's width. */
+export const innerOf = (t: Tab | undefined): Rect => innerOfRect(paneBox(t));
+/** Under a pane's header, left of its panel: where its terminal (or Orrery's conversation) is drawn. */
+export function bodyOf(t: Tab): Rect {
+  const r = innerOf(t);
+  return { ...r, w: r.w - panelWidth(t) };
+}
+/** The terminal's padding in its pane (`.ss-term`: 6 then 10) and its line (`--desk-term-lh`). */
+export const TERM_PAD = { y: 6, x: 10 };
+export const LINE = 17;
+const padded = (r: Rect): Rect => ({ x: r.x + TERM_PAD.x, y: r.y + TERM_PAD.y, w: Math.max(80, r.w - 2 * TERM_PAD.x), h: Math.max(48, r.h - 2 * TERM_PAD.y) });
+/** Where `t`'s terminal is drawn, in its pane. */
+export const termBox = (t: Tab): Rect => padded(bodyOf(t));
+/** Where the focused pane's terminal is drawn (a session started for a new tab is sized for it). */
+export const terminalBox = computed<Rect>(() => {
+  const p = shownPanes().find((x) => x.id === focusedPane());
+  const t = p && termOf(p.session);
+  return t ? termBox(t) : padded(innerOfRect(paneRect(p?.id)));
+});
+/** The columns and rows a new agent's terminal gets (13-point mono: 7.8 by 17 points a cell). */
+export const terminalSize = () => ({ cols: Math.max(20, Math.floor(terminalBox().w / 7.8)), rows: Math.max(6, Math.floor(terminalBox().h / LINE)) });
+
+/** A panel's view goes to one pane: the shown session's, when both panes of a split asked for the same view. */
+export function panelShownIn(t: Tab): ViewInfo | undefined {
+  const v = panelView(t);
+  const c = current();
+  return v && (t.id === c?.id || panelView(c)?.key !== v.key) ? v : undefined;
+}
+
+/**
+ * The popup's whole frame (decision 0160 §7), centred, 24 in from each side and 32 from top and foot at most: a pane
+ * view opened as a dialog (Changes, the board's `.ss-chg`) up to 1200 wide and the whole height; a view declared
+ * `place = "popup"` (Performance) a dialog of 720 by 480.
+ */
+export const POPUP_DIALOG = { w: 720, h: 480 };
 export const popupFrame = computed<(Rect & { view: ViewInfo }) | null>(() => {
   const view = views().find((v) => v.key === popup());
   if (!view) return null;
-  const b = body();
-  const w = Math.min(b.w - 80, 880);
-  const h = Math.min(b.h - 60, 560);
-  return { view, x: Math.floor((b.w - w) / 2), y: b.y + Math.floor((b.h - h) / 2), w, h };
+  const dialog = view.place === "popup";
+  const w = Math.min(dialog ? POPUP_DIALOG.w : 1200, W() - 48);
+  const h = Math.min(dialog ? POPUP_DIALOG.h : Infinity, H() - 64);
+  return { view, x: Math.floor((W() - w) / 2), y: Math.floor((H() - h) / 2), w, h };
 });
 
 /**
- * Where the host draws each view (a child window), inside the frame the shell draws for it: a pane's view starts
- * under its tab row and past its splitter's band. Nothing while a screen or one of the shell's layers is open.
+ * Where the host draws each view (a child window), inside the frame the shell draws for it: a panel's view starts
+ * under its title row and past its splitter's band. Nothing while a screen, one of the shell's layers or the popup
+ * is open (`main.tsx` adds the popup's).
  */
 export const viewBlocks = computed<Block[]>(() => {
-  if (screen() || overlays() > 0) return [];
+  if (screen() || overlays() > 0 || popupFrame()) return [];
   const out: Block[] = [];
-  const b = body();
   const c = centre();
   const tab = current();
-  const left = leftView();
-  if (left && railW()) {
-    const y = b.y + agentsH() + GRIP + RAIL_HEAD;
-    out.push({ key: left.key, x: 0, y, w: railW() - GRIP, h: b.y + b.h - y });
+  // A file's or a view's tab: the view, where a pane's terminal would be.
+  const shownView = viewKeyOf(shownDesk());
+  if (shownView && tab?.kind === "view" && tab.viewKey === shownView) out.push({ key: shownView, ...innerOf(tab) });
+  for (const t of panes()) {
+    const v = panelShownIn(t);
+    if (!v) continue;
+    const r = innerOf(t);
+    const pw = panelWidth(t);
+    out.push({ key: v.key, x: r.x + r.w - pw + GRIP, y: r.y + PANE_HEAD, w: pw - GRIP, h: r.h - PANE_HEAD });
   }
-  const inset = mode() === "ide" ? INSET : 0;
-  if (tab?.kind === "view" && tab.viewKey) out.push({ key: tab.viewKey, x: c.x + inset, y: c.y + headH(), w: c.w - 2 * inset, h: c.h - headH() - inset });
-  const right = rightView();
-  if (right) out.push({ key: right.key, x: b.w - rightW() + GRIP, y: b.y + PANE_HEAD, w: rightW() - GRIP, h: b.h - PANE_HEAD });
   const below = belowView();
   if (below) out.push({ key: below.key, x: c.x, y: c.y + c.h + GRIP + PANE_HEAD, w: c.w, h: belowH() - GRIP - PANE_HEAD });
   return out;
 });
-/** The dock's row of plain terminals, under its tabs. */
-export const SHELL_ROW = 30;
-/** Where the dock's plain terminals are drawn: under its tabs and its row of terminals. */
-export const shellArea = computed<Rect>(() => {
-  const c = centre();
-  const y = c.y + c.h + GRIP + PANE_HEAD + SHELL_ROW;
-  return { x: c.x + 10, y: y + 6, w: Math.max(80, c.w - 20), h: Math.max(36, belowH() - GRIP - PANE_HEAD - SHELL_ROW - 10) };
+/** Where the bottom strip's status items end (the strip reports it as it lays them out); 0 until then. */
+export const statusEnd = signal(0);
+/** The status items' room in the strip while footer views share it: the rest stays theirs. */
+export const statusRoom = computed(() => (footerViews().length ? Math.floor(W() * 0.55) : W()));
+/** The footer views, in the bottom strip right of its status items, sharing the rest of it left to right. */
+export const footerBlocks = computed<Block[]>(() => {
+  const list = footerViews();
+  if (!list.length || statusEnd() <= 0) return [];
+  const x = Math.min(statusEnd(), statusRoom()) + 14;
+  const w = Math.floor((W() - x) / list.length);
+  // Under the strip's 1-point rule.
+  return list.map((v, i) => ({ key: v.key, x: x + i * w, y: H() - STATUS + 1, w, h: STATUS - 1 }));
 });
-/** The left and right halves of a split, a splitter's band between. */
-export function shellHalf(side: "left" | "right"): Rect {
-  const a = shellArea();
-  const lw = Math.round((a.w - GRIP * 3) * shellSplit());
-  return side === "left" ? { ...a, w: lw } : { ...a, x: a.x + lw + GRIP * 3, w: a.w - lw - GRIP * 3 };
-}
-/** The columns and rows a new plain terminal gets (as `terminalSize`). */
-export const shellSize = (box: Rect = shellArea()) => ({ cols: Math.max(20, Math.floor(box.w / 7.8)), rows: Math.max(3, Math.floor(box.h / 18)) });
-
-export const footerBlocks = computed<Block[]>(() => footerViews().map((v, i) => ({ key: v.key, x: 0, y: H() - STATUS - footerH() + i * FOOTER, w: W(), h: FOOTER })));
 
 /** A pane's tab being dragged (its key), and the tab row under the pointer. */
 export const dragging = signal<string | null>(null);
 export const dropOn = signal<Region | null>(null);
-/** The three tab rows a dragged tab may land on, where they are drawn now. */
+/** The tab rows a dragged tab may land on, where they are drawn now: the bottom pane's (the panels have no tabs). */
 export const tabRows = computed(() => {
-  const b = body();
   const c = centre();
   const out: (Rect & { region: Region })[] = [];
-  if (rightW()) out.push({ region: "right", x: b.w - rightW() + GRIP, y: b.y, w: rightW() - GRIP, h: PANE_HEAD });
   if (belowH()) out.push({ region: "below", x: c.x, y: c.y + c.h + GRIP, w: c.w, h: PANE_HEAD });
-  if (leftView() && railW()) out.push({ region: "left", x: 0, y: b.y + agentsH() + GRIP, w: railW() - GRIP, h: RAIL_HEAD });
   return out;
 });
 /** `[layout]` as config-ade.toml has it, views not installed included (`orrery.about`'s `layout`, when it says). */
 export const fileLayout = signal<Lists>({});
+
+// ── The focused pane and the app's shown tab (`active`): views and keys follow the focused pane's terminal ──────
+
+/** The paths Files has unsaved edits in (its shared `unsaved`). */
+export const unsavedFiles = signal<string[]>([]);
+/** Set once: terminals started before this window opened (the node kept them) never open a tab by themselves. */
+const BOOT = Date.now();
+/**
+ * Starts, once: the focused pane's terminal (a file tab: the file's view) becomes the app's shown tab, so views
+ * follow it and it has the keys; a terminal shown by anything else (New session, a view) takes its pane's focus,
+ * or the first time, a tab of its own. A file the Files view opens gets its file tab; a file tab shown asks Files
+ * for its file.
+ */
+export function watchFocus() {
+  effect(() => {
+    MOTION = motion();
+  });
+  effect(() => {
+    const d = shownDesk();
+    const all = tabs();
+    let i = -1;
+    const k = viewKeyOf(d);
+    if (k) i = all.findIndex((t) => t.kind === "view" && t.viewKey === k);
+    else {
+      const p = d?.panes.find((x) => x.id === focusedPane());
+      const t = p && termOf(p.session);
+      i = t ? all.indexOf(t) : -1;
+    }
+    if (i >= 0 && i !== untracked(active)) active.set(i);
+  });
+  // A view placed `tab` shown by the app (`openView`: the leader keys, Go to, Commands, a view's `openTab`): its desk tab.
+  effect(() => {
+    const c = current();
+    if (c && c.kind !== "view") return viewSession.set(c.name);
+    const v = c?.viewKey && c.viewKey !== FILE_VIEW ? untracked(views).find((x) => x.key === c.viewKey && x.place === "tab") : undefined;
+    if (v && untracked(() => viewKeyOf(shownDesk())) !== v.key) untracked(() => openViewTab(v.key, v.title));
+  });
+  // A view's desk tab closed (its ✕, Close others, ctrl+w): the app's tab of it goes too, so nothing is left behind.
+  let viewKeys: string[] = [];
+  effect(() => {
+    const now = deskTabs().flatMap((t) => (t.view ? [t.view.key] : []));
+    const gone = viewKeys.filter((k) => !now.includes(k));
+    viewKeys = now;
+    untracked(() => {
+      for (const k of gone) {
+        const i = tabs().findIndex((t) => t.kind === "view" && t.viewKey === k);
+        if (i >= 0) closeAppTab(i, false);
+      }
+    });
+  });
+  const seen = new Set<string>();
+  let ids = "";
+  let was = "";
+  effect(() => {
+    const c = current();
+    const now = tabs().map((t) => t.id).join("\n");
+    // The list changed under `active` (a tab closed): the index points elsewhere for a moment; the effect above puts it back.
+    // (From an empty list nothing shifted: the first terminals' shown one is taken.)
+    const shifted = now !== ids && ids !== "";
+    ids = now;
+    if (shifted) return void (was = c?.id ?? "");
+    if (!c || c.kind === "view" || c.id === was) return;
+    was = c.id;
+    untracked(() => {
+      const w = whereIn({ tabs: deskTabs(), shown: null, focus: null }, c.name);
+      const first = !seen.has(c.id);
+      seen.add(c.id);
+      // A terminal the node kept, seen first at start: the tab `[[tabs]]` says is shown stays shown.
+      if (w && first && (c.started ?? Date.now()) < BOOT) return;
+      if (w) return void (w.pane !== focusedPane() && focusPane(w.pane));
+      if (first && (c.started ?? Date.now()) >= BOOT) openSession(c.name);
+    });
+  });
+  // A view refused because no running session's folder held its file (`detail.outside`, host.rs): tried again, once,
+  // each time the running sessions' folders change (a session starts, stops or moves), as its Reload does. No timer.
+  let folders = "";
+  effect(() => {
+    const now = tabs()
+      .filter((t) => t.kind !== "view" && alive(t.status()))
+      .map((t) => `${t.machine}|${t.cwd}`)
+      .sort()
+      .join("\n");
+    if (now === folders) return;
+    folders = now;
+    for (const v of untracked(views)) if (v.state === "refused" && v.detail?.outside === true) post("reload", { key: v.key });
+  });
+  // The path the Files view shows now: a file tab shown asks for its own only when it differs.
+  let showing = "";
+  const from = () => untracked(() => {
+    const t = current();
+    return t && t.kind !== "view" ? t.name : undefined;
+  });
+  desktopCommands.openFile = (path) => openFile(path, from());
+  // A session picked in the tray (the host's `session.show`): its tab opened.
+  on("session.show", (s) => s?.name && openSession(String(s.name)));
+  // The files with unsaved edits (Files shares them): their tabs wear a dot.
+  const takeUnsaved = (s: any) => s?.ext === "files" && s?.key === "unsaved" && unsavedFiles.set(Array.isArray(s.value) ? s.value.map(String) : []);
+  on("view.shared", takeUnsaved);
+  call<any[]>("viewShared").then((all) => (all ?? []).forEach(takeUnsaved), () => undefined);
+  on("view.shared", (s) => {
+    if (s?.ext !== "files" || s?.key !== "open" || !s?.value?.path) return;
+    showing = String(s.value.path);
+    openFile(showing, from());
+  });
+  let missing: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const f = shownDesk()?.file;
+    clearTimeout(missing);
+    if (!f || f.path === showing) return;
+    // Read as a dependency: a file tab shown as the window starts (`[[tabs]]`) waits for Files to load and declare
+    // its command, instead of staying empty.
+    const opener = extCommands().find((c) => c.name === "open-file");
+    if (!opener) return void (missing = setTimeout(() => say("✗ No extension here opens files: install Files on the Add-ons screen, then show the tab again."), 8000));
+    showing = f.path;
+    post("viewCommand", { key: opener.key, name: "open-file", args: [f.path] });
+  });
+}

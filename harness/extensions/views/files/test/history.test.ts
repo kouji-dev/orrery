@@ -187,7 +187,7 @@ describe("local history", () => {
     install({ [`write ${DIR}/5-1.txt`]: refuse("write is not declared", "add it to [requires]") });
     expect(await snapshot(ROOT, FILE, "x", 5)).toMatchObject({ ok: false, why: "write is not declared" });
     const d = install();
-    expect(await snapshot(ROOT, "/elsewhere/a.ts", "x", 5)).toMatchObject({ ok: false, why: expect.stringContaining("inside the agent's folder") });
+    expect(await snapshot(ROOT, "/elsewhere/a.ts", "x", 5)).toMatchObject({ ok: false, why: expect.stringContaining("inside the session's folder") });
     expect(await snapshot(ROOT, FILE, "x".repeat(LOCAL_CAP + 1), 5)).toEqual({ ok: true });
     expect(d.writes).toEqual([]);
   });

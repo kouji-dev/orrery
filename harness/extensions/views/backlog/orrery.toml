@@ -1,6 +1,6 @@
 # Backlog: the tickets of the focused agent's workspace, kept in `.orrery/backlog.json` there, to do, doing or
-# done; add, edit, move, delete, and start an agent on one (New agent opened in the folder through the shell
-# command `agent.new`, the ticket's text on the clipboard).
+# done; add, edit, move, delete, and start a session on one: the ticket typed into the view's session through the
+# shell command `agent.send`, which asks the person first (like Review, it needs no [requires] line).
 api = "orrery-ext/2"
 runtime = "none"
 

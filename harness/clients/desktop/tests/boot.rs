@@ -1,0 +1,200 @@
+//! The window's start (board `#boot`): the boot screen shows before the node answers, says each step as the code
+//! that does it reports it (the host's `boot` event, then the shell's sessions, terminals and views), says what to
+//! do when the node fails and starts again on Retry, then hands over to the shell with its sessions. The host's
+//! side (`src/boot.rs`) is played here by the fake: `orrery.boot` answers, `boot` events move it on.
+
+mod common;
+
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use common::*;
+use nsh_engine::HostCall;
+use nsh_testing::Headless;
+use serde_json::{Value, json};
+
+fn loading(step: &str, seq: u64) -> Value {
+    json!({ "phase": "loading", "step": step, "seq": seq })
+}
+
+fn failed(seq: u64) -> Value {
+    json!({ "phase": "failed", "what": "Could not reach the node at ws://127.0.0.1:7400/ws (refused).", "fix": "Start it with `orrery node up`. Then press Retry.", "seq": seq })
+}
+
+/// Two sessions, each running; `[[tabs]]` holds them.
+fn two(node: &Node) {
+    let list = vec![json!({ "name": "claude · alpha", "run": "claude" }), json!({ "name": "claude · beta", "run": "claude" })];
+    node.channel.handle("orrery.sessions", move |call| {
+        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    node.channel.handle("orrery.tabs", |call| {
+        call.resolve(json!({ "tabs": [{ "panes": ["claude · alpha"], "shown": true }, { "panes": ["claude · beta"] }], "dropped": [] }))
+    });
+    node.terminals(json!([
+        agent("t-01", "claude · alpha", "C:/p/alpha", "running"),
+        agent("t-02", "claude · beta", "C:/p/beta", "running"),
+    ]));
+}
+
+/// The first output after an attach: the terminal is back.
+fn snapshot(node: &Node, id: &str) {
+    let _ = node.channel.send("terminal.output", json!({ "terminal": id, "seq": 1, "text": "", "reset": true }));
+}
+
+/// The boot as the host starts it: at `service`, nothing more until the test says.
+fn booting(node: &Node) {
+    node.answer("boot", loading("service", 1));
+}
+
+#[test]
+fn the_boot_screen_shows_before_the_node_answers_and_the_shell_waits() {
+    let node = Node::new();
+    booting(&node);
+    two(&node);
+    let mut app = start(&node);
+    app.wait_for("text:Finding the service…").unwrap();
+    app.wait_for("text:Orrery").unwrap();
+    // The shell's own start has not begun: no session read, no terminal listed, no view window placed.
+    node.never(&mut app, "sessions", |_| true);
+    node.never(&mut app, "request:terminal.list", |_| true);
+    assert!(node.calls("blocks").iter().all(|b| b["blocks"].as_array().is_none_or(Vec::is_empty)));
+}
+
+#[test]
+fn each_step_says_its_line_in_order_then_the_shell_takes_over_with_its_sessions() {
+    let node = Node::new();
+    booting(&node);
+    two(&node);
+    // The sessions answer only when the test lets them: the line is seen.
+    let held: Arc<Mutex<Option<HostCall>>> = Arc::default();
+    let h = Arc::clone(&held);
+    node.channel.handle("orrery.sessions", move |call| *h.lock().unwrap() = Some(call));
+    let mut app = start(&node);
+    app.wait_for("text:Finding the service…").unwrap();
+    for (seq, step, line) in [(2, "starting", "Starting the service…"), (3, "connecting", "Connecting…")] {
+        node.channel.send("boot", loading(step, seq)).unwrap();
+        app.wait_for(&format!("text:{line}")).unwrap();
+    }
+    // An answer older than what the shell has heard is not taken back.
+    node.channel.send("boot", loading("service", 1)).unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(app.shows("Connecting…"));
+
+    node.channel.send("boot", json!({ "phase": "ready", "seq": 4 })).unwrap();
+    app.wait_for("text:Reading your sessions…").unwrap();
+    let call = loop {
+        if let Some(c) = held.lock().unwrap().take() {
+            break c;
+        }
+        app.wait(Duration::from_millis(50)).unwrap();
+    };
+    call.resolve(json!({ "folders": [], "sessions": [{ "name": "claude · alpha", "run": "claude" }, { "name": "claude · beta", "run": "claude" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    // Each running terminal is back once its snapshot comes: counted, one by one.
+    app.wait_for("text:Restoring 0 of 2 sessions…").unwrap();
+    snapshot(&node, "t-01");
+    app.wait_for("text:Restoring 1 of 2 sessions…").unwrap();
+    // Under the boot screen no view's window is placed.
+    assert!(node.calls("blocks").iter().all(|b| b["blocks"].as_array().is_none_or(Vec::is_empty)));
+    snapshot(&node, "t-02");
+    // The views are listed (`[]` here): the hand-over. The boot screen fades; the shell shows its sessions.
+    app.wait_for_gone("text:/Restoring/", Duration::from_secs(3)).unwrap();
+    app.wait_for("label:Pane claude · alpha").unwrap();
+    app.wait_for_gone("text:/sessions…$/", Duration::from_secs(3)).unwrap();
+}
+
+#[test]
+fn a_failed_start_says_what_and_the_fix_with_three_buttons_and_retry_recovers() {
+    let node = Node::new();
+    node.answer("boot", failed(3));
+    two(&node);
+    let mut app = start(&node);
+    app.wait_for("text:Could not reach the node at ws://127.0.0.1:7400/ws (refused).").unwrap();
+    app.wait_for("text:/orrery node up/").unwrap();
+    for button in ["Retry", "Open the log file", "Quit"] {
+        app.wait_for(&format!("text:{button}")).unwrap();
+    }
+    app.press("text:Open the log file").unwrap();
+    node.wait_call(&mut app, "openLog", |_| true);
+    app.press("text:Retry").unwrap();
+    node.wait_call(&mut app, "bootRetry", |_| true);
+    // Started again without a restart: the first step again, then the node is there.
+    app.wait_for("text:Finding the service…").unwrap();
+    node.channel.send("boot", loading("connecting", 4)).unwrap();
+    app.wait_for("text:Connecting…").unwrap();
+    node.channel.send("boot", json!({ "phase": "ready", "seq": 5 })).unwrap();
+    snapshot(&node, "t-01");
+    snapshot(&node, "t-02");
+    app.wait_for("label:Pane claude · alpha").unwrap();
+}
+
+#[test]
+fn quit_on_a_failed_start_quits() {
+    let node = Node::new();
+    node.answer("boot", failed(2));
+    let mut app = start(&node);
+    app.wait_for("text:Quit").unwrap();
+    app.press("text:Quit").unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
+}
+
+#[test]
+fn one_step_past_five_seconds_says_so_and_offers_the_log() {
+    let node = Node::new();
+    booting(&node);
+    let mut app: Headless = start_with(&node, |config| {
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::now());
+    });
+    node.channel.send("boot", loading("starting", 2)).unwrap();
+    app.run_for(Duration::from_millis(500)).unwrap();
+    assert!(app.shows("Starting the service…"));
+    assert!(!app.shows("Open the log file"));
+    app.run_for(Duration::from_secs(6)).unwrap();
+    assert!(app.shows("Open the log file"), "no log offered after 6 s on one step");
+    assert!(!app.shows("Starting the service…"), "the slow line says what it waits for instead");
+}
+
+#[test]
+fn with_no_colour_the_boot_screen_reads_by_its_words() {
+    let node = Node::new();
+    let mut params = node.channel.params();
+    params.insert("mono".into(), json!(true));
+    node.channel.set_params(params);
+    node.answer("boot", failed(2));
+    let mut app = start(&node);
+    app.wait_for("text:Could not reach the node at ws://127.0.0.1:7400/ws (refused).").unwrap();
+    for button in ["Retry", "Open the log file", "Quit"] {
+        app.wait_for(&format!("text:{button}")).unwrap();
+    }
+}
+
+#[test]
+fn a_host_with_no_boot_opens_the_shell_at_once() {
+    // `orrery.boot` answers `null` (the fake's default): no boot screen, as every other test here starts.
+    let node = Node::new();
+    two(&node);
+    let mut app = start(&node);
+    app.wait_for("label:Pane claude · alpha").unwrap();
+    assert!(!app.shows("Finding the service…"));
+}
+
+#[test]
+fn the_caption_buttons_are_there_during_boot_and_a_close_quits_once() {
+    let node = Node::new();
+    booting(&node);
+    let mut app = start_desktop(&node);
+    app.wait_for("text:Finding the service…").unwrap();
+    for b in ["label:Minimize", "label:Maximize", "label:Close"] {
+        app.wait_for(b).unwrap();
+    }
+    // No app to ask yet: the close quits, and only once.
+    app.press("label:Close").unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(node.calls("quit").len(), 1);
+    // The system's close (Alt+F4) too, once more: one listener whatever is mounted.
+    app.press_window_close("main").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(node.calls("quit").len(), 2);
+}

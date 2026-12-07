@@ -894,8 +894,14 @@ pub fn dev_rebuild(cli: &Cli, id: &str) -> ! {
                 .note("a Rust view names its crate: `[surface.<id>] rust = \"views/<id>\"` beside `entry = \"views/<id>.wasm\"`"),
         );
     }
-    build_rust_views(&dest, &manifest, true);
+    build_rust_views(&behind(&dest), &manifest, true);
     Exit::Ok.exit()
+}
+
+/// The folder a link points at: cargo resolves a crate's `path = "../…"` dependencies from where it is run, so a
+/// build run through the link looked for them beside the home's `extensions/`, not beside the working copy.
+fn behind(link: &Path) -> PathBuf {
+    dunce::canonicalize(link).unwrap_or_else(|_| link.to_path_buf())
 }
 
 /// `orrery ext dev --off <id>`: the link removed, the folder left as it is.
@@ -1581,6 +1587,10 @@ mod tests {
             "id = \"x\""
         );
         assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        // What a Rust view's crate names beside the working copy (`path = "../sdk"`) is found from behind the link.
+        std::fs::create_dir(dir.path().join("sdk")).unwrap();
+        assert!(super::behind(&link).join("../sdk").is_dir());
+        assert_eq!(super::behind(&link), dunce::canonicalize(&target).unwrap());
     }
 }
 

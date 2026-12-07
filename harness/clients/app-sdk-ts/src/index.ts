@@ -38,6 +38,10 @@ export interface Agent {
   state: AgentState;
   /** The exit code, once `exited`. */
   exit?: number;
+  /** The desktop's session: the launcher id of the agent made in Run, or null for a shell (a CLI typed in a shell is not seen). */
+  run?: string | null;
+  /** The desktop's session: its branch as configured, or null. */
+  branch?: string | null;
 }
 
 /** One tab of the shell. */
@@ -163,9 +167,11 @@ export interface AppBridge {
   run(name: string, args: string[]): Promise<Result<unknown>>;
   command(name: string, handler: (args: string[]) => void | Promise<void>): () => void;
   openTab(surface: string, props: Record<string, unknown>): Promise<Result<{ tab: string }>>;
+  openUrl(url: string): Promise<Result<void>>;
 
   exec(cmd: string, args: string[], options: ExecOptions): Promise<Result<ExecResult>>;
   readTextFile(path: string): Promise<Result<string>>;
+  readImage(path: string): Promise<Result<string>>;
   writeTextFile(path: string, text: string): Promise<Result<null>>;
   listDir(path: string): Promise<Result<DirEntry[]>>;
   watch(path: string, onChange: (path: string) => void): Promise<Result<Unwatch>>;
@@ -235,6 +241,11 @@ export const processes = (): Promise<Result<Processes>> => run("processes") as P
 /** Open one of this extension's surfaces as its own tab (a `popup` surface opens as the popup). */
 export const openTab = (surface: string, props: Record<string, unknown> = {}): Promise<Result<{ tab: string }>> =>
   bridge().openTab(surface, props);
+/**
+ * Open a web or mail link in the person's browser or mail app. Needs `[requires] ui = ["links"]`; only `http`,
+ * `https` and `mailto` open, anything else is refused. The terminal ADE (no window) refuses: copy the address instead.
+ */
+export const openUrl = (url: string): Promise<Result<void>> => bridge().openUrl(url);
 
 // ── Machine (on the node of the focused agent's machine, checked against `[requires]`) ──
 
@@ -243,6 +254,11 @@ export const exec = (cmd: string, args: string[] = [], options: ExecOptions = {}
   bridge().exec(cmd, args, options);
 /** Needs `[requires] read`. */
 export const readTextFile = (path: string): Promise<Result<string>> => bridge().readTextFile(path);
+/**
+ * An image file as a `data:` URL, for nsh's `Image` (needs `[requires] read`, as `readTextFile`). Only png, jpg, jpeg,
+ * gif, webp and svg (its name and first bytes must agree), up to 5 MiB: anything else fails with why.
+ */
+export const readImage = (path: string): Promise<Result<string>> => bridge().readImage(path);
 /** Needs `[requires] write`. */
 export const writeTextFile = (path: string, text: string): Promise<Result<null>> => bridge().writeTextFile(path, text);
 /** Needs `[requires] read`. */

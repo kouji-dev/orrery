@@ -1,0 +1,425 @@
+//! The desktop's log file, for a bug report: `<ORRERY_HOME>/logs/desktop.log`, beside the harness's `orrery.log`.
+//! One line per event: UTC time, level, area (`app`, `host`, `view:<key>`, `node`, `update`, `panic`), message.
+//!
+//! Nothing is written until [`init`] gives a path: `orrery --ade`, the tests and Headless write nothing. Logged:
+//! failures and state changes with their reasons; never terminal text, keys, file contents, prompts or tokens
+//! (a `token=`, `Bearer` or `sk-` value that slips into a message is masked).
+//!
+//! Limits: rotated at start only (over [`MAX`] it becomes `desktop.log.1`, one kept), so a long session can grow
+//! past it; each line opens the file (events are rare); a failing write is dropped, never shown.
+//!
+//! The trace (`[log] trace`, Settings › About): while on, every event the host sends the shell and every call or post
+//! the shell makes is a `TRACE` line ([`Shell`]): its direction, its name and its size in bytes, never its payload. Off, it costs
+//! one atomic read an event. It stops by itself once [`TRACE_MAX`] was written since it was turned on.
+
+use std::fmt::Write as _;
+use std::fs::OpenOptions;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Past this size at start, the file is set aside as `desktop.log.1`.
+pub const MAX: u64 = 2 << 20;
+
+/// A log file and the lines it starts with.
+pub struct Writer {
+    path: PathBuf,
+    start: Vec<String>,
+    // Whole lines from concurrent writers.
+    lock: Mutex<()>,
+}
+
+impl Writer {
+    /// Logs to `path` (rotated first when over `max`), starting with `start`.
+    pub fn new(path: PathBuf, start: Vec<String>, max: u64) -> Self {
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > max) {
+            let _ = std::fs::rename(&path, old(&path));
+        }
+        let w = Self { path, start, lock: Mutex::new(()) };
+        w.ensure();
+        w
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The file, created with the start lines when it is missing (deleted while the app runs).
+    pub fn ensure(&self) -> &Path {
+        self.append("");
+        &self.path
+    }
+
+    pub fn write(&self, level: &str, area: &str, msg: &str) {
+        self.append(&line(SystemTime::now(), level, area, msg));
+    }
+
+    fn append(&self, text: &str) {
+        let _held = self.lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let start: String = if self.path.is_file() {
+            String::new()
+        } else {
+            self.start.iter().map(|l| line(SystemTime::now(), "INFO", "app", l)).collect()
+        };
+        let text = start + text;
+        if text.is_empty() {
+            return;
+        }
+        let _ = self.path.parent().map_or(Ok(()), std::fs::create_dir_all);
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&self.path) {
+            let _ = f.write_all(text.as_bytes());
+        }
+    }
+}
+
+fn old(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".1");
+    path.with_file_name(name)
+}
+
+static LOG: OnceLock<Writer> = OnceLock::new();
+
+/// `<ORRERY_HOME>/logs/desktop.log`.
+pub fn default_path(home: Option<&Path>) -> Option<PathBuf> {
+    let home = home.map(Path::to_path_buf).or_else(orrery_config::layer::user_dir)?;
+    Some(home.join("logs").join("desktop.log"))
+}
+
+/// What the file starts with: the app and its version, the system, the home. Never the environment's values.
+pub fn start_lines(app: &str, version: &str, home: Option<&Path>) -> Vec<String> {
+    vec![
+        format!("{app} {version} started"),
+        format!("os {} {}", std::env::consts::OS, std::env::consts::ARCH),
+        format!("home {}", home.map_or_else(|| "unknown".to_owned(), |h| h.display().to_string())),
+    ]
+}
+
+/// Logs to `path` from now on, for the whole process: the `log` crate's warnings and errors, and panics, too.
+/// A second call changes nothing.
+pub fn init(path: PathBuf, start: Vec<String>) {
+    if LOG.set(Writer::new(path, start, MAX)).is_err() {
+        return;
+    }
+    if ::log::set_logger(&Bridge).is_ok() {
+        ::log::set_max_level(::log::LevelFilter::Warn);
+    }
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        write("ERROR", "panic", &info.to_string());
+        before(info);
+    }));
+}
+
+/// The file, when [`init`] gave one; created with its start lines when missing.
+pub fn path() -> Option<PathBuf> {
+    LOG.get().map(|w| w.ensure().to_path_buf())
+}
+
+pub fn write(level: &str, area: &str, msg: &str) {
+    if let Some(w) = LOG.get() {
+        w.write(level, area, msg);
+    }
+}
+
+pub fn info(area: &str, msg: &str) {
+    write("INFO", area, msg);
+}
+
+pub fn warn(area: &str, msg: &str) {
+    write("WARN", area, msg);
+}
+
+static TRACE: AtomicBool = AtomicBool::new(false);
+/// Trace bytes written since it was turned on.
+static TRACED: AtomicU64 = AtomicU64::new(0);
+
+/// The trace stops by itself past this much written since it was turned on.
+pub const TRACE_MAX: u64 = 20 << 20;
+/// Turns the trace on or off (`[log] trace`), from now on; said in the log when it changes.
+pub fn set_trace(on: bool) {
+    if TRACE.swap(on, Ordering::Relaxed) != on {
+        TRACED.store(0, Ordering::Relaxed);
+        info("trace", if on { "on: every event and call of the window from now on" } else { "off" });
+    }
+}
+
+/// Whether the trace is on.
+pub fn tracing() -> bool {
+    TRACE.load(Ordering::Relaxed)
+}
+
+/// One `TRACE` line for an event or a call (`dir`: `→`, `← call`, `← post`), while the trace is on: its name and
+/// size only, never its payload.
+pub fn trace(dir: &str, name: &str, data: &serde_json::Value) {
+    if !tracing() {
+        return;
+    }
+    let Some(w) = LOG.get() else { return };
+    let size = serde_json::to_string(data).map_or(0, |t| t.len());
+    let text = line(SystemTime::now(), "TRACE", "shell", &format!("{dir} {name} {size} B"));
+    if TRACED.fetch_add(text.len() as u64, Ordering::Relaxed) + text.len() as u64 > TRACE_MAX {
+        if TRACE.swap(false, Ordering::Relaxed) {
+            w.write("INFO", "trace", "stopped: 20 MB written since it was turned on; turn it on again in Settings › About");
+        }
+        return;
+    }
+    w.append(&text);
+}
+
+/// The shell's host channel, its events and calls traced ([`trace`]) on their way. Everything else is the channel's.
+#[derive(Clone, Default)]
+pub struct Shell(nsh_engine::HostChannel);
+
+impl std::ops::Deref for Shell {
+    type Target = nsh_engine::HostChannel;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Shell {
+    /// [`nsh_engine::HostChannel::send`], traced.
+    pub fn send(&self, name: impl Into<String>, data: serde_json::Value) -> Result<(), String> {
+        let name = name.into();
+        trace("→", &name, &data);
+        self.0.send(name, data)
+    }
+
+    /// [`nsh_engine::HostChannel::handle`], each call or post traced before `handler` has it.
+    pub fn handle(&self, name: impl Into<String>, handler: impl Fn(nsh_engine::HostCall) + Send + Sync + 'static) {
+        let name = name.into();
+        let traced = name.clone();
+        self.0.handle(name, move |call| {
+            if tracing() {
+                trace(if call.is_post() { "← post" } else { "← call" }, &traced, call.data());
+            }
+            handler(call);
+        });
+    }
+}
+
+/// The `log` crate's records (the app's `log::warn!`s), into the file.
+struct Bridge;
+
+impl ::log::Log for Bridge {
+    fn enabled(&self, m: &::log::Metadata) -> bool {
+        m.level() <= ::log::Level::Warn
+    }
+    fn log(&self, r: &::log::Record) {
+        if self.enabled(r.metadata()) {
+            let msg = r.args().to_string();
+            if first_time(&format!("{} {msg}", r.target())) {
+                write(r.level().as_str(), r.target(), &msg);
+            }
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// Whether `what` was not said before in this run. A library's warning is written once: nsh says the same line for
+/// every view's engine at each start (each sends its menu labels, which only the application may), and the list of
+/// extensions is read many times.
+fn first_time(what: &str) -> bool {
+    static SAID: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    SAID.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(what.to_owned())
+}
+
+/// `2026-12-06T10:04:05Z WARN  host <message>`, on one line, secrets masked.
+fn line(at: SystemTime, level: &str, area: &str, msg: &str) -> String {
+    let secs = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    let (y, m, d) = civil(i64::try_from(days).unwrap_or(0));
+    let mut out = format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z {level:<5} {area} ",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    );
+    let msg = msg.trim().replace("\r\n", " | ").replace(['\n', '\r'], " | ");
+    let _ = writeln!(out, "{}", mask(&msg));
+    out
+}
+
+/// A value after `token=` / `token:` (JSON's `"token":"…"` too), `Bearer ` or starting `sk-`, as `***`.
+fn mask(msg: &str) -> String {
+    let lower = msg.to_ascii_lowercase();
+    let b = msg.as_bytes();
+    let stop = |c: u8| matches!(c, b' ' | b'&' | b'?' | b'"' | b'\'' | b',' | b'}' | b')' | b'`');
+    let mut out = String::with_capacity(msg.len());
+    let mut i = 0;
+    while i < b.len() {
+        let at_word = i == 0 || stop(b[i - 1]);
+        for (key, needs) in [("token", Some(*b"=:")), ("bearer", Some(*b"  ")), ("sk-", None)] {
+            if !lower[i..].starts_with(key) || (needs.is_none() && !at_word) {
+                continue;
+            }
+            let mut j = i + key.len();
+            while j < b.len() && matches!(b[j], b'=' | b':' | b'"' | b'\'' | b' ') {
+                j += 1;
+            }
+            if needs.is_some_and(|n| !b[i + key.len()..j].iter().any(|c| n.contains(c))) {
+                continue;
+            }
+            let mut end = j;
+            while end < b.len() && !stop(b[end]) {
+                end += 1;
+            }
+            if end > j {
+                out.push_str(&msg[i..j]);
+                out.push_str("***");
+                i = end;
+            }
+            break;
+        }
+        if let Some(c) = msg[i..].chars().next() {
+            out.push(c);
+            i += c.len_utf8();
+        }
+    }
+    out
+}
+
+/// The civil date of `days` since 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1);
+    let m = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn read(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap()
+    }
+
+    #[test]
+    fn a_line_is_utc_level_area_message_on_one_line() {
+        let at = UNIX_EPOCH + Duration::from_secs(1_765_015_445); // 2025-12-06T10:04:05Z
+        assert_eq!(
+            line(at, "WARN", "view:git:changes", "could not start:\n  1 | x\r\n"),
+            "2025-12-06T10:04:05Z WARN  view:git:changes could not start: |   1 | x\n"
+        );
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(civil(11_016), (2000, 2, 29));
+    }
+
+    #[test]
+    fn it_starts_with_its_lines_and_appends() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logs").join("desktop.log");
+        let w = Writer::new(path.clone(), start_lines("orrery-desktop", "1.2.3", Some(dir.path())), MAX);
+        w.write("WARN", "node", "the link to the node is lost");
+        drop(w);
+        let w = Writer::new(path.clone(), vec!["again".into()], MAX);
+        w.write("INFO", "node", "back");
+        let text = read(&path);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 5, "{text}");
+        assert!(lines[0].ends_with("INFO  app orrery-desktop 1.2.3 started"));
+        assert!(lines[1].contains(" app os "));
+        assert!(lines[3].ends_with("WARN  node the link to the node is lost"));
+        // The file was there: its start lines are not written twice.
+        assert!(lines[4].ends_with("INFO  node back"));
+    }
+
+    #[test]
+    fn over_the_size_it_is_set_aside_once_and_a_deleted_file_starts_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop.log");
+        std::fs::write(&path, "x".repeat(101)).unwrap();
+        std::fs::write(old(&path), "older").unwrap();
+        let w = Writer::new(path.clone(), vec!["s".into()], 100);
+        assert_eq!(read(&old(&path)), "x".repeat(101));
+        assert!(read(&path).ends_with("INFO  app s\n"));
+        // Not over: kept.
+        drop(Writer::new(path.clone(), vec!["s".into()], 100));
+        assert_eq!(read(&path).lines().count(), 1);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(w.ensure(), path.as_path());
+        assert!(read(&path).ends_with("INFO  app s\n"));
+        // Deleted, then an event: the start lines come first again.
+        std::fs::remove_file(&path).unwrap();
+        w.write("WARN", "node", "lost");
+        let text = read(&path);
+        assert!(text.lines().next().unwrap().ends_with("INFO  app s") && text.ends_with("WARN  node lost\n"), "{text}");
+    }
+
+    #[test]
+    fn concurrent_writers_never_tear_a_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop.log");
+        let w = std::sync::Arc::new(Writer::new(path.clone(), Vec::new(), MAX));
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let w = w.clone();
+                std::thread::spawn(move || {
+                    for i in 0..200 {
+                        w.write("INFO", "host", &format!("thread {t} line {i} {}", "y".repeat(300)));
+                    }
+                })
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        let text = read(&path);
+        assert_eq!(text.lines().count(), 1600);
+        assert!(text.lines().all(|l| l.ends_with(&"y".repeat(300)) && l.matches("thread").count() == 1));
+    }
+
+    #[test]
+    fn a_trace_line_is_direction_name_and_size_never_the_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop.log");
+        let _ = LOG.set(Writer::new(path.clone(), Vec::new(), MAX));
+        trace("→", "terminal.output", &serde_json::json!({ "data": "secret" }));
+        set_trace(true);
+        trace("← call", "orrery.setting", &serde_json::json!({ "token": "abc123" }));
+        set_trace(false);
+        trace("→", "after", &serde_json::json!(1));
+        if LOG.get().is_some_and(|w| w.path() == path) {
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("TRACE shell ← call orrery.setting 18 B
+"), "{text}");
+            assert!(!text.contains("abc123") && !text.contains("terminal.output") && !text.contains("after"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_librarys_warning_is_said_once_a_run() {
+        assert!(first_time("js once-test: not granted"));
+        assert!(!first_time("js once-test: not granted"));
+        assert!(first_time("js once-test: another"));
+    }
+
+    #[test]
+    fn secrets_in_a_message_are_masked() {
+        let sample = [
+            "could not reach the node at ws://box:7420/?token=abc123&v=2 (refused)",
+            "the relay said: Authorization: Bearer abc123",
+            "provider refused key sk-abc123: check it",
+            "hello frame {\"token\":\"abc123\"}",
+            "token: abc123",
+        ];
+        for msg in sample {
+            let l = line(UNIX_EPOCH, "WARN", "node", msg);
+            assert!(!l.contains("abc123"), "{l}");
+            assert!(l.contains("***"), "{l}");
+        }
+        // Words around stay.
+        assert!(line(UNIX_EPOCH, "WARN", "node", "?token=abc123&v=2 (refused)").contains("?token=***&v=2 (refused)"));
+        // Ordinary words that merely contain a key stay whole.
+        let plain = "tokens left; task-2 done; risk-free";
+        assert!(line(UNIX_EPOCH, "INFO", "host", plain).contains(plain));
+    }
+}

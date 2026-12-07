@@ -145,8 +145,24 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
             ade::KEY_COMMANDS.join(", ")
         )),
         ["keys", "bind", _] => ade::parse_chord(value).map(toml_edit::value),
+        // The whole list, commas between (Settings' "In a terminal" switches); empty writes `terminal = []`, since
+        // unset is not empty: it leaves close's ctrl+w to a terminal (the desktop's `TERMINAL_DEFAULT`).
+        ["keys", "terminal"] => {
+            let list: Vec<&str> = value.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
+            match list.iter().find(|c| **c == "find" || !ade::KEY_COMMANDS.contains(c)) {
+                Some(&"find") => Err("`find` already runs only while a terminal has the keys".to_owned()),
+                Some(c) => Err(format!("`{c}` is not a command a chord runs: {}", ade::KEY_COMMANDS.join(", "))),
+                None => Ok(toml_edit::value(list.into_iter().collect::<toml_edit::Array>())),
+            }
+        }
         ["look", "theme"] if ["dark", "light", "system"].contains(&value) => text(),
         ["look", "theme"] => Err(format!("`{value}` is not a theme: dark, light or system")),
+        ["layout", "rail"] if ["full", "icons"].contains(&value) => text(),
+        ["layout", "rail"] => Err(format!("`{value}` is not a rail: full or icons")),
+        ["layout", "mode"] if ["ide", "agent"].contains(&value) => text(),
+        ["layout", "mode"] => Err(format!("`{value}` is not a mode: ide or agent")),
+        ["layout", "motion"] if ["system", "on", "off"].contains(&value) => text(),
+        ["layout", "motion"] => Err(format!("`{value}` is not a motion: system, on or off")),
         ["welcome", "seen"] => match value {
             "true" => Ok(toml_edit::value(true)),
             "false" => Ok(toml_edit::value(false)),
@@ -155,10 +171,24 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
         // A version as the app prints it: digits and dots, with an optional pre-release.
         ["welcome", "version"] if semver_like(value) => text(),
         ["welcome", "version"] => Err(format!("`{value}` is not a version: write it like 0.30.0")),
-        ["notifications", k @ ("needs-you" | "done")] => match value {
+        ["notifications", k @ ("needs-you" | "done" | "sound")] => match value {
             "true" => Ok(toml_edit::value(true)),
             "false" => Ok(toml_edit::value(false)),
             _ => Err(format!("`{value}` is not on or off for [notifications] {k}: true or false")),
+        },
+        ["notifications", "cue"] if value == "system" || ade::NotifyCue::OWN.contains(&value) => text(),
+        ["notifications", "cue"] => Err(format!(
+            "`{value}` is not a sound: system, {}",
+            ade::NotifyCue::OWN.join(", ")
+        )),
+        ["notifications", "volume"] => match value.parse::<u8>() {
+            Ok(v) if v <= 100 => Ok(toml_edit::value(i64::from(v))),
+            _ => Err(format!("`{value}` is not a volume: a whole number from 0 to 100")),
+        },
+        ["log", "trace"] => match value {
+            "true" => Ok(toml_edit::value(true)),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!("`{value}` is not on or off for [log] trace: true or false")),
         },
         ["notifications", "when"] if ["unfocused", "always", "never"].contains(&value) => text(),
         ["notifications", "when"] => Err(format!(
@@ -181,6 +211,8 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
 
 /// The shell's `orrery.layout`: saves the draft and has the views placed again.
 pub fn serve(core: &crate::host::Core) {
+    // `[log] trace` as the files have it at start; Settings' switch changes it at once (below).
+    crate::log::set_trace(ade::AdeConfig::load(Some(&core.workspace)).is_ok_and(|f| f.log.trace == Some(true)));
     // `orrery.setting { key: [..], value }`: one key of the person's config-ade.toml, as writing it by hand.
     core.shell.handle("orrery.setting", move |call| {
         let key: Vec<String> = call.data()["key"]
@@ -196,7 +228,12 @@ pub fn serve(core: &crate::host::Core) {
             Ok(path)
         });
         match written {
-            Ok(path) => call.resolve(serde_json::json!({ "file": path.display().to_string() })),
+            Ok(path) => {
+                if key == ["log", "trace"] {
+                    crate::log::set_trace(value == "true");
+                }
+                call.resolve(serde_json::json!({ "file": path.display().to_string() }));
+            }
             Err(why) => call.reject(why),
         }
     });
@@ -214,6 +251,7 @@ pub fn serve(core: &crate::host::Core) {
             "keys": {
                 "preset": file.keys.preset.unwrap_or_default(),
                 "bind": file.keys.bind,
+                "terminal": file.keys.terminal,
             },
             "look": { "theme": file.look.theme.unwrap_or_default() },
             "welcome": { "seen": file.welcome.seen.unwrap_or(false), "version": file.welcome.version },
@@ -221,6 +259,9 @@ pub fn serve(core: &crate::host::Core) {
             "layout": {
                 "right": file.layout.right, "left": file.layout.left,
                 "below": file.layout.below, "hidden": file.layout.hidden,
+                "rail": file.layout.rail.unwrap_or_default(),
+                "mode": file.layout.mode.unwrap_or_default(),
+                "motion": file.layout.motion.unwrap_or_default(),
             },
             "updates": {
                 "mode": file.updates.mode.unwrap_or_default(),
@@ -230,7 +271,12 @@ pub fn serve(core: &crate::host::Core) {
                 "needs-you": file.notifications.needs_you.unwrap_or(true),
                 "done": file.notifications.done.unwrap_or(true),
                 "when": file.notifications.when.unwrap_or_default(),
+                "sound": file.notifications.sound.unwrap_or(true),
+                "cue": file.notifications.cue.unwrap_or_default().as_str(),
+                "volume": file.notifications.volume.unwrap_or(ade::DEFAULT_VOLUME),
             },
+            // What is in force: a workspace's `[log] trace` counts too.
+            "log": { "trace": crate::log::tracing() },
             "node": { "running": node },
         }));
     });
@@ -244,6 +290,93 @@ pub fn serve(core: &crate::host::Core) {
             Err(why) => call.reject(why),
         }
     });
+    // `orrery.extSetting { id, key, value? }`: an extension's own setting, `[extensions.<id>] <key>` in config.toml
+    // (Settings' Changes list): written when `value` is given, else read; `{ value }` either way.
+    let c = core.clone();
+    core.shell.handle("orrery.extSetting", move |call| {
+        let d = call.data().clone();
+        let (id, key) = (d["id"].as_str().unwrap_or_default(), d["key"].as_str().unwrap_or_default());
+        match d["value"].as_str() {
+            Some(value) => match ext_setting(&c.workspace, id, key, value) {
+                Ok(file) => call.resolve(serde_json::json!({ "value": value, "file": file.display().to_string() })),
+                Err(why) => call.reject(why),
+            },
+            None => call.resolve(serde_json::json!({ "value": crate::host::settings(id)[key] })),
+        }
+    });
+}
+
+/// A refusal the shell's `explain` (and the kit's `saveSetting`) reads back as `why. fix`.
+fn refused(why: impl Into<String>, fix: impl Into<String>) -> String {
+    serde_json::json!({ "refused": { "why": why.into(), "fix": fix.into() } }).to_string()
+}
+
+/// The values extension `id` declares for its setting `key`: `[settings] <key> = ["a", "b"]` in its `orrery.toml`.
+fn declared(workspace: &Path, id: &str, key: &str) -> Option<Vec<String>> {
+    let ext = crate::extensions::with_views(workspace).into_iter().find(|i| i.id == id)?;
+    let text = std::fs::read_to_string(ext.dir.join("orrery.toml")).ok()?;
+    let table = toml::from_str::<toml::Table>(&text).ok()?;
+    let values = table.get("settings")?.get(key)?.as_array()?;
+    Some(values.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+}
+
+/// Writes `[extensions.<id>] <key> = "<value>"` in the home's config.toml, as writing it by hand does: only a key
+/// the extension declares under `[settings]`, with one of its values; comments and every other key are kept.
+///
+/// # Errors
+///
+/// A refusal (`{ refused: { why, fix } }`): the key is not declared, the value not one of its values, the file
+/// cannot be read, parsed or written.
+pub fn ext_setting(workspace: &Path, id: &str, key: &str, value: &str) -> Result<std::path::PathBuf, String> {
+    allowed(declared(workspace, id, key), id, key, value)?;
+    let home = orrery_config::layer::user_dir().ok_or_else(|| refused("No Orrery home was found", "Set ORRERY_HOME, or HOME / USERPROFILE"))?;
+    let path = home.join(orrery_config::CONFIG_FILE);
+    write_ext(&path, id, key, value)?;
+    Ok(path)
+}
+
+/// Whether `value` may be written to `key`: the key is declared (`values`) and the value is one of them.
+fn allowed(values: Option<Vec<String>>, id: &str, key: &str, value: &str) -> Result<(), String> {
+    let Some(values) = values else {
+        return Err(refused(
+            format!("`{key}` is not a setting `{id}` declares"),
+            format!("Declare it in its orrery.toml ([settings] {key} = [\"…\"]), or edit [extensions.{id}] in config.toml by hand"),
+        ));
+    };
+    if !values.iter().any(|v| v == value) {
+        return Err(refused(format!("`{value}` is not a value of {id}'s `{key}`"), format!("Write one of: {}", values.join(", "))));
+    }
+    Ok(())
+}
+
+/// `[extensions.<id>] <key> = "<value>"` into the config.toml at `path`, everything else in it kept.
+fn write_ext(path: &Path, id: &str, key: &str, value: &str) -> Result<(), String> {
+    let shown = path.display().to_string();
+    orrery_config::atomic::locked(path, || -> Result<(), String> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(refused(format!("{shown} could not be read ({e})"), "Check who holds it, then try again")),
+        };
+        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| refused(format!("{shown} does not parse ({e})"), "Fix the file, then try again"))?;
+        let all = doc.entry("extensions").or_insert_with(|| {
+            let mut t = toml_edit::Table::new();
+            // Only `[extensions.<id>]` is written, never an empty `[extensions]` above it.
+            t.set_implicit(true);
+            toml_edit::Item::Table(t)
+        });
+        let all = all
+            .as_table_like_mut()
+            .ok_or_else(|| refused(format!("`extensions` in {shown} is the older list"), "Write it as [extensions.<id>] tables, then try again"))?;
+        let table = all
+            .entry(id)
+            .or_insert(toml_edit::table())
+            .as_table_like_mut()
+            .ok_or_else(|| refused(format!("`extensions.{id}` in {shown} is not a table"), "Fix the file, then try again"))?;
+        table.insert(key, toml_edit::value(value));
+        orrery_config::atomic::write(path, doc.to_string()).map_err(|e| refused(format!("{shown} could not be written ({e})"), "Check who holds it, then try again"))
+    })
+    .map_err(|e| refused(format!("{shown} could not be locked ({e})"), "Try again"))?
 }
 
 /// `ctrl+space` -> (ctrl, alt, the key as the terminal names it).
@@ -268,6 +401,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_extension_writes_only_a_declared_setting_with_a_declared_value_and_keeps_the_rest() {
+        let list = || Some(vec!["tree".to_owned(), "flat".to_owned()]);
+        assert!(allowed(list(), "changes", "list", "flat").is_ok());
+        assert!(allowed(list(), "changes", "list", "grid").unwrap_err().contains("tree, flat"));
+        assert!(allowed(None, "changes", "colour", "red").unwrap_err().contains("not a setting `changes` declares"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "# mine
+[extensions.changes]
+other = 1
+").unwrap();
+        write_ext(&path, "changes", "list", "flat").unwrap();
+        write_ext(&path, "changes", "list", "tree").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# mine") && text.contains("other = 1") && text.contains("list = \"tree\""), "{text}");
+        assert!(!text.contains("flat") && !text.contains("[extensions]
+"), "{text}");
+    }
+
+    #[test]
     fn a_screen_writes_only_the_settings_it_is_given_and_only_values_that_hold() {
         assert!(setting(&["keys", "leader"], "ctrl+b").is_ok());
         assert!(setting(&["keys", "leader"], "nonsense key").unwrap_err().contains("ctrl+space"));
@@ -280,20 +433,61 @@ mod tests {
         assert!(setting(&["notifications", "done"], "yes").unwrap_err().contains("true or false"));
         assert_eq!(setting(&["notifications", "when"], "always").unwrap().as_str(), Some("always"));
         assert!(setting(&["notifications", "when"], "sometimes").unwrap_err().contains("unfocused, always or never"));
+        assert_eq!(setting(&["notifications", "cue"], "chime").unwrap().as_str(), Some("chime"));
+        assert!(setting(&["notifications", "cue"], "beep").unwrap_err().contains("system, ping, chime"));
+        assert_eq!(setting(&["notifications", "volume"], "40").unwrap().as_integer(), Some(40));
+        assert!(setting(&["notifications", "volume"], "101").unwrap_err().contains("0 to 100"));
+        assert_eq!(setting(&["log", "trace"], "true").unwrap().as_bool(), Some(true));
+        assert!(setting(&["log", "trace"], "on").unwrap_err().contains("true or false"));
         assert!(setting(&["keys", "preset"], "intellij").is_ok());
         assert!(setting(&["keys", "preset"], "emacs").unwrap_err().contains("orrery, vscode or intellij"));
         assert_eq!(setting(&["keys", "bind", "goto"], "Ctrl+P").unwrap().as_str(), Some("ctrl+p"));
         assert!(setting(&["keys", "bind", "goto"], "").unwrap().is_none(), "empty: the bind goes");
         assert!(setting(&["keys", "bind", "fly"], "ctrl+f").unwrap_err().contains("not a command"));
         assert!(setting(&["keys", "bind", "goto"], "p").unwrap_err().contains("add ctrl"));
+        let list = setting(&["keys", "terminal"], "back, forward").unwrap();
+        assert_eq!(list.as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>()), Some(vec!["back", "forward"]));
+        let empty = setting(&["keys", "terminal"], "").unwrap();
+        assert_eq!(empty.as_array().map(toml_edit::Array::len), Some(0), "empty: `terminal = []`, every chord taken, close's too");
+        assert!(setting(&["keys", "terminal"], "back,fly").unwrap_err().contains("not a command"));
+        assert!(setting(&["keys", "terminal"], "find").unwrap_err().contains("already runs only"));
         assert!(setting(&["look", "theme"], "system").is_ok());
         assert!(setting(&["welcome", "seen"], "true").is_ok());
         assert!(setting(&["welcome", "seen"], "yes").unwrap_err().contains("true or false"));
         assert!(setting(&["welcome", "version"], "0.30.1-beta.2").is_ok());
         assert!(setting(&["welcome", "version"], "latest\n[keys]").unwrap_err().contains("0.30.0"));
         assert!(setting(&["look", "theme"], "pink").unwrap_err().contains("dark, light or system"));
+        assert_eq!(setting(&["layout", "rail"], "icons").unwrap().as_str(), Some("icons"));
+        assert!(setting(&["layout", "rail"], "tiny").unwrap_err().contains("full or icons"));
+        assert_eq!(setting(&["layout", "mode"], "agent").unwrap().as_str(), Some("agent"));
+        assert!(setting(&["layout", "mode"], "deck").unwrap_err().contains("ide or agent"));
+        assert_eq!(setting(&["layout", "motion"], "off").unwrap().as_str(), Some("off"));
+        assert!(setting(&["layout", "motion"], "slow").unwrap_err().contains("system, on or off"));
         // Anything else is the person's to write by hand: a screen cannot reach it.
         assert!(setting(&["machines", "x", "ssh"], "a@b").unwrap_err().contains("by hand"));
+    }
+
+    #[test]
+    fn about_answers_the_rail_as_the_file_has_it_and_full_when_unset() {
+        // As `orrery.about` writes it: the word the file takes back.
+        let rail = |t: &str| serde_json::json!(ade::AdeConfig::parse(t, "t").unwrap().layout.rail.unwrap_or_default());
+        assert_eq!(rail("[layout]
+rail = \"icons\"
+"), "icons");
+        assert_eq!(rail(""), "full");
+        let mode = |t: &str| serde_json::json!(ade::AdeConfig::parse(t, "t").unwrap().layout.mode.unwrap_or_default());
+        assert_eq!(mode("[layout]
+mode = \"agent\"
+"), "agent");
+        assert_eq!(mode(""), "ide");
+        let motion = |t: &str| serde_json::json!(ade::AdeConfig::parse(t, "t").unwrap().layout.motion.unwrap_or_default());
+        assert_eq!(motion("[layout]
+motion = \"off\"
+"), "off");
+        assert_eq!(motion(""), "system");
+        assert!(ade::AdeConfig::parse("[layout]
+motion = \"fast\"
+", "t").is_err(), "an unknown motion is refused");
     }
 
     #[test]

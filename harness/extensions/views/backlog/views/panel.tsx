@@ -1,9 +1,10 @@
 // The Backlog tab: the focused agent's workspace's tickets, one state at a time (to do, doing, done). ←/→ changes
-// the state shown, ↑/↓ the ticket; a adds, e edits, [ and ] move it back or on, d deletes (asked first), s starts
-// an agent on it, r reads the file again.
+// the state shown, ↑/↓ the ticket; a adds, e edits, [ and ] move it back or on, d deletes (asked first), s sends it
+// to the session (asked first), o starts it in a new session, c copies it, r reads the file again. Tags show after a title (`#ui`); the form takes them comma separated. No tag
+// filter or ticket page here: the desktop has them.
 
 import { cleanup, clamp, desktop, Input, keymap, Muted, Scroll, signal, Text, Toggle, View } from "@getorrery/app/ui";
-import { fileOf, STATES, type State, type Ticket } from "./backlog";
+import { fileOf, STATES, takeTags, type State, type Ticket } from "./backlog";
 import { useBacklog } from "./state";
 import DesktopBacklog from "./desktop";
 
@@ -15,6 +16,7 @@ export default function Backlog() {
   const form = signal<{ editing?: string } | undefined>(undefined);
   const title = signal("");
   const notes = signal("");
+  const tags = signal("");
   const asking = signal(false);
   const list = () => b.of(shown());
   const current = () => list()[Math.min(selected(), list().length - 1)];
@@ -27,10 +29,11 @@ export default function Backlog() {
   const open = (t?: Ticket) => {
     title.set(t?.title ?? "");
     notes.set(t?.notes ?? "");
+    tags.set(t?.tags.join(", ") ?? "");
     form.set({ editing: t?.id });
   };
   const submit = async () => {
-    if (await b.save(form()?.editing, title(), notes())) form.set(undefined);
+    if (await b.save(form()?.editing, title(), notes(), takeTags([], tags(), true).tags)) form.set(undefined);
   };
 
   cleanup(
@@ -51,6 +54,8 @@ export default function Backlog() {
         },
         n: () => asking.set(false),
         s: () => current() && void b.start(current()!),
+        o: () => current() && void b.startNewSession(current()!),
+        c: () => current() && void b.copy(current()!),
         r: () => void b.load(),
       },
       { when: "notEditing" },
@@ -89,7 +94,7 @@ export default function Backlog() {
         <Each of={list()} key={(t: Ticket) => t.id}>
           {(t: () => Ticket, i: () => number) => (
             <View style={{ flexDirection: "column" }}>
-              <Text style={clamp(1)}>{`${i() === selected() ? "›" : " "} ${t().title}`}</Text>
+              <Text style={clamp(1)}>{`${i() === selected() ? "›" : " "} ${t().title}${t().tags.map((g) => `  #${g}`).join("")}`}</Text>
               {t().notes ? <Muted style={clamp(1)}>{`    ${t().notes.split("\n")[0]}`}</Muted> : null}
             </View>
           )}
@@ -99,11 +104,12 @@ export default function Backlog() {
             <Text>{form()!.editing ? "Edit the ticket:" : "New ticket:"}</Text>
             <Input value={title()} onChange={({ value }: { value: string }) => title.set(value)} onSubmit={submit} placeholder="Title" autoFocus />
             <Input value={notes()} onChange={({ value }: { value: string }) => notes.set(value)} onSubmit={submit} placeholder="Notes (optional)" />
+            <Input value={tags()} onChange={({ value }: { value: string }) => tags.set(value)} onSubmit={submit} placeholder="Tags, comma separated (optional)" />
           </View>
         ) : null}
         {asking() && current() ? <Text>{`Delete "${current()!.title}"? y delete · n keep`}</Text> : null}
         {b.problem() ? <Text>{`✗ ${b.problem()!.why} ${b.problem()!.fix}`}</Text> : null}
-        <Text>{form() ? "enter save · tab next field · escape cancel" : "←→ state · ↑↓ move · a add · e edit · [ ] move · d delete · s start agent · r refresh"}</Text>
+        <Text>{form() ? "enter save · tab next field · escape cancel" : "←→ state · ↑↓ move · a add · e edit · [ ] move · d delete · s start · o new session · c copy · r refresh"}</Text>
       </View>
     );
   }

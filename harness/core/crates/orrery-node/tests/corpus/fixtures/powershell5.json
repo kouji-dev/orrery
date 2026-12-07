@@ -1,0 +1,20 @@
+{
+  "args": [
+    "-NoProfile",
+    "-NoLogo",
+    "-NoExit",
+    "-Command",
+    "Set-PSReadLineOption -HistorySavePath '{hist}'; function prompt { 'PS demo> ' }"
+  ],
+  "cols": 100,
+  "note": "Windows PowerShell 5.1 with its own PSReadLine: colours while typing, a listing, an error, cls.",
+  "program": "powershell",
+  "recorded": "2026-12-05",
+  "resizes": [],
+  "rows": 30,
+  "seconds": 11,
+  "versions": {
+    "cmd /d /c ver": "Microsoft Windows [Version 10.0.26300.10075]",
+    "powershell -NoProfile -Command 'powershell ' + $PSVersionTable.PSVersion + ', PSReadLine ' + (Get-Module -ListAvailable PSReadLine | Select-Object -First 1).Version": "powershell 5.1.26100.10068, PSReadLine 2.0.0"
+  }
+}

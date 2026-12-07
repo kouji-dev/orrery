@@ -207,7 +207,7 @@ pub fn describe(ext: &Installed) -> Value {
         "kinds": { "workspace": kinds.workspace, "agent": kinds.agent },
         "sentences": sentences(kinds),
         "views": m.views.iter().map(|(id, v)| json!({
-            "surface": id, "title": v.title, "place": v.place.as_str(),
+            "surface": id, "title": v.title, "place": v.place.as_str(), "shows": v.shows.as_str(),
         })).collect::<Vec<_>>(),
         "launchers": m.launchers().iter().map(|l| l.title.clone()).collect::<Vec<_>>(),
         "requires": requires,
@@ -272,6 +272,8 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
                     "state": l.state,
                     // How it reopens a saved agent's session (decision 0159 §5); empty: it cannot.
                     "resume": l.resume,
+                    // What picks up its last conversation in the directory (decision 0167); empty: no Continue.
+                    "continue": l.continue_args,
                     // Its icon in a list with no room for its title (the Projects panel).
                     "glyph": l.glyph,
                     "color": l.color,
@@ -280,6 +282,8 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
                     "model": l.model,
                     "efforts": l.efforts,
                     "effort": l.effort,
+                    // The keys its prompt takes, by what is asked (decision 0173): Needs you offers Allow and Deny.
+                    "answers": l.answers,
                     "found": found,
                     // It came with Orrery, nothing was installed for it.
                     "shipped": with_orrery,
@@ -290,6 +294,31 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
     let mut out: Vec<Value> = checks.into_iter().filter_map(|h| h.join().ok()).collect();
     out.sort_by_key(|l| l["found"] != true);
     out
+}
+
+/// The keys that give `answer` (`allow` or `deny`) to launcher `id`'s permission prompt, from its `answers`
+/// (decision 0173). Installed ones win over Orrery's shipped ones for the same id.
+///
+/// # Errors
+///
+/// What is missing, in words the person reads before "answer in the conversation".
+pub fn answer_keys(installed: &[Installed], shipped: &[Installed], id: &str, answer: &str) -> Result<String, String> {
+    let launcher = installed
+        .iter()
+        .chain(shipped)
+        .flat_map(|e| e.manifest.launchers())
+        .find(|l| l.id == id)
+        .ok_or_else(|| format!("no launcher `{id}` is installed on this computer"))?;
+    let keys = launcher
+        .answers
+        .as_ref()
+        .and_then(|a| a.permission.as_ref())
+        .ok_or_else(|| format!("`{id}` declares no keys for a permission (`answers`)"))?;
+    match answer {
+        "allow" => Ok(keys.allow.clone()),
+        "deny" => Ok(keys.deny.clone()),
+        other => Err(format!("`{other}` is not an answer: allow or deny")),
+    }
 }
 
 /// Each launcher's icon, by its id: its `glyph` (the first letter of its
@@ -403,6 +432,34 @@ mod tests {
         assert_eq!(super::there(&tmp.path().join("notes").join("orrery.toml")).ok(), Some(false));
         // Not "not found": an error of another kind is an error, never "no extension here".
         assert!(super::there(std::path::Path::new("bad\0name")).is_err());
+    }
+
+    /// An extension `id` whose manifest adds `rest` (its launchers).
+    fn ext(id: &str, rest: &str) -> super::Installed {
+        let toml = format!("api = \"orrery-ext/2\"\nruntime = \"none\"\n\n[extension]\nid = \"{id}\"\nversion = \"0.1.0\"\n\n{rest}");
+        super::Installed {
+            id: id.into(),
+            dir: std::path::PathBuf::new(),
+            dev: false,
+            manifest: orrery_ext_api::manifest::ExtensionManifest::from_toml_str(&toml, "orrery.toml").unwrap(),
+        }
+    }
+
+    fn launcher(id: &str, answers: &str) -> String {
+        format!("[[provides.launchers]]\nid = \"{id}\"\ntitle = \"{id}\"\ncommand = \"{id}\"\n{answers}\n")
+    }
+
+    #[test]
+    fn an_answer_is_the_launchers_own_keys_and_installed_wins() {
+        let shipped = [ext("claude-code", &launcher("claude", r#"answers = { permission = { allow = "1", deny = "\u001b" } }"#))];
+        assert_eq!(super::answer_keys(&[], &shipped, "claude", "allow").as_deref(), Ok("1"));
+        assert_eq!(super::answer_keys(&[], &shipped, "claude", "deny").as_deref(), Ok("\u{1b}"));
+        assert!(super::answer_keys(&[], &shipped, "claude", "always").is_err());
+        assert!(super::answer_keys(&[], &shipped, "codex", "allow").unwrap_err().contains("no launcher"));
+        let mine = [ext("my-claude", &launcher("claude", r#"answers = { permission = { allow = "y", deny = "n" } }"#))];
+        assert_eq!(super::answer_keys(&mine, &shipped, "claude", "allow").as_deref(), Ok("y"));
+        let bare = [ext("codex", &launcher("codex", ""))];
+        assert!(super::answer_keys(&bare, &[], "codex", "allow").unwrap_err().contains("answers"));
     }
 
     #[test]

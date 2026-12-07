@@ -1,6 +1,7 @@
 //! The Orrery app (`orrery --ade`, decisions 0140–0148) as a library: the
 //! binary `orrery-app` is `main.rs`; the headless tests drive the same parts.
 
+pub mod attach;
 pub mod bundles;
 pub mod compile;
 pub mod enabled;
@@ -8,11 +9,13 @@ pub mod extensions;
 pub mod fsops;
 pub mod host;
 pub mod layout;
+pub mod log;
 pub mod machines;
 pub mod node;
 pub mod notify;
 pub mod saved;
 pub mod session;
+pub mod sessions;
 pub mod surfaces;
 pub mod tui;
 pub mod views;
@@ -41,6 +44,9 @@ pub struct Start {
     /// The version the app shows (`params.version`, About). The desktop client has its own (the old ADE's line);
     /// unset: this crate's, which the harness release stamps.
     pub version: Option<String>,
+    /// The node is not reached here: the caller does it once its window shows (the desktop's boot screen,
+    /// `node::reach`). Unset: reached before `start` returns, as `orrery --ade` always has.
+    pub node_later: bool,
 }
 
 static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -49,7 +55,8 @@ pub fn version() -> &'static str {
     VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
 }
 
-/// The app's parts, started: the node connected (or why not, in the shell's `nodeError`), the shell's channel
+/// The app's parts, started: the node connected (or why not, in the shell's `nodeError`; not tried with
+/// [`Start::node_later`]), the shell's channel
 /// served and its launch parameters set. The runtime lives as long as the app.
 pub struct Started {
     pub core: host::Core,
@@ -118,23 +125,21 @@ pub fn start(args: &Start) -> Result<Started, String> {
         params.insert("font".into(), font);
     }
 
-    // The node first; without one the shell still opens and says what to do.
-    let connected = runtime.block_on(async {
-        let url = node::address(args.node.as_deref()).await?;
-        match node::Node::connect(&url, args.token.as_deref(), core.listener()).await {
-            // The record of a node that is gone (the computer restarted, the node crashed): start one.
-            Err(why) if args.node.is_none() => match node::start(Some(&url)).await {
-                Ok(url) => node::Node::connect(&url, args.token.as_deref(), core.listener()).await,
-                // Nothing new was recorded: the node is there and refused us, so its own words stand.
-                Err(_) => Err(why),
-            },
-            other => other,
-        }
-    });
-    match connected {
-        Ok(node) => *core.node.lock().expect("node") = Some(node),
-        Err(why) => {
-            params.insert("nodeError".into(), serde_json::json!(why));
+    // The node first; without one the shell still opens and says what to do. The desktop reaches it after its
+    // window opens (`node_later`), with the steps on its boot screen.
+    if !args.node_later {
+        let connected = runtime.block_on(node::reach(
+            args.node.as_deref(),
+            args.token.as_deref(),
+            core.listener(),
+            |_| {},
+        ));
+        match connected {
+            Ok(node) => *core.node.lock().expect("node") = Some(node),
+            Err(why) => {
+                log::warn("node", &format!("not connected: {why}"));
+                params.insert("nodeError".into(), serde_json::json!(why));
+            }
         }
     }
     core.shell.set_params(params);

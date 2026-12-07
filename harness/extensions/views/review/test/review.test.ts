@@ -11,8 +11,13 @@ import {
   setComment,
   UNTRACKED_ARGS,
   where,
-  counts,
   filePatch,
+  parseNumstat,
+  commentCounts,
+  loadList,
+  patchCache,
+  patchArgs,
+  LIST_ARGS,
   lineOfComment,
   lineText,
   setLineComment,
@@ -24,6 +29,9 @@ import {
   saveQueue,
   sendQueue,
   serveDiscard,
+  serveComment,
+  addPlaceComment,
+  commentProblem,
   PER_MESSAGE,
   QUEUE,
   QUEUED,
@@ -242,9 +250,107 @@ describe("comments on a line", () => {
     expect(moved(setComment([], a, a.hunks[0], "x")[0], [])).toBe(false);
   });
 
-  it("gives one file's patch and its counts", () => {
+  it("gives one file's patch", () => {
     expect(filePatch(a)).toBe(PATCH.split("diff --git a/old.ts")[0]);
-    expect(counts(a)).toEqual({ added: 1, deleted: 1 });
+  });
+});
+
+// `git diff HEAD -M --numstat -z` for the same changes as PATCH.
+const NUMSTAT = ["1\t1\tsrc/a.ts", "1\t1\t", "old.ts", "new.ts", "0\t2\tdel.ts", "1\t0\tsp ace.txt", "-\t-\ti.png", ""].join("\0");
+
+describe("the file list from numstat", () => {
+  it("reads paths, renames, counts and binaries, with no patch text", () => {
+    expect(parseNumstat(NUMSTAT)).toEqual([
+      { path: "src/a.ts", added: 1, deleted: 1, binary: false },
+      { path: "new.ts", from: "old.ts", added: 1, deleted: 1, binary: false },
+      { path: "del.ts", added: 0, deleted: 2, binary: false },
+      { path: "sp ace.txt", added: 1, deleted: 0, binary: false },
+      { path: "i.png", added: 0, deleted: 0, binary: true },
+    ]);
+  });
+
+  it("reads an empty range as no files, and a renamed binary", () => {
+    expect(parseNumstat("")).toEqual([]);
+    expect(parseNumstat("-\t-\t\0a.png\0b.png\0")).toEqual([{ path: "b.png", from: "a.png", added: 0, deleted: 0, binary: true }]);
+  });
+
+  it("counts comments per path once", () => {
+    const cs: Comment[] = [
+      { path: "a.ts", header: "L:new:1", where: "line 2", text: "x" },
+      { path: "b.ts", header: "L:new:1", where: "line 2", text: "y" },
+      { path: "a.ts", header: "L:new:3", where: "line 4", text: "z" },
+    ];
+    const m = commentCounts(cs);
+    expect([m.get("a.ts"), m.get("b.ts"), m.get("c.ts")]).toEqual([2, 1, undefined]);
+    expect(commentCounts([]).size).toBe(0);
+  });
+});
+
+describe("the list and the patches with the double", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+  const LIST = `exec git ${LIST_ARGS.join(" ")}`;
+  const UNTRACKED = `exec git ${UNTRACKED_ARGS.join(" ")}`;
+  const files = parseNumstat(NUMSTAT);
+  const one = (paths: string[]) => `exec git ${patchArgs(paths).join(" ")}`;
+  const aPatch = PATCH.split("diff --git a/old.ts")[0];
+  const renamePatch = `diff --git a/old.ts${PATCH.split("diff --git a/old.ts")[1].split("diff --git a/del.ts")[0]}`;
+
+  it("lists the files with numstat only, and the untracked ones", async () => {
+    app = createDouble({ answers: { [LIST]: execOk(NUMSTAT), [UNTRACKED]: execOk("notes.md\n") } }).install();
+    const l = await loadList("/p/shop");
+    expect(l.ok && [l.files.map((f) => f.path), l.untracked]).toEqual([["src/a.ts", "new.ts", "del.ts", "sp ace.txt", "i.png"], ["notes.md"]]);
+    expect(app.calls.map((c) => (c.args[1] as string[]).includes("--numstat") || (c.args[1] as string[])[0] === "ls-files")).toEqual([true, true]);
+  });
+
+  it("says why the list could not be read, with the fix", async () => {
+    app = createDouble({ answers: { [LIST]: execOk("", 128, "fatal: not a git repository") } }).install();
+    expect(await loadList("/p")).toMatchObject({ ok: false, fix: "Open an agent in a git repository, then press r." });
+  });
+
+  it("reads a file's patch once, on demand, both paths of a rename, never a binary", async () => {
+    app = createDouble({ answers: { [one(["src/a.ts"])]: execOk(aPatch), [one(["old.ts", "new.ts"])]: execOk(renamePatch) } }).install();
+    let changes = 0;
+    const cache = patchCache(() => changes++);
+    cache.drop("/p/shop");
+    await cache.want(files[0]);
+    await cache.want(files[0]);
+    await cache.want(files[1]);
+    await cache.want(files[4]);
+    expect(app.calls.length).toBe(2);
+    expect(app.calls[0].args[2]).toEqual({ cwd: "/p/shop" });
+    const a = cache.get("src/a.ts");
+    expect(a?.state === "ok" && a.file.hunks.length).toBe(2);
+    const r = cache.get("new.ts");
+    expect(r?.state === "ok" && r.file.from).toBe("old.ts");
+    expect(cache.get("i.png")).toBeUndefined();
+    expect(changes).toBe(5);
+  });
+
+  it("drops every patch when the range is read again, and ignores a read from before", async () => {
+    app = createDouble({ answers: { [one(["src/a.ts"])]: execOk(aPatch) } }).install();
+    const cache = patchCache(() => {});
+    cache.drop("/p");
+    const pending = cache.want(files[0]);
+    cache.drop("/p");
+    await pending;
+    expect(cache.get("src/a.ts")).toBeUndefined();
+    await cache.want(files[0]);
+    expect(cache.get("src/a.ts")?.state).toBe("ok");
+    cache.drop("/p");
+    expect(cache.get("src/a.ts")).toBeUndefined();
+  });
+
+  it("says when a patch read fails, or the file has no changes any more, and reads again on asking", async () => {
+    app = createDouble({ answers: { [one(["src/a.ts"])]: refuse("`review` may not run `git`", 'add "git" to [requires] spawn'), [one(["del.ts"])]: execOk("") } }).install();
+    const cache = patchCache(() => {});
+    cache.drop("/p");
+    await cache.want(files[0]);
+    expect(cache.get("src/a.ts")).toEqual({ state: "failed", why: "`review` may not run `git`", fix: 'add "git" to [requires] spawn' });
+    await cache.want(files[2]);
+    expect(cache.get("del.ts")).toEqual({ state: "failed", why: "del.ts has no changes now.", fix: "Press r to read the diff again." });
+    await cache.want(files[0], true);
+    expect(app.calls.length).toBe(3);
   });
 });
 
@@ -336,5 +442,46 @@ describe("the feedback queue", () => {
     expect(app.calls.at(-1)!.args).toEqual([QUEUED, 1]);
     stop();
     expect(await app.runCommand("review.discard", ["t2"])).toBe(false);
+  });
+});
+
+describe("a comment from another view (review.comment)", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+  const live = { id: "t1", name: "docs", command: "claude", args: [], cwd: "/p/docs", machine: "local", state: "running" as const, run: null, branch: null };
+
+  it("keeps the same path, place and text once, and a different text beside it", () => {
+    let cs = addPlaceComment([], "docs/readme.md", "line 12", "say why");
+    cs = addPlaceComment(cs, "docs/readme.md", " line 12 ", " say why ");
+    expect(cs).toHaveLength(1);
+    expect(addPlaceComment(cs, "docs/readme.md", "line 12", "and how")).toHaveLength(2);
+    expect(addPlaceComment(cs, "docs/readme.md", "line 13", "say why")).toHaveLength(2);
+  });
+
+  it("reads as the file, then its place and the text, with no hunk", () => {
+    const cs = addPlaceComment(addPlaceComment([], "docs/readme.md", "line 12", "say why"), "docs/readme.md", "", "too long");
+    expect(formatReview(cs)).toBe("Review of your changes. Please address each comment:\n\ndocs/readme.md\n- line 12: say why\n- too long");
+    expect(moved(cs[0], [])).toBe(false);
+  });
+
+  it("names what is wrong, with the fix", () => {
+    expect(commentProblem(["t9", "a.md", "line 1", "x"], false)?.why).toMatch(/no agent "t9"/);
+    expect(commentProblem(["t1", " ", "line 1", "x"], true)?.why).toMatch(/names no file/);
+    expect(commentProblem(["t1", "a.md", "line 1", "  "], true)?.why).toMatch(/empty/);
+    expect(commentProblem(["t1", "a.md", "line 1", "x"], true)).toBeUndefined();
+  });
+
+  it("joins the queue of a live agent, once; a bad call changes nothing and says so", async () => {
+    app = createDouble({ state: { agents: [live] } }).install();
+    const stop = serveComment();
+    await app.runCommand("review.comment", ["t1", "docs/readme.md", "line 12", "say why"]);
+    await app.runCommand("review.comment", ["t1", "docs\\readme.md", "line 12", "say why"]);
+    expect(readQueue().t1).toMatchObject({ name: "docs", cwd: "/p/docs", comments: [{ path: "docs/readme.md", where: "line 12", text: "say why" }] });
+    await app.runCommand("review.comment", ["nobody", "a.md", "line 1", "x"]);
+    await app.runCommand("review.comment", ["t1", "a.md", "line 1", ""]);
+    expect(Object.keys(readQueue())).toEqual(["t1"]);
+    expect(readQueue().t1.comments).toHaveLength(1);
+    expect(app.notices).toHaveLength(2);
+    stop();
   });
 });

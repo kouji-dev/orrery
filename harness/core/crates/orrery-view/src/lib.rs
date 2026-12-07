@@ -26,6 +26,11 @@
 //! orrery_view::export_view!(Hello);
 //! ```
 //!
+//! What a TypeScript view draws, a Rust view draws too: a child for a prop that holds elements
+//! ([`Node::slot`], `Modal`'s `footer`), the kit's colour and font tokens ([`token`]), a saved setting
+//! ([`set_setting`]), a one-shot timer ([`after`], [`cancel`]) and keys that work while a field has them
+//! ([`bind_key_always`]).
+//!
 //! The same tree is drawn in a terminal (monospace cells) and in the desktop client (proportional type, points):
 //! [`desktop()`] tells them apart, for a view that lays out columns.
 //!
@@ -168,6 +173,11 @@ pub struct Agent {
     pub state: String,
     /// The exit code, once `exited`.
     pub exit: Option<i32>,
+    /// The desktop's session: the launcher it runs (`claude`, …); `None` for a shell or where the client does not
+    /// say.
+    pub run: Option<String>,
+    /// The desktop's session: its git branch; `None` outside a repository or where the client does not say.
+    pub branch: Option<String>,
 }
 
 /// One tab of the shell.
@@ -347,9 +357,12 @@ pub struct DirEntry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     /// A handler id from [`Node::on`]; or `key:<chord>` for a bound key, `watch:<id>` for a watched path that
-    /// changed, `command:<name>` for one of its commands, `state` when the app's state changed.
+    /// changed, `command:<name>` for one of its commands, `state` when the app's state changed, `tick` for
+    /// [`every`], the id given to [`after`].
     pub handler: String,
-    /// The value typed, the path that changed, the command's arguments; `Null` when there is none.
+    /// The value typed (`change`), `true`/`false` (a `Check`'s `change`), the press (`press`: `position`,
+    /// `pagePosition`, `modifiers`, `clickCount`, where the component reports them), the path that changed, the
+    /// command's arguments; `Null` when there is none.
     pub data: Value,
 }
 
@@ -581,7 +594,42 @@ fn owned(args: &[&str]) -> Vec<String> {
 
 /// The app's state now. A change is reported to [`View::handle`] as the event `state`.
 pub fn state() -> State {
-    serde_json::from_str(&host::state()).unwrap_or_default()
+    read_state(&host::state()).unwrap_or_else(|e| {
+        // Said once: an empty state looks like "no session", which sends a person the wrong way.
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            let why = format!("✗ This view could not read the app's state ({e}): it shows no session. Update the extension to the app's orrery-view.");
+            host::log(&why);
+            host::notify(&why);
+        }
+        State::default()
+    })
+}
+
+/// The state from the app's JSON. A `null` reads as a missing field (a session that is not running has no terminal
+/// and may have no folder): one must not empty the whole state, focused session included.
+fn read_state(text: &str) -> Result<State, String> {
+    fn no_nulls(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                o.retain(|_, x| !x.is_null());
+                o.values_mut().for_each(no_nulls);
+            }
+            Value::Array(a) => a.iter_mut().for_each(no_nulls),
+            _ => {}
+        }
+    }
+    let Value::Object(mut o) = serde_json::from_str::<Value>(text).map_err(|e| e.to_string())? else {
+        return Err("not an object".to_owned());
+    };
+    // The view's own values stay as they were sent, nulls included.
+    let own: Vec<(&str, Value)> = ["settings", "props"].into_iter().filter_map(|k| Some((k, o.remove(k)?))).collect();
+    let mut v = Value::Object(o);
+    no_nulls(&mut v);
+    for (k, x) in own {
+        v[k] = x;
+    }
+    serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
 /// Run an app command by name, as the command list does.
@@ -621,14 +669,55 @@ pub fn bind_key(chord: &str) {
     host::bind_key(chord)
 }
 
+/// Bind a key chord that works even while one of the view's fields has the keys (a search box, a commit
+/// message): `ctrl+enter` to commit. Reported as `key:<chord>`, as [`bind_key`]'s. Keep it to chords with a
+/// modifier: a bare letter would never reach the field.
+pub fn bind_key_always(chord: &str) {
+    host::bind_key(&format!("always:{chord}"))
+}
+
 /// Ask for the event `tick` every `seconds` (1 at least), for a view that shows something that moves by itself:
-/// a clock, a meter. A view that never asks gets none, and costs nothing while idle.
+/// a clock, a meter. A view that never asks gets none, and costs nothing while idle. `cancel("tick")` stops it.
 ///
 /// Limits: the tick comes whether the view is shown or not (a pane's hidden tab, a closed popup), each one a
-/// `handle` and a `render`; it stops with the view. Asked for twice, both run.
+/// `handle` and a `render`; it stops with the view. Asked for twice with the same `seconds`, one runs.
 pub fn every(seconds: u32) {
     // The host hears it where it hears a view's keys: no new call across the boundary.
-    host::bind_key(&format!("every:{}", seconds.max(1)));
+    host::bind_key(&every_chord(seconds));
+}
+
+/// The event `id` once, `ms` milliseconds from now. Asked again for the same `id` before it fires, the newer one
+/// replaces it. `after(0, "work")` from a `handle` lets the render it ends with (a busy state) draw before
+/// `work` runs.
+pub fn after(ms: u32, id: &str) {
+    host::bind_key(&after_chord(ms, id));
+}
+
+/// Stop the [`after`] named `id` before it fires, or every [`every`] with `"tick"`. Nothing happens for an id that
+/// is not waiting.
+pub fn cancel(id: &str) {
+    host::bind_key(&format!("cancel:{id}"));
+}
+
+fn every_chord(seconds: u32) -> String {
+    format!("every:{}", seconds.max(1))
+}
+
+fn after_chord(ms: u32, id: &str) -> String {
+    format!("after:{ms}:{id}")
+}
+
+/// The reserved `run` name the host answers by writing a setting (no new call across the boundary).
+const SET_SETTING: &str = "orrery:set-setting";
+
+/// Save this extension's setting `key` (`[extensions.<id>] <key> = "<value>"` in the person's `config.toml`), as
+/// writing it by hand does. Only a key the manifest declares under `[settings]`, with one of its values: anything
+/// else is [`Outcome::Refused`] with why and the fix. The new value reaches `state().settings` when the view
+/// loads again.
+pub fn set_setting(key: &str, value: &str) -> Outcome<()> {
+    host::run(SET_SETTING, &owned(&[key, value]))
+        .parse::<Value>()
+        .map(|_| ())
 }
 
 /// Run a program to its end on the focused agent's machine (needs `[requires] spawn`). `cwd` `None` is the focused
@@ -744,6 +833,25 @@ mod tests {
     }
 
     #[test]
+    fn a_null_in_the_state_reads_as_missing_and_keeps_the_focused_session() {
+        // The desktop's state: a file tab and a stopped session have no terminal; a shell has no launcher.
+        let s = read_state(
+            r#"{"focused":{"id":"t1","cwd":"/w","run":null,"branch":"main"},
+                "agents":[{"id":"t1","cwd":"/w"},{"id":null,"name":"stopped","cwd":null}],
+                "tabs":[{"id":null,"title":"readme.md","kind":"view","view":"files:file"}],
+                "machines":[{"name":"local","local":true,"connected":true,"ssh":null}],
+                "settings":{"list":null},"props":{"path":null}}"#,
+        )
+        .unwrap();
+        let f = s.focused.expect("the focused session");
+        assert_eq!((f.cwd.as_str(), f.run, f.branch.as_deref()), ("/w", None, Some("main")));
+        assert_eq!((s.agents.len(), s.agents[1].name.as_str(), s.agents[1].id.as_str()), (2, "stopped", ""));
+        assert_eq!(s.tabs[0].title, "readme.md");
+        assert!(s.settings["list"].is_null() && s.props.as_object().unwrap().contains_key("path"), "its own values, as sent");
+        assert!(read_state("not json").is_err() && read_state(r#"{"focused":{"id":7}}"#).unwrap_err().contains("expected a string"));
+    }
+
+    #[test]
     fn state_reads_a_partial_object() {
         let s: State =
             serde_json::from_str(r#"{"focused":{"id":"t1","cwd":"/w"},"theme":{"dark":true}}"#)
@@ -787,6 +895,27 @@ mod tests {
         testing::refuse_run("processes", "no", "add read = [\"processes\"]");
         assert!(matches!(processes(), Outcome::Refused { .. }));
         testing::reset();
+    }
+
+    #[test]
+    fn timers_ride_the_key_call_and_set_setting_the_run_call() {
+        assert_eq!(every_chord(0), "every:1");
+        assert_eq!(after_chord(0, "work:1"), "after:0:work:1");
+        testing::answer_run(SET_SETTING, &json!({ "file": "/h/config.toml" }));
+        assert_eq!(set_setting("mode", "flat"), Outcome::Ok(()));
+        testing::refuse_run(SET_SETTING, "not declared", "declare it");
+        assert!(matches!(set_setting("x", "y"), Outcome::Refused { .. }));
+        testing::reset();
+    }
+
+    #[test]
+    fn an_agent_carries_its_run_and_branch() {
+        let s: State =
+            serde_json::from_str(r#"{"focused":{"id":"t1","run":"claude","branch":"main"},"agents":[{"run":null}]}"#)
+                .unwrap();
+        let f = s.focused.unwrap();
+        assert_eq!((f.run.as_deref(), f.branch.as_deref()), (Some("claude"), Some("main")));
+        assert_eq!(s.agents[0].branch, None);
     }
 
     #[test]

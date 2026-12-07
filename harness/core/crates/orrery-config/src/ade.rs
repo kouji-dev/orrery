@@ -11,6 +11,9 @@
 //! right = ["changes:panel"]   # <extension>:<surface>, in order
 //! left  = []
 //! below = []
+//! rail  = "icons"             # the desktop's rail: "full" (the default) or "icons"
+//! mode  = "agent"             # the desktop's mode at start: "ide" (the default) or "agent"
+//! motion = "off"              # the desktop's motion: "system" (the default: reduce-motion), "on" or "off"
 //!
 //! [layout.size]
 //! right = 39                  # columns
@@ -18,6 +21,7 @@
 //! [keys]
 //! leader = "ctrl+space"
 //! preset = "vscode"             # or "intellij"; "orrery" (the default): the leader only
+//! terminal = ["back"]           # commands whose chord a terminal keeps while it has the keys (unset: ["close"]; [] = none)
 //!
 //! [keys.bind]                   # the desktop app's direct chords, over the preset's
 //! goto = "ctrl+p"
@@ -33,6 +37,17 @@
 //! needs-you = true              # the default
 //! done = true                   # the default
 //! when = "unfocused"            # or "always", "never"
+//! sound = true                  # the default; false: silent
+//! cue = "system"                # the default: the toast's own sound; or "ping", "chime", "pop", "glass", "submarine"
+//! volume = 70                   # the default; 0 to 100, Orrery's cues only
+//!
+//! [log]
+//! trace = false                 # the default; true: every event to and from the window in logs/desktop.log
+//!
+//! # Where Send feedback posts (decisions 0170, 0171); unset: Web3Forms, to the maintainer, once a key is set
+//! [feedback]
+//! url = ""                      # off: the mail app opens instead
+//! key = "<Web3Forms access key>" # sent as access_key; with the default url and no key, the mail app opens
 //!
 //! [migration]
 //! old-ade = "imported"          # or "skipped" (decision 0159)
@@ -48,6 +63,48 @@
 //! folder = "/home/me/worktrees/checkout-fix"
 //! branch = "feat/checkout-fix"  # optional, shown only
 //! session = "0b6c..."           # optional, resumed through the launcher's `resume`
+//!
+//! # The desktop's sessions in folders (decision 0164)
+//! [terminal]
+//! shell = "pwsh"                # a [[shells]] name; unset: the system's shell
+//!
+//! [[shells]]
+//! name = "pwsh"                 # unique
+//! command = "pwsh.exe"
+//! args = ["-NoLogo"]            # optional
+//!
+//! [[folders]]
+//! name = "payments"             # unique; the file's order is the rail's
+//!
+//! [[sessions]]
+//! name = "stripe-retry"         # unique; the file's order is the rail's
+//! folder = "payments"           # optional: a [[folders]] name
+//! dir = "C:/code/payments"      # optional: unset is the home folder
+//! branch = "agent/stripe-retry" # optional
+//! run = "claude"                # optional: a launcher's id; unset is a shell
+//! shell = "pwsh"                # optional: a [[shells]] name; unset is [terminal] shell
+//! session = "..."               # optional: the CLI's session id
+//! machine = "box"               # optional: unset is this computer
+//!
+//! [welcome]
+//! sessions = true               # the one-time import from [[projects]]/[[agents]] ran
+//!
+//! # What the desktop has open (decision 0167), written as it changes
+//! [[tabs]]
+//! name = "payments"             # optional: a group's name
+//! split = "row"                 # optional: "row" | "column", with two or three panes
+//! panes = ["stripe-retry", "api server"]  # [[sessions]] names, 1 to 3
+//! shown = true                  # optional: the tab in front, one tab at most
+//!
+//! [[tabs]]
+//! file = "C:/code/payments/src/retry.ts"  # a file's tab: no panes
+//! from = "stripe-retry"         # optional: the session it was opened from
+//!
+//! # What the desktop's New session starts on; unset: a shell, no branch proposed, {repo}-worktrees
+//! [new-session]
+//! run = "claude"                # a launcher's id or a [[shells]] name; one not there: the default shell
+//! branch = "agent/{name}"       # proposed for a new branch; {name}: the session's name, slugged
+//! worktrees = "{repo}-worktrees"  # a new worktree goes in <this>/<branch>; {repo}: the repository's folder; ~ allowed
 //! ```
 //!
 //! # Limits
@@ -62,6 +119,14 @@
 //!   file's list, when it has one, replaces the farther one's.
 //! - A project's or agent's name is unique in its file; an agent's `project`
 //!   is not checked against the projects (a view shows it without one).
+//! - `[[shells]]`, `[[folders]]` and `[[sessions]]` are not merged across layers
+//!   either. A session's `folder` and `shell`, and `[terminal] shell`, must name
+//!   one in the same file: a workspace file cannot name the person's shell.
+//! - `[[tabs]]` is not merged either. A pane naming no session is not an error: [`AdeConfig::open_tabs`] drops it
+//!   (and a tab left with none) with a warning, so a session deleted elsewhere never stops a start.
+//! - `[new-session] run` is not checked against the launchers (the file does not know them): only that it is not
+//!   empty. `worktrees` must be a whole path once `{repo}` and `~` are put in: a relative one is refused.
+//!   `model` and `effort` are not checked either: the launcher `run` names lists what it takes.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -103,12 +168,169 @@ pub struct AdeConfig {
     /// `[notifications]`: when the desktop app shows a system notification about an agent.
     #[serde(default)]
     pub notifications: Notifications,
+    /// `[log]`: what the desktop's log file (`logs/desktop.log`) holds besides failures.
+    #[serde(default)]
+    pub log: Log,
+    /// `[feedback]`: where the desktop's Send feedback goes (decision 0170). The terminal ADE ignores it.
+    #[serde(default)]
+    pub feedback: Feedback,
     /// `[[projects]]`: saved projects (decision 0159 §4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<Project>,
     /// `[[agents]]`: saved agents (decision 0159 §4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<SavedAgent>,
+    /// `[terminal]`: the desktop's default shell (decision 0164 §5).
+    #[serde(default)]
+    pub terminal: Terminal,
+    /// `[[shells]]`: the shells a session can run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shells: Vec<ShellDecl>,
+    /// `[[folders]]`: the desktop rail's groups of sessions, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<Folder>,
+    /// `[[sessions]]`: the desktop's terminals, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<Session>,
+    /// `[[tabs]]`: what the desktop has open, in the top bar's order (decision 0167).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<DeskTab>,
+    /// `[new-session]`: what the desktop's New session dialog starts on.
+    #[serde(default, rename = "new-session")]
+    pub new_session: NewSession,
+}
+
+/// `[new-session]`: every key optional; unset is the dialog's own default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewSession {
+    /// A launcher's id or a `[[shells]]` name: what Run starts picked on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// A new branch's proposed name; `{name}` is the session's name, slugged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Where a new worktree goes (`<this>/<branch>`); `{repo}` is the repository's folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees: Option<String>,
+    /// The model New session starts picked on, for the launcher `run` names; one it does not list: its own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The effort New session starts picked on, for the launcher `run` names; one it does not list: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+/// Why `name` cannot be a git branch (`check-ref-format`'s common rules), or `None`.
+#[must_use]
+pub fn branch_problem(name: &str) -> Option<&'static str> {
+    let n = name.trim();
+    if n.is_empty() || n == "@" || n == "HEAD" {
+        return Some("is no branch name");
+    }
+    if n.chars().any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c)) {
+        return Some("has a space or one of ~ ^ : ? * [ \\");
+    }
+    if n.contains("..") || n.contains("//") || n.contains("@{") {
+        return Some("has `..`, `//` or `@{`");
+    }
+    if n.starts_with(['-', '/']) || n.ends_with(['/', '.']) || n.ends_with(".lock") || n.split('/').any(|p| p.starts_with('.')) {
+        return Some("starts with - or /, ends with /, . or .lock, or has a part starting with a dot");
+    }
+    None
+}
+
+/// `[[tabs]]`: a tab of the desktop's top bar: one pane, a group of two or three, or a file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeskTab {
+    /// A group's name; unset: "first +N".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// How a group's panes stand; ignored with one pane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<Split>,
+    /// `[[sessions]]` names, 1 to 3; none for a file's tab.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panes: Vec<String>,
+    /// The tab in front.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
+    /// A file's tab: its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// The session a file was opened from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+}
+
+/// `[[tabs]] split`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Split {
+    /// Side by side.
+    Row,
+    /// One above the other.
+    Column,
+}
+
+/// `[terminal]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Terminal {
+    /// A `[[shells]]` name; the system's shell when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+}
+
+/// `[[shells]]`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellDecl {
+    /// Unique in the file.
+    pub name: String,
+    /// The program: `pwsh.exe`.
+    pub command: String,
+    /// Its arguments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+}
+
+/// `[[folders]]`: a name and a place in the rail, no directory.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Folder {
+    /// Unique in the file.
+    pub name: String,
+}
+
+/// `[[sessions]]`: a terminal the person keeps.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Session {
+    /// Unique in the file; its terminal's name.
+    pub name: String,
+    /// A `[[folders]]` name; none: listed first, in no folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Where it starts; the home folder when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Shown; the worktree helper sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// A launcher's id: an agent runs in it. A shell when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// A `[[shells]]` name; `[terminal] shell` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    /// The agent CLI's session id, resumed through its launcher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// A `[machines.<name>]`; this computer when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 /// `[migration]`.
@@ -188,9 +410,53 @@ pub struct Layout {
     /// Views the person hid in layout mode: drawn nowhere until shown again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<Vec<String>>,
+    /// The desktop's rail: its rows, or only its icons; `full` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail: Option<Rail>,
+    /// The desktop's mode at start: `ide` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+    /// The desktop's motion (the rail's slide, the working mark's turn): `system` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<Motion>,
     /// `[layout.size]`: each block's size in columns (rows for `below`).
     #[serde(default)]
     pub size: Size,
+}
+
+/// `[layout] rail`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rail {
+    /// Each session a row, folders that open in place.
+    #[default]
+    Full,
+    /// 48 points wide: the root items' icons, a folder's sessions in a popover.
+    Icons,
+}
+
+/// `[layout] mode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// The sessions as tabs in the top bar, the panes docked.
+    #[default]
+    Ide,
+    /// One session, large.
+    Agent,
+}
+
+/// `[layout] motion`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Motion {
+    /// The computer's reduce-motion setting decides.
+    #[default]
+    System,
+    /// Always moves.
+    On,
+    /// Never moves: every change lands at once.
+    Off,
 }
 
 /// `[layout.size]`.
@@ -221,6 +487,10 @@ pub struct Keys {
     /// `[keys.bind]`: command -> chord, over the preset's; `""` takes the preset's chord away.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bind: BTreeMap<String, String>,
+    /// The commands whose chord is left to the program while a terminal has the keys. Unset: `close` only (the
+    /// desktop's `TERMINAL_DEFAULT`, so a shell keeps ctrl+w); a list, `[]` included, replaces that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<Vec<String>>,
 }
 
 /// `[keys] preset`.
@@ -240,7 +510,8 @@ pub enum KeyPreset {
 pub const KEY_COMMANDS: &[&str] = &[
     "new-agent", "close", "goto", "commands", "keys", "settings", "extensions", "machines", "terminal",
     "terminal-new", "terminal-split", "next-tab", "previous-tab", "tab-1", "tab-2", "tab-3", "tab-4", "tab-5",
-    "tab-6", "tab-7", "tab-8", "tab-9", "sidebar", "mode", "quit",
+    "tab-6", "tab-7", "tab-8", "tab-9", "sidebar", "mode", "quit", "pane-left", "pane-right", "pane-up", "pane-down",
+    "commit", "push", "graph", "performance", "split", "find", "next-waiting", "back", "forward",
 ];
 
 /// Named keys a chord may end with, besides one character and `f1`-`f24`.
@@ -310,6 +581,10 @@ pub struct Welcome {
     /// The version whose notes were shown: What's new opens once for each newer one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The desktop's one-time import of `[[projects]]` and `[[agents]]` into folders and sessions ran: never again,
+    /// even when every folder and session is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<bool>,
 }
 
 /// `[look]`.
@@ -383,6 +658,102 @@ pub struct Notifications {
     /// `unfocused` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<NotifyWhen>,
+    /// The notification makes a sound; on when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<bool>,
+    /// Which sound: the system's (unset) or one of Orrery's own cues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue: Option<NotifyCue>,
+    /// The volume of Orrery's cue, 0 to 100; 70 when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
+}
+
+/// `[notifications] cue`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotifyCue {
+    /// The toast's own sound, the system's.
+    #[default]
+    System,
+    /// One clean high blip.
+    Ping,
+    /// A two-note bell.
+    Chime,
+    /// A short, falling thump.
+    Pop,
+    /// Bright, high partials.
+    Glass,
+    /// A low, slow sweep.
+    Submarine,
+}
+
+impl NotifyCue {
+    /// Orrery's own cues, as the file names them.
+    pub const OWN: [&str; 5] = ["ping", "chime", "pop", "glass", "submarine"];
+
+    /// The file's word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            NotifyCue::System => "system",
+            NotifyCue::Ping => "ping",
+            NotifyCue::Chime => "chime",
+            NotifyCue::Pop => "pop",
+            NotifyCue::Glass => "glass",
+            NotifyCue::Submarine => "submarine",
+        }
+    }
+}
+
+/// `[notifications] volume` when unset.
+pub const DEFAULT_VOLUME: u8 = 70;
+
+/// `[log]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Log {
+    /// Every event and call between the desktop's window and its host, in the log; off when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<bool>,
+}
+
+/// Where feedback goes for now (decision 0170): the maintainer's address, here and nowhere else in the code.
+pub const FEEDBACK_MAIL: &str = "najih.driss73@gmail.com";
+
+/// `[feedback]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feedback {
+    /// The form-to-mail endpoint Send posts to; `""` turns sending off (the mail app opens instead). Unset:
+    /// [`Feedback::DEFAULT_URL`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The service's access key, posted as `access_key` (Web3Forms's); unset: [`Feedback::DEFAULT_KEY`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+impl Feedback {
+    /// Web3Forms's JSON endpoint; its access key says which inbox the mail goes to.
+    pub const DEFAULT_URL: &str = "https://api.web3forms.com/submit";
+    /// None is shipped (decision 0174): feedback goes by the mail app unless `[feedback] key` is set.
+    pub const DEFAULT_KEY: &str = "";
+
+    /// The configured endpoint, trimmed; `None` when it is `""`.
+    fn endpoint(&self) -> Option<&str> {
+        let url = self.url.as_deref().unwrap_or(Self::DEFAULT_URL).trim();
+        (!url.is_empty()).then_some(url)
+    }
+
+    /// Where Send posts and with which key (`""`: none sent); `None` when sending is off: the url is `""`, or it is
+    /// the default and no key is set.
+    #[must_use]
+    pub fn target(&self) -> Option<(&str, &str)> {
+        let url = self.endpoint()?;
+        let key = self.key.as_deref().unwrap_or(Self::DEFAULT_KEY).trim();
+        (url != Self::DEFAULT_URL || !key.is_empty()).then_some((url, key))
+    }
 }
 
 /// `[notifications] when`.
@@ -418,6 +789,36 @@ pub struct Machine {
     pub ssh: String,
 }
 
+impl NewSession {
+    /// The keys hold: `run` not empty (whether a launcher has that id is the dialog's: one gone falls back to the
+    /// default shell), `branch` a branch name once `{name}` is put in, `worktrees` an absolute folder once `{repo}` and
+    /// `~` are put in.
+    fn check(&self) -> Result<(), String> {
+        if self.run.as_deref().is_some_and(|r| r.trim().is_empty()) {
+            return Err("[new-session] run is empty: write a launcher's id or a [[shells]] name, like run = \"claude\", or remove the key for the default shell".to_owned());
+        }
+        if let Some(b) = &self.branch
+            && let Some(why) = branch_problem(&b.replace("{name}", "name"))
+        {
+            return Err(format!("[new-session] branch = \"{b}\" {why}: write a branch name, like branch = \"agent/{{name}}\", or remove the key"));
+        }
+        if let Some(w) = &self.worktrees {
+            let t = w.trim();
+            let b = t.as_bytes();
+            let absolute = t.starts_with("{repo}")
+                || t == "~"
+                || t.starts_with("~/")
+                || t.starts_with("~\\")
+                || t.starts_with(['/', '\\'])
+                || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'/' || b[2] == b'\\'));
+            if !absolute {
+                return Err(format!("[new-session] worktrees = \"{w}\" is not a whole path: start it with {{repo}}, ~ or a drive, like worktrees = \"{{repo}}-worktrees\", or remove the key"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A `config-ade.toml` that cannot be read or does not hold.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{file}: {message}")]
@@ -429,7 +830,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below and hidden, [layout.size] left, right and below, [keys] leader and preset, [keys.bind] <command>, [look] theme, [welcome] seen and version, [updates] mode and channel, [notifications] needs-you, done and when, [machines.<name>] ssh, [migration] old-ade, [[projects]] name and path, and [[agents]] name, project, launcher, folder, branch and session";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, rail, mode and motion, [layout.size] left, right and below, [keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode and channel, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -447,21 +848,49 @@ impl AdeConfig {
         l.right = c.right.or(l.right.take());
         l.below = c.below.or(l.below.take());
         l.hidden = c.hidden.or(l.hidden.take());
+        l.rail = c.rail.or(l.rail);
+        l.mode = c.mode.or(l.mode);
+        l.motion = c.motion.or(l.motion);
         l.size.left = c.size.left.or(l.size.left);
         l.size.right = c.size.right.or(l.size.right);
         l.size.below = c.size.below.or(l.size.below);
         self.keys.leader = closer.keys.leader.or(self.keys.leader);
         self.keys.preset = closer.keys.preset.or(self.keys.preset);
         self.keys.bind.extend(closer.keys.bind);
+        self.keys.terminal = closer.keys.terminal.or(self.keys.terminal.take());
         self.look.theme = closer.look.theme.or(self.look.theme);
         self.welcome.seen = closer.welcome.seen.or(self.welcome.seen);
         self.welcome.version = closer.welcome.version.or(self.welcome.version.take());
+        self.welcome.sessions = closer.welcome.sessions.or(self.welcome.sessions);
+        self.terminal.shell = closer.terminal.shell.or(self.terminal.shell.take());
+        let (d, c) = (&mut self.new_session, closer.new_session);
+        d.run = c.run.or(d.run.take());
+        d.branch = c.branch.or(d.branch.take());
+        d.worktrees = c.worktrees.or(d.worktrees.take());
+        if !closer.shells.is_empty() {
+            self.shells = closer.shells;
+        }
+        if !closer.folders.is_empty() {
+            self.folders = closer.folders;
+        }
+        if !closer.sessions.is_empty() {
+            self.sessions = closer.sessions;
+        }
+        if !closer.tabs.is_empty() {
+            self.tabs = closer.tabs;
+        }
         self.updates.mode = closer.updates.mode.or(self.updates.mode);
         self.updates.channel = closer.updates.channel.or(self.updates.channel);
         let (n, c) = (&mut self.notifications, closer.notifications);
         n.needs_you = c.needs_you.or(n.needs_you);
         n.done = c.done.or(n.done);
         n.when = c.when.or(n.when);
+        n.sound = c.sound.or(n.sound);
+        n.cue = c.cue.or(n.cue);
+        n.volume = c.volume.or(n.volume);
+        self.log.trace = closer.log.trace.or(self.log.trace);
+        self.feedback.url = closer.feedback.url.or(self.feedback.url.take());
+        self.feedback.key = closer.feedback.key.or(self.feedback.key.take());
         self.machines.extend(closer.machines);
         self.migration.old_ade = closer.migration.old_ade.or(self.migration.old_ade);
         if !closer.projects.is_empty() {
@@ -511,6 +940,11 @@ impl AdeConfig {
                 }
             }
         }
+        if let Some(v) = config.notifications.volume.filter(|v| *v > 100) {
+            return Err(bad(format!(
+                "[notifications] volume = {v}: write a number from 0 to 100, or remove it for {DEFAULT_VOLUME}"
+            )));
+        }
         let s = config.layout.size;
         for (region, size) in [("left", s.left), ("right", s.right), ("below", s.below)] {
             if size == Some(0) {
@@ -553,6 +987,26 @@ impl AdeConfig {
                 )));
             }
         }
+        for command in config.keys.terminal.iter().flatten() {
+            if command == "find" {
+                return Err(bad(
+                    "[keys] terminal: `find` already runs only while a terminal has the keys: take it out of the list".to_owned(),
+                ));
+            }
+            if !KEY_COMMANDS.contains(&command.as_str()) {
+                return Err(bad(format!(
+                    "[keys] terminal: `{command}` is not a command: use one of {}",
+                    KEY_COMMANDS.join(", ")
+                )));
+            }
+        }
+        if let Some(url) = config.feedback.endpoint()
+            && !url.starts_with("https://")
+        {
+            return Err(bad(format!(
+                "[feedback] url = \"{url}\" is not an https address: write the form-to-mail endpoint, like url = \"https://api.web3forms.com/submit\", or url = \"\" to open the mail app instead"
+            )));
+        }
         for (name, m) in &config.machines {
             if m.ssh.trim().is_empty() {
                 return Err(bad(format!(
@@ -589,7 +1043,107 @@ impl AdeConfig {
                 )));
             }
         }
+        config.check_sessions().map_err(bad)?;
+        config.check_tabs().map_err(bad)?;
+        config.new_session.check().map_err(bad)?;
         Ok(config)
+    }
+
+    /// `[[tabs]]` holds its shape: panes or a file, 1 to 3 panes, one tab shown at most. Whether a pane's session
+    /// exists is [`AdeConfig::open_tabs`]'s, never a refusal.
+    fn check_tabs(&self) -> Result<(), String> {
+        for (i, t) in self.tabs.iter().enumerate() {
+            let n = i + 1;
+            match (&t.file, t.panes.len()) {
+                (Some(_), 0) => {}
+                (Some(_), _) => return Err(format!("[[tabs]] {n} has a file and panes: a file's tab has no panes; remove `panes`, or `file` and `from`")),
+                (None, 0) => return Err(format!("[[tabs]] {n} has no panes: name 1 to 3 sessions, like panes = [\"stripe-retry\"], or remove the tab")),
+                (None, 1..=3) => {}
+                (None, k) => return Err(format!("[[tabs]] {n} has {k} panes: a tab holds 3 at most; move the others to a tab of their own")),
+            }
+            if t.file.as_deref().is_some_and(|f| f.trim().is_empty()) {
+                return Err(format!("[[tabs]] {n} has an empty `file`: write the file's path, or remove the tab"));
+            }
+            if t.from.is_some() && t.file.is_none() {
+                return Err(format!("[[tabs]] {n} has `from` without `file`: `from` says which session a file was opened from; remove it"));
+            }
+        }
+        let shown = self.tabs.iter().filter(|t| t.shown).count();
+        if shown > 1 {
+            return Err(format!("[[tabs]] has shown = true on {shown} tabs: keep it on the one in front"));
+        }
+        Ok(())
+    }
+
+    /// `[[tabs]]` as the desktop opens them: a pane whose session is gone (or shown already in an earlier tab) is
+    /// dropped, and a tab left with no pane; each drop is said in the warnings.
+    #[must_use]
+    pub fn open_tabs(&self) -> (Vec<DeskTab>, Vec<String>) {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut warnings = Vec::new();
+        let mut out = Vec::new();
+        for t in &self.tabs {
+            if t.file.is_some() {
+                out.push(t.clone());
+                continue;
+            }
+            let mut panes = Vec::new();
+            for p in &t.panes {
+                if !self.sessions.iter().any(|s| s.name == *p) {
+                    warnings.push(format!("[[tabs]] names the session `{p}`, which is gone: its pane is not shown"));
+                } else if seen.insert(p.clone()) {
+                    panes.push(p.clone());
+                }
+            }
+            if !panes.is_empty() {
+                out.push(DeskTab { panes, ..t.clone() });
+            }
+        }
+        (out, warnings)
+    }
+
+    /// `[terminal]`, `[[shells]]`, `[[folders]]` and `[[sessions]]` hold (decision 0164): names given and unique,
+    /// and every name a session or `[terminal]` gives is in the file.
+    fn check_sessions(&self) -> Result<(), String> {
+        fn unique<'a>(what: &str, names: impl Iterator<Item = &'a str>) -> Result<(), String> {
+            let mut seen = std::collections::BTreeSet::new();
+            for n in names {
+                if n.trim().is_empty() {
+                    return Err(format!("a [[{what}]] has an empty `name`: give it one, like name = \"{}\"", match what {
+                        "shells" => "pwsh",
+                        "folders" => "payments",
+                        _ => "stripe-retry",
+                    }));
+                }
+                if !seen.insert(n) {
+                    return Err(format!("[[{what}]] `{n}` is there twice: give each its own name, like `{n}-2`"));
+                }
+            }
+            Ok(())
+        }
+        unique("shells", self.shells.iter().map(|s| s.name.as_str()))?;
+        unique("folders", self.folders.iter().map(|f| f.name.as_str()))?;
+        unique("sessions", self.sessions.iter().map(|s| s.name.as_str()))?;
+        if let Some(s) = self.shells.iter().find(|s| s.command.trim().is_empty()) {
+            return Err(format!("[[shells]] `{}` has an empty `command`: write the program, like command = \"pwsh.exe\"", s.name));
+        }
+        let shell = |n: &str| self.shells.iter().any(|s| s.name == n);
+        let shells = || {
+            let names: Vec<&str> = self.shells.iter().map(|s| s.name.as_str()).collect();
+            if names.is_empty() { "add a [[shells]] with that name".to_owned() } else { format!("use one of {}", names.join(", ")) }
+        };
+        if let Some(n) = self.terminal.shell.as_deref().filter(|n| !shell(n)) {
+            return Err(format!("[terminal] shell = \"{n}\" names no [[shells]] in this file: {}, or remove the key for the system's shell", shells()));
+        }
+        for s in &self.sessions {
+            if let Some(f) = s.folder.as_deref().filter(|f| !self.folders.iter().any(|x| x.name == *f)) {
+                return Err(format!("[[sessions]] `{}` has folder = \"{f}\", which is no [[folders]] in this file: add [[folders]] name = \"{f}\", or remove the key", s.name));
+            }
+            if let Some(n) = s.shell.as_deref().filter(|n| !shell(n)) {
+                return Err(format!("[[sessions]] `{}` has shell = \"{n}\", which is no [[shells]] in this file: {}, or remove the key for the default", s.name, shells()));
+            }
+        }
+        Ok(())
     }
 
     /// Read one file; a missing file is the empty config.
@@ -683,7 +1237,11 @@ pub fn set(path: &Path, key: &[&str], value: impl Into<toml_edit::Item>) -> Resu
 /// Read the file at `path` (empty when missing), change it with `f`, check it
 /// still parses and write it, holding its lock throughout. Nothing is written
 /// when `f` or the check fails.
-fn edit(
+///
+/// # Errors
+///
+/// [`AdeError`] for a file that does not parse before or after, `f`'s refusal, or one that cannot be written.
+pub fn edit(
     path: &Path,
     f: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<(), String>,
 ) -> Result<(), AdeError> {
@@ -1000,6 +1558,60 @@ mod tests {
     }
 
     #[test]
+    fn feedback_goes_to_web3forms_once_a_key_is_set() {
+        const WEB3: &str = "https://api.web3forms.com/submit";
+        assert_eq!(Feedback::DEFAULT_URL, WEB3);
+        // No key shipped yet: the default url alone sends nothing (the mail app opens).
+        let unset = AdeConfig::parse("", "t").unwrap().feedback;
+        assert_eq!(unset.target(), (!Feedback::DEFAULT_KEY.is_empty()).then_some((WEB3, Feedback::DEFAULT_KEY)));
+        let keyed = AdeConfig::parse("[feedback]\nkey = \" k1 \"\n", "t").unwrap();
+        assert_eq!(keyed.feedback.target(), Some((WEB3, "k1")));
+        let off = AdeConfig::parse("[feedback]\nurl = \"\"\nkey = \"k1\"\n", "t").unwrap();
+        assert_eq!(off.feedback.target(), None);
+        // Someone's own endpoint needs no key.
+        let own = AdeConfig::parse("[feedback]\nurl = \"https://example.com/f\"\n", "t").unwrap();
+        assert_eq!(own.feedback.target(), Some(("https://example.com/f", "")));
+        // The closer layer wins, an empty one too; url and key layer apart.
+        assert_eq!(own.clone().over(off.clone()).feedback.target(), None);
+        assert_eq!(off.clone().over(own.clone()).feedback.target(), Some(("https://example.com/f", "k1")));
+        assert_eq!(keyed.over(AdeConfig::parse("[feedback]\nkey = \"k2\"\n", "t").unwrap()).feedback.target(), Some((WEB3, "k2")));
+        let err = AdeConfig::parse("[feedback]\nurl = \"http://example.com\"\n", "t").unwrap_err().message;
+        assert!(err.contains("https") && err.contains("url = \"\""), "{err}");
+        assert!(AdeConfig::parse("[feedback]\nto = \"x\"\n", "t").is_err());
+    }
+
+    #[test]
+    fn a_cue_a_volume_and_the_trace_layer_and_a_bad_one_is_refused_with_the_fix() {
+        let unset = AdeConfig::parse("", "t").unwrap();
+        assert_eq!((unset.notifications.cue, unset.notifications.volume, unset.log.trace), (None, None, None));
+        let user = AdeConfig::parse("[notifications]
+cue = \"chime\"
+volume = 40
+[log]
+trace = true
+", "t").unwrap();
+        let ws = AdeConfig::parse("[notifications]
+volume = 0
+", "t").unwrap();
+        let both = user.over(ws);
+        assert_eq!((both.notifications.cue, both.notifications.volume, both.log.trace), (Some(NotifyCue::Chime), Some(0), Some(true)));
+        assert_eq!(NotifyCue::OWN.map(|c| toml::from_str::<Notifications>(&format!("cue = \"{c}\"")).unwrap().cue.unwrap().as_str()), NotifyCue::OWN);
+        let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
+        assert!(err("[notifications]
+volume = 150
+").contains("from 0 to 100, or remove it for 70"));
+        assert!(err("[notifications]
+cue = \"beep\"
+").contains("unknown variant"));
+        assert!(err("[log]
+trace = \"yes\"
+").contains("bool"));
+        assert!(err("[log]
+level = 1
+").contains("[log] trace"));
+    }
+
+    #[test]
     fn notifications_are_three_keys_layered_and_a_bad_value_is_refused() {
         let unset = AdeConfig::parse("", "t").unwrap().notifications;
         assert_eq!(
@@ -1025,7 +1637,13 @@ mod tests {
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(err("[notifications]\nwhen = \"sometimes\"\n").contains("unknown variant"));
         assert!(err("[notifications]\ndone = \"yes\"\n").contains("bool"));
-        assert!(err("[notifications]\nsound = true\n").contains("remove it"));
+        assert!(err("[notifications]\nsound = \"ping\"\n").contains("bool"));
+        // `volume` is a key now: a key nobody reads is still refused.
+        assert!(err("[notifications]\nloudness = 1\n").contains("remove it"));
+        let loud = AdeConfig::parse("[notifications]\nsound = true\n", "t").unwrap();
+        let quiet = AdeConfig::parse("[notifications]\nsound = false\n", "t").unwrap();
+        assert_eq!(loud.over(quiet).notifications.sound, Some(false), "sound layers as the others");
+        assert_eq!(unset.sound, None, "unset: the default, on");
     }
 
     #[test]
@@ -1131,6 +1749,18 @@ mod tests {
         assert_eq!(c.layout.size.right, Some(30));
         assert_eq!(c.leader(), "ctrl+b");
         assert_eq!(c.machines.len(), 2);
+    }
+
+    #[test]
+    fn the_desktop_mode_is_ide_unless_the_file_says_agent() {
+        assert_eq!(AdeConfig::parse("", "f").unwrap().layout.mode.unwrap_or_default(), Mode::Ide);
+        let agent = AdeConfig::parse("[layout]\nmode = \"agent\"\n", "f").unwrap();
+        assert_eq!(agent.layout.mode, Some(Mode::Agent));
+        assert!(AdeConfig::parse("[layout]\nmode = \"deck\"\n", "f").is_err());
+        // The workspace's file wins; unset there keeps the person's.
+        let ide = AdeConfig::parse("[layout]\nmode = \"ide\"\n", "f").unwrap();
+        assert_eq!(agent.clone().over(ide).layout.mode, Some(Mode::Ide));
+        assert_eq!(agent.clone().over(AdeConfig::default()).layout.mode, Some(Mode::Agent));
     }
 
     #[test]
@@ -1288,6 +1918,28 @@ leader = \"ctrl+b\"
     }
 
     #[test]
+    fn keys_terminal_lists_commands_and_refuses_find_and_unknown() {
+        assert_eq!(AdeConfig::parse("", "t").unwrap().keys.terminal, None, "unset: the desktop leaves close's chord to a terminal");
+        let c = AdeConfig::parse("[keys]
+terminal = [\"back\", \"forward\"]
+", "t").unwrap();
+        assert_eq!(c.keys.terminal.as_deref(), Some(&["back".to_owned(), "forward".to_owned()][..]));
+        let ws = AdeConfig::parse("[keys]
+terminal = []
+", "t").unwrap();
+        assert_eq!(c.clone().over(ws).keys.terminal, Some(vec![]), "the closer file's list wins");
+        assert_eq!(c.clone().over(AdeConfig::default()).keys.terminal, c.keys.terminal, "unset keeps the farther one");
+        let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
+        let fly = err("[keys]
+terminal = [\"fly\"]
+");
+        assert!(fly.contains("not a command") && fly.contains("back, forward"), "{fly}");
+        assert!(err("[keys]
+terminal = [\"find\"]
+").contains("already runs only while a terminal"));
+    }
+
+    #[test]
     fn set_with_no_value_takes_the_key_out() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
@@ -1299,6 +1951,98 @@ leader = \"ctrl+b\"
         set(&path, &["keys", "bind", "goto"], toml_edit::value("ctrl+p")).unwrap();
         assert!(set(&path, &["keys", "bind", "commands"], toml_edit::value("ctrl+p")).is_err());
         assert_eq!(AdeConfig::read(&path).unwrap().keys.bind.len(), 1);
+    }
+
+    #[test]
+    fn sessions_folders_and_shells_parse_and_are_checked() {
+        let c = AdeConfig::parse(
+            "[terminal]\nshell = \"pwsh\"\n\n[[shells]]\nname = \"pwsh\"\ncommand = \"pwsh.exe\"\nargs = [\"-NoLogo\"]\n\n\
+             [[folders]]\nname = \"payments\"\n\n[[sessions]]\nname = \"stripe-retry\"\nfolder = \"payments\"\ndir = \"C:/code/p\"\n\
+             branch = \"agent/x\"\nrun = \"claude\"\nshell = \"pwsh\"\nsession = \"s1\"\nmachine = \"box\"\n\n[[sessions]]\nname = \"loose\"\n\n\
+             [welcome]\nsessions = true\n",
+            "f",
+        )
+        .unwrap();
+        assert_eq!(c.terminal.shell.as_deref(), Some("pwsh"));
+        assert_eq!(c.shells[0].args, ["-NoLogo"]);
+        assert_eq!(c.folders[0].name, "payments");
+        assert_eq!(c.sessions[0].run.as_deref(), Some("claude"));
+        assert_eq!(c.sessions[1], Session { name: "loose".into(), ..Session::default() });
+        assert_eq!(c.welcome.sessions, Some(true));
+        let err = |t: &str| AdeConfig::parse(t, "f").unwrap_err().message;
+        assert!(err("[[folders]]\nname = \"a\"\n[[folders]]\nname = \"a\"\n").contains("twice"));
+        assert!(err("[[sessions]]\nname = \"a\"\n[[sessions]]\nname = \"a\"\n").contains("`a-2`"));
+        assert!(err("[[shells]]\nname = \"a\"\ncommand = \"x\"\n[[shells]]\nname = \"a\"\ncommand = \"y\"\n").contains("twice"));
+        assert!(err("[[folders]]\nname = \" \"\n").contains("empty `name`"));
+        assert!(err("[[shells]]\nname = \"a\"\ncommand = \"\"\n").contains("command = \"pwsh.exe\""));
+        assert!(err("[[sessions]]\nname = \"a\"\nfolder = \"nope\"\n").contains("add [[folders]] name = \"nope\""));
+        assert!(err("[[sessions]]\nname = \"a\"\nshell = \"zsh\"\n").contains("add a [[shells]]"));
+        let t = err("[terminal]\nshell = \"zsh\"\n[[shells]]\nname = \"bash\"\ncommand = \"bash\"\n");
+        assert!(t.contains("use one of bash") && t.contains("system's shell"), "{t}");
+        assert!(err("[[sessions]]\nname = \"a\"\ncolour = \"red\"\n").contains("remove it"));
+        assert!(err("[terminal]\nfont = \"x\"\n").contains("remove it"));
+    }
+
+    #[test]
+    fn tabs_parse_are_checked_and_drop_gone_sessions() {
+        let c = AdeConfig::parse(
+            "[[sessions]]\nname = \"a\"\n[[sessions]]\nname = \"b\"\n\n[[tabs]]\nname = \"g\"\nsplit = \"column\"\n\
+             panes = [\"a\", \"gone\"]\nshown = true\n\n[[tabs]]\npanes = [\"gone\"]\n\n[[tabs]]\npanes = [\"b\", \"a\"]\n\n\
+             [[tabs]]\nfile = \"C:/x/r.ts\"\nfrom = \"a\"\n",
+            "t",
+        )
+        .unwrap();
+        assert_eq!(c.tabs[0].split, Some(Split::Column));
+        let (tabs, warnings) = c.open_tabs();
+        let panes: Vec<Vec<String>> = tabs.iter().map(|t| t.panes.clone()).collect();
+        assert_eq!(panes, [vec!["a".to_owned()], vec!["b".to_owned()], vec![]], "gone dropped, a tab of none dropped, a session once");
+        assert!(tabs[0].shown && tabs[2].file.as_deref() == Some("C:/x/r.ts"));
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("`gone`"));
+        let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
+        assert!(err("[[tabs]]\npanes = []\n").contains("no panes"));
+        assert!(err("[[tabs]]\npanes = [\"a\",\"b\",\"c\",\"d\"]\n").contains("3 at most"));
+        assert!(err("[[tabs]]\nfile = \"x\"\npanes = [\"a\"]\n").contains("no panes"));
+        assert!(err("[[tabs]]\npanes = [\"a\"]\nshown = true\n[[tabs]]\npanes = [\"b\"]\nshown = true\n").contains("on 2 tabs"));
+        assert!(err("[[tabs]]\npanes = [\"a\"]\nsplit = \"diagonal\"\n").contains("diagonal"));
+        assert!(err("[[tabs]]\npanes = [\"a\"]\nfrom = \"a\"\n").contains("without `file`"));
+    }
+
+    #[test]
+    fn sessions_layer_as_lists_and_the_default_shell_key_by_key() {
+        let user = AdeConfig::parse(
+            "[terminal]\nshell = \"a\"\n[[shells]]\nname = \"a\"\ncommand = \"a\"\n[[folders]]\nname = \"f\"\n[[sessions]]\nname = \"s\"\n",
+            "u",
+        )
+        .unwrap();
+        let ws = AdeConfig::parse("[[sessions]]\nname = \"w\"\n", "w").unwrap();
+        let c = user.clone().over(ws);
+        assert_eq!(c.sessions[0].name, "w", "the closer list replaces");
+        assert_eq!((c.folders.len(), c.shells.len()), (1, 1), "an empty list leaves the farther one");
+        assert_eq!(c.terminal.shell.as_deref(), Some("a"));
+        assert_eq!(user.clone().over(AdeConfig::default()), user);
+    }
+
+    #[test]
+    fn new_session_defaults_parse_layer_and_are_checked() {
+        let c = AdeConfig::parse("[new-session]\nrun = \"claude\"\nbranch = \"agent/{name}\"\nworktrees = \"{repo}-worktrees\"\n", "u").unwrap();
+        assert_eq!(c.new_session.run.as_deref(), Some("claude"));
+        assert_eq!(c.new_session.branch.as_deref(), Some("agent/{name}"));
+        let ws = AdeConfig::parse("[new-session]\nrun = \"pwsh\"\n", "w").unwrap();
+        let both = c.clone().over(ws);
+        assert_eq!((both.new_session.run.as_deref(), both.new_session.worktrees.as_deref()), (Some("pwsh"), Some("{repo}-worktrees")), "key by key");
+        for ok in ["~/wt", "~", "C:\\wt", "D:/wt", "/srv/wt", "{repo}/../wt"] {
+            AdeConfig::parse(&format!("[new-session]\nworktrees = '{ok}'\n"), "f").unwrap();
+        }
+        let err = |t: &str| AdeConfig::parse(t, "f").unwrap_err().message;
+        assert!(err("[new-session]\nrun = \" \"\n").contains("run is empty"));
+        assert!(err("[new-session]\nbranch = \"agent {name}\"\n").contains("like branch = \"agent/{name}\""));
+        assert!(err("[new-session]\nbranch = \"{name}/\"\n").contains("ends with /"));
+        assert!(err("[new-session]\nbranch = \"\"\n").contains("no branch name"));
+        assert!(err("[new-session]\nworktrees = \"wt\"\n").contains("not a whole path"));
+        assert!(err("[new-session]\nworktrees = \"\"\n").contains("not a whole path"));
+        let e = err("[new-session]\ntool = \"x\"\n");
+        assert!(e.contains("remove it") && e.contains("[new-session] run, branch and worktrees"), "{e}");
     }
 
     #[test]

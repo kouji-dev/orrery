@@ -135,12 +135,25 @@ export function updateLabel(r: Row): string {
 
 /** What `[requires]` lets an extension do, `[verb, what]` a line (also the consent asked again): `spawn = ["git"]` -> `run`, `git`. */
 export function asksLines(requires: { aspect: string; scope: unknown }[]): [string, string][] {
-  return requires.map(({ aspect, scope }) => {
+  return requires.flatMap(({ aspect, scope }): [string, string][] => {
+    // `ui = ["links"]` opens the browser, `ui = ["run:<name>"]` runs another extension's command: each its own
+    // line, in words, as `orrery install` says it.
+    if (aspect === "ui" && Array.isArray(scope)) {
+      const said = (s: unknown): [string, string] | null =>
+        s === "links"
+          ? ["open", "web and mail links in your browser or mail app"]
+          : typeof s === "string" && s.startsWith("run:")
+            ? ["run", `${s.slice(4)}, a command of another extension`]
+            : null;
+      const lines = scope.map(said).filter((l): l is [string, string] => l !== null);
+      const rest = scope.filter((s) => said(s) === null);
+      if (lines.length) return rest.length ? [["ui", rest.map(String).join(", ")], ...lines] : lines;
+    }
     // `read = ["processes"]` is no path (decision 0160 §9): said in words, as `orrery install` says it.
     const name = (s: unknown) => (aspect === "read" && s === "processes" ? "the list of Orrery's processes" : String(s));
     const what = scope === true ? "anything" : Array.isArray(scope) ? scope.map(name).join(", ") : String(scope);
     const verb = aspect === "spawn" ? "run" : aspect === "read" ? "read" : aspect === "write" ? "write" : aspect === "net" ? "reach" : aspect;
-    return [verb, what];
+    return [[verb, what]];
   });
 }
 

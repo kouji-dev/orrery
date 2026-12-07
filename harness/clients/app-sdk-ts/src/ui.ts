@@ -91,13 +91,15 @@ export declare const desktop: boolean;
 export declare function clamp(n?: number): { numberOfLines?: number };
 /** The desktop form's fonts and surfaces (design/ds/orrery: graphite, or paper in the light theme). Read them as you draw, never into a constant: the theme can change while Orrery runs. */
 export declare const ds: {
-  readonly ui: string; readonly mono: string; readonly bg: string; readonly panel: string; readonly well: string;
+  readonly ui: string; readonly mono: string; readonly brand: string; readonly bg: string; readonly panel: string; readonly well: string;
   readonly hair: string; readonly hair2: string; readonly hover: string; readonly elev: string;
   readonly elevHover: string; readonly ind: string; readonly ring: string; readonly onSolid: string;
   readonly tabHover: string; readonly priHover: string; readonly erHover: string; readonly onRing: string;
   readonly scrim: string; readonly scrimDim: string; readonly scrimPane: string;
   /** `boxShadow` values: raised surfaces, the palette's box, a switch's knob. */
   readonly shadow: string; readonly shadowLg: string; readonly knob: string;
+  /** A checkbox's border, fill and mark (`--check-*`). */
+  readonly checkLine: string; readonly checkFill: string; readonly checkOn: string;
 };
 /** The desktop's theme: `dark` (the default), `light`, or `system` (the OS's, followed). */
 export type Look = "dark" | "light" | "system";
@@ -138,8 +140,8 @@ export declare function Muted(p: { children?: unknown; style?: object; numberOfL
 export declare function Dim(p: { children?: unknown; style?: object; numberOfLines?: number }): El;
 /** `[Label]` without colour. The label is `text`, or the text child; `icon` (a name in `ICONS`) leads it; `size` is the desktop's height (sm 22, md 28, lg 34 points). */
 export declare function Button(p: { text?: string; children?: unknown; kind?: ButtonKind; icon?: IconName; size?: ButtonSize; disabled?: boolean; onPress?: Press }): El;
-/** A one-icon button: `icon` is a name in `ICONS` or one glyph; `title` its tooltip on the desktop; `active` draws it pressed. */
-export declare function IconButton(p: { icon: string; tone?: Token; title?: string; active?: boolean; size?: number; onPress?: Press }): El;
+/** A one-icon button: `icon` is a name in `ICONS` or one glyph; `title` its tooltip on the desktop; `active` draws it pressed; `kind` fills it (primary: Start, danger: Stop). */
+export declare function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: number; kind?: "primary" | "danger"; onPress?: Press }): El;
 export declare function Close(p: { onPress?: Press; dim?: boolean }): El;
 export declare function Kbd(p: { k?: string; children?: unknown }): El;
 export declare function Badge(p: { text: string; tint?: Tint; panel?: boolean; fg?: string; bg?: string }): El;
@@ -147,6 +149,14 @@ export declare function Chip(p: { text: string; on?: boolean; onPress?: Press })
 export declare function Tabs(p: { children?: unknown }): El;
 export declare function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?: Token; onPress?: Press; onClose?: Press }): El;
 export declare function Toggle(p: { options: string[]; value: string; onChange?: (value: string) => void }): El;
+/** One choice of a `Seg`: its icon, and the word a tooltip and a screen reader say. */
+export interface SegOption {
+  value: string;
+  icon: IconName;
+  label: string;
+}
+/** A segmented switch of icons, 24 × 24 each, the chosen one raised; `text` draws each label after its icon. A terminal draws a `Toggle`. */
+export declare function Seg(p: { options: SegOption[]; value: string; onChange?: (value: string) => void; label?: string; text?: boolean }): El;
 /** Text at a row's end with its colour: `["+8", "ok"]`. */
 export type Span = [text: string, tone?: Token];
 export declare function Row(p: {
@@ -169,6 +179,8 @@ export declare function Row(p: {
   selected?: boolean;
   dim?: boolean;
   panel?: boolean;
+  /** The desktop's compact row (24 points high, its icon buttons still 24). */
+  dense?: boolean;
   onPress?: Press;
 }): El;
 export declare function Section(p: { title: string; right?: unknown; children?: unknown }): El;
@@ -178,15 +190,34 @@ export declare function Notice(p: { kind: NoticeKind; text?: string; children?: 
 export declare function Field(p: { label?: string; [k: string]: any }): El;
 export declare function Divider(p: { width?: number; tone?: Token }): El;
 export declare const Rule: typeof Divider;
-/** nsh's Tree with one ▸/▾ and `mark(entry)` as a StatusMark; a `renderItem` replaces the row. */
-export declare function Tree(p: { items: unknown[]; expanded?: string[]; mark?: (e: TreeEntry) => Mark; renderItem?: (e: TreeEntry) => unknown; [k: string]: any }): El;
+/** A file's git state, as a tree row draws it. */
+export type GitState = "modified" | "added" | "untracked" | "deleted" | "renamed" | "conflicted" | "ignored";
+/** Each state's colour token (the board's `--vcs-*`). */
+export declare const VCS: Record<GitState, Token>;
+/** Each state's letter at a file row's end. */
+export declare const VCS_LETTER: Record<GitState, string>;
+/** The state a folder takes from what it holds: the strongest (conflicted, modified, renamed, added, deleted, untracked, ignored). */
+export declare function strongest(states: (GitState | undefined)[]): GitState | undefined;
+/** What a tree row shows of git: its state, lines added and removed, and (a folder) how many changed under it. */
+export interface GitInfo {
+  state?: GitState;
+  add?: number;
+  del?: number;
+  count?: number;
+}
+/** A checkbox's three states: `some` is part of a group checked. */
+export type CheckState = "on" | "off" | "some";
+/** A tree's row: the name in its git state's colour, `+a −d`, a file's letter or a folder's count; `check` puts an indented checkbox first. */
+export declare function TreeRow(p: { label: string; depth: number; folder?: boolean; open?: boolean; git?: GitInfo; hint?: string; selected?: boolean; disabled?: boolean; check?: CheckState; checkName?: string; onCheck?: Press; onPress?: Press }): El;
+/** nsh's Tree with Orrery's row: `git(entry)` (or `mark(entry)`) colours it; `check(entry)` adds a checkbox; a `renderItem` replaces the row. */
+export declare function Tree(p: { items: unknown[]; expanded?: string[]; mark?: (e: TreeEntry) => Mark; git?: (e: TreeEntry) => GitInfo | undefined; check?: (e: TreeEntry) => CheckState | undefined; onCheck?: (e: TreeEntry) => void; renderItem?: (e: TreeEntry) => unknown; [k: string]: any }): El;
 /** The icons a view may name; the terminal draws each as one character. */
 export declare const ICONS: Record<string, string>;
 export type IconName = string;
 /** An icon by name (`ICONS`), or any one character. */
 export declare function Icon(p: { name: IconName; size?: number; tone?: Token; color?: string }): El;
 /** A modal over the screen (nsh keeps `Dialog` for its own): a title, its content, a row of buttons (`footer`); `esc` and a press outside call `onClose`. */
-export declare function Modal(p: { title: string; width?: number; onClose?: () => void; footer?: unknown; children?: unknown }): El;
+export declare function Modal(p: { title: string; width?: number; height?: number; bare?: boolean; onClose?: () => void; footer?: unknown; children?: unknown }): El;
 
 /** Children in a column, `gap` points apart (12 by default). */
 export declare function Stack(p: { children?: unknown; gap?: number; style?: object }): El;
@@ -194,20 +225,62 @@ export declare function Stack(p: { children?: unknown; gap?: number; style?: obj
 export declare function Columns(p: { children?: unknown; gap?: number; align?: "center" | "flex-start" | "flex-end" | "stretch"; style?: object }): El;
 /** Empty room: `size` points (whole cells in a terminal), or all that is left. */
 export declare function Spacer(p: { size?: number }): El;
-/** A menu's box: it only draws. Put it in nsh's `Popover` or `ContextMenu`, or place it with `style`. */
+/** A menu's box (180 to 320 points wide on the desktop): it only draws; place it with `style`. `openMenu` draws one with the keys and the placing done. */
 export declare function MenuList(p: { children?: unknown; width?: number; style?: object }): El;
 /** One choice of a menu: an icon then the text, `keys` dim at the right, a tick when `checked`. */
 export declare function MenuRow(p: { text: string; icon?: IconName; keys?: string; checked?: boolean; danger?: boolean; disabled?: boolean; onPress?: Press }): El;
 export declare function MenuRule(): El;
+/** A group's title in a menu: small capitals, dim. */
+export declare function MenuLabel(p: { text: string }): El;
+/** An item of `openMenu`'s menu: a submenu when it has `sub`. Every item leads with an icon. */
+export interface MenuItemEntry {
+  id: string;
+  label: string;
+  icon?: IconName;
+  /** Its shortcut, as the keys are written (`F2`, `ctrl+w`). */
+  keys?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  checked?: boolean;
+  sub?: MenuEntry[];
+}
+/** An item, a rule (`"sep"`), or a group's title. */
+export type MenuEntry = MenuItemEntry | "sep" | { section: string };
+/** Where a menu opens: under this box, in the window's points (a pointer is a box of 1). */
+export type MenuAt = { x: number; y: number; w?: number; h?: number };
+/**
+ * Desktop: opens a menu under `at` (one at a time), drawn by the app in the board's look, with the keys (arrows,
+ * Home, End, Enter, Space, Right into a submenu, Left out, Esc, a letter) and the placing (it flips at the window's
+ * edges) done; `pick` gets the id chosen, after it has gone; `onClose` hears it go. Needs `MenuHost` in the window.
+ */
+export declare function openMenu(entries: MenuEntry[], pick: (id: string) => void, at: MenuAt, onClose?: (picked: string | null) => void): void;
+/** Closes the open menu, nothing chosen. */
+export declare function closeMenu(): void;
+/** A menu is open. */
+export declare function menuOpen(): boolean;
+/** A key for the open menu (`up`, `down`, `home`, `end`, `enter`, `space`, `left`, `right`, `escape`, a character), from a control that kept the focus; false when none is open. */
+export declare function menuKey(key: string): boolean;
+/** Where `openMenu` draws its menus: mount it once in the window. */
+export declare function MenuHost(): El;
 /** A hint shown while the pointer rests on `children`, on the desktop; a terminal shows the children only. */
 export declare function Tip(p: { children?: unknown; text: string }): El;
 export type PickOption = string | { value: string; label?: string; icon?: IconName };
-/** A dropdown (nsh keeps `Select`). A terminal draws ` value ▾ ` and a press moves to the next option. */
-export declare function Pick(p: { options: PickOption[]; value: string; onChange?: (value: string) => void; placeholder?: string; width?: number; disabled?: boolean; onOpenChange?: (open: boolean) => void }): El;
+/**
+ * A dropdown (nsh keeps `Select`): a press, Enter, Space or Down lists the options under it as a menu, the chosen one
+ * checked, a filter field over them past ten. A terminal draws ` value ▾ ` and a press moves to the next option.
+ * `label` is what a screen reader says for it.
+ */
+export declare function Pick(p: { options: PickOption[]; value: string; onChange?: (value: string) => void; placeholder?: string; width?: number; disabled?: boolean; onOpenChange?: (open: boolean) => void; label?: string }): El;
 /** An on/off switch (nsh keeps `Switch`), its label after it. A terminal draws `[on]` / `[off]`. */
 export declare function OnOff(p: { on: boolean; label?: string; onChange?: (on: boolean) => void; disabled?: boolean }): El;
-/** A checkbox (nsh keeps `Checkbox`), its label after it; `mixed` is some of a group. */
-export declare function Check(p: { checked: boolean; mixed?: boolean; label?: string; onChange?: (checked: boolean) => void; disabled?: boolean }): El;
+/**
+ * Writes one of the view's own settings, `[extensions.<its id>] <key> = <value>` in Orrery's config.toml, as writing
+ * it by hand does: only a key its `orrery.toml` declares under `[settings]`, with one of the values listed there. A
+ * refusal says why and the fix.
+ */
+export declare function saveSetting(key: string, value: string): Promise<{ ok: true } | { ok: false; why: string }>;
+/** A checkbox (nsh keeps `Checkbox`), its label after it: `state` on, off or `some` (`checked`/`mixed` say the same); `name` is what a screen reader says with no label drawn. */
+export declare function Check(p: { checked?: boolean; mixed?: boolean; state?: CheckState; label?: string; name?: string; onChange?: (checked: boolean) => void; disabled?: boolean }): El;
 /** A column of a `TableView`: `width` in cells; without one it shares what is left. */
 export interface TableColumn {
   key: string;
@@ -222,11 +295,35 @@ export declare function TableView(p: { columns: TableColumn[]; rows: Record<stri
 export declare function sortRows<R extends Record<string, any>>(rows: R[], sort: { key: string; desc?: boolean } | null | undefined): R[];
 /** An empty state: an icon, one line, an optional dim `body`, at most one `action` (a Button). */
 export declare function Empty(p: { text: string; icon?: IconName; body?: string; action?: unknown }): El;
+/**
+ * A Markdown document (GitHub's). On the desktop in the old ADE's reading look (code cards with their language,
+ * bordered tables); raw HTML shows as text, front matter as a yaml card. Links open outside the app.
+ */
+export declare function Markdown(p: {
+  markdown: string;
+  selectable?: boolean;
+  onLinkPress?: (e: { url?: string }) => void;
+  /** What an image's `src` shows as (a `data:` URL from `readImage`, an https URL), or nothing: then its alt text, muted. */
+  loadImage?: (src: string) => Promise<string | undefined>;
+  /** `"report"`: a link only calls `onLinkPress`, which opens it (`openUrl`); `"open"` (default) opens it too. */
+  links?: "open" | "report";
+  /** `false`: tables and code blocks draw no sideways bar of their own, for a caller that scrolls them itself. */
+  scrollbars?: boolean;
+  /** The selection changed: its text (empty when none), where it starts in the whole text, its box in the view and in the window. */
+  onSelectionChange?: (e: { text?: string; start?: number; bounds?: unknown; pageBounds?: unknown }) => void;
+}): El;
 /** Loading: `rows` bars as tall as the rows that replace them (2 by default); `text` says what is being fetched. */
 export declare function Loading(p: { text?: string; rows?: number }): El;
 /** A search box: nsh's Input after a search icon; every Input prop passes through. */
 export declare function SearchField(p: { placeholder?: string; [k: string]: any }): El;
 /** A drag handle between two panes: `onDrag(dx, dy)` hears the distance from where the press went down. */
 export declare function Splitter(p: { vertical?: boolean; onDrag?: (dx: number, dy: number) => void; onEnd?: (dx: number, dy: number) => void }): El;
-/** A launcher's chip: its glyph in its colour on a square of that colour; `size` in points (18). */
-export declare function AgentIcon(p: { glyph: string; color?: string; size?: number }): El;
+/**
+ * A launcher's chip: its glyph in its colour on a square of that colour; `size` in points (18). `brand` (the launcher's
+ * id) draws its real mark on the desktop (`BRAND_PATHS`; `orrery`: the `Logo`); `dim` its dimmed ink; `label` its name.
+ */
+export declare function AgentIcon(p: { glyph: string; color?: string; size?: number; brand?: string; dim?: boolean; label?: string }): El;
+/** The launcher ids that have a real mark (24-unit SVG paths, filled even-odd). */
+export declare const BRAND_PATHS: Record<string, string>;
+/** Orrery's mark, the Monogram, as the design draws it, `size` points square (24). A terminal draws `◉`. */
+export declare function Logo(p: { size?: number; wordmark?: number }): El;

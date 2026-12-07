@@ -436,7 +436,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   `desktop-go-to`, `desktop-terminals` (plain terminals and a split), `desktop-notifications`, `desktop-update`
   (the update chip), `desktop-settings`, `desktop-chords` (a direct chord over an agent's terminal and a view),
   `desktop-rename` (an agent renamed from its menu and its tab), `desktop-model-effort` (New agent's Model and
-  Effort), `desktop-feedback` (the top bar's Feedback and Review's queue), and each view's desktop form (the
+  Effort), `desktop-feedback` (the top bar's Feedback and Review's queue), `desktop-send-feedback` (the footer's Send
+  feedback dialog, decision 0170), and each view's desktop form (the
   Editor's hover, outline and problems, Files' tabs and tree menu, Changes' split
   diff and commit box, Review's queue, Git graph's commit files, Cost, Backlog). Not recordable yet: the
   pipeline records the terminal and the site, not a desktop window.

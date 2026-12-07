@@ -1,0 +1,72 @@
+[?9001h[?1004h[?25l[2J[m[HPS demo>[1C]0;C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.EXE[?25h[?25l[93mGet[?25h[?25l[m[93m[1;10HGet-[?25h[m[?25l[93m[1;10HGet-C[?25h[m[?25l[93m[1;10HGet-Ch[?25h[m[?25l[93m[1;10HGet-Chi[?25h[m[?25l[93m[1;10HGet-Chil[?25h[m[?25l[93m[1;10HGet-Child[?25h[m[?25l[93m[1;10HGet-ChildI[?25h[m[?25l[93m[1;10HGet-ChildIt[?25h[m[?25l[93m[1;10HGet-ChildIte[?25h[m[?25l[93m[1;10HGet-ChildItem[?25h[m[?25l[93m[1;10HGet-ChildItem [?25h[?25l[m[93m[1;10HGet-ChildItem [37m-[?25h[m[?25l[93m[1;10HGet-ChildItem [90m-N[?25h[m[?25l[93m[1;10HGet-ChildItem [90m-Na[?25h[m[?25l[93m[1;10HGet-ChildItem [90m-Nam[?25h[m[?25l[93m[1;10HGet-ChildItem [90m-Name[?25h[m
+notes.txt
+readme.md
+PS demo> [?25l[93mW[?25h[m[?25l[93mWr[?25h[m[?25l[93m[4;10HWri[?25h[m[?25l[93m[4;10HWrit[?25h[m[?25l[93m[4;10HWrite[?25h[m[?25l[93m[4;10HWrite-[?25h[m[?25l[93m[4;10HWrite-E[?25h[m[?25l[93m[4;10HWrite-Er[?25h[m[?25l[93m[4;10HWrite-Err[?25h[m[?25l[93m[4;10HWrite-Erro[?25h[m[?25l[93m[4;10HWrite-Error[?25h[m[?25l[93m[4;10HWrite-Error [?25h[m[?25l[91m[4;8H> [93mWrite-Error [36m'[?25h[m[?25l[93m[4;10HWrite-Error [36m'o[?25h[m[?25l[93m[4;10HWrite-Error [36m'oo[?25h[m[?25l[93m[4;10HWrite-Error [36m'oop[?25h[m[?25l[93m[4;10HWrite-Error [36m'oops[?25h[m[?25l[4;8H> [93mWrite-Error [36m'oops'[?25h[m
+[38;5;9mWrite-Error 'oops' : oops[m[38;5;9m
+    + CategoryInfo          : NotSpecified: (:) [Write-Error], WriteErrorException
+    + FullyQualifiedErrorId : Microsoft.PowerShell.Commands.WriteErrorException
+ [m
+PS demo> [?25l[93mW[?25h[m[?25l[93mWr[?25h[m[?25l[93m[9;10HWri[?25h[m[?25l[93m[9;10HWrit[?25h[m[?25l[93m[9;10HWrite[?25h[m[?25l[93m[9;10HWrite-[?25h[m[?25l[93m[9;10HWrite-H[?25h[m[?25l[93m[9;10HWrite-Ho[?25h[m[?25l[93m[9;10HWrite-Hos[?25h[m[?25l[93m[9;10HWrite-Host[?25h[m[?25l[93m[9;10HWrite-Host [?25h[m[?25l[91m[9;8H> [93mWrite-Host [36m'[?25h[m[?25l[93m[9;10HWrite-Host [36m'w[?25h[m[?25l[93m[9;10HWrite-Host [36m'wa[?25h[m[?25l[93m[9;10HWrite-Host [36m'war[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm[?25h[m[?25l[9;8H> [93mWrite-Host [36m'warm'[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [37m-[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-F[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Fo[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-For[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Fore[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Foreg[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Foregr[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Foregro[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Foregrou[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Foregroun[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-Foreground[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundC[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundCo[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundCol[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColo[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mY[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYe[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYel[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYell[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYello[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow -[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-B[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Ba[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Bac[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Back[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Backg[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Backgr[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Backgro[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Backgrou[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Backgroun[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-Background[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundC[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundCo[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundCol[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColo[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mD[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mDa[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mDar[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mDark[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mDarkB[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mDarkBl[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mDarkBlu[?25h[m[?25l[93m[9;10HWrite-Host [36m'warm' [90m-ForegroundColor [37mYellow [90m-BackgroundColor [37mDarkBlue[?25h[m
+[38;5;11m[48;5;4mwarm[m
+PS demo> [?25l[93mc[?25h[m[?25l[93mcl[?25h[m[?25l[93m[11;10Hcls[?25h[m
+[?25l[H[?25h[?25l[K
+[K
+[K
+[K[38;5;9m
+[K
+[K
+[K
+[K[m
+[K[38;5;11m[48;5;4m
+    [m[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[?25h[3J[?25lPS demo>[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[1;10H[?25h[?25l[91m[1;8H> [36m'[?25h[m[?25l[36m'a[?25h[m[?25l[36m[1;10H'af[?25h[m[?25l[36m[1;10H'aft[?25h[m[?25l[36m[1;10H'afte[?25h[m[?25l[36m[1;10H'after[?25h[m[?25l[36m[1;10H'after [?25h[m[?25l[36m[1;10H'after c[?25h[m[?25l[36m[1;10H'after cl[?25h[m[?25l[36m[1;10H'after cls[?25h[m[?25l[1;8H> [36m'after cls'[?25h[m
+after cls
+PS demo> [?9001l[?1004l

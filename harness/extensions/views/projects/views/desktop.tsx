@@ -304,7 +304,7 @@ export default function DesktopProjects() {
           opacity: a.missing ? 0.6 : 1,
         }}
       >
-        <AgentIcon glyph={icon.glyph} color={a.missing ? undefined : icon.color} />
+        <AgentIcon brand={a.launcher} label={a.launcher} dim={a.missing} glyph={icon.glyph} color={a.missing ? undefined : icon.color} />
         <View style={{ flexDirection: "column", flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
           {clip(a.name, { fontSize: 14, fontWeight: sel ? "600" : "500", color: sel ? palette.ink : palette.d2 })}
           {clip(sub, { lineHeight: 16, fontFamily: ds.mono, fontSize: 11, color: a.missing ? palette.er : palette.dd }, 16)}

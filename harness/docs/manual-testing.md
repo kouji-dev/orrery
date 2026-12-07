@@ -44,12 +44,13 @@ or a picked view is gone, while agents keep running in the node; a file that doe
 shell and the terminal says why; a Rust change needs the command again, after closing the window.
 
 To reach a state of that window with no key and no click (a check must never take the keyboard), write lines to
-`<temp>/orrery-desktop-dev/do.txt`; the window reads the file within a second and deletes it: `mode ide|agent`,
+`<temp>/orrery-desktop-dev/do.txt`; the window reads the file within a second and deletes it: `mode ide|agent` (shown, never saved),
 `rail agents|off|<view key>`, `side on|off`, `below on|off`, `tab <n>`, `screen <name>|none`, `open <view key>`,
 `agent <launcher id>` (starts that agent in the workspace, as New agent's Start does: a real CLI, so stop it after),
 `agent-in <launcher id> <folder>` (the same in another folder),
-`queue on|off` (the Needs-you list), `terminal on|off|new|split|close` (the dock's plain terminals; `close` stops
-them all, unasked), `theme dark|light|system`, `open-file <path>` (as a view's `run("open-file")`: the Files
+`quick-shell` (the rail caret's "Shell in ~": a saved session, so remove it after), `open-session <name>`,
+`close-session <name>` (stops it and removes it),
+`queue on|off` (the Needs-you list), `theme dark|light|system`, `open-file <path>` (as a view's `run("open-file")`: the Files
 extension opens it; a refusal is said in the status bar), or any of the shell's commands (`new-agent`, `extensions`, `machines`, `settings`, `goto`,
 `commands`, `keys`). Only with `--dev`.
 
@@ -140,6 +141,34 @@ pointing at the packs. Each pack is named after its content (`getorrery-chat-0.3
 rebuilt one is a new path and pnpm installs it. Restart `pnpm dev` after a relink: a running dev server
 keeps the copy it bundled.
 
+## The terminal corpus
+
+Recorded sessions of real programs (shells, a pager, vim, a flood, every colour form, wide and combining
+characters, modes and OSC) that the node's screen and the window's colour rewrite are checked against
+(decision 0166). Each is `harness/core/crates/orrery-node/tests/corpus/fixtures/<name>.bin` (the output, byte for
+byte) and `<name>.json` (size, resizes at their byte offsets, tool versions, date).
+
+- **Record:** add a session to `tests/corpus/sessions.json` (`program`, `args`, `cols`/`rows`, `files` written
+  into the folder, `history` the shell may see, `steps` of `wait` ms, `type` key by key, `send` raw, `resize`
+  `[cols, rows]`), then `cargo run -p orrery-node --example corpus_record -- <name>` (no name: all of them). The
+  program runs hidden in a pseudo-terminal (ConPTY on Windows), in a fresh `<temp>/orrery-corpus-<name>/demo`.
+- **Check:** `cargo test -p orrery-node --test corpus` (pure: bytes in, screens compared, no terminal);
+  `node --test harness/clients/app/ui/sgr.corpus.test.ts` for the colour rewrite. A failure names the fixture,
+  the seed (`CORPUS_SEED` replays it), the byte offset and the first differing cell.
+- **A gap of the emulator** goes in `tests/corpus/gaps.rs` with its reason; `-- --ignored` runs those and fails
+  when one starts to pass.
+
+Rules for a recording:
+
+- **Never the person's history or profile:** shells start with no profile (`-NoProfile`, `--norc`, `cmd /d`),
+  `APPDATA` and `HOME` point into the temp folder, and PSReadLine gets `-HistorySavePath` on a temp file holding
+  only the session's `history` line.
+- **No names:** the prompt is `PS demo> `, `demo$ ` or `demo>`; nothing prints a path (`dir /b`, `ls` without
+  `-l`); the recorder replaces the user and machine names with `x`s of the same length, and the `no_personal_names`
+  test fails on a fixture that still carries them.
+- **No paid call:** an agent CLI only at its start screen, nothing sent.
+- **Small:** a fixture over 200 KB is refused; shorten the session.
+
 ## Before you test
 
 - Check which `orrery` your shell runs (`Get-Command orrery -All` / `which -a orrery`). An old
@@ -164,6 +193,9 @@ keeps the copy it bundled.
   `orrery:dev` and `orrery:dev:release` keeps the first one's folder until you change it.
 - Close the dev `orrery` before reinstalling an extension it is running: Windows will not replace a
   program in use.
+- The corpus is recorded on Windows through ConPTY, which rewrites what a program prints: it checks what a
+  Windows node sees, not what a program sends on Linux or over SSH. Timing is real, so a session recorded again
+  differs byte for byte. The checks compare the visible screen, not the scrollback.
 - `pnpm orrery:reset` refuses when `ORRERY_HOME` points at `~/.orrery`.
 - The staleness warning reads modification times, so it can miss a change you undid by hand, and
   is skipped outside a git checkout.

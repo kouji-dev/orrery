@@ -1,0 +1,9 @@
+[?9001h[?1004h[?25l[2J[m[H]0;C:\WINDOWS\system32\cmd.exe [?25h]0;pi[?2004h[>7u[?u[?996n[?25l[>4;2m[?2026h[?2026l[38;2;95;135;255m────────────────────────────────────────────────────────────────────────────────────────────────────[m[3;1H [38;2;138;190;183m[1mTrust project folder?[22m[K[m
+ [38;2;138;190;183m[1mC:\Users\xxxxx\AppData\Local\Temp\orrery-corpus-pi-idle\demo[22m[K[m
+[K
+ [38;2;138;190;183m[1mThis allows pi to load .pi settings and resources, install missing project packages, and execute   [m
+ [38;2;138;190;183m[1mproject extensions.[m[K[9;1H [38;2;138;190;183m→ Trust[K[m
+   [38;2;212;212;212mTrust parent folder (C:\Users\xxxxx\AppData\Local\Temp\orrery-corpus-pi-idle)[K[m
+   [38;2;212;212;212mTrust (this session only)[K[m
+   [38;2;212;212;212mDo not trust[K[m
+   [38;2;212;212;212mDo not trust (this session only)[K[m[15;1H [38;2;102;102;102m↑↓ [38;2;128;128;128mnavigate  [38;2;102;102;102menter [38;2;128;128;128mselect  [38;2;102;102;102mescape/ctrl+c [38;2;128;128;128mcancel[K[38;2;95;135;255m[17;1H────────────────────────────────────────────────────────────────────────────────────────────────────[m[?9001l[?1004l

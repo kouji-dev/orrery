@@ -1,14 +1,14 @@
-// The side and bottom panes and the popup's frame: the shell draws each pane's tabs and frame, the host draws
-// the view inside (its block, `shell.ts`). A view that is not running says why in its place.
-import { Text, View } from "nsh";
-import { Menu, type MenuItem } from "nsh/desktop";
-import { Button, Close, IconButton, Muted, Tab, Tabs, ds, palette } from "@getorrery/app/ui";
+// The bottom pane and the popup's frame: the shell draws the pane's tabs and the frames, the host draws the view
+// inside (its block, `shell.ts`). A view that is not running says why in its place. A session's own panel is
+// `session.tsx`'s.
+import { cleanup, Text, View } from "nsh";
+import { Button, Close, Icon, IconButton, Muted, Tab, Tabs, ds, keymap, palette } from "@getorrery/app/ui";
 import { call, post } from "app/orrery.js";
-import { hiddenViews, sizes, viewFocus, views, type ViewInfo } from "app/state.js";
+import { current, hiddenViews, sizes, viewFocus, views, type ViewInfo } from "app/state.js";
 import { showInPane, write } from "app/layout.js";
-import { GRIP, PANE_HEAD, belowH, belowOpen, belowView, belowViews, body, centre, dockTerminals, dragging, dropOn, fileLayout, overlay, popupFrame, railOpen, railTab, rightView, rightViews, rightW, sideOpen, tabRows, terminalsShown } from "./shell.js";
-import { DockShells } from "./terminals.js";
-import { REGIONS, dropAt, draft, order, place, rowsOf, shift, type Lists, type Region, type Row } from "./arrange.js";
+import { GRIP, H, PANE_HEAD, W, belowH, belowOpen, belowView, belowViews, branchOf, centre, dirOf, dragging, dropOn, fileLayout, overlay, popupFrame, tabRows } from "./shell.js";
+import { REGIONS, dropAt, draft, isChanges, order, place, rowsOf, shift, shortDir, type Lists, type Region, type Row } from "./arrange.js";
+import { home } from "./sessions.js";
 
 // ── Moving the views (the keys `[layout]` has, written as the terminal's layout mode writes them) ─────────────
 
@@ -38,18 +38,10 @@ export function commit(next: Row[], said: string) {
   });
 }
 
-/** Opens `r`'s pane on `key`. */
+/** Opens the bottom pane on `key`; a view moved right is a button on the session's header (pressed, it opens). */
 function reveal(r: Region, key: string) {
-  if (r === "left") {
-    railOpen.set(true);
-    railTab.set(key);
-    return;
-  }
-  if (r === "right") sideOpen.set(true);
-  else {
-    belowOpen.set(true);
-    dockTerminals.set(false);
-  }
+  if (r !== "below") return;
+  belowOpen.set(true);
   showInPane(r, key);
 }
 
@@ -64,32 +56,38 @@ export function showOne(key: string) {
   reveal(r.region, key);
 }
 
-/** A pane's `more` menu: the shown view's moves, then each hidden view to show again. Drawn by the system, over the views. */
-export function paneMenu(r: Region, key: string | undefined, row: string[]) {
+/** A pane's `more` menu, under its button: the shown view's moves, then each hidden view to show again. */
+export function paneMenu(r: Region, key: string | undefined, row: string[], e?: any) {
   void loadFileLayout();
   const rows = rowsNow();
-  const items: MenuItem[] = [];
+  const items: Entry[] = [];
+  const acts: Record<string, () => void> = {};
+  const add = (id: string, label: string, icon: string, act: () => void, disabled = false) => {
+    items.push({ id, label, icon, disabled });
+    acts[id] = act;
+  };
   if (key) {
     const title = titleOf(key);
-    for (const to of REGIONS) if (to !== r) items.push({ label: `Move to the ${PANE_WORD[to]}`, onSelect: () => moveView(key, to) });
-    items.push({ type: "separator" });
+    // No left column on the desktop: `[layout] left` is not offered.
+    for (const to of REGIONS) if (to !== r && to !== "left") add(`to-${to}`, `Move to the ${PANE_WORD[to]}`, to === "below" ? "panel" : "panel-right", () => moveView(key, to));
+    items.push("sep");
     const left = shift(rows, key, -1, row);
     const right = shift(rows, key, 1, row);
-    items.push({ label: "Move tab left", disabled: left === rows, onSelect: () => commit(left, `${title} moved left; saved to`) });
-    items.push({ label: "Move tab right", disabled: right === rows, onSelect: () => commit(right, `${title} moved right; saved to`) });
-    items.push({ type: "separator" });
-    items.push({ label: "Hide", onSelect: () => commit(place(rowsNow(), key, "hidden"), `${title} hidden (a pane's menu shows it again); saved to`) });
+    add("left", "Move tab left", "arrow-left", () => commit(left, `${title} moved left; saved to`), left === rows);
+    add("right", "Move tab right", "arrow-right", () => commit(right, `${title} moved right; saved to`), right === rows);
+    items.push("sep");
+    add("hide", "Hide", "eye-off", () => commit(place(rowsNow(), key, "hidden"), `${title} hidden (a pane's menu shows it again); saved to`));
   }
   const hidden = rows.filter((x) => x.hidden && x.installed);
-  if (hidden.length && items.length) items.push({ type: "separator" });
-  for (const h of hidden) items.push({ label: `Show ${h.title}`, onSelect: () => showOne(h.key) });
-  if (!items.length) items.push({ label: "No view to move or show", disabled: true });
-  void Menu.popup(items);
+  if (hidden.length && items.length) items.push("sep");
+  for (const h of hidden) add(`show:${h.key}`, `Show ${h.title}`, "eye", () => showOne(h.key));
+  if (!items.length) add("none", "No view to move or show", "info", () => undefined, true);
+  popup(items, (id) => acts[id]?.(), e, { w: 24, h: 24 });
 }
 
 /** The `more` button at the end of a pane's tab row. */
 export const PaneMore = (p: { region: Region; shown: () => string | undefined; row: () => string[] }) => (
-  <IconButton icon="more" size={24} title="Move, reorder, hide or show views" onPress={() => paneMenu(p.region, p.shown(), p.row())} />
+  <IconButton icon="more" size={24} title="Move, reorder, hide or show views" onPress={(e?: any) => paneMenu(p.region, p.shown(), p.row(), e)} />
 );
 
 /**
@@ -128,7 +126,7 @@ export function DragTab(p: { region: Region; view: string; children: any }) {
 export const dropTint = (r: Region) => (dragging() ? (dropOn() === r ? palette.pri + "40" : palette.pri + "14") : ds.panel);
 import { hideView } from "app/layout.js";
 import { popup } from "./bits.js";
-import { paneTabMenu } from "./menus.js";
+import { paneTabMenu, type Entry } from "./menus.js";
 
 /** What a view's block says while it does not run (as the terminal's block frame): why, and the fix. */
 /** Why a view draws nothing (stopped, refused, asking for more), with what to do; nothing while it runs. */
@@ -147,9 +145,10 @@ export function Note(p: { view: () => ViewInfo | undefined }) {
   );
 }
 
-function PaneTabs(p: { region: "right" | "below"; list: () => ViewInfo[]; shown: () => ViewInfo | undefined; onClose: () => void; extra?: any }) {
+function PaneTabs(p: { region: "right" | "below"; list: () => ViewInfo[]; shown: () => ViewInfo | undefined; onClose: () => void }) {
   return (
-    <View style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "flex-end", paddingHorizontal: 6, backgroundColor: dropTint(p.region), flexShrink: 0 }}>
+    // 28 high (`--desk-pane-head-h`); a kit tab taller than the row is cut at its top, its line kept on the rule.
+    <View style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "flex-end", paddingHorizontal: 6, backgroundColor: dropTint(p.region), flexShrink: 0, overflow: "hidden" }}>
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
         <Tabs>
           {p.list().map((v) => (
@@ -159,40 +158,23 @@ function PaneTabs(p: { region: "right" | "below"; list: () => ViewInfo[]; shown:
               <Tab
                 title={v.title}
                 on={p.shown()?.key === v.key}
-                onPress={() => {
-                  if (p.region === "below") dockTerminals.set(false);
-                  showInPane(p.region, v.key);
-                }}
+                onPress={() => showInPane(p.region, v.key)}
               />
             </View>
             </DragTab>
           ))}
-          {p.extra}
         </Tabs>
       </View>
       <View style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "center", gap: 2 }}>
         <PaneMore region={p.region} shown={() => p.shown()?.key} row={() => p.list().map((v) => v.key)} />
-        <Close onPress={p.onClose} />
+        <IconButton icon="close" size={24} title="Close" onPress={p.onClose} />
       </View>
     </View>
   );
 }
 
-/** The side pane, the body's full height: its splitter's band (a rule, then the panel), its tabs, its view. */
-export function SidePane() {
-  return (
-    <View style={{ width: rightW(), height: body().h, flexDirection: "row", backgroundColor: ds.panel, flexShrink: 0 }}>
-      <View style={{ width: GRIP, borderLeftWidth: 1, borderColor: ds.hair, flexShrink: 0 }} />
-      <View style={{ width: rightW() - GRIP, flexDirection: "column" }}>
-        <PaneTabs region="right" list={rightViews} shown={rightView} onClose={() => sideOpen.set(false)} />
-        <Note view={rightView} />
-      </View>
-    </View>
-  );
-}
-
-/** The bottom dock, under the centre column only: its views' tabs, then Terminal (the plain terminals). */
-export function BelowPane(p: { run: (command: string) => void }) {
+/** The bottom pane, under the centre column only, while a view is placed `below`: its views' tabs, the shown one. */
+export function BelowPane() {
   return (
     <View style={{ width: centre().w, height: belowH(), flexDirection: "column", backgroundColor: ds.panel, flexShrink: 0 }}>
       <View style={{ height: GRIP, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }} />
@@ -201,22 +183,43 @@ export function BelowPane(p: { run: (command: string) => void }) {
         list={belowViews}
         shown={belowView}
         onClose={() => belowOpen.set(false)}
-        extra={<Tab title="Terminal" glyph="terminal" on={terminalsShown()} onPress={() => (terminalsShown() ? undefined : p.run("terminal"))} />}
       />
-      {terminalsShown() ? <DockShells /> : <Note view={belowView} />}
+      <Note view={belowView} />
     </View>
   );
 }
 
-/** The popup's frame (decision 0160 §7): its title row here, the view under it. `esc` or a press outside closes it. */
-export function PopupFrame(p: { onClose: () => void }) {
+/**
+ * The popup's frame (decision 0160 §7) over the whole window, its backdrop dimming the rest: its title row here, the
+ * view under it. `esc` or a press outside closes it. Changes is titled with its session (`title`), and says where.
+ */
+/** For Changes, the shown session's directory (`~` for home) and branch, apart; undefined for another view. */
+const shownTerm = (v: ViewInfo) => (isChanges(v) && current() && current()!.kind !== "view" ? current()! : undefined);
+const dirNow = (v: ViewInfo) => (shownTerm(v) ? shortDir(dirOf(shownTerm(v)!), home()) : undefined);
+const branchNow = (v: ViewInfo) => (shownTerm(v) ? branchOf(shownTerm(v)!) : "");
+
+export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => string; where: (v: ViewInfo) => string }) {
   const f = () => popupFrame()!;
+  cleanup(keymap.bind({ escape: p.onClose }, { when: "always" }));
   return (
-    <View style={{ position: "absolute", left: 0, top: body().y, width: body().w, height: body().h, backgroundColor: ds.scrimPane }} onPress={p.onClose}>
-      <View style={{ position: "absolute", left: f().x, top: f().y - body().y, width: f().w, height: f().h, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 8 }}>
-        <View style={{ height: 40, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
-          <Text style={{ flexGrow: 1, fontWeight: "600", color: palette.ink }}>{f().view.title}</Text>
-          <Close onPress={p.onClose} />
+    <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H(), backgroundColor: ds.scrimPane }} onPress={p.onClose}>
+      <View onPress={() => undefined} focusable={false} style={{ position: "absolute", left: f().x, top: f().y, width: f().w, height: f().h, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, overflow: "hidden" }}>
+        {/* `.ss-dhdr`: 40 high, 14 in on the left, 8 on the right; its icon chip, the title 14, the directory in 12 mono,
+            the branch as a pill, Esc, a 24-point ✕. */}
+        <View style={{ height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 8, borderBottomWidth: 1, borderColor: ds.hair }}>
+          <View style={{ width: 24, height: 24, borderRadius: 6, backgroundColor: palette.sel, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <Icon name={isChanges(f().view) ? "commit" : "panel"} size={13} color={palette.ink} />
+          </View>
+          <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 14, fontWeight: "600", color: palette.ink }}>{p.title(f().view)}</Text>
+          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, textAlign: "right", fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{dirNow(f().view) ?? p.where(f().view)}</Text>
+          {branchNow(f().view) ? (
+            <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderRadius: 999, borderWidth: 1, borderColor: ds.hair, flexShrink: 1, minWidth: 0, maxWidth: 260 }}>
+              <Icon name="branch" size={12} tone="d" />
+              <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{branchNow(f().view)}</Text>
+            </View>
+          ) : null}
+          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>Esc</Text>
+          <IconButton icon="close" size={24} title="Close" onPress={p.onClose} />
         </View>
       </View>
     </View>

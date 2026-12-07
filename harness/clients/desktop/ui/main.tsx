@@ -1,39 +1,103 @@
 // The desktop shell (decision 0163, plan 58): the boards' window (`design/ade/ade.dc.html`) over the app's own
 // logic. It draws; `app/wiring.js` does everything else, as for the terminal's shell.
-import { computed, effect, mount, untracked, View } from "nsh";
+import { computed, effect, mount, signal, untracked, View } from "nsh";
 import { ds, look, setLook, windowText } from "@getorrery/app/ui";
-import { call, on, params, post } from "app/orrery.js";
-import { LOCAL, active, current, say, popup, screen, sizes, tabs, views, type Screen, type Tab } from "app/state.js";
+import { call, on, params, post, request } from "app/orrery.js";
+import { LOCAL, PLAIN, active, current, say, popup, screen, sizes, tabs, views, type Screen, type Tab, type ViewInfo } from "app/state.js";
 import { done as saveLayout } from "app/layout.js";
-import { closeTab, openAgent, type Launcher } from "app/panels.js";
+import { closeTab, focusExtra, openAgent, renaming, type Launcher } from "app/panels.js";
 import { AgentTerminal } from "app/terminal.js";
 import { wire } from "app/wiring.js";
 import { OrreryTab } from "app/catalog/index.js";
-import { GRIP, H, INSET, TOP, W, mode, agentsH, belowOpen, body, centre, queueOpen, footerBlocks, footerH, headH, leftView, overlays, popupFrame, railOpen, railSplit, railTab, railW, rightW, belowH, setMode, shellFocus, sideOpen, terminalBox, terminalSize, toSize, viewBlocks } from "./shell.js";
-import { Confirm, Splitter, question } from "./bits.js";
+import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen } from "./shell.js";
+import { Confirm, Splitter, keptBehind, loadSessions, question } from "./bits.js";
 import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
-import { CentreHead, Empty } from "./session.js";
-import { BelowPane, Note, PopupFrame, SidePane } from "./panes.js";
+import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored, whereOf } from "./session.js";
+import { BelowPane, PopupFrame } from "./panes.js";
+import { isChanges } from "./arrange.js";
 import { StatusBar } from "./statusbar.js";
+import { Feedback, feedbackOpen } from "./feedback-dialog.js";
 import { NeedsQueue, watchQueue } from "./needs.js";
 import { watchUpdates } from "./update.js";
-import { watchKeys } from "./keybind.js";
+import { runOwn, watchKeys } from "./keybind.js";
 import { Screens, watchScreens } from "./screens.js";
-import { DockTerminals, ShellDialogs, ShellSplitter, agentKeys, terminalDev, watchShells } from "./terminals.js";
+import { act } from "./sessions.js";
+import { remove } from "./lifecycle.js";
+import { viewKeyOf } from "./arrange.js";
+import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, loadTabs, openSession, watchTabs } from "./tabs.js";
+import { boot, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
+import { WinButtons } from "./winbuttons.js";
+import { Boot } from "./boot-screen.js";
+import { tween } from "./shell.js";
 
-/** The agents' terminals: 13-point mono, 18 points a row. */
-const TERMINAL_LOOK = { fontFamily: ds.mono, fontSize: 13, lineHeight: 18 };
+/** The boot screen is over the shell (it fades out once `boot()` is ready): the views' windows stay hidden under it. */
+const covered = signal(true);
+/** The hand-over's fade, in milliseconds (none with reduced motion: `tween` lands at once). */
+const HANDOVER_MS = 320;
+
+/** An agent's name is being typed (rail or tab): its terminal gives up the keys. One whose tab closed holds nothing. */
+const agentKeys = () => {
+  const t = renaming();
+  return !t || !tabs().some((x) => x.id === t.id);
+};
+
+/** The Changes dialog is titled with its session, and says where it is. */
+const popupTitle = (v: ViewInfo) => (isChanges(v) && current() ? `Changes · ${current()!.name}` : v.title);
+const popupWhere = (v: ViewInfo) => {
+  const t = current();
+  if (!isChanges(v) || !t || t.kind === "view") return "";
+  return [whereOf(t), branchOf(t)].filter(Boolean).join(" · ");
+};
+
+/** The agents' terminals: 13-point mono, 17 points a row (`--desk-term-lh`). */
+// The terminals keep the font they were sized on: JetBrains Mono (bundled since, `ds.mono`'s first name) has a
+// wider cell, which would change every terminal's columns.
+const TERMINAL_LOOK = { fontFamily: '"Cascadia Mono", Consolas, ui-monospace, monospace', fontSize: 13, lineHeight: 17 };
 function App() {
+  // What a view is told of the focused session besides its tab (decision 0164 §6): what runs in it, its branch.
+  focusExtra.of = (t) => ({ run: runOf(t), branch: branchOf(t) || null });
   const wired = wire(terminalSize);
   const { closing, runCommand, closePopup } = wired;
   watchQueue();
   watchScreens();
   watchUpdates();
-  watchShells();
-  watchKeys(runCommand);
+  loadMode();
+  watchKeys(runCommand, wired.openView);
+  viewOpen.open = wired.openView;
+  loadSessions();
+  // What was open last time (`[[tabs]]`), saved again as it changes; the focused pane drives the app's shown tab.
+  watchTabs();
+  loadTabs();
+  watchFocus();
+  // A start that finds sessions running (the node kept them while the window was closed) says so, once.
+  // The same list tells the boot screen which terminals it waits for (each one's first output: attached again).
+  if (!params.nodeError)
+    request<{ terminals?: { terminal?: string; name?: string; state?: string }[] }>({ t: "terminal.list" }).then(
+      (r) => {
+        const running = (r?.terminals ?? []).filter((x) => !String(x.name ?? "").startsWith(PLAIN) && x.state !== "exited");
+        restoreFrom(running.map((x) => String(x.terminal ?? "")).filter(Boolean));
+        sayRestored(running.length);
+      },
+      () => restoreFrom([]),
+    );
+  else restoreFrom([]);
+  // A changed file pressed in Files (`setShared("changes", { path })`): the Changes dialog on that file.
+  on("view.shared", (s) => {
+    if (s?.ext !== "files" || s?.key !== "changes") return;
+    const t = current();
+    const v = changesFor(t) ?? fileChanges(views());
+    // No Changes view installed: a press on a changed file does nothing (a double press opens it).
+    if (!v) return;
+    openChanges(v.key, t, String(s.value?.path ?? ""));
+  });
+  // A pane's or a tab's close closes the view only (decision 0167): the session runs on. A file's tab goes alone.
   const close = (i: number) => {
     screen.set(null);
+    const pane = paneIdOf(tabs()[i]);
+    if (pane) return closePane(pane);
+    const d = shownDesk();
+    if (d && viewKeyOf(d) && tabs()[i]?.kind === "view") return closeDeskTab(d.id);
     closing.set(i);
     closeTab(i, true);
   };
@@ -44,9 +108,13 @@ function App() {
   on("dev.run", (f) => {
     const [what, ...rest] = String(f?.line ?? "").trim().split(/\s+/);
     const arg = rest.join(" ");
-    if (what === "mode") setMode(arg === "ide" ? "ide" : "agent");
+    // Shown, not saved: a check never changes `[layout] mode`.
+    if (what === "mode") setMode(arg === "ide" ? "ide" : "agent", false);
     else if (what === "rail") arg === "off" ? railOpen.set(false) : (railOpen.set(true), railTab.set(arg || "agents"));
     else if (what === "side") sideOpen.set(arg !== "off");
+    // `panel <view key>`: the shown session's panel on that view (a second time closes it); `split`: split or unsplit.
+    else if (what === "panel") current() && togglePanel(current()!, arg);
+    else if (what === "split") toggleSplit();
     else if (what === "below") belowOpen.set(arg !== "off");
     else if (what === "tab") active.set(Math.max(0, Number(arg) - 1));
     else if (what === "screen") screen.set(arg === "none" || !arg ? null : (arg as Screen));
@@ -57,10 +125,13 @@ function App() {
       if (r && !r.ok) say(`✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
     }
     else if (what === "queue") queueOpen.set(arg !== "off");
+    // `quick-shell`: the rail caret's "Shell in ~"; `open-session <name>`: shows it, started when it is not running;
+    // `close-session <name>`: stops it and removes it.
+    else if (what === "quick-shell") act.quick?.();
+    else if (what === "open-session") openSession(arg);
+    else if (what === "close-session") void remove(arg);
     // `theme light|dark|system`: the shell's look; the host loads the views again with it.
     else if (what === "theme") setLook(arg);
-    // `terminal on|off|new|split|close`: the bottom dock's plain terminals.
-    else if (what === "terminal") terminalDev(arg);
     // `agent <launcher id>`: starts that launcher's agent in the workspace, as New agent's Start does;
     // `agent-in <launcher id> <folder>`: the same in another folder.
     else if (what === "agent" || what === "agent-in")
@@ -72,17 +143,19 @@ function App() {
         screen.set(null);
         openAgent({ launcher: l, command: l.command, args: l.args, folder, machine: LOCAL, name: `${l.id} · dev`, size: terminalSize() }).then((i) => active.set(i));
       });
-    else if (what) runCommand(what);
+    // A bare line is a command: the desktop's own (find, split, back…) first, as Commands runs them.
+    else if (what && !runOwn(what)) runCommand(what);
   });
 
   // Where the host draws each view (its child window), in points.
   let posted = "";
   effect(() => {
-    const frame = overlays() > 0 || screen() ? null : popupFrame();
+    // Under the boot screen no view's window shows: they come once it has faded.
+    const frame = covered() || overlays() > 0 || screen() ? null : popupFrame();
     const pop = frame ? { key: frame.view.key, x: frame.x + 1, y: frame.y + 40, w: frame.w - 2, h: frame.h - 41 } : null;
-    const foot = screen() || overlays() > 0 ? [] : footerBlocks();
+    const foot = covered() || screen() || overlays() > 0 ? [] : footerBlocks();
     const payload = {
-      blocks: [...viewBlocks().filter((b) => b.key !== pop?.key), ...foot, ...(pop ? [pop] : [])],
+      blocks: covered() ? [] : [...viewBlocks().filter((b) => b.key !== pop?.key), ...foot, ...(pop ? [pop] : [])],
       popup: frame ? { key: frame.view.key, x: frame.x, y: frame.y, w: frame.w, h: frame.h } : null,
       footers: foot.map((b) => b.key),
       body: { y: TOP, h: body().h },
@@ -94,35 +167,26 @@ function App() {
     }
   });
 
-  const agentShown = (t: Tab) => !screen() && current() === t;
+  /** A session drawn in one of the panes (the split shows two); a screen's backdrop dims it, never hides it. */
+  const agentShown = (t: Tab) => panes().some((p) => p.id === t.id);
   // Whether each splitter is there, as a yes or no: read as the size itself, the size a drag changes would mount
   // the splitter anew on its first move and the drag would die there (it did).
-  const gripRail = computed(() => railW() > 0 && !screen());
-  const gripRight = computed(() => rightW() > 0 && !screen());
+  const gripRail = computed(() => railFull() && !screen());
+  // The rail itself, full or icons: made again when it comes or goes, never as its width is dragged.
+  const railShown = computed(() => railW() > 0);
   const gripBelow = computed(() => belowH() > 0 && !screen());
-  const gripSplit = computed(() => railW() > 0 && !!leftView() && !screen());
-  /** IDE mode's centre is a card inset from its column (the board's); Agent mode's fills it. */
-  const pad = () => (mode() === "ide" ? INSET : 0);
   // Drawn again when the theme changes (every part reads `ds` and `palette` as it draws), all but the terminals:
   // a terminal made again replays its output at a new size and the program's screen comes back torn.
   const Layout = () => (
     <>
       <TopBar run={runCommand} close={close} open={(key) => void wired.openView(key)} />
       <View style={{ flexDirection: "row", height: body().h }}>
-        {railW() ? <Rail run={runCommand} ask={wired.runAsked} /> : null}
+        {railShown() ? <Rail run={runCommand} ask={wired.runAsked} /> : null}
         <View style={{ width: centre().w, flexDirection: "column" }}>
-          <View style={{ height: centre().h, flexDirection: "column" }}>
-            <CentreHead run={runCommand} close={close} />
-            {tabs().length === 0 ? <Empty run={runCommand} /> : null}
-            {/* A view's tab that cannot draw says why, where its block would be. */}
-            {current()?.kind === "view" ? <Note view={() => views().find((v) => v.key === current()?.viewKey)} /> : null}
-          </View>
-          {belowH() ? <BelowPane run={runCommand} /> : null}
+          <View style={{ height: centre().h, flexDirection: "column" }}>{deskTabs().length === 0 ? <Empty /> : null}</View>
+          {belowH() ? <BelowPane /> : null}
         </View>
-        {rightW() ? <SidePane /> : null}
       </View>
-      {/* The footer views' rows (decision 0160 §6): the host draws each view there. */}
-      {footerH() ? <View style={{ height: footerH(), borderTopWidth: 1, borderColor: ds.hair }} /> : null}
       <StatusBar run={runCommand} />
     </>
   );
@@ -131,7 +195,7 @@ function App() {
       {/* Orrery's own agent: the catalog's desktop drawing (`app/catalog/desktop.tsx`), in the centre under its header. */}
       <Each of={tabs().filter((t) => t.kind === "orrery")} key={(t: Tab) => t.id}>
         {(t: () => Tab) => (
-          <View style={{ position: "absolute", left: agentShown(t()) ? centre().x + pad() : -8192, top: centre().y + headH(), width: centre().w - 2 * pad(), height: centre().h - headH() - pad() }}>
+          <View style={{ position: "absolute", left: agentShown(t()) ? bodyOf(t()).x : -8192, top: bodyOf(t()).y, width: bodyOf(t()).w, height: bodyOf(t()).h }}>
             <OrreryTab id={t().id} session="new" visible={() => agentShown(t())} open={(key) => void wired.openView(key)} />
           </View>
         )}
@@ -141,22 +205,45 @@ function App() {
       {gripRail() ? (
         <Splitter axis="x" style={() => ({ left: railW() - GRIP, top: TOP, width: GRIP, height: body().h })} start={railW} move={(w) => sizes.update((s) => ({ ...s, left: toSize.left(w) }))} end={saveLayout} />
       ) : null}
-      {gripRight() ? (
-        <Splitter axis="x" invert style={() => ({ left: W() - rightW(), top: TOP, width: GRIP, height: body().h })} start={rightW} move={(w) => sizes.update((s) => ({ ...s, right: toSize.right(w) }))} end={saveLayout} />
-      ) : null}
+      {/* Each pane's panel: its splitter's band, left of the panel (its width lasts the run). */}
+      <Each of={panes()} key={(t: Tab) => t.id}>
+        {(t: () => Tab) => (
+          <>
+          {panelView(t()) && !screen() ? (
+            <Splitter
+              axis="x"
+              invert
+              style={() => {
+                const r = innerOf(t());
+                return { left: r.x + r.w - panelWidth(t()), top: r.y, width: GRIP, height: r.h };
+              }}
+              start={() => panelWidth(t())}
+              move={(w) => panelW.set(Math.max(200, Math.round(w)))}
+            />
+          ) : null}
+          </>
+        )}
+      </Each>
+      {/* Between a group's panes: their shares of the tab, for the run. */}
+      <Each of={screen() ? [] : splitters()} key={(g: { tab: string; i: number; axis: string }) => `${g.tab}:${g.i}:${g.axis}`}>
+        {(g: () => { tab: string; i: number; axis: "x" | "y"; rect: { x: number; y: number; w: number; h: number } }) => (
+          <Splitter
+            axis={g().axis}
+            style={() => ({ left: g().rect.x, top: g().rect.y, width: g().rect.w, height: g().rect.h })}
+            start={() => paneSize(g().tab, g().i)}
+            move={(v) => setPaneSize(g().tab, g().i, v)}
+          />
+        )}
+      </Each>
       {gripBelow() ? (
         <Splitter axis="y" invert style={() => ({ left: centre().x, top: centre().y + centre().h, width: centre().w, height: GRIP })} start={belowH} move={(h) => sizes.update((s) => ({ ...s, below: toSize.below(h) }))} end={saveLayout} />
       ) : null}
-      {gripSplit() ? (
-        <Splitter axis="y" style={() => ({ left: 0, top: TOP + agentsH(), width: railW() - GRIP, height: GRIP })} start={agentsH} move={(h) => railSplit.set(Math.max(0.15, Math.min(0.85, h / body().h)))} />
-      ) : null}
-
-      {belowH() && !screen() ? <ShellSplitter /> : null}
 
       {queueOpen() && !screen() ? <NeedsQueue /> : null}
       {screen() ? <Screens wired={wired} /> : null}
       {/* A question before something is removed or stopped: last, so it is over the bars and any screen. */}
       {question() ? <Confirm /> : null}
+      {feedbackOpen() ? <Feedback /> : null}
       {/* In a window the agent's terminal is a real control: hidden behind a screen it kept the keys. */}
       {/* Not for a screen that is its own search field (Commands, Go to): that field takes the keys itself, and
           this catcher, focusing after it, took them away (typing after a click on Commands went nowhere). */}
@@ -170,21 +257,69 @@ function App() {
           style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
         />
       ) : null}
-      {popup() && popupFrame() && !screen() ? <PopupFrame onClose={closePopup} /> : null}
-      <ShellDialogs />
+      {popup() && popupFrame() && !screen() ? <PopupFrame onClose={closePopup} title={popupTitle} where={popupWhere} /> : null}
     </>
   );
   return (
     <View style={{ width: W(), height: H(), ...(look(), windowText), backgroundColor: ds.bg }}>
       {look() >= 0 ? <Layout /> : null}
+      {/* Each session's pane over the centre: its header and its panel; its terminal is drawn over it. Not in
+          Layout: beside the rail's `{cond ? … : null}` it was built again, and drawn twice, as the rail folded. */}
+      {look() >= 0 ? <Panes close={close} /> : null}
       {/* Always laid out at the terminal's box, shown or not (`app/terminal.tsx` says why). */}
       <Each of={tabs().filter((t) => t.kind === "agent")} key={(t: Tab) => t.id}>
-        {(t: () => Tab) => <AgentTerminal tab={t} box={terminalBox} unit={[1, 1]} look={TERMINAL_LOOK} visible={() => agentShown(t())} focused={agentKeys} onInput={() => void shellFocus.set(null)} />}
+        {(t: () => Tab) => (
+          <AgentTerminal
+            tab={t}
+            box={() => termBox(t())}
+            unit={[1, 1]}
+            look={TERMINAL_LOOK}
+            visible={() => agentShown(t())}
+            // Of a split's two, the shown session's has the keys; typing in the other shows it.
+            focused={() => agentKeys() && current()?.id === t().id}
+            onInput={(data) => {
+              if (keptBehind(data)) return true;
+              const pane = current()?.id !== t().id && paneIdOf(t());
+              if (pane) focusPane(pane);
+            }}
+          />
+        )}
       </Each>
-      <DockTerminals />
       {look() >= 0 ? <Over /> : null}
+      {/* Over the terminals: the open switcher and a drag's drop zones. */}
+      <PaneLayers />
     </View>
   );
 }
 
-mount(App);
+/** The window: the boot screen until the node is reached, then the shell under it while it reads the sessions and
+ *  attaches their terminals again, then the boot screen fades away over the shell (board `#boot`). A shell loaded
+ *  again (`--dev`) finds the node there and goes through the shell's steps only. */
+function Root() {
+  const fade = signal(1);
+  let fading = false;
+  effect(() => {
+    if (boot().phase !== "ready" || fading) return;
+    fading = true;
+    if (untracked(noBoot)) {
+      covered.set(false);
+      return;
+    }
+    untracked(() => tween(1, 0, HANDOVER_MS, (v) => fade.set(v), () => covered.set(false)));
+  });
+  return (
+    <View style={{ width: W(), height: H(), backgroundColor: ds.bg }}>
+      {nodeReady() ? <App /> : null}
+      {covered() ? (
+        <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H(), opacity: fade() }}>
+          {/* Before the shell there is no app to ask: a close quits. After, the newest buttons (the top bar's) close. */}
+          <Boot caption={<WinButtons run={() => quit()} />} />
+          {/* The top strip drags the window, as the top bar does; the caption buttons (3 by 36 points) stay pressable. */}
+          <View desktop={{ windowDrag: true }} style={{ position: "absolute", left: 0, top: 0, width: W() - 108, height: TOP }} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+mount(Root);

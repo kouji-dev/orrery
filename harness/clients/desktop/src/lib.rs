@@ -16,10 +16,27 @@ use orrery_app::{
     window::Look,
 };
 
+pub mod boot;
+pub mod fonts;
+
 include!(concat!(env!("OUT_DIR"), "/shell.rs"));
 
-/// What the shell may reach outside its VM: the host's functions and the clipboard, as the app's shell.
-const CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true }"#;
+/// What the shell may reach outside its VM: the host's functions and the clipboard, as the app's shell; and its main
+/// window (`application`): the top bar is its title bar, with its own minimize, maximize and close (`ui/winbuttons.tsx`);
+/// and a terminal's web and mail links, in the browser or the mail app (`openUrl`): never `file:` or another app's scheme;
+/// and the system's notifications (`[notifications]`): without it nsh refused every one, silently; and sound, for
+/// Orrery's own notification cue (`[notifications] cue`, `app/ui/cue.ts`).
+const CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true, "application": true, "notifications": true, "audio": true, "openUrl": { "schemes": ["http", "https", "mailto"] } }"#;
+
+#[cfg(test)]
+mod capabilities {
+    #[test]
+    fn the_shell_may_show_notifications() {
+        // `AppOptions { notifications: true }` alone does not grant them: nsh checks the capability.
+        let caps = nsh_engine::parse_capabilities(super::CAPABILITIES).unwrap();
+        assert!(caps.notifications && caps.clipboard && caps.audio);
+    }
+}
 
 /// The desktop shell as built into this binary: `ui/main.tsx` and its modules, and the app's shell modules
 /// (its state, its node calls, its components) as `app/<path>`.

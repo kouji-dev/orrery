@@ -1,13 +1,55 @@
-// New agent (board: Spawn Agent) and the first run's question. The logic is the terminal's (`startModel`):
-// launchers found here first, then not installed, then Other command; where; the project and folder; the branch
-// and a new worktree (git through the host, `orrery.git`); a first prompt sent only after the Send question; Start.
-import { cleanup, effect, signal, Text, View } from "nsh";
-import { Badge, Button, Field, Modal, Muted, Notice, OnOff, Pick, ds, keymap, palette } from "@getorrery/app/ui";
-import { askToSend, startModel, type Launcher } from "app/panels.js";
-import { call, explain, params, typeTo } from "app/orrery.js";
-import { LOCAL, badge, machines, say, screen, tabs } from "app/state.js";
-import { projects, sameFolder } from "../bits.js";
-import { BRANCHES, HEAD, branchProblem, commandLine, parseBranches, parseHead, worktreeArgs, worktreeDir, worktreeRefusal } from "../spawn.js";
+// New session and Edit session (board: desktop.dc.html `new-session`, `new-session-repo`, `edit-session`), and the
+// rail's hooks (`act`: open, delete, "Shell in ~"). Starting a terminal is `lifecycle.ts`'s. The screen keeps the name
+// `new-agent`. A session and its terminal are matched by name. The launchers, model and effort are `startModel`'s.
+import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
+import { AgentIcon, Button, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Toggle, ds, keymap, palette } from "@getorrery/app/ui";
+import { askToSend, closeTab, nameProblem, renameAgent, startModel, type Launcher } from "app/panels.js";
+import { call, explain, typeTo } from "app/orrery.js";
+import { LOCAL, active, newFolder, say, screen, tabs } from "app/state.js";
+import { act, defaultShell, defaults, draft, folders, home, load, loaded, saveFolder, saveSession, sessions, shells, type Session } from "../sessions.js";
+import { startSession } from "../lifecycle.js";
+import { openSession, splitPane, swapPane } from "../tabs.js";
+import { landIn } from "../switcher.js";
+import {
+  BRANCHES,
+  HEAD,
+  branchFor,
+  branchProblem,
+  defaultName,
+  needsRestart,
+  parseBranches,
+  parseHead,
+  runFor,
+  uniqueName,
+  worktreeArgs,
+  worktreeDir,
+  worktreeRefusal,
+} from "../spawn.js";
+
+// ── What the rail asks of the part that starts terminals ──────────────────────────────────────────────────────────
+
+/** Shows `i`'s tab (the screen over it closes). */
+const show = (i: number) => {
+  active.set(i);
+  screen.set(null);
+};
+
+/** The caret's "Shell in ~": a shell session in the home folder, no folder, named after the shell, started at once. */
+function quick() {
+  const s: Session = { name: uniqueName(defaultShell() ?? "shell", sessions().map((x) => x.name)) };
+  saveSession(s)
+    .then(() => startSession(s))
+    .then(show, (e) => say(`✗ ${s.name}: ${explain(e)}`));
+}
+
+act.open = openSession;
+act.quick = quick;
+
+/** A `[new-session]` value that does not hold here is said once while the app runs, not at each New session. */
+const said = new Set<string>();
+const sayOnce = (text: string) => void (said.has(text) || (said.add(text), say(`✗ ${text}`)));
+
+// ── The dialog ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The host's git on a machine: `{ code, out, err }` when git ran (any exit code); a rejection when refused. */
 type Ran = { code: number; out: string; err: string };
@@ -17,67 +59,113 @@ type Repo =
   | { s: "failed"; why: string }
   | { s: "repo"; top: string; current: string; branches: string[] };
 const NEW = "\u0000new";
+const NEW_FOLDER = "\u0000folder";
 
-// The board's section names (`.cs-sec`) are as written; the kit's Field labels (Folder, First prompt) are uppercase.
-const label = (t: string) => <Text style={{ fontSize: 12, fontWeight: "500", color: palette.d }}>{t}</Text>;
+/** `.o-label`: uppercase, spaced; `optional` after it lighter. */
+const label = (t: string, optional?: boolean) => (
+  <View style={{ flexDirection: "row", gap: 4 }}>
+    <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{t.toUpperCase()}</Text>
+    {optional ? <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.dd }}>OPTIONAL</Text> : null}
+  </View>
+);
+const half = { gap: 4, flexGrow: 1, flexBasis: 0, minWidth: 0 };
 
-/** A launcher tile (the board's Agent row, `.o-chip` 36 high): its glyph on its brand's tint, its title. */
-function Tile(p: { on: boolean; glyph: string; color?: string | null; title: string; onPress: () => void }) {
+/** A Run card (`.ss-tile`): 32 high, its launcher's mark (`AgentIcon`; a shell's prompt sign), its title. One that is
+ *  not installed is drawn too, dashed and dimmed, "not installed" at its right, and cannot be picked: its tip says how
+ *  to install it. */
+function Tile(p: { on: boolean; brand?: string; glyph?: string; color?: string | null; title: string; missing?: string; onPress?: () => void }) {
+  const off = p.missing !== undefined;
   return (
     <View
-      onPress={p.onPress}
-      hoverStyle={{ borderColor: p.on ? ds.onRing : ds.hair2 }}
-      style={{ height: 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: p.on ? ds.onRing : ds.hair, backgroundColor: p.on ? palette.bgAc : palette.bar, cursor: "pointer" }}
+      focusable={false}
+      onPress={off ? undefined : p.onPress}
+      tooltip={off ? (p.missing ? `Not installed · ${p.missing}` : "Not installed") : undefined}
+      accessibilityLabel={off ? `${p.title}, not installed` : p.title}
+      hoverStyle={off ? undefined : { borderColor: p.on ? ds.onRing : ds.hair2 }}
+      style={{ height: 32, flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderStyle: off ? "dashed" : "solid", borderColor: p.on ? ds.onRing : ds.hair, backgroundColor: off ? "transparent" : palette.bar, cursor: off ? "default" : "pointer" }}
     >
-      <View style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: p.color ? `${p.color}1f` : palette.bar, flexShrink: 0 }}>
-        <Text style={{ fontSize: 12, fontWeight: "500", color: p.color ?? palette.d2 }}>{p.glyph}</Text>
-      </View>
-      <Text style={{ numberOfLines: 1, fontSize: 12, color: p.on ? palette.ink : palette.d2 }}>{p.title}</Text>
+      {p.glyph ? (
+        <View style={{ flexShrink: 0, opacity: off ? 0.5 : 1 }}>
+          <AgentIcon brand={p.brand} label={p.title} dim={off} glyph={p.glyph} color={p.color ?? undefined} size={16} />
+        </View>
+      ) : (
+        <View style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.chip, flexShrink: 0 }}>
+          <Icon name="terminal" size={11} color={palette.d2} />
+        </View>
+      )}
+      {/* The name gives way first: "not installed" stays whole at the right. */}
+      <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 13, color: off ? palette.d : palette.ink }}>{p.title}</Text>
+      {off ? <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 11, color: palette.d }}>not installed</Text> : null}
     </View>
   );
 }
+/** The Run cards per row: three fill the dialog's width, as the old ADE's grid. */
+const PER_ROW = 3;
 
 export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: number }; opened: (i: number) => void }) {
-  const prompt = signal("");
-  // The first prompt types nothing by itself: the Send question asks first, as for any text sent to an agent.
-  const opened = (i: number) => {
-    p.opened(i);
-    const text = prompt().trim();
-    const t = tabs()[i];
-    if (!text || !t) return;
-    if (t.kind !== "agent") return say(`${t.name} opened: type the first prompt in its input`);
-    askToSend({ ext: "New agent", agent: t.name, text, go: () => typeTo(t.machine, t.terminal, `\x1b[200~${text}\x1b[201~\r`), no: () => {} });
-  };
-  const m = startModel({ size: p.size, opened });
-  const { launchers, failed, pick, other, on, saved, remote, folder, choices, missing, own, resumes, problem, model, effort, models, efforts, picked } = m;
-  const close = () => (p.first ? undefined : screen.set(null));
+  const wanted = draft();
+  const editing = wanted.edit ? sessions().find((s) => s.name === wanted.edit) : undefined;
+  // A view's `agent.new <folder>` presets the directory (`startModel` clears it).
+  const preset = newFolder();
+  const m = startModel({ size: p.size, opened: () => {} });
+  const { launchers, failed, pick, choices, missing, model, effort, models, efforts, picked } = m;
+  if (!loaded()) load().catch((e) => failed.set(explain(e)));
 
-  // The folder's repository: asked a moment after the folder stops changing, on the machine the agent runs on.
+  const name = signal(editing?.name ?? "");
+  const folder = signal(editing ? (editing.folder ?? "") : (wanted.folder ?? ""));
+  const newFolderName = signal("");
+  const dir = signal(editing?.dir ?? preset ?? "");
+  // Run: an agent's launcher id, else a shell (`undefined`: the default shell; null: the system's).
+  const agent = signal<string | null>(editing?.run ?? null);
+  const shell = signal<string | null | undefined>(editing ? (editing.shell ?? undefined) : undefined);
+  const shellNow = () => (shell() === undefined ? (defaultShell() ?? null) : shell()!);
+  const prompt = signal("");
+  const restart = signal(true);
+  const busy = signal(false);
+  const done = () => {
+    draft.set({});
+    screen.set(null);
+  };
+
+  // The launcher picked drives the terminal's model and effort.
+  effect(() => {
+    const id = agent();
+    const i = choices().findIndex((c) => c?.id === id);
+    if (i >= 0) pick.set(i);
+  });
+  const launcher = () => (agent() ? (choices().find((c) => c?.id === agent()) ?? null) : null);
+
+  // The directory's repository: asked a moment after it stops changing, the home folder when none is typed.
   const repo = signal<Repo>({ s: "none" });
   const branch = signal("");
   const typed = signal("");
+  // `[new-session] branch` is proposed until the person types (Edit session ignores the defaults).
+  const touched = signal(!!editing);
+  const proposal = () => (editing ? "" : branchFor(defaults().branch, name()));
+  const typedNow = () => (touched() ? typed() : proposal());
   const making = () => branch() === NEW;
-  const chosen = () => (making() ? typed().trim() : branch());
+  const chosen = () => (making() ? typedNow().trim() : branch());
+  const where = () => (editing ? undefined : defaults().worktrees);
   const worktree = signal(false);
-  const busy = signal(false);
+  const machine = editing?.machine ?? LOCAL;
   let asked = 0;
   effect(() => {
-    const f = folder().trim();
-    const where = on();
+    const f = dir().trim() || home();
     const n = ++asked;
-    repo.set({ s: f && !saved ? "asking" : "none" });
-    if (!f || saved) return;
+    repo.set({ s: f ? "asking" : "none" });
+    if (!f) return;
     const late = (fn: (v: any) => void) => (v: any) => (n === asked ? fn(v) : undefined);
     const lost = late((e: any) => repo.set(/handles no/.test(String(e?.message ?? e)) ? { s: "nohost" } : { s: "failed", why: explain(e) }));
     const t = setTimeout(() => {
-      git(where, f, HEAD).then(
+      git(machine, f, HEAD).then(
         late((h: Ran) => {
           const head = h.code === 0 ? parseHead(h.out) : null;
           if (!head) return repo.set({ s: "none" });
-          git(where, head.top, BRANCHES).then(
+          git(machine, head.top, BRANCHES).then(
             late((b: Ran) => {
-              repo.set({ s: "repo", top: head.top, current: head.branch, branches: b.code === 0 ? parseBranches(b.out) : [head.branch] });
-              branch.set(head.branch);
+              const branches = b.code === 0 ? parseBranches(b.out) : [head.branch];
+              repo.set({ s: "repo", top: head.top, current: head.branch, branches });
+              branch.set(editing?.branch && branches.includes(editing.branch) ? editing.branch : head.branch);
             }),
             lost,
           );
@@ -87,213 +175,296 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     }, 300);
     cleanup(() => clearTimeout(t));
   });
+  const isRepo = () => repo().s === "repo";
   const wtDir = () => {
     const r = repo();
-    return r.s === "repo" && worktree() && chosen() ? worktreeDir(r.top, chosen()) : null;
+    return r.s === "repo" && worktree() && chosen() ? worktreeDir(r.top, chosen(), where(), home()) : null;
   };
 
-  /** Start: in a new worktree first when one is asked for; the folder as it is otherwise. */
-  const go = () => {
-    const r = repo();
-    if (busy() || (launchers() === null && !failed())) return;
-    if (r.s !== "repo" || (!worktree() && chosen() === r.current)) return m.start();
-    if (problem()) return failed.set(problem());
-    if (choices()[pick()] === null && !other().trim()) return failed.set("Type the command to run, for example `claude` or `bash`.");
-    const b = chosen();
-    if (making() && branchProblem(b)) return failed.set(branchProblem(b));
-    if (!b) return failed.set("Pick a branch, or type a new one.");
-    if (!worktree())
-      return failed.set(`${r.top} has ${r.current} checked out: turn New worktree on to work on ${b} beside it, or switch the folder to ${b} first.`);
-    const dir = worktreeDir(r.top, b);
-    busy.set(true);
+  const taken = computed(() => sessions().map((s) => s.name).filter((n) => n !== editing?.name));
+  const namePh = () => editing?.name ?? defaultName(dir(), home(), agent() ?? shellNow() ?? "shell", taken());
+  /** The session as the dialog would save it (the worktree's directory once it is added). */
+  const result = (wt: string | null): Session => {
+    const s: Session = { name: name().trim() || namePh() };
+    const f = folder() === NEW_FOLDER ? newFolderName().trim() : folder();
+    if (f) s.folder = f;
+    const d = wt ?? dir().trim();
+    if (d) s.dir = d;
+    // While the branches are read, an edited session keeps its own.
+    const b = isRepo() ? chosen() : repo().s === "none" ? undefined : editing?.branch;
+    if (b) s.branch = b;
+    if (agent()) s.run = agent()!;
+    else if (shellNow() && shellNow() !== defaultShell()) s.shell = shellNow()!;
+    // The CLI's own session goes on while the same agent runs in the same place.
+    if (editing?.session && editing.run === s.run && !needsRestart(editing, { ...s, shell: editing.shell })) s.session = editing.session;
+    if (editing?.machine) s.machine = editing.machine;
+    return s;
+  };
+  const changed = () => !!editing && (worktree() || needsRestart(editing, result(null)));
+
+  const create = async () => {
+    if (busy()) return;
     failed.set(null);
-    git(on(), r.top, worktreeArgs(dir, b, !making())).then(
-      (x) => {
-        busy.set(false);
-        if (x.code !== 0) return failed.set(worktreeRefusal(x.err || x.out, dir, b));
-        worktree.set(false);
-        folder.set(dir);
-        m.start();
-      },
-      (e) => {
-        busy.set(false);
-        failed.set(/handles no/.test(String(e?.message ?? e)) ? "This build cannot add a worktree yet: turn New worktree off to start in the folder as it is." : explain(e));
-      },
-    );
+    const typedName = name().trim();
+    const why = typedName ? nameProblem(typedName) : null;
+    if (why) return failed.set(why);
+    if (folder() === NEW_FOLDER && !newFolderName().trim()) return failed.set("Type the new folder’s name, or pick another folder.");
+    const r = repo();
+    let wt: string | null = null;
+    busy.set(true);
+    try {
+      if (r.s === "repo" && (worktree() || chosen() !== r.current)) {
+        const b = chosen();
+        if (making() && branchProblem(b)) throw new Error(branchProblem(b)!);
+        if (!b) throw new Error("Pick a branch, or type a new one.");
+        if (!worktree()) throw new Error(`${r.top} has ${r.current} checked out: turn In a new worktree on to work on ${b} beside it, or switch the directory to ${b} first.`);
+        wt = worktreeDir(r.top, b, where(), home());
+        const x = await git(machine, r.top, worktreeArgs(wt, b, !making())).catch((e) => {
+          throw new Error(/handles no/.test(String(e?.message ?? e)) ? "This build cannot add a worktree yet: turn In a new worktree off to start in the directory as it is." : explain(e));
+        });
+        if (x.code !== 0) throw new Error(worktreeRefusal(x.err || x.out, wt, b));
+      }
+      const restarting = changed() && restart();
+      const s = result(wt);
+      if (folder() === NEW_FOLDER) await saveFolder(s.folder!);
+      await saveSession(s, editing?.name);
+      busy.set(false);
+      done();
+      if (editing) {
+        const i = tabs().findIndex((t) => t.kind !== "view" && t.name === editing.name);
+        if (i >= 0 && restarting) {
+          closeTab(i, false);
+          return void startSession(s).then(show, (e) => say(`✗ ${s.name} did not start again: ${explain(e)}`));
+        }
+        if (i >= 0 && s.name !== editing.name) void renameAgent(tabs()[i], s.name);
+        return;
+      }
+      const l = launcher();
+      const i = await startSession(s, l ? { picked: picked(), model: models().includes(model()) ? model() : undefined } : {}).catch((e) => {
+        say(`✗ ${s.name} is saved but did not start: ${explain(e)}`);
+        return -1;
+      });
+      if (i < 0) return;
+      // Asked from a pane's switcher (New session…): it lands in that pane, or beside it for a split.
+      const at = landIn();
+      landIn.set(null);
+      if (at) at.dir ? splitPane(at.pane, at.dir, s.name) : swapPane(at.pane, s.name);
+      show(i);
+      // The first prompt types nothing by itself: the Send question asks first, as for any text sent to an agent.
+      const text = prompt().trim();
+      const t = tabs()[i];
+      if (text && l && t?.kind === "agent") askToSend({ ext: "New session", agent: t.name, text, go: () => typeTo(t.machine, t.terminal, `\x1b[200~${text}\x1b[201~\r`), no: () => {} });
+    } catch (e) {
+      busy.set(false);
+      failed.set(explain(e));
+    }
   };
 
-  // Up, down, enter and esc work in the fields too, except in the first prompt (its lines and caret need them);
-  // left/right and r only off the fields (they move the caret, type).
   const inPrompt = signal(false);
   effect(() => {
     if (inPrompt()) return;
-    cleanup(
-      keymap.bind({
-        up: () => pick.update((i) => Math.max(0, i - 1)),
-        down: () => pick.update((i) => Math.min(choices().length - 1, i + 1)),
-        enter: go,
+    cleanup(keymap.bind({ enter: () => void create() }));
+  });
+  const cancel = () => {
+    landIn.set(null);
+    draft.set({});
+    screen.set(null);
+  };
+
+  const runs = computed(() => [
+    ...(defaultShell() === null ? [{ shell: null as string | null, title: "System shell" }] : []),
+    ...shells().map((x) => ({ shell: x.name as string | null, title: x.name })),
+  ]);
+  const agents = computed(() => choices().filter((c): c is Launcher => !!c));
+  // `[new-session] run`, once the launchers are read, unless a card was picked first; one not here: the default shell.
+  let ranDefault = !!editing;
+  effect(() => {
+    if (ranDefault || !loaded() || launchers() === null) return;
+    ranDefault = true;
+    untracked(() => {
+      if (agent() !== null || shell() !== undefined) return;
+      const run = defaults().run;
+      const r = runFor(run, agents().map((l) => l.id), shells().map((x) => x.name));
+      if (r && "agent" in r) agent.set(r.agent);
+      else if (r) shell.set(r.shell);
+      else if (run) sayOnce(`[new-session] run = "${run}" is not an agent installed here or a shell in Settings: New session starts on the default shell. Install it, or pick another Run in Settings › Terminals.`);
+    });
+  });
+  // `[new-session] model` and `effort`, once Run's default launcher is the one picked; a value it does not list is
+  // said once and left at the CLI's default. After a tick: picking a launcher clears both (`startModel`).
+  let modelDefault = !!editing;
+  effect(() => {
+    const d = defaults();
+    const id = agent();
+    if (modelDefault || !ranDefault || choices()[pick()]?.id !== id) return;
+    modelDefault = true;
+    if (!id || id !== d.run || (!d.model && !d.effort)) return;
+    // Not cleared on a re-run: this runs once, and a closed dialog's signals are only dropped.
+    setTimeout(() =>
+      untracked(() => {
+        if (agent() !== id) return; // another card was picked meanwhile
+        const title = launcher()?.title ?? id;
+        const fix = "Pick another in Settings › Terminals, or remove the key.";
+        if (d.model && models().includes(d.model)) model.set(d.model);
+        else if (d.model) sayOnce(`[new-session] model = "${d.model}" is not one ${title} offers: New session starts on its default. ${fix}`);
+        if (d.effort && efforts().includes(d.effort)) effort.set(d.effort);
+        else if (d.effort) sayOnce(`[new-session] effort = "${d.effort}" is not one ${title} offers: New session adds none. ${fix}`);
       }),
     );
   });
-  cleanup(keymap.bind({ escape: close }));
-  cleanup(keymap.bind({ left: () => m.step(-1), right: () => m.step(1), r: () => m.look() }, { when: "notEditing" }));
-  const glyph = (l: Launcher) => l.glyph ?? l.title.slice(0, 1).toUpperCase();
+  // Every choice as a card, in rows of three: the shells, the agents found, then the agents not installed (dimmed).
+  type Run = { title: string; shell?: string | null; l?: Launcher; off?: boolean };
+  const runRows = computed(() => {
+    const all: Run[] = [...runs().map((r) => ({ title: r.title, shell: r.shell })), ...agents().map((l) => ({ title: l.title, l })), ...missing().map((l) => ({ title: l.title, l, off: true }))];
+    const rows: Run[][] = [];
+    for (let i = 0; i < all.length; i += PER_ROW) rows.push(all.slice(i, i + PER_ROW));
+    return rows;
+  });
+  const shown = () => wtDir() ?? (dir().trim() || "~");
   const dest = () => {
-    const f = wtDir() ?? folder().trim();
-    return f ? `→ ${f}${wtDir() ? " (new worktree)" : ""}${remote() ? ` on ${on()}` : ""}` : "";
+    if (editing) return changed() ? `${restart() ? "Restarts in " : "On restart: "}${shown()}` : "Name and folder change at once";
+    return agent() ? `Runs ${launcher()?.title ?? agent()} in ${shown()}` : `Opens your shell in ${shown()}`;
   };
-  const project = () => projects().find((x) => sameFolder(x.path, folder()))?.path ?? "";
-  // What will run (a saved agent's resume arguments come after, from the host).
-  const line = () => {
-    const l = choices()[pick()];
-    return l ? commandLine([l.command, ...l.args, ...picked()]) : other().trim();
-  };
-  const knob = (title: string, s: typeof model, list: string[]) => (
-    <View style={{ gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-      {label(title)}
-      <Pick options={[{ value: "", label: "default" }, ...list]} value={s()} onChange={(v) => s.set(v)} />
-    </View>
+
+  // Made once: a control beside the conditional parts below would be built again each time one of them changes.
+  const nameField = <Field value={name()} onChange={({ value }: any) => name.set(value)} onSubmit={() => void create()} placeholder={namePh()} autoFocus />;
+  const folderPick = (
+    <Pick
+      options={[{ value: "", label: "No folder" }, ...folders().map((f) => ({ value: f.name, label: f.name })), { value: NEW_FOLDER, label: "New folder…" }]}
+      value={folder()}
+      onChange={(v) => folder.set(v)}
+    />
   );
+  const dirField = <Field label="Directory" value={dir()} onChange={({ value }: any) => dir.set(value)} onSubmit={() => void create()} placeholder="Your terminal’s default · ~" />;
+  const promptField = (
+    <Field
+      label="First prompt"
+      multiline
+      value={prompt()}
+      onChange={({ value }: any) => prompt.set(value)}
+      onFocus={() => inPrompt.set(true)}
+      onBlur={() => inPrompt.set(false)}
+      placeholder="optional: what the agent should do first; you are asked before it is sent"
+      style={{ height: 72, paddingVertical: 8 }}
+    />
+  );
+  const hint = (t: string) => <Muted style={{ fontSize: 12 }}>{t}</Muted>;
+
   return (
     <Modal
-      title={p.first ? "Start an agent" : "New agent"}
-      width={640}
-      onClose={p.first ? undefined : close}
+      title={editing ? "Edit session" : "New session"}
+      width={560}
+      onClose={cancel}
       footer={
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, height: 16, overflow: "hidden", fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{[line(), dest()].filter(Boolean).join("  ")}</Text>
-          <Button text="Look again" kind="ghost" size="sm" onPress={m.look} />
-          {p.first ? null : <Button text="Cancel" size="sm" onPress={close} />}
-          <Button text={busy() ? "Adding the worktree…" : "Start"} kind="primary" size="sm" disabled={busy() || (launchers() === null && !failed())} onPress={go} />
+          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, height: 16, overflow: "hidden", fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{dest()}</Text>
+          <Button text="Cancel" onPress={cancel} />
+          <Button text={busy() ? "Adding the worktree…" : editing ? "Save" : "Create"} kind="primary" disabled={busy()} onPress={() => void create()} />
         </View>
       }
     >
-      {p.first ? <Muted>Welcome to Orrery. Pick the agent to run and the folder it works in: it opens in a tab here.</Muted> : null}
-      {saved ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {label("Saved agent")}
-          <Text style={{ fontWeight: "600" }}>{saved.name}</Text>
-          <Muted style={{ numberOfLines: 1 }}>{[saved.project, saved.branch].filter(Boolean).join("  ·  ")}</Muted>
+      <View style={{ flexDirection: "row", gap: 12 }}>
+        <View style={half}>
+          {label("Name", true)}
+          {nameField}
         </View>
-      ) : null}
-      <View style={{ gap: 6 }}>
-        {label("Agent")}
-        {launchers() === null ? <Muted>Looking for agent CLIs…</Muted> : null}
-        {launchers() !== null && choices().length === 1 ? <Notice kind="at" panel text="No agent CLI found on this computer" /> : null}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          <Each of={choices().slice(0, -1)}>
-            {(l: () => Launcher | null, i: () => number) => <Tile on={pick() === i()} glyph={glyph(l()!)} color={l()!.color} title={l()!.title} onPress={() => pick.set(i())} />}
-          </Each>
-          <Tile on={pick() === choices().length - 1} glyph="❯" title="Other…" onPress={() => pick.set(choices().length - 1)} />
+        <View style={half}>
+          {label("Folder")}
+          {folderPick}
+          {folder() === NEW_FOLDER ? <Field value={newFolderName()} onChange={({ value }: any) => newFolderName.set(value)} placeholder="New folder’s name" autoFocus /> : null}
         </View>
-        {remote() && choices().length > 1 ? <Muted style={{ fontSize: 12 }}>{`Each is offered as is on ${on()}: Orrery cannot see what is installed there.`}</Muted> : null}
-        <Each of={missing()}>
-          {(l: () => Launcher) => (
-            <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>
-              <Text style={{ color: palette.d2 }}>{l().title}</Text>
-              {`  not installed${l().install ? ` · ${l().install}` : ""}`}
-            </Text>
-          )}
-        </Each>
-        {launchers() !== null && choices().length === 1 && !missing().length ? <Muted style={{ fontSize: 12 }}>Install one of claude, codex or pi, then Look again.</Muted> : null}
-        {launchers() !== null && choices()[pick()] === null ? (
-          <Field label="Command" value={other()} onChange={({ value }: any) => other.set(value)} placeholder="the command to run, e.g. bash" autoFocus />
-        ) : null}
       </View>
-      {models().length || efforts().length ? (
-        <View style={{ flexDirection: "row", gap: 14 }}>
-          {models().length ? knob("Model", model, models()) : null}
-          {efforts().length ? knob("Effort", effort, efforts()) : null}
-        </View>
-      ) : null}
-      {!p.first || machines().length > 1 ? (
-        <View style={{ gap: 6 }}>
-          {label("Where")}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-            {/* Not an SSH entry the relay shadows: that machine is listed once. */}
-            <Each of={machines().filter((x) => !x.unused)}>
-              {(x: () => any) => {
-                const here = () => on() === x().name;
-                const b = () => (x().local ? null : badge(x(), true));
-                return (
-                  <View
-                    onPress={() => (m.ready(x()) ? m.goTo(x().name) : undefined)}
-                    hoverStyle={{ borderColor: here() ? ds.onRing : ds.hair2 }}
-                    style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, borderRadius: 11, borderWidth: 1, borderColor: here() ? ds.onRing : ds.hair, backgroundColor: here() ? palette.bgAc : palette.bar, opacity: m.ready(x()) ? 1 : 0.55, cursor: m.ready(x()) ? "pointer" : "default" }}
-                  >
-                    <Text style={{ fontSize: 12, color: here() ? palette.ink : palette.d2 }}>{x().local ? LOCAL : x().name}</Text>
-                    {x().local ? null : <Text style={{ fontSize: 11, color: palette.d }}>{x().how ?? "ssh"}</Text>}
-                    {b() ? <Badge text={b()!.text} fg={b()!.fg} bg={b()!.bg} /> : null}
-                  </View>
-                );
-              }}
-            </Each>
-            <Button text="+ Add a machine…" kind="ghost" size="sm" onPress={() => screen.set("machine-add")} />
-          </View>
-        </View>
-      ) : null}
-      {!saved && !remote() && projects().length ? (
-        <View style={{ gap: 6 }}>
-          {label("Project")}
-          <Pick
-            options={[...projects().map((x) => ({ value: x.path, label: x.name })), { value: "", label: "Other folder" }]}
-            value={project()}
-            onChange={(v) => (v ? folder.set(v) : undefined)}
-          />
-        </View>
-      ) : null}
-      <Field label="Folder" value={folder()} onChange={({ value }: any) => folder.set(value)} placeholder={remote() ? `the folder on ${on()}, e.g. /home/me/project` : params.cwd} />
-      {repo().s === "asking" ? <Muted style={{ fontSize: 12 }}>Reading the folder's branches…</Muted> : null}
-      {repo().s === "nohost" ? (
-        <Muted style={{ fontSize: 12 }}>Branch and New worktree need a newer Orrery: this one cannot run git here. The agent starts in the folder as it is.</Muted>
-      ) : null}
-      {repo().s === "failed" ? <Notice kind="at" panel text={`The branches could not be read: ${(repo() as { why: string }).why}`} /> : null}
+      <View style={{ gap: 4 }}>
+        {dirField}
+        {repo().s === "asking" ? hint("Reading the directory’s branches…") : null}
+        {repo().s === "none" ? hint("Any directory. Not a repository, so no branch to pick.") : null}
+        {repo().s === "repo" ? hint("A repository: pick its branch, or a new worktree.") : null}
+        {repo().s === "nohost" ? hint("Branch and a new worktree need a newer Orrery: this one cannot run git here. The session starts in the directory as it is.") : null}
+        {repo().s === "failed" ? <Notice kind="at" panel text={`The branches could not be read: ${(repo() as { why: string }).why}`} /> : null}
+      </View>
       {repo().s === "repo" ? (
-        <View style={{ gap: 6 }}>
-          {label("Branch")}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Pick
-              width={40}
-              options={[...(repo() as { branches: string[] }).branches, { value: NEW, label: "+ New branch…" }]}
-              value={branch()}
-              onChange={(v) => branch.set(v)}
-            />
-            <Muted style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 11.5 }}>{`checked out: ${(repo() as { current: string }).current}`}</Muted>
+        <View style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-end" }}>
+            <View style={half}>
+              {label("Branch")}
+              <Pick options={[...(repo() as { branches: string[] }).branches, { value: NEW, label: "+ New branch…" }]} value={branch()} onChange={(v) => branch.set(v)} />
+            </View>
+            <View style={half}>
+              {label("Worktree")}
+              <OnOff on={worktree()} label="In a new worktree" onChange={(v) => worktree.set(v)} />
+            </View>
           </View>
           {making() ? (
-            <Field value={typed()} onChange={({ value }: any) => typed.set(value)} placeholder="the new branch, e.g. fix/login" autoFocus />
+            <Field
+              value={typedNow()}
+              onChange={({ value }: any) => {
+                if (!touched() && value === proposal()) return;
+                typed.set(value);
+                touched.set(true);
+              }}
+              placeholder="the new branch, e.g. fix/login"
+              autoFocus
+            />
           ) : null}
-          {making() && typed().trim() && branchProblem(typed()) ? <Muted style={{ fontSize: 12, color: palette.er }}>{branchProblem(typed())!}</Muted> : null}
-          <OnOff on={worktree()} label="In a new worktree" onChange={(v) => worktree.set(v)} />
-          {wtDir() ? <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.dd }}>{`→ ${wtDir()}`}</Text> : null}
+          {making() && typedNow().trim() && branchProblem(typedNow()) ? <Muted style={{ fontSize: 12, color: palette.er }}>{branchProblem(typedNow())!}</Muted> : null}
+          <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{wtDir() ? `→ ${wtDir()}` : `checked out: ${(repo() as { current: string }).current}`}</Text>
         </View>
       ) : null}
-      <Field
-        label="First prompt"
-        multiline
-        value={prompt()}
-        onChange={({ value }: any) => prompt.set(value)}
-        onFocus={() => inPrompt.set(true)}
-        onBlur={() => inPrompt.set(false)}
-        placeholder="optional: what the agent should do first; you are asked before it is sent"
-        style={{ height: 72, paddingVertical: 8 }}
-      />
-      {saved && launchers() !== null ? (
-        problem() ? (
-          <Notice kind="er" panel text={problem()!} />
-        ) : own() ? (
-          <Text style={{ fontSize: 12, color: resumes() ? palette.ok : palette.d }}>
-            {resumes() ? "↻ Resumes its session" : own()!.resume?.length ? "↻ Opens fresh: it has no saved session" : `↻ Opens fresh: ${own()!.title} cannot resume`}
-          </Text>
-        ) : null
-      ) : null}
-      {failed() && failed() !== problem() ? <Notice kind="er" panel text={failed()!} /> : null}
-      {p.first ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 4, borderTopWidth: 1, borderColor: ds.hair }}>
-          <Muted style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>Want changes, files or a diff beside your agent?</Muted>
-          <Button text="Browse extensions" onPress={() => screen.set("extensions")} />
+      <View style={{ gap: 4 }}>
+        {label("Run")}
+        <View style={{ gap: 6 }}>
+        <Each of={runRows()}>
+          {(row: () => Run[]) => (
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              {[0, 1, 2].map((i) => {
+                const r = row()[i];
+                if (!r) return <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, paddingHorizontal: 8, borderWidth: 1, borderColor: "transparent" }} />;
+                if (r.l && r.off) return <Tile on={false} brand={r.l.id} glyph={r.l.glyph ?? r.l.title.slice(0, 1).toUpperCase()} color={r.l.color} title={r.l.title} missing={r.l.install ?? ""} />;
+                if (r.l) return <Tile on={agent() === r.l.id} brand={r.l.id} glyph={r.l.glyph ?? r.l.title.slice(0, 1).toUpperCase()} color={r.l.color} title={r.l.title} onPress={() => agent.set(r.l!.id)} />;
+                return (
+                  <Tile
+                    on={!agent() && shellNow() === r.shell}
+                    title={r.title}
+                    onPress={() => {
+                      agent.set(null);
+                      shell.set(r.shell ?? null);
+                    }}
+                  />
+                );
+              })}
+            </View>
+          )}
+        </Each>
+        </View>
+        {launchers() === null ? hint("Looking for agent CLIs…") : null}
+      </View>
+      {agent() && (models().length || efforts().length) ? (
+        <View style={{ flexDirection: "row", gap: 12 }}>
+          {models().length ? (
+            <View style={half}>
+              {label("Model")}
+              <Pick options={[{ value: "", label: "default" }, ...models()]} value={model()} onChange={(v) => model.set(v)} />
+            </View>
+          ) : null}
+          {efforts().length ? (
+            <View style={half}>
+              {label("Effort")}
+              <View style={{ flexDirection: "row" }}>
+                <Toggle options={efforts()} value={effort()} onChange={(v) => effort.set(v === effort() ? "" : v)} />
+              </View>
+            </View>
+          ) : null}
         </View>
       ) : null}
+      {agent() && !editing ? promptField : null}
+      {changed() ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: `${palette.at}66`, backgroundColor: `${palette.at}1a` }}>
+          <Icon name="refresh" size={14} color={palette.at} />
+          <Text style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 13, color: palette.ink }}>Applies when the session restarts</Text>
+          <OnOff on={restart()} label="Restart now" onChange={(v) => restart.set(v)} />
+        </View>
+      ) : null}
+      {failed() ? <Notice kind="er" panel text={failed()!} /> : null}
     </Modal>
   );
 }

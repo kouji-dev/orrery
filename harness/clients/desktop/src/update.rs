@@ -283,6 +283,9 @@ impl Updater {
     }
 
     fn set(&self, state: State) {
+        if let State::Failed(why) = &state {
+            orrery_app::log::warn("update", why);
+        }
         let e = event(&state);
         *self.state.lock().expect("update state") = state;
         let _ = self.core.shell.send("update", e);
@@ -311,7 +314,7 @@ impl Updater {
             }
             // A failed automatic check is not worth a word: the next one may pass.
             Err(why) if asked => self.set(State::Failed(why)),
-            Err(_) => {}
+            Err(why) => orrery_app::log::info("update", &format!("the automatic check failed: {why}")),
         }
     }
 

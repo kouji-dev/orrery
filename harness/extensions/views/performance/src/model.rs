@@ -133,6 +133,10 @@ pub struct Row {
     pub text: String,
     /// The same row cell by cell, for the desktop's table: name, kind, pid, cpu, memory, a frame (blank when none).
     pub cols: [String; 6],
+    /// Its numbers, for the desktop's sort and bars: none where the column is blank.
+    pub pid: Option<u32>,
+    pub cpu: Option<f64>,
+    pub memory: Option<u64>,
 }
 
 /// The name fitted to what is left of its column after `prefix` cells: padded, or cut with `…`.
@@ -147,20 +151,33 @@ fn fit(name: &str, prefix: usize) -> String {
     }
 }
 
+/// A row's cells after its name, and the numbers behind them.
+struct Cells {
+    text: [String; 5],
+    pid: Option<u32>,
+    cpu: Option<f64>,
+    memory: Option<u64>,
+}
+
 fn cols(
     kind: &str,
     pid: Option<u32>,
     cpu_: Option<f64>,
     mem: Option<u64>,
     frame_: Option<f64>,
-) -> [String; 5] {
-    [
-        kind.to_owned(),
-        pid.map(|p| p.to_string()).unwrap_or_default(),
-        cpu_.map(cpu).unwrap_or_default(),
-        mem.map(memory).unwrap_or_default(),
-        frame_.map(frame).unwrap_or_default(),
-    ]
+) -> Cells {
+    Cells {
+        text: [
+            kind.to_owned(),
+            pid.map(|p| p.to_string()).unwrap_or_default(),
+            cpu_.map(cpu).unwrap_or_default(),
+            mem.map(memory).unwrap_or_default(),
+            frame_.map(frame).unwrap_or_default(),
+        ],
+        pid,
+        cpu: cpu_,
+        memory: mem,
+    }
 }
 
 fn cells([kind, pid, cpu_, mem, frame_]: &[String; 5]) -> String {
@@ -181,7 +198,7 @@ fn head(
     has_kids: bool,
     open: bool,
     name: &str,
-    rest: [String; 5],
+    rest: Cells,
 ) -> Row {
     let (indent, glyph) = if has_kids {
         (1, Some(if open { "▾" } else { "▸" }))
@@ -194,20 +211,26 @@ fn head(
         folds: has_kids,
         indent,
         glyph,
-        text: format!("{}{}", fit(name, 3), cells(&rest)),
-        cols: named(name, rest),
+        text: format!("{}{}", fit(name, 3), cells(&rest.text)),
+        cols: named(name, rest.text),
+        pid: rest.pid,
+        cpu: rest.cpu,
+        memory: rest.memory,
     }
 }
 
-fn child(key: String, group: &str, name: &str, rest: [String; 5]) -> Row {
+fn child(key: String, group: &str, name: &str, rest: Cells) -> Row {
     Row {
         key,
         group: Some(group.to_owned()),
         folds: false,
         indent: 5,
         glyph: None,
-        text: format!("{}{}", fit(name, 5), cells(&rest)),
-        cols: named(name, rest),
+        text: format!("{}{}", fit(name, 5), cells(&rest.text)),
+        cols: named(name, rest.text),
+        pid: rest.pid,
+        cpu: rest.cpu,
+        memory: rest.memory,
     }
 }
 
@@ -287,6 +310,117 @@ pub fn rows(p: &Processes, folded: &HashSet<String>) -> Vec<Row> {
         out.push(row);
     }
     out
+}
+
+/// A column of the desktop's table, which its header sorts by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Col {
+    Name,
+    Kind,
+    Cpu,
+    Memory,
+    Pid,
+}
+
+impl Col {
+    /// Every column, left to right.
+    pub const ALL: [Col; 5] = [Col::Name, Col::Kind, Col::Cpu, Col::Memory, Col::Pid];
+
+    /// Its name in a `sort:<name>` event.
+    pub fn id(self) -> &'static str {
+        match self {
+            Col::Name => "name",
+            Col::Kind => "kind",
+            Col::Cpu => "cpu",
+            Col::Memory => "memory",
+            Col::Pid => "pid",
+        }
+    }
+
+    /// Its header.
+    pub fn title(self) -> &'static str {
+        match self {
+            Col::Name => "Process",
+            Col::Kind => "Kind",
+            Col::Cpu => "CPU",
+            Col::Memory => "Memory",
+            Col::Pid => "PID",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Col> {
+        Col::ALL.into_iter().find(|c| c.id() == s)
+    }
+
+    /// Numbers start with the largest, words with A.
+    pub fn desc_first(self) -> bool {
+        matches!(self, Col::Cpu | Col::Memory)
+    }
+}
+
+/// What the desktop's Kind column says: app, view, extension, session, child, or `session on <machine>`.
+pub fn kind(r: &Row) -> String {
+    let k = r.key.as_str();
+    if k == APP {
+        "app".into()
+    } else if k.starts_with("view:") {
+        "view".into()
+    } else if k.starts_with("ext:") {
+        "extension".into()
+    } else if k.starts_with("remote:") {
+        r.cols[1].replacen("agent", "session", 1)
+    } else if r.group.as_deref() == Some(k) {
+        "session".into()
+    } else {
+        "child".into()
+    }
+}
+
+fn compare(a: &Row, b: &Row, by: Col, desc: bool) -> std::cmp::Ordering {
+    use std::cmp::Ordering::{Greater, Less};
+    let num = |x: Option<f64>, y: Option<f64>| match (x, y) {
+        // A blank cell goes last, either way.
+        (None, None) => std::cmp::Ordering::Equal,
+        (None, _) => return Greater,
+        (_, None) => return Less,
+        (Some(x), Some(y)) => {
+            let o = x.total_cmp(&y);
+            if desc { o.reverse() } else { o }
+        }
+    };
+    match by {
+        Col::Cpu => num(a.cpu, b.cpu),
+        Col::Memory => num(a.memory.map(|m| m as f64), b.memory.map(|m| m as f64)),
+        Col::Pid => num(a.pid.map(f64::from), b.pid.map(f64::from)),
+        Col::Name | Col::Kind => {
+            let (x, y) = if by == Col::Name {
+                (a.cols[0].to_lowercase(), b.cols[0].to_lowercase())
+            } else {
+                (kind(a), kind(b))
+            };
+            if desc { y.cmp(&x) } else { x.cmp(&y) }
+        }
+    }
+}
+
+/// The desktop's order: each group (a head and the rows under it) by its head's value, the rows in a group by
+/// theirs, so a process stays under its parent. Ties keep [`rows`]' order; blank cells go last.
+pub fn sorted(rows: Vec<Row>, by: Col, desc: bool) -> Vec<Row> {
+    let mut groups: Vec<(Row, Vec<Row>)> = Vec::new();
+    for r in rows {
+        match groups.last_mut() {
+            Some(g) if r.group.is_some() && r.group.as_deref() != Some(r.key.as_str()) => g.1.push(r),
+            _ => groups.push((r, Vec::new())),
+        }
+    }
+    groups.sort_by(|a, b| compare(&a.0, &b.0, by, desc));
+    for g in &mut groups {
+        g.1.sort_by(|a, b| compare(a, b, by, desc));
+    }
+    groups
+        .into_iter()
+        .flat_map(|(h, k)| std::iter::once(h).chain(k))
+        .collect()
 }
 
 /// The refused or failed line: `Performance: <why>. <fix>`.
@@ -501,6 +635,48 @@ pub(crate) mod tests {
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].indent, r[0].glyph, r[0].folds), (3, None, false));
         assert_eq!(totals(&p).count, 1);
+    }
+
+    #[test]
+    fn the_desktop_sorts_groups_by_their_head_and_rows_within_them() {
+        let keys = |by, desc| -> Vec<String> {
+            sorted(rows(&board(), &HashSet::new()), by, desc)
+                .into_iter()
+                .map(|r| r.key)
+                .collect()
+        };
+        // CPU, largest first: claude · shop (2.0) with its child, the app (1.3) with lsp then its views (no CPU),
+        // claude · api, orrery · shop, then the remote agent (no CPU) last.
+        assert_eq!(
+            keys(Col::Cpu, true),
+            [
+                "agent:t-01",
+                "agent:t-01:18002",
+                "app",
+                "ext:lsp:18344",
+                "view:x:Files",
+                "view:x:Changes",
+                "view:x:Changes (Rust)",
+                "agent:t-02",
+                "agent:t-03",
+                "remote:devbox:codex · api"
+            ]
+        );
+        let mem = keys(Col::Memory, true);
+        assert_eq!(&mem[..2], ["agent:t-02", "agent:t-01"]);
+        assert_eq!(mem.last().unwrap(), "remote:devbox:codex · api", "blank last, either way");
+        assert_eq!(keys(Col::Memory, false).last().unwrap(), "remote:devbox:codex · api");
+        assert_eq!(keys(Col::Name, false)[0], "agent:t-02", "claude · api");
+        let r = rows(&board(), &HashSet::new());
+        let kinds: Vec<String> = r.iter().map(kind).collect();
+        assert_eq!(
+            kinds,
+            ["app", "view", "view", "view", "extension", "session", "child", "session", "session", "session on devbox"]
+        );
+        assert_eq!((r[0].pid, r[0].cpu, r[0].memory), (Some(24608), Some(1.3), Some(210 * MB)));
+        assert_eq!((r[1].pid, r[1].cpu, r[1].memory), (None, None, None));
+        assert_eq!(Col::parse("memory"), Some(Col::Memory));
+        assert_eq!(Col::parse("nope"), None);
     }
 
     #[test]

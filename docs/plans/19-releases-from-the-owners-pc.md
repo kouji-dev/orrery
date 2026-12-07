@@ -176,6 +176,15 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - [x] Same pins, flags and smoke tests as CI: toolchain, `--remap-path-prefix`, `SOURCE_DATE_EPOCH`, arm64 under QEMU.
 - [x] The test gate passing, in the real release.
 
+### 4b · The desktop app's script
+- [x] `pnpm release:desktop:local build [--dry-run] [--no-build] | status | publish [--yes]`
+      (`scripts/release/local-desktop.mjs`): the Desktop release workflow's steps, run on the PC for Windows and on
+      the Mac for macOS, from the tag `vX.Y.Z` of the desktop crate's version. Signing key from the environment or
+      `~/.tauri/release.env`; `gh` logged in.
+- [ ] Proven by a real release. Only `build --dry-run` (Windows) and `status` were run.
+- Limits: no cross build (each system builds its own); it never bumps, commits, tags or pushes; no install test;
+  a published Windows installer is never replaced.
+
 ### 5 · The ADE script
 - [x] `pnpm release:local <kind> [--dry-run] [--resume]`, following the flow above.
 - [x] `make-latest-json.mjs`: `--only windows|darwin`, and the Mac file written separately.

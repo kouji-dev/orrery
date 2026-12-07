@@ -3,7 +3,7 @@
 What Orrery costs on this computer (plan 56 P3, decision 0160 §10), written in Rust with the `orrery-view` crate and
 shipped with Orrery.
 
-- **The line** (`[surface.line]`, place `footer`): one row over the key bar,
+- **The line** (`[surface.line]`, place `footer`): in a terminal, one row over the key bar,
   ` ◔ Performance  cpu 4%  memory 1.2 GB  6 processes  a frame 6 ms` and `details ›` at the right end. CPU and
   memory are Orrery's whole: the app, its agents, their children and its extensions' processes. The count is the
   same processes. A frame is the app's last draw. A press on the line, or `enter` while it has the keys, opens the
@@ -36,9 +36,19 @@ cargo xtask dev-extensions --shipped --no-install         # build and stage it w
 
 ## Limits
 
-- **In the desktop app** the line is a 24-point strip and the popup a table (`orrery_view::desktop()`). The table
-  has no selected row: the arrow keys still move the selection, which only a fold or `enter` shows; a click works.
-  Names are indented with spaces, so a group's children line up roughly in a proportional font.
+- **In the desktop app** (`orrery_view::desktop()`) the line sits at the right end of the bottom strip, in the
+  status items' type (12 points, muted, the UI font, 14 apart): `cpu 4%  memory 1.3 GB  6 processes  frame 6 ms
+  details ›`, all of it 21 points high, so nothing is clipped. Narrow, it cuts the frame time, then the count.
+  The popup is a 720 by 480 dialog (the shell gives every `place = "popup"` view that size, smaller in a small
+  window): four tiles (CPU, memory, processes, frame), **Refresh** and how long ago it read, then a table
+  (Process, Kind, CPU, Memory, PID) whose header stays while the rows scroll. It sorts by CPU, largest first;
+  pressing a header sorts by it, again the other way, and a process stays under its parent. CPU and memory have a
+  bar each, relative to the heaviest row shown; the row with the most CPU is marked once two or more have a figure.
+  A session says its folder (from the app's state). The selection the arrow keys move shows as a bold name.
+- **The desktop's bars are the kit's rules** (three 1-point lines), so they follow the theme; a view has no filled
+  box of a token's colour to draw them with.
+- **The desktop dialog does not redraw by itself:** "Read 5 s ago" is as old as the last press, key or
+  **Refresh**. (It ran while not shown, and a redraw a second cost most of a core.)
 - **Needs `[requires] read = ["processes"]`**: the list names every command an agent runs. Without it the line says
   `Performance: <why>. <fix>` and the popup says the same in two lines.
 - **The line reads every 2 seconds** (`orrery_view::every(2)`: a `tick` event), shown or hidden: one read of the

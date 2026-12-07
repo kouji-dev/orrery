@@ -186,6 +186,10 @@ by hand does the same ([decision 0003](harness/docs/decisions/0003-config-is-the
 
 ## Working with subagents
 
+- **Each task the person gives is orchestrated, not done inline.** The main agent splits it into parts that can
+  be worked on separately, gives each part to a subagent with its own files and a clear brief, relays what one
+  part learns to the others, and integrates: it runs the tests, checks the result in the running app and reports.
+  A task too small to split (a one-file fix, a question) is done by the main agent.
 - At most 5 at once, counting every level. A subagent never starts its own.
 - Each owns its files: two never edit the same file in one wave.
 - Pick the model by difficulty: Haiku by default (`effort: medium`, `high` for real logic); Opus

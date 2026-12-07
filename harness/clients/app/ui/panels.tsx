@@ -5,8 +5,8 @@ import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Badge, Button, Kbd, lookName } from "./sdk/ui.js";
 import { ask, call, explain, params, post } from "./orrery.js";
-import { PLAIN, shells } from "./state.js";
-import { C, CH, CW, LOCAL, active, alive, badge, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
+import { PLAIN } from "./state.js";
+import { C, CH, CW, LOCAL, active, alive, askFrom, badge, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
 
 /** A launcher from an installed extension (decision 0148), or any command. */
 export interface Launcher {
@@ -20,6 +20,8 @@ export interface Launcher {
   state?: "bell" | "osc" | "hooks" | null;
   /** How it reopens a saved agent's session (decision 0159 §5): `["--resume", "{session}"]`; empty: it cannot. */
   resume?: string[];
+  /** The arguments that continue its last conversation in the directory (decision 0167); none: it cannot. */
+  continue?: string[];
   /** Its icon in a list with no room for its title: one character, and its brand's colour (`#rrggbb`). */
   glyph?: string | null;
   color?: string | null;
@@ -28,6 +30,8 @@ export interface Launcher {
   model?: string[];
   efforts?: string[];
   effort?: string[];
+  /** The keys its prompt takes, by what is asked (decision 0173): Needs you offers Allow and Deny for a permission. */
+  answers?: { permission?: { allow: string; deny: string } } | null;
   found: boolean;
 }
 
@@ -82,12 +86,12 @@ function Choice(p: { on: boolean; title: string; tail?: string; badge?: { text: 
   );
 }
 
-export function addTab(t: { terminal: string; name: string; command: string; cwd: string; state?: string; machine?: string }) {
+export function addTab(t: { terminal: string; name: string; command: string; cwd: string; state?: string; ask?: unknown; machine?: string }) {
   const status = signal<Status>(fromNode(t.state));
   const machine = t.machine ?? LOCAL;
   // Another machine's frames reach the shell as `<machine>/<terminal>` (machines.rs).
   const id = machine === LOCAL ? t.terminal : `${machine}/${t.terminal}`;
-  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, gen: signal(0) };
+  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), gen: signal(0) };
   tabs.update((list) => [...list, tab]);
   // An agent to show ends the first run's question: one found on another machine arrives after it opened, and
   // the panel has no esc, so it stayed over those agents.
@@ -393,17 +397,14 @@ export function nameProblem(name: string): string | null {
   return null;
 }
 
-/** Every tab and plain terminal with id `id` takes the node's `name` (`terminal.renamed`, or our own answer). */
+/** Every tab with id `id` takes the node's `name` (`terminal.renamed`, or our own answer); a plain terminal has no tab. */
 export function named(id: string, name: string) {
-  const plain = name.startsWith(PLAIN);
-  const shown = plain ? name.slice(PLAIN.length) : name;
-  if (plain) shells.update((l) => l.map((t) => (t.id === id ? { ...t, name: shown } : t)));
-  else tabs.update((l) => l.map((t) => (t.id === id && t.name !== shown ? { ...t, name: shown } : t)));
+  if (name.startsWith(PLAIN)) return;
+  tabs.update((l) => l.map((t) => (t.id === id && t.name !== name ? { ...t, name } : t)));
 }
 
 /**
- * Renames an agent's tab, or a plain terminal of the desktop's dock, on its node, so every client shows the new name
- * and it lasts as long as the agent. Resolves null once renamed; a refusal is said with its fix and resolves with it.
+ * Renames an agent's tab on its node, so every client shows the new name and it lasts as long as the agent. Resolves null once renamed; a refusal is said with its fix and resolves with it.
  */
 export function renameAgent(tab: Tab, name: string): Promise<string | null> {
   const wanted = name.trim();
@@ -419,10 +420,9 @@ export function renameAgent(tab: Tab, name: string): Promise<string | null> {
     tabs.update((l) => l.map((t) => (t.id === tab.id ? { ...t, name: wanted } : t)));
     return Promise.resolve(null);
   }
-  const plain = shells().some((t) => t.id === tab.id);
-  return ask<{ name: string }>(tab.machine, { t: "terminal.rename", terminal: tab.terminal, name: plain ? PLAIN + wanted : wanted }).then(
+  return ask<{ name: string }>(tab.machine, { t: "terminal.rename", terminal: tab.terminal, name: wanted }).then(
     (r) => {
-      named(tab.id, r?.name ?? (plain ? PLAIN + wanted : wanted));
+      named(tab.id, r?.name ?? wanted);
       return null;
     },
     (e) => refuse(explain(e)),
@@ -659,6 +659,12 @@ function described(t: Tab) {
   return { terminal: t.id, name: t.name, command: t.command, cwd: t.cwd, machine: t.machine, state: t.status(), kind: t.kind, view: t.viewKey };
 }
 
+/**
+ * The desktop's sessions (decision 0164 §6): what runs in the focused one (a launcher's id, or null for a shell)
+ * and its branch, added to the tab a view is told of. The desktop sets it; the terminal never does.
+ */
+export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null } } = {};
+
 export function trackFocus() {
   // The desktop: a view's tab (a file being edited) keeps the views on the agent it was opened from, so the
   // Files tree and Changes do not empty when a file takes the centre. A terminal's tab bar keeps its own rule.
@@ -668,9 +674,12 @@ export function trackFocus() {
     if (shown?.kind !== "view") agent = shown;
     else if (agent && !tabs().includes(agent)) agent = tabs().find((x) => x.kind !== "view");
     const t = params.desktop && shown?.kind === "view" ? (agent ?? shown) : shown;
+    const extra = params.desktop && t && t.kind !== "view" ? focusExtra.of?.(t) : undefined;
     post("focus", {
-      tab: t ? described(t) : null,
+      tab: t ? { ...described(t), ...extra } : null,
       tabs: tabs().map(described),
+      // What each needs-you asks, in the CLI's words: a notification's body (decision 0173 §7); the views never see it.
+      asks: Object.fromEntries(tabs().flatMap((x) => (x.ask?.()?.text ? [[x.id, x.ask!()!.text]] : []))),
       // What a view's `machines()` answers.
       machines: machines(),
       // `look`: the desktop's light or dark; a view is loaded with it, and again when it changes.

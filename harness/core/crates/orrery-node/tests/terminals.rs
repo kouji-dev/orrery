@@ -254,6 +254,159 @@ async fn hooks_say_what_it_is_doing_and_attached_clients_hear_it() {
         .expect("closed");
 }
 
+/// The next `terminal.state` frame.
+async fn next_state_frame(rx: &mut mpsc::Receiver<Value>) -> Value {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+            .await
+            .expect("a frame in time")
+            .expect("the push is open");
+        if frame["t"] == "terminal.state" {
+            return frame;
+        }
+    }
+}
+
+/// Decision 0173: a needs-you that asks a permission, answered only while it stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_is_typed_only_while_its_question_stands() {
+    let table = TerminalTable::new();
+    let (command, args) = long();
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args,
+                     "cwd": std::env::temp_dir(), "state": "hooks" }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    let ask = |text: &str| {
+        table
+            .answer(
+                &json!({ "t": "terminal.notify", "terminal": id, "state": "needs-you",
+                         "ask": "permission", "text": text }),
+                None,
+            )
+            .expect("taken");
+    };
+    let answer = |n: u64| {
+        table.answer(
+            &json!({ "t": "terminal.answer", "terminal": id, "ask": n, "input": B64.encode("1") }),
+            None,
+        )
+    };
+    let row = || table.answer(&json!({ "t": "terminal.list" }), None).unwrap()["terminals"][0].clone();
+    assert!(row().get("ask").is_none(), "no `ask` key while nothing is asked");
+
+    // Detached: nobody is attached, and it still asks and is answered.
+    ask("Allow Bash?\n\x1b[1mnow\x1b[0m");
+    assert_eq!(row()["ask"], json!({ "id": 1, "kind": "permission", "text": "Allow Bash? [1mnow[0m" }));
+    let mut rx = attach(&table, &id);
+    let first = next_state_frame(&mut rx).await;
+    assert_eq!((first["state"].as_str(), first["ask"]["id"].as_u64()), (Some("needs-you"), Some(1)), "sent after the replay");
+
+    // Two in a row: a new id, the old one refused.
+    ask("Allow Edit?");
+    let second = next_state_frame(&mut rx).await;
+    assert_eq!(second["ask"]["id"], 2, "a new question is a new frame");
+    let old = answer(1).unwrap_err();
+    assert_eq!(old, orrery_proto::terminal::NOT_ASKING_MESSAGE);
+    assert_eq!(answer(2).expect("answered"), json!({}));
+    let after = next_state_frame(&mut rx).await;
+    assert_eq!(after["state"], "running");
+    assert!(after.get("ask").is_none(), "{after}");
+    assert!(answer(2).is_err(), "answered once");
+
+    // The person typed first: refused.
+    ask("Allow Write?");
+    next_state_frame(&mut rx).await;
+    table
+        .answer(&json!({ "t": "terminal.input", "terminal": id, "data": B64.encode(" ") }), None)
+        .expect("sent");
+    assert_eq!(answer(3).unwrap_err(), orrery_proto::terminal::NOT_ASKING_MESSAGE);
+
+    // A needs-you that asks nothing (as a bell) has nothing to answer.
+    table
+        .answer(&json!({ "t": "terminal.notify", "terminal": id, "state": "needs-you" }), None)
+        .expect("taken");
+    assert!(row().get("ask").is_none());
+    assert!(answer(3).is_err());
+
+    // Over 64 bytes, and an unknown terminal: refused before anything is typed.
+    let long_keys = table
+        .answer(
+            &json!({ "t": "terminal.answer", "terminal": id, "ask": 3, "input": B64.encode([b'1'; 65]) }),
+            None,
+        )
+        .unwrap_err();
+    assert!(long_keys.contains("64"), "{long_keys}");
+    let unknown = table
+        .answer(&json!({ "t": "terminal.answer", "terminal": "t-99", "ask": 1, "input": "MQ==" }), None)
+        .unwrap_err();
+    assert!(unknown.contains("terminal.list"), "{unknown}");
+
+    // Exited: what an input says.
+    ask("Allow?");
+    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+    let id2 = open(&table, echo_hi());
+    let mut rx2 = attach(&table, &id2);
+    until_exit(&mut rx2).await;
+    let gone = table
+        .answer(&json!({ "t": "terminal.answer", "terminal": id2, "ask": 1, "input": "MQ==" }), None)
+        .unwrap_err();
+    assert!(gone.contains("takes no input"), "{gone}");
+    table.answer(&json!({ "t": "terminal.close", "terminal": id2 }), None).expect("closed");
+}
+
+/// A bell rung with the CLI's prompt keeps the question standing (decision 0173).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bell_keeps_a_standing_ask() {
+    let table = TerminalTable::new();
+    // Rings after its hook has spoken, then stays.
+    let (command, args): (&str, Vec<&str>) = if cfg!(windows) {
+        ("powershell", vec!["-NoProfile", "-Command", "Start-Sleep 2; [char]7; Start-Sleep 60"])
+    } else {
+        ("sh", vec!["-c", "sleep 2; printf '\\a'; sleep 60"])
+    };
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args,
+                     "cwd": std::env::temp_dir(), "state": "hooks" }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    table
+        .answer(
+            &json!({ "t": "terminal.notify", "terminal": id, "state": "needs-you", "ask": "permission" }),
+            None,
+        )
+        .expect("taken");
+    let mut rx = attach(&table, &id);
+    let asked = next_state_frame(&mut rx).await;
+    assert_eq!(asked["ask"]["id"], 1);
+    // Wait for the bell in the output.
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+            .await
+            .expect("the bell in time")
+            .expect("the push is open");
+        assert_ne!(frame["t"], "terminal.state", "a bell under an ask changes nothing: {frame}");
+        if frame["t"] == "terminal.output"
+            && B64.decode(frame["data"].as_str().unwrap()).unwrap().contains(&0x07)
+        {
+            break;
+        }
+    }
+    let row = table.answer(&json!({ "t": "terminal.list" }), None).unwrap()["terminals"][0].clone();
+    assert_eq!((row["state"].as_str(), row["ask"]["id"].as_u64()), (Some("needs-you"), Some(1)));
+    let answered = table
+        .answer(&json!({ "t": "terminal.answer", "terminal": id, "ask": 1, "input": B64.encode("1") }), None)
+        .expect("still asked after the bell");
+    assert_eq!(answered, json!({}));
+    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+}
+
 /// The next `terminal.renamed` frame's name.
 async fn next_name(rx: &mut mpsc::Receiver<Value>) -> String {
     loop {
@@ -387,4 +540,313 @@ fn processes_answers_the_shape_with_no_terminal() {
         .answer(&json!({ "t": "node.processes", "app": "me" }), None)
         .unwrap_err();
     assert!(why.contains("a process id or null"), "{why}");
+}
+
+// ---- v2: a snapshot on attach, one stream per connection, flow control (decision 0166) ----
+
+use orrery_node::terminal::screen::{Screen as _, Vt100Screen};
+
+/// A connection: what the node pushes to it, and its handle.
+fn connection() -> (Push, mpsc::Receiver<Value>) {
+    mpsc::channel(PUSH_DEPTH)
+}
+
+fn attach_v2(table: &TerminalTable, id: &str, push: &Push) -> Value {
+    table
+        .answer(
+            &json!({ "t": "terminal.attach", "terminal": id, "v": 2 }),
+            Some(push.clone()),
+        )
+        .expect("attached")
+}
+
+fn bytes(v: &Value) -> Vec<u8> {
+    B64.decode(v.as_str().expect("base64 text")).expect("base64")
+}
+
+/// A screen the size the reply says, with the reply's snapshot drawn on it.
+fn drawn(reply: &Value) -> Vt100Screen {
+    let size = &reply["size"];
+    let (cols, rows) = (
+        u16::try_from(size["cols"].as_u64().unwrap()).unwrap(),
+        u16::try_from(size["rows"].as_u64().unwrap()).unwrap(),
+    );
+    let mut screen = Vt100Screen::new(cols, rows);
+    screen.feed(&bytes(&reply["snapshot"]));
+    screen
+}
+
+fn text(screen: &Vt100Screen) -> String {
+    screen.emulator().contents()
+}
+
+async fn next_frame(rx: &mut mpsc::Receiver<Value>, wait: Duration) -> Option<Value> {
+    tokio::time::timeout(wait, rx.recv()).await.ok().flatten()
+}
+
+/// An interactive shell that echoes what it is sent.
+fn shell() -> (&'static str, Vec<&'static str>) {
+    if cfg!(windows) {
+        ("cmd", vec!["/q", "/k"])
+    } else {
+        ("sh", vec![])
+    }
+}
+
+fn line(command: &str) -> String {
+    if cfg!(windows) {
+        format!("{command}\r\n")
+    } else {
+        format!("{command}\n")
+    }
+}
+
+fn input(table: &TerminalTable, id: &str, push: Option<&Push>, keys: &str) {
+    table
+        .answer(
+            &json!({ "t": "terminal.input", "terminal": id, "data": B64.encode(keys) }),
+            push.cloned(),
+        )
+        .expect("sent");
+}
+
+/// Wait until a v2 attach's snapshot shows `wanted`.
+async fn until_shown(table: &TerminalTable, id: &str, wanted: &str) -> Value {
+    for _ in 0..300 {
+        let (push, _rx) = connection();
+        let reply = attach_v2(table, id, &push);
+        if text(&drawn(&reply)).contains(wanted) {
+            return reply;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("`{wanted}` never showed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_v2_attach_is_a_snapshot_not_a_replay() {
+    let table = TerminalTable::new();
+    let id = open(&table, shell());
+    input(&table, &id, None, &line("echo snap-1"));
+    let reply = until_shown(&table, &id, "snap-1").await;
+    assert!(reply["sub"].as_u64().is_some(), "{reply}");
+    assert_eq!(reply["state"], "running");
+    assert_eq!(reply["size"], json!({ "cols": 80, "rows": 24 }));
+    let seq = reply["seq"].as_u64().unwrap();
+    // A fresh connection: nothing replayed, only what comes after the snapshot.
+    let (push, mut rx) = connection();
+    let reply = attach_v2(&table, &id, &push);
+    let after = reply["seq"].as_u64().unwrap();
+    assert!(after >= seq);
+    input(&table, &id, Some(&push), &line("echo snap-2"));
+    let mut screen = drawn(&reply);
+    let mut expect = after + 1;
+    while !text(&screen).contains("snap-2\n") && !text(&screen).ends_with("snap-2") {
+        let frame = next_frame(&mut rx, Duration::from_secs(30)).await.expect("output in time");
+        if frame["t"] == "terminal.output" {
+            assert_eq!(frame["sub"], reply["sub"], "{frame}");
+            assert_eq!(frame["seq"].as_u64().unwrap(), expect, "no gap, nothing replayed");
+            expect += 1;
+            screen.feed(&bytes(&frame["data"]));
+            table
+                .answer(&json!({ "t": "terminal.ack", "sub": reply["sub"], "seq": frame["seq"] }), Some(push.clone()))
+                .expect("an ack is taken");
+        }
+    }
+    assert!(text(&screen).contains("snap-1"), "the snapshot drew the earlier output");
+    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attaching_twice_on_one_connection_is_one_stream_and_v1_still_hears_all() {
+    let table = TerminalTable::new();
+    let id = open(&table, shell());
+    let mut v1 = attach(&table, &id);
+    let (push, mut rx) = connection();
+    let first = attach_v2(&table, &id, &push);
+    let second = attach_v2(&table, &id, &push);
+    assert_ne!(first["sub"], second["sub"]);
+    let start = second["seq"].as_u64().unwrap();
+    input(&table, &id, Some(&push), &line("echo twice-x"));
+    let (mut out, mut expect) = (Vec::new(), start + 1);
+    while !String::from_utf8_lossy(&out).contains("twice-x\r") {
+        let frame = next_frame(&mut rx, Duration::from_secs(30)).await.expect("output in time");
+        if frame["t"] != "terminal.output" {
+            continue;
+        }
+        let seq = frame["seq"].as_u64().unwrap();
+        if frame["sub"] == first["sub"] {
+            assert!(seq <= start, "the replaced stream sent nothing after the new snapshot: {frame}");
+            continue;
+        }
+        assert_eq!(frame["sub"], second["sub"]);
+        assert_eq!(seq, expect, "each chunk once, in order");
+        expect += 1;
+        out.extend(bytes(&frame["data"]));
+    }
+    // The v1 connection: its replay, then every chunk, numbers rising.
+    let (mut v1_out, mut seqs) = (Vec::new(), Vec::new());
+    while !String::from_utf8_lossy(&v1_out).contains("twice-x\r") {
+        let frame = next_frame(&mut v1, Duration::from_secs(30)).await.expect("v1 output in time");
+        assert!(frame.get("sub").is_none(), "v1 frames carry no sub: {frame}");
+        if frame["t"] == "terminal.output" {
+            seqs.push(frame["seq"].as_u64().unwrap());
+            v1_out.extend(bytes(&frame["data"]));
+        }
+    }
+    assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "replay then every chunk: {seqs:?}");
+    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn detach_stops_the_frames() {
+    let table = TerminalTable::new();
+    let id = open(&table, shell());
+    let (push, mut rx) = connection();
+    let reply = attach_v2(&table, &id, &push);
+    let detached = table
+        .answer(&json!({ "t": "terminal.detach", "sub": reply["sub"] }), Some(push.clone()))
+        .expect("detached");
+    assert_eq!(detached, json!({}));
+    // Whatever was on its way before the detach.
+    while next_frame(&mut rx, Duration::from_millis(300)).await.is_some() {}
+    input(&table, &id, None, &line("echo after-detach"));
+    until_shown(&table, &id, "after-detach").await;
+    assert!(next_frame(&mut rx, Duration::from_millis(500)).await.is_none(), "nothing after the detach");
+    // A detach of one already ended is fine.
+    table.answer(&json!({ "t": "terminal.detach", "sub": reply["sub"] }), None).expect("again");
+    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+}
+
+/// A command that prints `lines` lines of 70 characters, then ends.
+fn flood(lines: usize) -> (&'static str, Vec<String>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("a folder");
+    let file = dir.path().join("flood.txt");
+    let body: String = (0..lines).map(|i| format!("{i:08} {}\n", "x".repeat(61))).collect();
+    std::fs::write(&file, body).expect("written");
+    let file = file.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        // The temporary folder holds no space: no quoting needed.
+        ("cmd", vec!["/c".to_owned(), "type".to_owned(), file], dir)
+    } else {
+        ("sh", vec!["-c".to_owned(), format!("cat '{file}'")], dir)
+    }
+}
+
+/// Follow a v2 subscription to the exit as a client would: draw the snapshot,
+/// feed each chunk (no gaps), start again on a resync. Its screen and the resyncs seen.
+async fn follow(
+    table: &TerminalTable,
+    reply: &Value,
+    push: &Push,
+    rx: &mut mpsc::Receiver<Value>,
+    ack: bool,
+) -> (Vt100Screen, usize) {
+    let (mut screen, mut seq, mut resyncs) = (drawn(reply), reply["seq"].as_u64().unwrap(), 0);
+    loop {
+        let frame = next_frame(rx, Duration::from_secs(60)).await.expect("a frame in time");
+        assert_eq!(frame["sub"], reply["sub"], "{frame}");
+        match frame["t"].as_str() {
+            Some("terminal.output") => {
+                let at = frame["seq"].as_u64().unwrap();
+                assert_eq!(at, seq + 1, "no gap between resyncs");
+                seq = at;
+                screen.feed(&bytes(&frame["data"]));
+                if ack {
+                    table
+                        .answer(&json!({ "t": "terminal.ack", "sub": reply["sub"], "seq": at }), Some(push.clone()))
+                        .expect("an ack is taken");
+                }
+            }
+            Some("terminal.resync") => {
+                resyncs += 1;
+                let at = frame["seq"].as_u64().unwrap();
+                assert!(at >= seq, "a resync never goes back");
+                seq = at;
+                screen = drawn(&frame);
+            }
+            Some("terminal.exit") => return (screen, resyncs),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_never_acks_is_resynced_and_ends_on_the_right_screen() {
+    let table = TerminalTable::new();
+    let (command, args, _dir) = flood(60_000);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let id = open(&table, (command, args));
+    let (push, mut rx) = connection();
+    let reply = attach_v2(&table, &id, &push);
+    let (screen, resyncs) = follow(&table, &reply, &push, &mut rx, false).await;
+    assert!(resyncs >= 1, "4 MB unacknowledged passes 1 MiB");
+    // What a client attaching now is shown: the same screen.
+    let (later, _rx) = connection();
+    let now = drawn(&attach_v2(&table, &id, &later));
+    assert_eq!(screen.emulator().contents_formatted(), now.emulator().contents_formatted());
+    assert!(text(&screen).contains("00059999"), "{}", text(&screen));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn acks_keep_a_client_from_resyncing() {
+    let table = TerminalTable::new();
+    let (command, args, _dir) = flood(20_000);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let id = open(&table, (command, args));
+    let (push, mut rx) = connection();
+    let reply = attach_v2(&table, &id, &push);
+    let (screen, resyncs) = follow(&table, &reply, &push, &mut rx, true).await;
+    assert_eq!(resyncs, 0);
+    assert!(text(&screen).contains("00019999"), "{}", text(&screen));
+}
+
+/// The next `terminal.size` frame, if one comes soon.
+async fn next_size(rx: &mut mpsc::Receiver<Value>, wait: Duration) -> Option<(u64, u64)> {
+    let until = tokio::time::Instant::now() + wait;
+    loop {
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        let frame = next_frame(rx, left).await?;
+        if frame["t"] == "terminal.size" {
+            return Some((frame["cols"].as_u64()?, frame["rows"].as_u64()?));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_client_that_typed_last_decides_the_size() {
+    let table = TerminalTable::new();
+    let id = open(&table, long());
+    let ((a, mut a_rx), (b, mut b_rx)) = (connection(), connection());
+    attach_v2(&table, &id, &a);
+    attach_v2(&table, &id, &b);
+    let resize = |push: &Push, cols: u16, rows: u16| {
+        table
+            .answer(
+                &json!({ "t": "terminal.resize", "terminal": id, "cols": cols, "rows": rows }),
+                Some(push.clone()),
+            )
+            .expect("taken")
+    };
+    let wait = Duration::from_secs(5);
+    // Nobody typed: A's size is taken, and both hear it.
+    resize(&a, 100, 30);
+    assert_eq!(next_size(&mut a_rx, wait).await, Some((100, 30)));
+    assert_eq!(next_size(&mut b_rx, wait).await, Some((100, 30)));
+    // A typed: B's size waits.
+    input(&table, &id, Some(&a), " ");
+    resize(&b, 60, 20);
+    assert_eq!(next_size(&mut b_rx, Duration::from_millis(500)).await, None);
+    let (c, _c_rx) = connection();
+    assert_eq!(attach_v2(&table, &id, &c)["size"], json!({ "cols": 100, "rows": 30 }));
+    // B types: its size now.
+    input(&table, &id, Some(&b), " ");
+    assert_eq!(next_size(&mut a_rx, wait).await, Some((60, 20)));
+    assert_eq!(next_size(&mut b_rx, wait).await, Some((60, 20)));
+    // A v1 resize (no subscription on its connection) is applied at once.
+    table
+        .answer(&json!({ "t": "terminal.resize", "terminal": id, "cols": 90, "rows": 25 }), None)
+        .expect("resized");
+    assert_eq!(next_size(&mut a_rx, wait).await, Some((90, 25)));
+    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
 }

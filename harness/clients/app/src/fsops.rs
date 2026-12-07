@@ -239,6 +239,11 @@ fn reveal_target(cwd: &Path, path: &Path) -> Result<std::path::PathBuf, String> 
 }
 
 fn open_file_manager(path: &Path) -> std::io::Result<()> {
+    open_with_os(path, true)
+}
+
+/// `path` shown in the file manager (`select`), or opened with the app the system gives its kind (the log file).
+pub(crate) fn open_with_os(path: &Path, select: bool) -> std::io::Result<()> {
     let mut command;
     #[cfg(windows)]
     {
@@ -247,17 +252,20 @@ fn open_file_manager(path: &Path) -> std::io::Result<()> {
         let shown = path.to_string_lossy();
         let shown = shown.strip_prefix(r"\\?\").unwrap_or(&shown);
         command = std::process::Command::new("explorer");
-        command.raw_arg(format!("/select,\"{shown}\""));
+        command.raw_arg(if select { format!("/select,\"{shown}\"") } else { format!("\"{shown}\"") });
     }
     #[cfg(target_os = "macos")]
     {
         command = std::process::Command::new("open");
-        command.arg("-R").arg(path);
+        if select {
+            command.arg("-R");
+        }
+        command.arg(path);
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         command = std::process::Command::new("xdg-open");
-        command.arg(if path.is_dir() { path } else { path.parent().unwrap_or(path) });
+        command.arg(if !select || path.is_dir() { path } else { path.parent().unwrap_or(path) });
     }
     // Explorer answers 1 when it opened: what counts is that it started.
     command
@@ -335,6 +343,103 @@ mod tests {
         assert!(files_allowed("/w/views", local, ws, &tabs).is_err());
         assert!(files_allowed("/", local, ws, &tabs).is_err());
         assert!(files_allowed("", local, ws, &tabs).is_err());
+    }
+
+    /// Files' `view.list` / `view.read` as the node answers them (its own `Views`, policy and all), for an extension
+    /// with `[requires] read` and `write = ["workspace"]`; `ws` are the node's workspaces (its terminals' folders).
+    fn node_answer(request: Value, ws: &[std::path::PathBuf]) -> Result<Value, String> {
+        use orrery_transport::view::{ViewFailure, Views};
+        let manifest = orrery_ext_api::ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"files\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[requires]\nread = [\"workspace\"]\nwrite = [\"workspace\"]\n\n[surface.tree]\nentry = \"views/tree.tsx\"\n",
+            "orrery.toml",
+        )
+        .unwrap();
+        let views = std::sync::Arc::new(Views::new(std::sync::Arc::new(move |_: &str| Ok(manifest.clone()))));
+        let mut request = request;
+        request["ext"] = json!("files");
+        request["surface"] = json!("tree");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(views.answer(&request, ws, None)).map_err(|e| match e {
+            ViewFailure::Refused(r) => format!("refused: {r}"),
+            ViewFailure::Error(e) => e,
+        })
+    }
+
+    /// A session in a folder far from the workspace: its terminal's folder is one of the node's workspaces, so Files
+    /// lists and reads there (with backslashes, spaces and accents); a folder no terminal runs in is refused.
+    #[test]
+    fn a_sessions_folder_outside_the_workspace_is_listed_while_its_terminal_runs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let session = tmp.path().join("other place").join("é dir");
+        std::fs::create_dir_all(session.join("src")).unwrap();
+        std::fs::write(session.join("src").join("a b.md"), "# hé\n").unwrap();
+        let shown = session.to_string_lossy().into_owned();
+        let ws = [session.clone()];
+        let list = node_answer(json!({ "t": "view.list", "path": format!("{shown}{}src", std::path::MAIN_SEPARATOR) }), &ws).unwrap();
+        assert_eq!(list["entries"][0]["name"], "a b.md");
+        let read = node_answer(json!({ "t": "view.read", "path": session.join("src").join("a b.md").to_string_lossy() }), &ws).unwrap();
+        assert_eq!(read["text"], "# hé\n");
+        // Its terminal gone (a stopped session): the node no longer counts the folder.
+        let refused = node_answer(json!({ "t": "view.list", "path": shown }), &[tmp.path().join("elsewhere")]).unwrap_err();
+        assert!(refused.starts_with("refused:"), "{refused}");
+    }
+
+    /// A folder that is a link (a junction on Windows, `mklink /J`; a symlink elsewhere) is listed as a folder: the
+    /// tree opens it. Listed as a file, a double press reads it as text and fails.
+    #[test]
+    fn a_linked_folder_is_listed_as_a_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("work");
+        let target = root.join("real");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("x.ts"), "x").unwrap();
+        let link = root.join("linked");
+        #[cfg(windows)]
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&target)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&target, &link).is_ok();
+        if !made {
+            eprintln!("SKIPPED: no link could be made here");
+            return;
+        }
+        let list = node_answer(json!({ "t": "view.list", "path": root.to_string_lossy() }), &[root.clone()]).unwrap();
+        let linked = list["entries"].as_array().unwrap().iter().find(|e| e["name"] == "linked").cloned().unwrap();
+        assert_eq!(linked["dir"], true, "{list}");
+    }
+
+    /// A Markdown file saved in a Windows code page (an `é` as one byte) opens: shown as text, not refused.
+    #[test]
+    fn a_file_that_is_not_utf8_still_opens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("notes.md");
+        std::fs::write(&path, b"# Caf\xe9\n").unwrap();
+        let read = node_answer(json!({ "t": "view.read", "path": path.to_string_lossy() }), &[tmp.path().to_path_buf()]);
+        let read = read.unwrap();
+        assert_eq!(read["text"], "# Caf\u{FFFD}\n");
+        assert_eq!(read["lossy"], true);
+    }
+
+    /// Saving it is refused: text from a view is UTF-8 and would re-encode the file.
+    #[test]
+    fn a_file_that_is_not_utf8_is_never_saved_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("notes.md");
+        std::fs::write(&path, b"# Caf\xe9\n").unwrap();
+        let ws = [tmp.path().to_path_buf()];
+        let why = node_answer(json!({ "t": "view.write", "path": path.to_string_lossy(), "text": "# Cafe\n" }), &ws).unwrap_err();
+        assert!(why.starts_with("Not UTF-8: "), "{why}");
+        assert!(why.contains("read-only so saving does not damage it"), "{why}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"# Caf\xe9\n");
+        // A UTF-8 file still saves.
+        let ok = tmp.path().join("ok.md");
+        std::fs::write(&ok, "a").unwrap();
+        node_answer(json!({ "t": "view.write", "path": ok.to_string_lossy(), "text": "b" }), &ws).unwrap();
+        assert_eq!(std::fs::read_to_string(&ok).unwrap(), "b");
     }
 
     #[test]

@@ -61,6 +61,8 @@ axum = { workspace = true, optional = true }
 # The node's terminals (decision 0145).
 portable-pty = { workspace = true }
 indexmap = { workspace = true }
+# Each terminal's screen, for an attach's snapshot (decision 0166).
+vt100 = { workspace = true }
 # `orrery node --stdio`'s way to the running node's pipe.
 interprocess = { workspace = true }
 

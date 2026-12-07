@@ -1,0 +1,9 @@
+[?9001h[?1004h[?2004h[?25l[2J[m[H]0;C:\Program Files\Git\bin\bash.exe[?25hdemo$ bash unicode.sh
+[?2004l漢字かなカナ 한국어 中文字符 全角ＡＢＣ
+emoji: 😀 🚀 👍🏽 👨‍👩‍👧 🇫🇷 ❤️ ✅ x
+combining: é ñ å Z̤̈ ḁ̴̢ end
+box: ┌─┐│└┘ ░▒▓█ ←↑→↓
+                                                                                                  < 漢
+                                                                                                 <😀
+                                                                                                <漢 字
+[?2004hdemo$ [?9001l[?1004l

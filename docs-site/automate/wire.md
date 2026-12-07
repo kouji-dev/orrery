@@ -77,12 +77,17 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 | `t` | Takes | Answers |
 |---|---|---|
 | `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`) | `{ terminal }` |
-| `terminal.attach` | `terminal` | `{ terminal, seq, state }`, then its frames on this connection |
+| `terminal.attach` | `terminal` | `{ terminal, seq, state }`, the last 256 KiB again as one `terminal.output`, then its frames on this connection |
+| `terminal.attach` with `"v": 2` | `terminal`, `v` | `{ terminal, sub, seq, state, size: { cols, rows }, snapshot }`, then its frames, each with `sub` (below) |
+| `terminal.ack` | `sub`, `seq` | nothing: a post, sent without `id` |
+| `terminal.detach` | `sub` | `{}` (also for a subscription already ended) |
 | `terminal.input` | `terminal`, `data` (base64) | `{}` |
+| `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?` | `{}`: what `orrery node notify` sends from a CLI's hooks |
+| `terminal.answer` | `terminal`, `ask` (the question's `id`), `input` (base64, 1 to 64 bytes) | `{}`, or the code `not_asking` (below) |
 | `terminal.resize` | `terminal`, `cols`, `rows` | `{}` |
 | `terminal.rename` | `terminal`, `name` | `{ terminal, name }` |
 | `terminal.close` | `terminal` | `{ closed }` |
-| `terminal.list` | | `{ terminals: [{ terminal, name, command, cwd, started, state, exit? }] }` |
+| `terminal.list` | | `{ terminals: [{ terminal, name, command, cwd, started, state, ask?, exit? }] }` |
 
 An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal.state` (`running`, `working`, `done`, `needs-you`, `exited`), `terminal.renamed` (`name`) and `terminal.exit` (`code`). A rename reaches every connection attached to that terminal, so two clients showing it agree.
 
@@ -91,12 +96,51 @@ An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal
 {"t":"terminal.renamed","terminal":"t-01","name":"review · shop"}
 ```
 
+### Answer what it asks
+
+A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "needs-you"`, `ask: "permission"` and the question's `text`. While that needs-you holds, the terminal keeps `ask: { id, kind, text? }`: `terminal.state` frames, `terminal.list` rows and a v2 attach's reply carry it, and have no `ask` key otherwise. `id` is new for every notify that asks.
+
+`terminal.answer` types `input` (the launcher's `answers` keys, see [Launchers](../extend/launchers.md)) only if the terminal still asks that `id`; then it is an input, and the needs-you ends. Otherwise nothing is typed and the reply is `ok: false` with `code: "not_asking"` and the error "the question is gone: it was answered or the agent moved on".
+
+```json
+{"t":"terminal.state","terminal":"t-01","state":"needs-you","ask":{"id":3,"kind":"permission","text":"Claude needs your permission to use Bash"}}
+{"t":"terminal.answer","id":"r9","terminal":"t-01","ask":3,"input":"MQ=="}
+{"t":"reply","reqId":"r9","ok":true,"value":{}}
+```
+
+- **What ends an ask:** any input, an answer, a later notify of any state (one with `ask` replaces it under a new `id`), an OSC notification, and the process's exit. An answer after any of these is refused, with nothing typed. A bell keeps a standing ask (same `id`, no new frame); a bell with nothing asked is a needs-you that asks nothing.
+- `text` is cut to 300 characters; control characters are dropped (line breaks and tabs become spaces). An `ask` with another state than `needs-you` is ignored; an unknown `ask` is refused with the ones that exist.
+- An unknown or exited terminal answers what `terminal.input` would.
+
+### Attach with a snapshot (`"v": 2`)
+
+A client that sends `"v": 2` gets the screen instead of a replay: `snapshot` is base64 bytes that, written to a terminal of `size`, redraw it (they start with a reset, so draw them over anything): the last 500 lines of scrollback, every cell with its colours, the cursor, the alternate screen, the scroll region, the title and the input modes (bracketed paste, cursor keys, keypad, mouse reporting). Nothing is replayed: `terminal.output` frames follow from `seq + 1`. A chunk never ends inside a UTF-8 character. When the output is in the middle of an escape sequence, the snapshot ends with its start and the next chunk carries the rest: feed the snapshot and the chunks to one parser, in order.
+
+```json
+{"t":"terminal.attach","id":"r5","terminal":"t-01","v":2}
+{"t":"reply","reqId":"r5","ok":true,"value":{"terminal":"t-01","sub":7,"seq":41,"state":"running","size":{"cols":120,"rows":30},"snapshot":"G2M..."}}
+{"t":"terminal.output","terminal":"t-01","sub":7,"seq":42,"data":"aGk="}
+{"t":"terminal.ack","sub":7,"seq":42}
+{"t":"terminal.resync","terminal":"t-01","sub":7,"seq":97,"size":{"cols":120,"rows":30},"snapshot":"G2M..."}
+{"t":"terminal.size","terminal":"t-01","sub":7,"cols":100,"rows":30}
+{"t":"terminal.detach","id":"r6","sub":7}
+```
+
+- **One stream per connection.** The reply's `sub` names the subscription; every frame to it carries `sub` (`terminal.output`, `terminal.state`, `terminal.renamed`, `terminal.exit`, `terminal.resync`, `terminal.size`). Attaching again on the same connection replaces it: drop frames whose `sub` is not the latest. `terminal.detach` or closing the connection ends it.
+- **Acknowledge what you drew.** Send `terminal.ack` with the last `seq` taken (one ack may cover many chunks). When more than 1 MiB waits unacknowledged, the node drops it and sends one `terminal.resync`: clear, draw its `snapshot` at its `size`, go on from its `seq + 1`. A client that never acknowledges still works: it is resynced every 1 MiB.
+- **One size.** The terminal has one size: the last client that typed (`terminal.input`) on a v2 subscription decides. A `terminal.resize` from another is kept and applied when it types. Every v2 subscription hears `terminal.size` when the size changes; a client at another size draws a cut screen until it types. A connection with no v2 subscription to the terminal resizes it at once, as before.
+
 ### Limits
 
+- v1 (no `v`): output older than the last 256 KiB is gone after a reattach, and a connection that falls far behind skips chunks (`seq` jumps): attach again.
+- A snapshot does not restore character sets (line drawing), tab stops, hyperlinks, images, blink or strike-through; the live output after it still carries them. A wrapped line at the edge of the 500 kept lines is cut in two.
+- The node keeps 2 000 lines of scrollback per terminal, and its grid: a few MB for a wide terminal. A snapshot of a full scrollback is a few hundred KB of base64.
+- `terminal.ack` is answered only when it carries an `id`; without one, a mistake in it is silent.
 - A name is trimmed, then 1 to 80 characters with no control characters (no line break, no tab). Anything else is refused with what to fix.
-- A name starting `terminal:` marks a plain terminal (the desktop's Terminal dock), not an agent. A rename keeps that prefix on a plain terminal and refuses it on an agent, so a rename never turns one into the other.
+- A name starting `terminal:` marks a plain terminal (an older desktop's Terminal dock), not an agent. A rename keeps that prefix on a plain terminal and refuses it on an agent, so a rename never turns one into the other.
 - A client that is not attached to the terminal hears no `terminal.renamed`; it sees the name in its next `terminal.list`. An exited terminal streams nothing, so its rename shows only there.
 - Names, like the terminals, are gone when the node stops.
+- An ask is the CLI's word that its screen shows a question; the node does not read the screen.
 
 ## Resuming
 

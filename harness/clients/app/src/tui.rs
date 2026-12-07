@@ -296,7 +296,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
     })?;
     let mut options = AppOptions::default();
     options.capabilities = caps.clone();
-    options.host = core.shell.clone();
+    options.host = (*core.shell).clone();
     // The shell is our own code, run as an app on its own (decision 0141 §2).
     options.limits = Limits::standalone();
     let mut shell = AppView::new(options);
@@ -870,7 +870,7 @@ fn key_bytes(code: KeyCode, m: KeyModifiers) -> Option<String> {
 /// shortcut: the first encoding is sent as text, right up to column and row 95;
 /// past that its bytes are UTF-8 (as `?1005` would send). Upgrade if a CLI
 /// without SGR needs wider.
-fn mouse_report(m: &event::MouseEvent, b: crate::host::AgentBox) -> Option<String> {
+pub(crate) fn mouse_report(m: &event::MouseEvent, b: crate::host::AgentBox) -> Option<String> {
     use event::MouseButton as B;
     let button = |btn: B| match btn {
         B::Left => 0u16,

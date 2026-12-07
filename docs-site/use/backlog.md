@@ -7,7 +7,7 @@ order: 6.85
 # Backlog
 
 The `backlog` extension is a tab in [the ADE](ade.md): a short list of tickets for the folder of the agent you are
-looking at, each **To do**, **Doing** or **Done**, and an agent started on any of them.
+looking at, each **To do**, **Doing** or **Done**, with tags, and any of them sent to that agent as its prompt.
 
 ```bash
 orrery install harness/extensions/views/backlog
@@ -24,18 +24,51 @@ The tab shows one state at a time, with how many tickets each holds and the file
 |---|---|
 | `←` `→` | The state shown |
 | `↑` `↓` | The ticket |
-| `a` | A new ticket: a title, then notes (optional). `enter` saves, `esc` cancels. |
+| `a` | A new ticket: a title, notes and tags, comma separated (both optional). `enter` saves, `esc` cancels. |
 | `e` | Edits the ticket |
 | `[` `]` | Moves it back or on: To do, Doing, Done |
 | `d` | Deletes it, after `y` (`n` keeps it) |
-| `s` | Starts an agent on it |
+| `s` | Sends it to the agent's session (asked first) |
+| `o` | Starts it in a new session: New agent opens in the folder, the ticket on the clipboard |
+| `c` | Copies it (its title, then its notes) to the clipboard |
 | `r` | Reads the file again |
 
-On [the desktop](desktop.md) the states are tabs, a press selects a ticket, and its row has **Start an agent**,
-**Edit**, the moves and **Delete**; **Add ticket** and **Edit** open a dialog. The keys are the same.
+In the terminal a ticket's tags follow its title (`Fix login  #ui  #bug`); there is no tag filter or ticket page
+there.
 
-**Start an agent** copies the ticket (its title, then its notes) to the clipboard, opens New agent with the folder
-filled in, and moves a To do ticket to Doing. Pick the agent and press Start, then paste the ticket into it.
+On [the desktop](desktop.md) the states are tabs, each card shows its tags, and a row of every tag (with its count)
+sits above the tabs: press a tag to show only its tickets, several to show tickets holding any of them, **Clear** to
+show all. The filter is the tab's own: it is not saved and starts empty.
+
+Pressing a ticket (or `enter`) opens its page in place of the board; **Back** or `esc` returns. The page has:
+
+- the **title**, edited in place (`enter` or **Save**);
+- the **state**: To do, Doing or Done;
+- the **tags**: `×` removes one, the field adds one on `,` or `enter`;
+- the **notes**, shown as Markdown; **Edit** turns them into a text field (**Save notes**, or `esc` to drop the edit);
+- when it was created and last updated;
+- **Start a session on it**, **Start in a new session**, **Copy prompt** and **Delete** (asked first).
+
+**Add ticket** and `e` open a dialog with the title, the notes and the tags. The other keys are the terminal's.
+
+**Start a session on it** (`s`) types the ticket (its title, then its notes) into the session the tab belongs to (the
+focused agent, else the last one focused) and presses Enter. The app asks first: *backlog wants to type this into
+claude · shop*, with **Send**, **Cancel** and **Always for backlog**. Once the send is accepted, a To do ticket moves to
+Doing and a notice says where it went. Nothing is sent, and the ticket stays where it is, when:
+
+| What happened | The tab says |
+|---|---|
+| No agent open | No session to send the ticket to: open one in the folder, start in a new session, or copy the prompt. |
+| The session has stopped | *name* has stopped: restart it, start in a new session, or copy the prompt. |
+| The session is a plain shell (desktop) | *name* is a plain shell: start an agent there, start in a new session, or copy the prompt. |
+| You press Cancel | The app's refusal and its fix. |
+| The send failed | The ticket was not sent, and why: try again, start in a new session, or copy the prompt. |
+
+**Start in a new session** (`o`) copies the ticket to the clipboard, opens New agent with the folder filled in, and
+moves a To do ticket to Doing once New agent opens. Pick the agent and press Start, then paste the ticket into it.
+When the copy fails New agent still opens, and the notice says to copy the text by hand.
+
+**Copy prompt** (`c`) puts the same text on the clipboard, to paste anywhere.
 
 ## The file
 
@@ -46,24 +79,39 @@ be committed with the project, or kept out with `.gitignore`:
 {
   "version": 1,
   "tickets": [
-    { "id": "t1k2x9ab", "title": "Retry failed webhooks", "notes": "Three times, with backoff.", "state": "todo", "created": 1764763200000, "updated": 1764763200000 }
+    { "id": "t1k2x9ab", "title": "Retry failed webhooks", "notes": "Three times, with backoff.", "state": "todo", "tags": ["api"], "created": 1764763200000, "updated": 1764763200000 }
   ]
 }
 ```
 
-`state` is `todo`, `doing` or `done`; `created` and `updated` are milliseconds since 1970. A ticket with no title
-is dropped when read; a missing field takes its default (`todo`, empty notes).
+`state` is `todo`, `doing` or `done`; `created` and `updated` are milliseconds since 1970. `tags` are lowercase and
+trimmed, each once, at most 8 to a ticket and 24 characters each; one that breaks a rule is dropped when read. A
+ticket with no title is dropped when read; a missing field takes its default (`todo`, empty notes, no tags: a file
+from before tags reads as is). A field the tab does not know is kept when it saves.
 
 ## Limits
 
+- **One file per workspace**, the agent's folder.
+- **No sync between machines**: the file is local; commit and pull it to share it.
+- **Last write wins** when two windows edit the same ticket at the same moment (see below).
+- **Tags are free text**: no colours, no list of allowed tags, no rename across tickets; a typo is a new tag.
+- **The terminal has no tag filter and no ticket page**: tags show on the row and are typed in the form.
 - **One list per folder**, the agent's. Agents in two worktrees of one repository have two lists, unless the file
   is committed and pulled.
-- **Start an agent does not type the ticket in.** It is on the clipboard: paste it once the agent runs. In the
-  terminal ADE the clipboard is Orrery's own, so it pastes inside Orrery only; when the copy fails, the notice says
-  to copy the text by hand.
+- **Start sends to the tab's session only**: the focused agent, else the last focused. It does not open a new
+  agent; **Start in a new session** does.
+- **Start in a new session does not type the ticket in**: paste it once the agent runs. The ticket moves to Doing when
+  New agent opens, even if you then close it without starting.
+- **It types into whatever runs there.** A shell is caught on the desktop only (a session made from Run is an
+  agent); in the terminal ADE, or a CLI typed into a desktop shell, the ticket is typed as is. Send it while the
+  agent waits for input: typed mid-turn, it queues or interrupts as that agent decides.
+- **Doing means sent, not read**: the ticket moves once the app typed it, whatever the agent then does with it.
+- **Copy prompt in the terminal ADE** uses Orrery's own clipboard, so it pastes inside Orrery only; when the copy
+  fails, the notice says to copy the text by hand.
 - **Two windows saving at the same moment**: each save reads the file again first, so a change made elsewhere is
   kept; two at the same instant, the last wins.
 - **A file that is not valid JSON** is not overwritten: the tab says so, and to fix or delete it.
-- **No due dates, owners, labels or links** to an issue tracker; a ticket is a title and notes.
+- **No due dates, owners or links** to an issue tracker; a ticket is a title, notes and tags.
 - **The list is not read again by itself**: an edit of the file by hand or by an agent shows on `r`.
-- **It asks to read and write `.orrery/backlog.json`** in the agent's folder, and nothing else.
+- **It asks to read and write `.orrery/backlog.json`** in the agent's folder, and nothing else; each send is asked
+  for by the app, unless you chose **Always for backlog**.

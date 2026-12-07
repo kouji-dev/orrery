@@ -613,6 +613,41 @@ pub struct ViewDecl {
     /// What its block's header says; the app's own choice when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// `[surface.<id>] shows`: which sessions it applies to (decision 0164 §6).
+    #[serde(default, skip_serializing_if = "ViewShows::is_always")]
+    pub shows: ViewShows,
+}
+
+/// `[surface.<id>] shows`: when a view's button sits in a session's pane header (decision 0164 §6).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewShows {
+    /// Every session. The default.
+    #[default]
+    Always,
+    /// A session whose directory is in a git repository.
+    Repository,
+    /// A session made with an agent in Run.
+    Agent,
+}
+
+impl ViewShows {
+    /// Every value, as a manifest spells it.
+    pub const ALL: &'static [&'static str] = &["always", "repository", "agent"];
+
+    /// The manifest spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ViewShows::Always => "always",
+            ViewShows::Repository => "repository",
+            ViewShows::Agent => "agent",
+        }
+    }
+
+    fn is_always(&self) -> bool {
+        *self == ViewShows::Always
+    }
 }
 
 /// What a view's `entry` is written in.
@@ -726,6 +761,10 @@ pub struct LauncherDecl {
     /// `["--resume", "{session}"]`. Empty: a saved agent opens fresh.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resume: Vec<String>,
+    /// The arguments, added after `args`, that pick up its last conversation in
+    /// the directory (decision 0167): `["--continue"]`. Empty: no Continue.
+    #[serde(default, rename = "continue", skip_serializing_if = "Vec::is_empty")]
+    pub continue_args: Vec<String>,
     /// Its icon where a list has no room for its title (the Projects panel):
     /// one character, the nearest to its logo, like `✻`. Unset: the first
     /// letter of `title`.
@@ -749,6 +788,32 @@ pub struct LauncherDecl {
     /// `{effort}` replaced: `["--effort", "{effort}"]`. Set with `efforts`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effort: Vec<String>,
+    /// The keys that answer what its CLI asks, typed into its terminal from the
+    /// ADE's Needs you (decision 0173): `answers = { permission = { allow = "1",
+    /// deny = "\u001b" } }`. Unset: answered in the conversation only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<LauncherAnswers>,
+}
+
+/// A launcher's `answers`: by what is asked.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LauncherAnswers {
+    /// A permission prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<AnswerKeys>,
+}
+
+/// The keys that answer one question, typed as written: 1 to 16 bytes each.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerKeys {
+    /// Allow.
+    #[serde(default)]
+    pub allow: String,
+    /// Deny.
+    #[serde(default)]
+    pub deny: String,
 }
 
 /// The two groups of the extension list (decision 0144), derived from what a
@@ -1112,6 +1177,10 @@ pub struct ExtensionManifest {
     /// `[lang.<name>]`, by name (decision 0098 §1). Empty for a manifest with
     /// one top-level `runtime`.
     pub langs: BTreeMap<String, Lang>,
+    /// `[settings]`: each key it may keep in `[extensions.<id>]` of
+    /// `config.toml`, with the values the host lets it write there:
+    /// `list = ["tree", "flat"]`.
+    pub settings: BTreeMap<String, Vec<String>>,
     /// Keys this build does not know, ignored rather than refused (decision
     /// 0104 §10). Each names the key and the keys its table does know.
     pub warnings: Vec<String>,
@@ -1491,6 +1560,10 @@ struct RawManifest {
     lang: BTreeMap<String, RawLang>,
     #[serde(default)]
     surface: BTreeMap<String, RawSurface>,
+    /// `[settings]`: the keys it may keep in `[extensions.<id>]`, each with
+    /// its values; read as written, then checked by [`validate_settings`].
+    #[serde(default)]
+    settings: BTreeMap<String, toml::Value>,
 }
 
 /// `[surface.<id>]` as written: a JSON surface (`path`) or a view (`entry`,
@@ -1503,6 +1576,7 @@ struct RawSurface {
     place: Option<String>,
     title: Option<String>,
     rust: Option<String>,
+    shows: Option<String>,
 }
 
 /// `[lang.<name>]` as written: a runtime, and `[process]`'s keys or
@@ -1734,6 +1808,7 @@ impl RawManifest {
         validate_launchers(&file, &self.provides.launchers)?;
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
+        let settings = validate_settings(&file, self.settings)?;
 
         let mut requires = BTreeMap::new();
         let mut cred_domains = BTreeMap::new();
@@ -1781,6 +1856,7 @@ impl RawManifest {
             resident: self.extension.resident,
             hidden: self.extension.hidden,
             langs,
+            settings,
             warnings: Vec::new(),
         })
     }
@@ -1788,6 +1864,32 @@ impl RawManifest {
 
 /// `[listing]`: an `https://` homepage, and an image that is an `https://` URL
 /// or a relative path that stays inside the package.
+/// `[settings]`: each key a list of one or more non-empty strings, its values.
+fn validate_settings(file: &str, raw: BTreeMap<String, toml::Value>) -> Result<BTreeMap<String, Vec<String>>, ManifestError> {
+    let bad = |key: &str, why: &str| ManifestError::Invalid {
+        file: file.to_owned(),
+        message: format!("`[settings] {key}` {why}: write the values it may take, like `{key} = [\"tree\", \"flat\"]`"),
+    };
+    raw.into_iter()
+        .map(|(key, value)| {
+            let toml::Value::Array(items) = value else {
+                return Err(bad(&key, "is not a list"));
+            };
+            if items.is_empty() {
+                return Err(bad(&key, "lists no value"));
+            }
+            let values = items
+                .into_iter()
+                .map(|v| match v {
+                    toml::Value::String(s) if !s.trim().is_empty() => Ok(s),
+                    _ => Err(bad(&key, "has a value that is not a non-empty string")),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((key, values))
+        })
+        .collect()
+}
+
 fn validate_listing(file: &str, listing: &ExtensionListing) -> Result<(), ManifestError> {
     let bad = |message: String| ManifestError::Invalid {
         file: file.to_owned(),
@@ -1939,7 +2041,7 @@ fn validate_surfaces(
                         "`[surface.{id}] path = \"{path}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`"
                     )));
                 }
-                if let Some(key) = [("place", &s.place), ("title", &s.title), ("rust", &s.rust)]
+                if let Some(key) = [("place", &s.place), ("title", &s.title), ("rust", &s.rust), ("shows", &s.shows)]
                     .iter()
                     .find_map(|(k, v)| v.is_some().then_some(*k))
                 {
@@ -1987,6 +2089,17 @@ fn validate_surfaces(
                         "`[surface.{id}] title` is empty: write what the block's header says, or remove the key"
                     )));
                 }
+                let shows = match s.shows.as_deref() {
+                    None | Some("always") => ViewShows::Always,
+                    Some("repository") => ViewShows::Repository,
+                    Some("agent") => ViewShows::Agent,
+                    Some(w) => {
+                        return Err(bad(format!(
+                            "`[surface.{id}] shows = \"{w}\"` is not a choice: use {}, or remove the key for always",
+                            ViewShows::ALL.join(", ")
+                        )));
+                    }
+                };
                 views.insert(
                     id,
                     ViewDecl {
@@ -1994,6 +2107,7 @@ fn validate_surfaces(
                         rust: s.rust.map(std::path::PathBuf::from),
                         place,
                         title: s.title,
+                        shows,
                     },
                 );
             }
@@ -2070,6 +2184,23 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
         }
         choices(&l.id, ("models", &l.models), ("model", &l.model), "model", "--model").map_err(bad)?;
         choices(&l.id, ("efforts", &l.efforts), ("effort", &l.effort), "effort", "--effort").map_err(bad)?;
+        if let Some(answers) = &l.answers {
+            let Some(keys) = &answers.permission else {
+                return Err(bad(format!(
+                    "launcher `{}` has `answers` with nothing in it: write `answers = {{ permission = {{ allow = \"1\", deny = \"\\u001b\" }} }}`, or remove it",
+                    l.id
+                )));
+            };
+            for (field, value) in [("allow", &keys.allow), ("deny", &keys.deny)] {
+                if !(1..=16).contains(&value.len()) {
+                    return Err(bad(format!(
+                        "launcher `{}` has `answers.permission.{field}` of {} bytes: write the 1 to 16 keys its CLI takes, like `{field} = \"1\"`",
+                        l.id,
+                        value.len()
+                    )));
+                }
+            }
+        }
     }
     Ok(())
 }

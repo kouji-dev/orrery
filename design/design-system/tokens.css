@@ -175,6 +175,14 @@
   --sidebar-w: round(calc(252px * var(--density)), 1px);
   --right-w:   round(calc(312px * var(--density)), 1px);
   --rail-w: 54px;
+  /* desktop (sessions model): one compact density, fixed px, not scaled by data-density */
+  --desk-top-h: 32px;
+  --desk-status-h: 22px;
+  --desk-rail-head-h: 28px;
+  --desk-rail-row-h: 24px;
+  --desk-rail-compact-w: 48px;
+  --desk-pane-head-h: 28px;
+  --desk-term-lh: 17px;
   --page-x: var(--sp-10);       /* Cloud: page gutters */
   --phone-head-h: 56px;
   --phone-w: 390px;
@@ -257,6 +265,9 @@
   --elev-hover: #37393d;
   --hair: #353739;
   --hair-2: #444548;
+  --check-line: #77787a;   /* checkbox border: 3.1:1 on --elev, 4.0:1 on --panel */
+  --check-fill: #9d7fd8;   /* checkbox fill: a muted accent */
+  --check-on: #0d0d0f;     /* check mark on the fill: 6.0:1 */
   --bg-grid: rgba(255, 255, 255, 0.02);
   --ink: #dee0e2;
   --ink-2: #b0b1b3;
@@ -291,6 +302,9 @@
   --elev-hover: #e9e9e9;
   --hair: #d1d1d1;
   --hair-2: #bababa;
+  --check-line: #767676;   /* checkbox border: 3.4:1 on --bg, 3.7:1 on --panel */
+  --check-fill: #7d47b5;   /* checkbox fill: a muted accent */
+  --check-on: #ffffff;     /* check mark on the fill: 6.1:1 */
   --bg-grid: rgba(0, 0, 0, 0.022);
   --ink: #3b3b3b;
   --ink-2: #515151;

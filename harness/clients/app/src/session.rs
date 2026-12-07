@@ -33,7 +33,6 @@ use std::{
 };
 
 use futures_util::FutureExt as _;
-use nsh_engine::HostChannel;
 use orrery_bind::BindCtx;
 use orrery_client::SurfaceStore;
 use orrery_proto::NodeKind;
@@ -133,7 +132,7 @@ async fn open(
     session: &str,
     node: Option<&str>,
     token: Option<String>,
-    shell: HostChannel,
+    shell: crate::log::Shell,
     rt: &tokio::runtime::Handle,
     tabs: &Tabs,
 ) -> Result<Value, String> {
@@ -185,7 +184,7 @@ async fn open(
 }
 
 /// Frames in, `session.state` out: what arrived together is drawn once.
-async fn pump(mut frames: ws::WsFrames, shell: HostChannel, key: String, conn: Value) {
+async fn pump(mut frames: ws::WsFrames, shell: crate::log::Shell, key: String, conn: Value) {
     let mut store = SurfaceStore::new();
     let mut thread = Thread::default();
     while let Some(frame) = frames.next_frame().await {

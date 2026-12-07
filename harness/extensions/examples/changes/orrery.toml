@@ -19,6 +19,12 @@ read  = ["workspace"]
 write = ["workspace"]
 
 [surface.panel]
+shows = "repository"
 entry = "views/panel.tsx"
 place = "pane.right"
 title = "Changes"
+
+# The view's own settings, `[extensions.changes] <key>` in config.toml, and the values the view may write there
+# (its Tree / Flat switch; Settings · Changes list): the host refuses any other key or value.
+[settings]
+list = ["tree", "flat"]

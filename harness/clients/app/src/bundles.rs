@@ -10,8 +10,8 @@ use crate::compile::{chunk_id, modules, stem};
 include!(concat!(env!("OUT_DIR"), "/shell.rs"));
 
 /// What the shell may reach outside its VM: the host's functions and the
-/// clipboard (copying from an agent's terminal).
-const SHELL_CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true }"#;
+/// clipboard (copying from an agent's terminal), and the system's notifications in a window (nsh refuses them without).
+const SHELL_CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true, "notifications": true }"#;
 /// A view's only capability (decision 0142 §3): the host, whose functions on
 /// its channel are `orrery.view` and `orrery.app`.
 const VIEW_CAPABILITIES: &str = r#"{ "host": ["orrery.view", "orrery.app"] }"#;

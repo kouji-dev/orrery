@@ -55,7 +55,7 @@ pub struct Skipped {
 }
 
 /// What the old database holds that can come over.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Old {
     /// Every project, names unique among them.
     pub projects: Vec<Project>,
@@ -232,6 +232,8 @@ pub struct Outcome {
     pub imported: Imported,
     /// `[migration] old-ade` after the run.
     pub migration: Option<OldAde>,
+    /// Every row the old database holds, as read: the desktop's preview builds its folders and sessions from it.
+    pub old: Old,
 }
 
 /// Counts of what came over.
@@ -284,12 +286,13 @@ pub fn run(db: Option<&Path>, config: &Path, mode: Mode) -> Result<Outcome, Repo
         file,
         projects: old.projects.len(),
         agents: old.agents.len() + old.skipped.len(),
-        skipped: old.skipped,
+        skipped: old.skipped.clone(),
         imported: Imported {
             projects: added.projects.len(),
             agents: added.agents.len(),
         },
         migration,
+        old,
     })
 }
 
@@ -490,6 +493,7 @@ mod tests {
         assert_eq!((check.projects, check.agents), (1, 4));
         assert_eq!(check.imported, Imported { projects: 1, agents: 3 });
         assert_eq!(check.migration, None);
+        assert_eq!((check.old.projects.len(), check.old.agents.len()), (1, 3), "the rows, for the desktop's preview");
         assert!(!config.exists(), "--check writes nothing");
         assert_eq!(check.skipped.len(), 1);
         assert_eq!(check.skipped[0].name, "lost");

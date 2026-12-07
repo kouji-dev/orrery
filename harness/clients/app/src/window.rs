@@ -220,7 +220,7 @@ pub fn run_as(core: &Core, _config: &AdeConfig, look: Look) -> std::process::Exi
     // default is its core part only, and the shell then mounts nothing.
     set_ui_sets(vec![nsh_base::registry()]);
     let options = AppOptions {
-        host: core.shell.clone(),
+        host: (*core.shell).clone(),
         limits: Limits::standalone(),
         ..AppOptions::default()
     };
@@ -240,7 +240,7 @@ pub fn run_as(core: &Core, _config: &AdeConfig, look: Look) -> std::process::Exi
     // default is its core part only, and the shell then mounts nothing.
     set_ui_sets(vec![nsh_base::registry()]);
     let options = AppOptions {
-        host: core.shell.clone(),
+        host: (*core.shell).clone(),
         limits: Limits::standalone(),
         ..AppOptions::default()
     };
@@ -294,7 +294,7 @@ mod win {
                     },
                     Shell::{IShellLinkW, ShellLink},
                     WindowsAndMessaging::{
-                        DispatchMessageW, HWND_TOP, IsIconic, MSG, MoveWindow,
+                        DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild, IsIconic, MSG, MoveWindow,
                         MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostQuitMessage,
                         QS_ALLINPUT, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE,
                         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
@@ -345,6 +345,8 @@ mod win {
         surface: String,
         title: String,
         place: String,
+        /// `[surface.<id>] shows` (decision 0164 §6).
+        shows: &'static str,
         order: usize,
         dev: bool,
         dir: PathBuf,
@@ -355,8 +357,8 @@ mod win {
         loaded: bool,
         good: bool,
         shown: Option<(i32, i32, i32, i32)>,
-        /// Its rectangle and the popup's frame cut out of it, while a popup is over it.
-        clipped: Option<(super::Rect, super::Rect)>,
+        /// Its rectangle and what is cut out of it: the popup's frame, an open menu.
+        clipped: Option<(super::Rect, Vec<super::Rect>)>,
         /// A Rust view's instance (decision 0157); its child window runs `ui/tree.tsx`.
         wasm: Option<crate::wasm_views::WasmView>,
         /// A linked Rust view's crate, built again on save.
@@ -388,7 +390,7 @@ mod win {
                     .unwrap_or_else(|| crate::extensions::title_case(surface));
                 if let Some(pos) = list.iter().position(|v| v.key == key) {
                     let mut view = list.remove(pos);
-                    (view.place, view.order, view.title) = (place, order, title);
+                    (view.place, view.order, view.title, view.shows) = (place, order, title, decl.shows.as_str());
                     next.push(view);
                     continue;
                 }
@@ -427,6 +429,7 @@ mod win {
                     surface: surface.clone(),
                     title,
                     place,
+                    shows: decl.shows.as_str(),
                     order,
                     dev: ext.dev,
                     dir: ext.dir.clone(),
@@ -529,7 +532,7 @@ mod win {
                     };
                     json!({
                         "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
-                        "place": v.place, "dev": v.dev, "state": state, "detail": detail,
+                        "place": v.place, "shows": v.shows, "dev": v.dev, "state": state, "detail": detail,
                     })
                 })
                 .collect(),
@@ -654,16 +657,18 @@ mod win {
         Some((name, ctrl, alt))
     }
 
-    /// Cuts `cut` = (its rectangle, the hole) out of a view's window, or gives it back whole.
-    fn clip(hwnd: HWND, cut: Option<(super::Rect, super::Rect)>) {
+    /// Cuts `cut` = (its rectangle, the holes) out of a view's window, or gives it back whole.
+    fn clip(hwnd: HWND, cut: Option<&(super::Rect, Vec<super::Rect>)>) {
         // SAFETY: our own child window; SetWindowRgn owns the region it is given.
         unsafe {
             match cut {
-                Some(((_, _, w, h), (x, y, hw, hh))) => {
-                    let all = CreateRectRgn(0, 0, w, h);
-                    let gap = CreateRectRgn(x, y, x + hw, y + hh);
-                    let _ = CombineRgn(Some(all), Some(all), Some(gap), RGN_DIFF);
-                    let _ = DeleteObject(gap.into());
+                Some(((_, _, w, h), holes)) => {
+                    let all = CreateRectRgn(0, 0, *w, *h);
+                    for &(x, y, hw, hh) in holes {
+                        let gap = CreateRectRgn(x, y, x + hw, y + hh);
+                        let _ = CombineRgn(Some(all), Some(all), Some(gap), RGN_DIFF);
+                        let _ = DeleteObject(gap.into());
+                    }
                     let _ = SetWindowRgn(hwnd, Some(all), true);
                 }
                 None => {
@@ -689,7 +694,7 @@ mod win {
             AppOptions {
                 title: look.title.clone(),
                 app_id: look.app_id.clone(),
-                host: core.shell.clone(),
+                host: (*core.shell).clone(),
                 // The shell is our own code, run as an app on its own (0141 §2).
                 limits: Limits::standalone(),
                 notifications: true,
@@ -701,6 +706,7 @@ mod win {
         let shell = match shell {
             Ok(shell) => shell,
             Err(e) => {
+                crate::log::write("ERROR", "host", &format!("could not open a window: {e}"));
                 fatal_error(&format!("Orrery could not open a window: {e}"));
                 return 1;
             }
@@ -708,6 +714,7 @@ mod win {
         match (look.shell)() {
             Ok(bundle) => shell.load(App::Js(bundle)),
             Err(why) => {
+                crate::log::write("ERROR", "host", &format!("the shell does not compile: {why}"));
                 fatal_error(&format!("Orrery's shell does not compile: {why}"));
                 return 1;
             }
@@ -741,7 +748,7 @@ mod win {
         let mut installer: Option<std::process::Child> = None;
         let shortcut = shortcut_path();
         let missing = || shortcut.as_deref().is_some_and(|p| !p.exists());
-        let mut menu = tray::menu(&Value::Null, missing(), update);
+        let mut menu = tray::menu(&Value::Null, missing(), update, look.desktop);
         tray_channel.set_params(menu.as_object().cloned().unwrap_or_default());
         let tray_view = AppView::new(
             Some(main),
@@ -775,6 +782,9 @@ mod win {
         // The open popup's frame in pixels, as of the last pass, and the popup view last raised.
         let mut frame: Option<super::Rect> = None;
         let mut raised: Option<String> = None;
+        // A menu is open in the shell (as of the last pass), and it has not been asked to close yet.
+        let mut menus_open = false;
+        let mut menu_asked = false;
         let leader = crate::layout::parse_leader(&config.leader);
         if leader.is_none() {
             log::warn!(
@@ -818,8 +828,23 @@ mod win {
                             continue;
                         }
                     }
-                    // As the terminal: `esc` or a press outside closes the popup, and nothing else hears it.
-                    if let Some(f) = frame
+                    // A menu is open: nsh hears only the shell's presses, so one on a view's window closes the
+                    // menu here, then goes on to the view (a desktop menu's press outside).
+                    if menus_open
+                        && matches!(msg.message, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN)
+                        && views.iter().any(|v| {
+                            let w = v.app.hwnd();
+                            w == msg.hwnd || IsChild(w, msg.hwnd).as_bool()
+                        })
+                    {
+                        let _ = core.shell.send("menu.close", json!({}));
+                        menus_open = false;
+                        menu_asked = true;
+                    }
+                    // As the terminal: `esc` or a press outside closes the popup, and nothing else hears it;
+                    // not while a menu is open over it (its own Esc and presses are the menu's).
+                    if !menus_open
+                        && let Some(f) = frame
                         && closes_popup(&msg, main, f)
                     {
                         let _ = core.shell.send("popup.close", json!({}));
@@ -831,7 +856,7 @@ mod win {
                 }
             }
 
-            let (rescan_asked, reload, refused, blocks, quit, view_focus, tabs, popup, footers) = {
+            let (rescan_asked, reload, refused, blocks, quit, view_focus, tabs, popup, footers, hold) = {
                 let mut s = core.shared.lock().expect("shared");
                 (
                     std::mem::take(&mut s.rescan),
@@ -843,10 +868,23 @@ mod win {
                     s.tabs.clone(),
                     s.popup.clone(),
                     s.footers.clone(),
+                    s.hold_views,
                 )
             };
             if quit {
                 break;
+            }
+            let menus = core.shared.lock().expect("shared").menus.clone();
+            if menus.is_empty() {
+                menu_asked = false;
+            }
+            menus_open = !menus.is_empty() && !menu_asked;
+            // The window lost the focus (another app, a click on the desktop): the menu closes, as the system's does.
+            // SAFETY: a plain call.
+            if menus_open && unsafe { GetForegroundWindow() } != main {
+                let _ = core.shell.send("menu.close", json!({}));
+                menus_open = false;
+                menu_asked = true;
             }
             if rescan_asked {
                 rescan(&mut views, core, config, main, look);
@@ -883,6 +921,10 @@ mod win {
                 }
             }
             for view in &mut views {
+                // Held while the node is reached (`hold_views`): loaded on the first pass after.
+                if hold {
+                    continue;
+                }
                 if !view.loaded || reload.contains(&view.key) {
                     load(view, core);
                 }
@@ -908,6 +950,10 @@ mod win {
             }
             let list = describe(&views);
             if list != announced {
+                // A view that stopped, kept its last good build, or was refused: why, once per change.
+                for v in list.as_array().into_iter().flatten().filter(|v| matches!(v["state"].as_str(), Some("stopped" | "stale" | "refused")) && !announced.as_array().is_some_and(|a| a.contains(v))) {
+                    crate::log::warn(&format!("view:{}", v["key"].as_str().unwrap_or_default()), &format!("{}: {}", v["state"].as_str().unwrap_or_default(), v["detail"].as_str().map_or_else(|| v["detail"].to_string(), str::to_owned)));
+                }
                 core.shared.lock().expect("shared").views = list.clone();
                 let _ = core.shell.send("views", list.clone());
                 announced = list;
@@ -921,6 +967,8 @@ mod win {
             if popup_key.is_none() {
                 raised = None;
             }
+            let menu_px: Vec<super::Rect> =
+                menus.iter().map(|m| super::pixels(m, look.unit, dpi)).collect();
             for view in &mut views {
                 let at = blocks
                     .iter()
@@ -949,7 +997,8 @@ mod win {
                 }
                 // The shell draws the popup's frame in the main window: the views under it are cut away there,
                 // and the popup's own view goes over every other one.
-                if Some(view.key.as_str()) == popup_key {
+                let is_popup = Some(view.key.as_str()) == popup_key;
+                if is_popup {
                     if at.is_some() && raised.as_deref() != popup_key {
                         // SAFETY: our own child window.
                         unsafe {
@@ -965,16 +1014,21 @@ mod win {
                         }
                         raised = Some(view.key.clone());
                     }
-                    continue;
                 }
-                let cut = match (at, frame) {
-                    (Some(r), Some(f)) if !footers.contains(&view.key) => {
-                        super::hole(r, f).map(|h| (r, h))
+                // An open menu is cut out of every view (the popup's too): the shell draws it over them all.
+                let cut = at.and_then(|r| {
+                    let mut holes: Vec<super::Rect> =
+                        menu_px.iter().filter_map(|m| super::hole(r, *m)).collect();
+                    if !is_popup
+                        && !footers.contains(&view.key)
+                        && let Some(h) = frame.and_then(|f| super::hole(r, f))
+                    {
+                        holes.push(h);
                     }
-                    _ => None,
-                };
+                    (!holes.is_empty()).then_some((r, holes))
+                });
                 if cut != view.clipped {
-                    clip(view.app.hwnd(), cut);
+                    clip(view.app.hwnd(), cut.as_ref());
                     view.clipped = cut;
                 }
             }
@@ -1026,7 +1080,11 @@ mod win {
                         unsafe { PostQuitMessage(0) };
                     }
                     tab => {
-                        if let Some(n) = tab.strip_prefix("tab:") {
+                        // The desktop's session, by name: its tab opened, started when it is not running.
+                        if let Some(name) = tab.strip_prefix("session:") {
+                            bring_forward(main);
+                            let _ = core.shell.send("session.show", json!({ "name": name }));
+                        } else if let Some(n) = tab.strip_prefix("tab:") {
                             bring_forward(main);
                             // The shell's own leader keys: 1–9 picks a tab.
                             let _ = core.shell.send("leader", json!({ "key": n }));
@@ -1044,7 +1102,7 @@ mod win {
                 };
                 installer = None;
             }
-            let next = tray::menu(&tabs, missing(), update);
+            let next = tray::menu(&tabs, missing(), update, look.desktop);
             if next != menu {
                 let _ = tray_channel.send("tray", next.clone());
                 menu = next;

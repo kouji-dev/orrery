@@ -222,7 +222,25 @@ pub enum NodeCommand {
         /// What it is doing.
         #[arg(long, value_enum)]
         state: AgentState,
+        /// With `--state needs-you`: what it asks, so the ADE can answer it
+        /// (decision 0173). `permission`: the launcher's `answers.permission`.
+        #[arg(long, value_enum)]
+        ask: Option<AskKind>,
+        /// The question's words (the node keeps 300 characters).
+        #[arg(long, value_name = "TEXT")]
+        text: Option<String>,
+        /// Read the hook's JSON from stdin (at most 64 KiB) and take its
+        /// `message` as the text when `--text` is not given.
+        #[arg(long)]
+        stdin: bool,
     },
+}
+
+/// What `orrery node notify --ask` takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AskKind {
+    /// A permission prompt the CLI shows.
+    Permission,
 }
 
 /// `orrery machine …`.

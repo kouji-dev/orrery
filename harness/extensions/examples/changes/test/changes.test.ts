@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
   applyHunk,
@@ -17,7 +17,6 @@ import {
   loadPatch,
   loadStashes,
   loadSync,
-  openPr,
   parseBranches,
   parseDiff,
   parsePending,
@@ -48,6 +47,10 @@ import {
   type FileChange,
   phase,
 } from "../views/changes";
+import { handedChange } from "../views/controller";
+
+// The controller's drawing half needs nsh; its pure part is checked here without it.
+vi.mock("@getorrery/app/ui", () => ({ cleanup: () => undefined, desktop: false, effect: () => undefined, signal: () => () => undefined }));
 
 describe("phase", () => {
   it("is loading, never a small list, until the folder's first answer", () => {
@@ -80,7 +83,7 @@ describe("parseStatus", () => {
   });
 
   it("lists a conflict once, unstaged, and skips ignored files", () => {
-    expect(parseStatus("UU a.ts\0!! dist/x\0")).toEqual({ staged: [], unstaged: [{ path: "a.ts", kind: "conflict" }] });
+    expect(parseStatus("UU a.ts\0!! dist/x\0")).toEqual({ staged: [], unstaged: [{ path: "a.ts", kind: "conflict", conflict: "both-modified" }] });
   });
 
   it("reads nothing from an empty status", () => {
@@ -419,13 +422,6 @@ describe("actions", () => {
     expect(await pull("/r")).toMatchObject({ ok: false, fix: expect.stringMatching(/merge or rebase/) });
     expect(await fetch("/r")).toEqual({ ok: true });
   });
-
-  it("opens the pull request page with gh, and says how to get gh", async () => {
-    at({ "exec gh pr create --web": execOk("") });
-    expect(await openPr("/r")).toEqual({ ok: true });
-    app!.answers["exec gh pr create --web"] = fail("program not found");
-    expect(await openPr("/r")).toMatchObject({ ok: false, fix: expect.stringMatching(/GitHub CLI/) });
-  });
 });
 
 describe("branches", () => {
@@ -435,7 +431,7 @@ describe("branches", () => {
   it("lists local branches, the current one marked, then remote ones no local has", () => {
     const out = "refs/heads/main\0*\nrefs/heads/feat/x\0 \nrefs/remotes/origin/HEAD\0 \nrefs/remotes/origin/main\0 \nrefs/remotes/origin/fix/y\0 \n";
     expect(parseBranches(out)).toEqual([
-      { name: "main", current: true },
+      { name: "main", current: true, onRemote: "origin" },
       { name: "feat/x", current: false },
       { name: "fix/y", current: false, remote: "origin" },
     ]);
@@ -565,5 +561,28 @@ describe("hunks", () => {
     expect(await changeSize("/h", { path: "data/big.json", kind: "modified" }, false)).toBeGreaterThan(HUGE);
     app.answers["exec git --no-optional-locks cat-file -s :data/big.json"] = execOk("10\n");
     expect(await loadSides("/h", { path: "data/big.json", kind: "modified" }, false)).toMatchObject({ ok: false, why: "This file is over 1 MB: its change is not drawn." });
+  });
+});
+
+describe("handedChange: a file the Files tree hands over", () => {
+  const c = {
+    branch: "main",
+    staged: [{ path: "src/a.ts", kind: "modified" as const }],
+    unstaged: [
+      { path: "src/a.ts", kind: "modified" as const },
+      { path: "a.ts", kind: "modified" as const },
+      { path: "docs/new.md", kind: "untracked" as const },
+    ],
+  };
+  it("matches the absolute path to git's, unstaged first, whatever the slashes and case", () => {
+    expect(handedChange(c, String.raw`C:\Code\Shop\SRC\a.ts`)).toEqual({ staged: false, path: "src/a.ts" });
+    expect(handedChange(c, "/home/me/shop/docs/new.md")).toEqual({ staged: false, path: "docs/new.md" });
+  });
+  it("takes the longest path it ends with", () => {
+    expect(handedChange(c, "/r/a.ts")).toEqual({ staged: false, path: "a.ts" });
+  });
+  it("a staged-only change, and none at all", () => {
+    expect(handedChange({ ...c, unstaged: [] }, "/r/src/a.ts")).toEqual({ staged: true, path: "src/a.ts" });
+    expect(handedChange(c, "/r/src/b.ts")).toBeUndefined();
   });
 });

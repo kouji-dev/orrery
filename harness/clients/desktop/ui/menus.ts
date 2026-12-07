@@ -1,53 +1,76 @@
-// The shell's right-click menus, as data: which items a row, a tab or a pane's tab offers, in their order, with
+// The shell's right-click menus, as data: which items a session, a folder, a tab or a pane's tab offers, in order, with
 // their icon (the house rule: an icon, then the text) and whether they can be chosen now. No drawing and no
-// imports (node runs it as it is, `menus.test.ts`); `bits.tsx` turns a list into the system's menu.
+// imports (node runs it as it is, `menus.test.ts`); `bits.tsx` opens a list as the kit's drawn menu (`openMenu`).
 
 export interface Item {
   id: string;
   label: string;
   /** A kit icon's name (`ICON_PATHS`). */
   icon: string;
+  /** Its shortcut, shown dim at the right. */
+  keys?: string;
+  /** It removes or stops something: in the error colour. */
+  danger?: boolean;
   disabled?: boolean;
+  /** A check mark: the choice that holds now. */
+  checked?: boolean;
+  /** Its items: a submenu. */
+  sub?: Entry[];
 }
 export type Entry = Item | "sep";
 
-/** An open agent's row (the rail): `asks` = closing it stops a working agent, so the word is Stop. */
-export function agentMenu(a: { asks: boolean; local: boolean }): Entry[] {
-  const away = !a.local;
+/**
+ * A session's row (the rail, a folder's popover): `folder` is the one it is in, `folders` every folder; `stopped` its
+ * terminal does not run; `canContinue` its launcher picks up its last conversation (an agent session only).
+ */
+export function sessionMenu(s: { folder?: string; folders: string[]; stopped: boolean; canContinue?: boolean }): Entry[] {
   return [
-    { id: "goto", label: "Go to", icon: "arrow-right" },
-    { id: "rename", label: "Rename", icon: "rename" },
+    { id: "open", label: "Open in a new tab", icon: "plus" },
+    { id: "beside", label: "Open beside the current one", icon: "columns" },
     "sep",
-    { id: "new-here", label: "New agent in this folder", icon: "plus", disabled: away },
-    { id: "terminal", label: "Open a terminal here", icon: "terminal", disabled: away },
+    { id: "rename", label: "Rename", icon: "edit", keys: "F2" },
+    { id: "edit", label: "Edit session…", icon: "settings" },
+    {
+      id: "move",
+      label: "Move to folder",
+      icon: "folder",
+      sub: [
+        { id: "move:", label: "No folder", icon: "minus", checked: !s.folder },
+        ...s.folders.map((f) => ({ id: `move:${f}`, label: f, icon: "folder", checked: s.folder === f })),
+        "sep",
+        { id: "move-new", label: "New folder…", icon: "plus" },
+      ],
+    },
     "sep",
-    { id: "copy", label: "Copy folder path", icon: "copy" },
-    { id: "reveal", label: "Reveal in the file manager", icon: "folder-open", disabled: away },
-    "sep",
-    a.asks ? { id: "stop", label: "Stop", icon: "stop" } : { id: "stop", label: "Close", icon: "close" },
+    ...(s.stopped
+      ? [{ id: "start", label: "Start session", icon: "play" }, ...(s.canContinue ? [{ id: "continue", label: "Continue last conversation", icon: "history" }] : [])]
+      : [{ id: "stop", label: "Stop session", icon: "stop", danger: true }]),
+    { id: "delete", label: "Delete session…", icon: "trash", danger: true },
   ];
 }
 
-/** A saved agent that is not open: its folder may be gone (`missing`), then only copying and removing are left. */
-export function savedMenu(s: { missing: boolean }): Entry[] {
+/** A folder's row. Deleting it leaves its sessions, in no folder. */
+export function folderMenu(): Entry[] {
   return [
-    { id: "open", label: "Open", icon: "play", disabled: s.missing },
-    { id: "fresh", label: "Open as new session", icon: "spark", disabled: s.missing },
+    { id: "new-here", label: "New session here…", icon: "plus" },
+    { id: "rename", label: "Rename", icon: "rename", keys: "F2" },
     "sep",
-    { id: "copy", label: "Copy folder path", icon: "copy" },
-    "sep",
-    { id: "remove", label: "Remove from saved", icon: "trash" },
+    { id: "delete", label: "Delete folder", icon: "trash", danger: true },
   ];
 }
 
-/** A project's group header. */
-export function projectMenu(): Entry[] {
+/** The caret beside New session: the one fast path, and a folder. */
+export function caretMenu(): Entry[] {
   return [
-    { id: "new-here", label: "New agent here", icon: "plus" },
-    { id: "copy", label: "Copy path", icon: "copy" },
-    "sep",
-    { id: "remove", label: "Remove project", icon: "trash" },
+    { id: "shell", label: "Shell in ~", icon: "terminal" },
+    { id: "folder", label: "New folder", icon: "folder" },
   ];
+}
+
+/** The tab strip's overflow button: every tab, in order, the shown one checked; an entry's id is its tab's. */
+export function overflowMenu(tabs: { id: string; name: string; kind: "file" | "view" | "group" | "session" }[], shown: string | null): Entry[] {
+  const icon = { file: "file", view: "panel", group: "columns", session: "terminal" } as const;
+  return tabs.map((t) => ({ id: t.id, label: t.name, icon: icon[t.kind], checked: t.id === shown }));
 }
 
 /** The top bar's tab `i` of `n` (IDE mode). */
@@ -91,6 +114,8 @@ export const closeAsks = (kind: string, status: string) => kind === "agent" && [
 
 /** "1 agent" / "3 agents". */
 export const agents = (n: number) => `${n} agent${n === 1 ? "" : "s"}`;
+/** "1 session" / "3 sessions". */
+export const sessionsWord = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
 
 export function selfCheck(): void {
   const eq = (a: unknown, b: unknown, what: string) => {
@@ -98,15 +123,18 @@ export function selfCheck(): void {
   };
   const items = (l: Entry[]) => l.filter((e): e is Item => e !== "sep");
   const off = (l: Entry[]) => items(l).filter((e) => e.disabled).map((e) => e.id);
-  // Every item leads with an icon.
-  for (const l of [agentMenu({ asks: true, local: true }), savedMenu({ missing: false }), projectMenu(), tabMenu(0, 1), paneTabMenu()])
+  // Every item leads with an icon, a submenu's too.
+  const shell = sessionMenu({ folder: "pay", folders: ["pay", "infra"], stopped: true });
+  const ids = (l: Entry[]) => items(l).map((e) => e.id);
+  for (const l of [shell, items(shell)[4].sub!, folderMenu(), caretMenu(), tabMenu(0, 1), paneTabMenu()])
     for (const e of items(l)) if (!e.icon || !e.label) throw new Error(`no icon or label: ${e.id}`);
-  eq(items(agentMenu({ asks: true, local: true })).at(-1)!.label, "Stop", "a working agent stops");
-  eq(items(agentMenu({ asks: false, local: true })).at(-1)!.label, "Close", "an idle one closes");
-  eq(off(agentMenu({ asks: false, local: true })), [], "local: all on");
-  eq(off(agentMenu({ asks: false, local: false })), ["new-here", "terminal", "reveal"], "another machine: this computer's acts off");
-  eq(items(agentMenu({ asks: false, local: false })).map((e) => e.id).slice(0, 2), ["goto", "rename"], "rename, on any machine");
-  eq(off(savedMenu({ missing: true })), ["open", "fresh"], "folder gone: no open");
+  eq(items(items(shell)[4].sub!).map((e) => [e.id, !!e.checked]), [["move:", false], ["move:pay", true], ["move:infra", false], ["move-new", false]], "the folder it is in, checked");
+  eq(ids(shell), ["open", "beside", "rename", "edit", "move", "start", "delete"], "a stopped shell: Start, no Continue");
+  const over = items(overflowMenu([{ id: "a", name: "a", kind: "session" }, { id: "f", name: "x.ts", kind: "file" }, { id: "g", name: "Git graph", kind: "view" }], "f"));
+  eq(over.map((e) => [e.id, e.icon, !!e.checked]), [["a", "terminal", false], ["f", "file", true], ["g", "panel", false]], "the overflow: every tab, its icon, the shown checked");
+  eq(ids(sessionMenu({ folders: [], stopped: true, canContinue: true })).slice(5), ["start", "continue", "delete"], "a stopped agent that can continue");
+  eq(ids(sessionMenu({ folders: [], stopped: false, canContinue: true })).slice(5), ["stop", "delete"], "a running one: Stop");
+  eq([items(shell).at(-1)!.label, items(shell).at(-1)!.danger, items(folderMenu()).at(-1)!.danger, items(shell)[2].keys], ["Delete session…", true, true, "F2"], "the removing items in the error colour; Rename's key");
   eq(off(tabMenu(0, 1)), ["close-others", "close-right", "move-left", "move-right"], "one tab");
   eq(off(tabMenu(1, 3)), [], "middle tab");
   eq(off(tabMenu(2, 3)), ["close-right", "move-right"], "last tab");
@@ -118,6 +146,6 @@ export function selfCheck(): void {
   eq(move(["a", "b", "c"], 2, 0, 1)!.active, 2, "another tab shown: unmoved");
   eq(move(["a", "b"], 0, 0, -1), null, "no move past the start");
   eq(move(["a", "b"], 0, 1, 1), null, "no move past the end");
-  eq([agents(1), agents(3)], ["1 agent", "3 agents"], "plural");
+  eq([agents(1), agents(3), sessionsWord(1), sessionsWord(0)], ["1 agent", "3 agents", "1 session", "0 sessions"], "plural");
   eq([closeAsks("agent", "working"), closeAsks("agent", "idle"), closeAsks("orrery", "working"), closeAsks("view", "running")], [true, false, false, false], "who asks first");
 }

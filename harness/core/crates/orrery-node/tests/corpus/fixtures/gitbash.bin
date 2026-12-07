@@ -1,0 +1,39 @@
+[?9001h[?1004h[?2004h[?25l[2J[m[H]0;C:\Program Files\Git\bin\bash.exe[?25hdemo$ mkdir -p src && ls --color=always -F
+[?2004lnotes.txt  readme.md  run.sh  [?2004h[34m[1msrc[m/
+demo$ echo the quick brown fox jumps over the lazy dog, the quick brown fox jumps over the lazy dog,  the quick brown fox jumps over the lazy dog, the end
+[?2004l[?2004hthe quick brown fox jumps over the lazy dog, the quick brown fox jumps over the lazy dog, the quick brown fox jumps over the lazy dog, the end
+demo$ cat readme.md 
+[?2004l# demo
+[?2004hdemo$ clear
+[?2004l[?25l[H[?25h[2J[3J[?2004h[?25ldemo$[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[1;7H[?25hecho after clear
+[?2004l[?2004hafter clear
+demo$ [?9001l[?1004l

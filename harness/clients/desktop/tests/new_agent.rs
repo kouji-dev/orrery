@@ -1,56 +1,187 @@
-//! New agent, pressed and typed through: the launcher, the folder, the project, the branch and a new worktree, a
-//! refusal, the first prompt's question, Cancel. What reaches the node is read off the fake (`common`).
+//! New session, pressed and typed through: the defaults, a shell, an agent with its model and effort, a new folder,
+//! the directory's branch and a new worktree, a refusal, the first prompt's question, Cancel. The host's session
+//! calls (`sessions`, `sessionSave`, `folderSave`…) are answered here as `app/src/sessions.rs` answers them.
 
 mod common;
+
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use common::*;
 use serde_json::{Value, json};
 
-/// The first run (no agent): New agent's form, its launchers read.
-fn first_run(node: &Node) -> nsh_testing::Headless {
+/// The host's folders, sessions and shells, changed by the calls the shell makes, every call recorded.
+#[derive(Clone)]
+struct Store {
+    state: Arc<Mutex<Value>>,
+    log: Arc<Mutex<Vec<(String, Value)>>>,
+    /// The next `sessionSave` is refused with this.
+    refuse: Arc<Mutex<Option<String>>>,
+}
+
+impl Store {
+    fn new(node: &Node, state: Value) -> Self {
+        let mut all = json!({ "folders": [], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] });
+        for (k, v) in state.as_object().unwrap() {
+            all[k] = v.clone();
+        }
+        let store = Self { state: Arc::new(Mutex::new(all)), log: Arc::default(), refuse: Arc::default() };
+        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove"] {
+            let me = store.clone();
+            node.channel.handle(format!("orrery.{name}"), move |call| {
+                let d = call.data().clone();
+                me.log.lock().unwrap().push((name.to_owned(), d.clone()));
+                call.reply(me.apply(name, &d));
+            });
+        }
+        store
+    }
+
+    fn apply(&self, name: &str, d: &Value) -> Result<Value, String> {
+        let mut s = self.state.lock().unwrap();
+        match name {
+            "sessionSave" => {
+                if let Some(why) = self.refuse.lock().unwrap().take() {
+                    return Err(why);
+                }
+                let list = s["sessions"].as_array_mut().unwrap();
+                match d["was"].as_str() {
+                    Some(was) => list.iter_mut().filter(|x| x["name"] == was).for_each(|x| *x = d["session"].clone()),
+                    None => list.push(d["session"].clone()),
+                }
+            }
+            "sessionRemove" => s["sessions"].as_array_mut().unwrap().retain(|x| x["name"] != d["name"]),
+            "folderSave" => s["folders"].as_array_mut().unwrap().push(json!({ "name": d["name"] })),
+            _ => {}
+        }
+        Ok(s.clone())
+    }
+
+    fn wait(&self, app: &mut nsh_testing::Headless, name: &str, pred: impl Fn(&Value) -> bool) -> Value {
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(v) = self.log.lock().unwrap().iter().find(|(n, d)| n == name && pred(d)).map(|(_, d)| d.clone()) {
+                return v;
+            }
+            assert!(Instant::now() < end, "the shell never sent a matching `{name}`: {:?}", self.log.lock().unwrap());
+            app.wait(Duration::from_millis(50)).unwrap();
+        }
+    }
+
+    fn sent(&self, name: &str) -> usize {
+        self.log.lock().unwrap().iter().filter(|(n, _)| n == name).count()
+    }
+}
+
+/// No session open: the rail's + opens the New session dialog, its launchers read.
+fn dialog(node: &Node, state: Value) -> (nsh_testing::Headless, Store) {
+    let store = Store::new(node, state);
     let mut app = start(node);
-    app.wait_for("text:Start an agent").unwrap();
+    app.wait_for("text:No session open").unwrap();
+    app.press("id:rail >> label:New session").unwrap();
     app.wait_for("text:Codex").unwrap();
-    app
+    (app, store)
 }
 
 #[test]
-fn start_runs_the_picked_launcher_in_the_typed_folder() {
+fn the_defaults_are_the_system_shell_no_folder_and_the_home_folder() {
     let node = Node::new();
-    let mut app = first_run(&node);
-    app.press("text:Codex").unwrap();
-    let folder = field_after(&app, "text:FOLDER");
-    app.clear(&folder).unwrap();
-    app.type_text(&folder, "C:/p/other").unwrap();
-    app.wait_for("text:/→ C:/p/other/").unwrap();
-    app.press("text:Start").unwrap();
-
-    let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
-    assert_eq!(open["command"], "codex");
-    assert_eq!(open["args"], json!(["--full-auto"]));
-    assert_eq!(open["cwd"], "C:/p/other");
-    assert_eq!(open["name"], "codex · other");
-    assert_eq!(open["state"], "bell");
-    assert!(open["cols"].as_u64().unwrap() >= 20, "{open}");
-    // The tab is the new agent's.
-    app.wait_for("text:codex · other").unwrap();
-    app.wait_for_gone("text:Start an agent", GONE).unwrap();
+    let (mut app, _) = dialog(&node, json!({}));
+    app.wait_for("text:System shell").unwrap();
+    app.wait_for("text:No folder").unwrap();
+    app.wait_for("text:Your terminal’s default · ~").unwrap();
+    app.wait_for("text:Opens your shell in ~").unwrap();
+    app.wait_for("text:Any directory. Not a repository, so no branch to pick.").unwrap();
+    // A shell: no model, no effort, no first prompt, no branch.
+    for gone in ["text:MODEL", "text:EFFORT", "text:FIRST PROMPT", "text:BRANCH"] {
+        assert!(app.wait_for_gone(gone, GONE).is_ok(), "{gone} is drawn for a shell");
+    }
+    // Not installed: said, not offered.
+    app.wait_for("text:/not installed/").unwrap();
 }
 
 #[test]
-fn a_project_picked_fills_the_folder() {
+fn create_with_the_system_shell_saves_then_starts_it_in_the_home_folder() {
     let node = Node::new();
-    node.answer("saved", json!({ "projects": [{ "name": "api", "path": "C:/p/api" }], "savedAgents": [] }));
-    let mut app = first_run(&node);
-    app.wait_for("text:Project").unwrap();
-    // The folder is the workspace, no project's: the pick says so.
-    app.press("text:Other folder").unwrap();
-    app.press("text:api").unwrap();
-    app.wait_for("text:/→ C:/p/api/").unwrap();
-    app.press("text:Start").unwrap();
+    let (mut app, store) = dialog(&node, json!({}));
+    app.press("text:Create").unwrap();
+    let saved = store.wait(&mut app, "sessionSave", |_| true);
+    assert_eq!(saved["session"], json!({ "name": "shell" }));
+    assert!(saved["was"].is_null());
     let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
-    assert_eq!(open["cwd"], "C:/p/api");
+    assert_eq!(open["command"], "pwsh");
+    assert_eq!(open["args"], json!(["-NoLogo"]));
+    assert_eq!(open["cwd"], "C:/Users/me");
+    assert_eq!(open["name"], "shell");
+    app.wait_for_gone("text:Opens your shell in ~", GONE).unwrap();
+}
+
+#[test]
+fn a_configured_default_shell_is_picked_and_runs_its_command() {
+    let node = Node::new();
+    let shells = json!([{ "name": "bash", "command": "bash.exe", "args": ["-l"] }, { "name": "cmd", "command": "cmd.exe", "args": [] }]);
+    let (mut app, store) = dialog(&node, json!({ "shells": shells, "shell": "bash" }));
+    // Set as the default: no System shell to pick.
+    app.wait_for("text:cmd").unwrap();
+    assert!(app.wait_for_gone("text:System shell", GONE).is_ok());
+    app.press("text:Create").unwrap();
+    // The default is not written: the session follows `[terminal] shell`.
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"], json!({ "name": "bash" }));
+    let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
+    assert_eq!(open["command"], "bash.exe");
+    assert_eq!(open["args"], json!(["-l"]));
+    assert_eq!(open["name"], "bash");
+}
+
+#[test]
+fn another_shell_picked_is_saved_with_the_session() {
+    let node = Node::new();
+    let shells = json!([{ "name": "bash", "command": "bash.exe", "args": [] }, { "name": "cmd", "command": "cmd.exe", "args": [] }]);
+    let (mut app, store) = dialog(&node, json!({ "shells": shells, "shell": "bash" }));
+    app.press("text:cmd").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"], json!({ "name": "cmd", "shell": "cmd" }));
+    assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["command"], "cmd.exe");
+}
+
+#[test]
+fn an_agent_shows_model_and_effort_and_starts_through_its_launcher() {
+    let node = Node::new();
+    node.answer(
+        "launchers",
+        json!([{ "ext": "claude-code", "id": "claude", "title": "Claude Code", "command": "claude", "args": [], "install": null, "state": "hooks", "resume": ["--resume", "{session}"], "glyph": "C", "color": "#d97757", "found": true,
+                 "models": ["sonnet", "opus"], "model": ["--model", "{model}"], "efforts": ["low", "medium", "high"], "effort": ["--effort", "{effort}"] },
+               { "ext": "codex", "id": "codex", "title": "Codex", "command": "codex", "args": ["--full-auto"], "install": null, "state": "bell", "found": true }]),
+    );
+    let (mut app, store) = dialog(&node, json!({}));
+    app.press("text:Claude Code").unwrap();
+    app.wait_for("text:MODEL").unwrap();
+    app.wait_for("text:EFFORT").unwrap();
+    app.wait_for("text:FIRST PROMPT").unwrap();
+    app.wait_for("text:Runs Claude Code in ~").unwrap();
+    app.press("text:high").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"], json!({ "name": "claude", "run": "claude" }));
+    let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
     assert_eq!(open["command"], "claude");
+    assert_eq!(open["args"], json!(["--effort", "high"]));
+    assert_eq!(open["name"], "claude");
+    assert_eq!(open["state"], "hooks");
+}
+
+#[test]
+fn new_folder_is_typed_in_place_and_made_first() {
+    let node = Node::new();
+    let (mut app, store) = dialog(&node, json!({ "folders": [{ "name": "infra" }] }));
+    app.press("text:No folder").unwrap();
+    app.wait_for("text:infra").unwrap();
+    app.press("text:New folder…").unwrap();
+    app.type_text("text:New folder’s name", "payments").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "folderSave", |_| true)["name"], "payments");
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"]["folder"], "payments");
 }
 
 /// A repository at `C:/p/shop` on `main`, with `fix/login`; a worktree added at once.
@@ -67,63 +198,83 @@ fn shop_repo(node: &Node) {
     });
 }
 
-#[test]
-fn the_folders_branches_are_listed_from_git() {
-    let node = Node::new();
-    shop_repo(&node);
-    let mut app = first_run(&node);
-    app.wait_for("text:checked out: main").unwrap();
-    let head = node.wait_call(&mut app, "git", |d| d["args"][0] == "rev-parse");
-    assert_eq!(head["folder"], "C:/p/shop");
-    assert_eq!(head["machine"], "this computer");
-    app.press("text:main").unwrap();
-    app.wait_for("text:fix/login").unwrap();
-    app.wait_for("text:+ New branch…").unwrap();
+fn type_dir(app: &mut nsh_testing::Headless, dir: &str) {
+    let field = field_after(app, "text:DIRECTORY");
+    app.type_text(&field, dir).unwrap();
 }
 
 #[test]
-fn in_a_new_worktree_adds_it_then_starts_the_agent_there() {
+fn branch_and_worktree_appear_only_for_a_repository() {
     let node = Node::new();
     shop_repo(&node);
-    let mut app = first_run(&node);
+    let (mut app, _) = dialog(&node, json!({}));
+    // The home folder is no repository.
+    app.wait_for("text:Any directory. Not a repository, so no branch to pick.").unwrap();
+    assert!(app.wait_for_gone("text:BRANCH", GONE).is_ok());
+    type_dir(&mut app, "C:/p/shop");
+    app.wait_for("text:A repository: pick its branch, or a new worktree.").unwrap();
+    app.wait_for("text:BRANCH").unwrap();
+    app.wait_for("text:In a new worktree").unwrap();
+    app.wait_for("text:checked out: main").unwrap();
+    let head = node.wait_call(&mut app, "git", |d| d["args"][0] == "rev-parse" && d["folder"] == "C:/p/shop");
+    assert_eq!(head["machine"], "this computer");
+}
+
+#[test]
+fn in_a_new_worktree_adds_it_then_saves_and_starts_the_session_there() {
+    let node = Node::new();
+    shop_repo(&node);
+    let (mut app, store) = dialog(&node, json!({}));
+    type_dir(&mut app, "C:/p/shop");
     app.wait_for("text:checked out: main").unwrap();
     app.press("text:main").unwrap();
     app.press("text:fix/login").unwrap();
     app.press("text:In a new worktree").unwrap();
-    // The folder it will be, shown before Start.
     app.wait_for("text:→ C:/p/shop-worktrees/fix-login").unwrap();
     node.never(&mut app, "git", |d| d["args"][0] == "worktree");
-    app.press("text:Start").unwrap();
+    app.press("text:Create").unwrap();
 
     let add = node.wait_call(&mut app, "git", |d| d["args"][0] == "worktree");
-    assert_eq!(add["folder"], "C:/p/shop");
     assert_eq!(add["args"], json!(["worktree", "add", "C:/p/shop-worktrees/fix-login", "fix/login"]));
-    let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
-    assert_eq!(open["cwd"], "C:/p/shop-worktrees/fix-login");
+    let saved = store.wait(&mut app, "sessionSave", |_| true);
+    assert_eq!(saved["session"], json!({ "name": "shop", "dir": "C:/p/shop-worktrees/fix-login", "branch": "fix/login" }));
+    assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["cwd"], "C:/p/shop-worktrees/fix-login");
 }
 
 #[test]
-fn a_refusal_from_the_node_is_drawn_with_its_fix() {
+fn a_refusal_shows_the_hosts_words_and_starts_nothing() {
     let node = Node::new();
-    node.on("request:terminal.open", |_| Err(refused("claude is not on PATH", "install Claude Code, then press Look again")));
-    let mut app = first_run(&node);
-    app.press("text:Start").unwrap();
-    app.wait_for("text:/claude is not on PATH\\. install Claude Code, then press Look again/").unwrap();
-    // Still on the form, to fix and start again.
-    app.wait_for("text:Start an agent").unwrap();
+    let (mut app, store) = dialog(&node, json!({}));
+    *store.refuse.lock().unwrap() = Some(refused("A session named shell exists already", "type another name"));
+    app.press("text:Create").unwrap();
+    app.wait_for("text:/A session named shell exists already\\. type another name/").unwrap();
+    // Still on the dialog, to fix and create again.
+    app.wait_for("text:Opens your shell in ~").unwrap();
+    node.never(&mut app, "request:terminal.open", |_| true);
+}
+
+#[test]
+fn a_name_typed_is_the_sessions() {
+    let node = Node::new();
+    let (mut app, store) = dialog(&node, json!({ "sessions": [{ "name": "shell" }] }));
+    // Taken: the default is made unique.
+    app.wait_for("text:shell 2").unwrap();
+    let name = field_after(&app, "text:NAME");
+    app.type_text(&name, "api server").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"]["name"], "api server");
+    assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["name"], "api server");
 }
 
 #[test]
 fn the_first_prompt_is_sent_only_after_yes() {
     let node = Node::new();
-    let mut app = first_run(&node);
+    let (mut app, _) = dialog(&node, json!({}));
+    app.press("text:Claude Code").unwrap();
     app.type_text("text:/optional: what the agent should do first/", "fix the login bug").unwrap();
-    app.press("text:Start").unwrap();
-    let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
-    assert_eq!(open["command"], "claude");
-
-    app.wait_for("text:Send to claude · shop?").unwrap();
-    app.wait_for("text:fix the login bug").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["command"], "claude");
+    app.wait_for("text:Send to claude?").unwrap();
     node.never(&mut app, "input", |_| true);
     app.press("text:Send").unwrap();
     let typed = node.wait_call(&mut app, "input", |_| true);
@@ -134,15 +285,79 @@ fn the_first_prompt_is_sent_only_after_yes() {
 #[test]
 fn cancel_sends_nothing() {
     let node = Node::new();
-    node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "running")]));
-    let mut app = start(&node);
-    app.wait_for("text:Spawn").unwrap();
-    app.press("text:Spawn").unwrap();
-    app.wait_for("text:New agent").unwrap();
-    app.wait_for("text:Codex").unwrap();
+    let (mut app, store) = dialog(&node, json!({}));
     app.press("text:Codex").unwrap();
     app.press("text:Cancel").unwrap();
-    app.wait_for_gone("text:New agent", GONE).unwrap();
+    app.wait_for_gone("text:Runs Codex in ~", GONE).unwrap();
     node.never(&mut app, "request:terminal.open", |_| true);
-    node.never(&mut app, "git", |d| d["args"][0] == "worktree");
+    assert_eq!(store.sent("sessionSave"), 0);
+}
+
+#[test]
+fn the_dialog_is_560_wide_with_run_cards_three_a_row_32_high() {
+    let node = Node::new();
+    let (app, _) = dialog(&node, json!({}));
+    let mid = |r: Rect| r.y + r.h / 2.0;
+    let boxes: Vec<Rect> = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .filter(|n| !n.hidden)
+        .map(|n| Rect { x: n.bounds.origin.x.0, y: n.bounds.origin.y.0, w: n.bounds.size.width.0, h: n.bounds.size.height.0 })
+        .collect();
+    let around = |t: Rect, h: f32| boxes.iter().copied().filter(|b| (b.h - h).abs() < 0.5 && b.x <= t.x && t.x < b.x + b.w && b.y <= t.y && t.y < b.y + b.h).last();
+    let name = rect(&app, "text:NAME");
+    assert!(boxes.iter().any(|b| (b.w - 560.0).abs() < 0.5 && b.x < name.x && name.x < b.x + b.w), "no 560-point dialog around NAME");
+    // System shell, Claude Code, Codex on one line; Pi (not installed) starts the next, a card and a gap lower.
+    let [shell, claude, codex] = ["text:System shell", "text:Claude Code", "text:Codex"].map(|s| rect(&app, s));
+    let pi = rect(&app, "text:Pi");
+    assert!((mid(shell) - mid(claude)).abs() < 1.0 && (mid(claude) - mid(codex)).abs() < 1.0, "the first three cards share a row");
+    assert!(shell.x < claude.x && claude.x < codex.x);
+    assert!((mid(pi) - mid(shell) - 38.0).abs() < 1.0, "the fourth card is one row (32 + 6) lower: {pi:?} {shell:?}");
+    let card = around(codex, 32.0).expect("Codex's card is 32 high");
+    assert!((card.w - around(shell, 32.0).expect("a 32-high card").w).abs() < 0.5, "the cards share the width");
+    // Not installed: said at the card's right, on the name's line.
+    let note = rect(&app, "text:not installed");
+    assert!(note.x > pi.x && (mid(note) - mid(pi)).abs() < 1.5);
+}
+
+#[test]
+fn new_session_defaults_preselect_run_propose_the_branch_and_place_the_worktree() {
+    let node = Node::new();
+    shop_repo(&node);
+    let defaults = json!({ "run": "claude", "branch": "agent/{name}", "worktrees": "{repo}-wt" });
+    let (mut app, store) = dialog(&node, json!({ "defaults": defaults }));
+    app.wait_for("text:Runs Claude Code in ~").unwrap();
+    type_dir(&mut app, "C:/p/shop");
+    app.wait_for("text:checked out: main").unwrap();
+    app.press("text:main").unwrap();
+    app.press("text:+ New branch…").unwrap();
+    app.press("text:In a new worktree").unwrap();
+    // No name typed: `{name}` has nothing to stand for, so nothing is proposed yet.
+    assert!(app.wait_for_gone("text:/→ /", GONE).is_ok());
+    let name = field_after(&app, "text:NAME");
+    app.type_text(&name, "Fix Login").unwrap();
+    app.wait_for("text:→ C:/p/shop-wt/agent-fix-login").unwrap();
+    app.press("text:Create").unwrap();
+    let add = node.wait_call(&mut app, "git", |d| d["args"][0] == "worktree");
+    assert_eq!(add["args"], json!(["worktree", "add", "-b", "agent/fix-login", "C:/p/shop-wt/agent-fix-login"]));
+    let saved = store.wait(&mut app, "sessionSave", |_| true);
+    assert_eq!(saved["session"], json!({ "name": "Fix Login", "dir": "C:/p/shop-wt/agent-fix-login", "branch": "agent/fix-login", "run": "claude" }));
+}
+
+#[test]
+fn a_default_run_names_a_shell_or_falls_back_to_the_default_one() {
+    let node = Node::new();
+    let shells = json!([{ "name": "bash", "command": "bash.exe", "args": [] }]);
+    let (mut app, store) = dialog(&node, json!({ "shells": shells, "defaults": { "run": "bash" } }));
+    app.wait_for("text:Opens your shell in ~").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"], json!({ "name": "bash", "shell": "bash" }));
+
+    // Pi is not installed: the system shell, said nowhere.
+    let node = Node::new();
+    let (mut app, store) = dialog(&node, json!({ "defaults": { "run": "pi" } }));
+    app.wait_for("text:Opens your shell in ~").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"], json!({ "name": "shell" }));
 }

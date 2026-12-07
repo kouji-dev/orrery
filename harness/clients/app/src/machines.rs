@@ -6,7 +6,7 @@
 //! A remote terminal's frames reach the shell as `<machine>/<terminal>`, so
 //! two machines' `t-01` never meet; requests go back with the node's own id
 //! (`orrery.machineRequest`). A lost connection retries with backoff; the
-//! terminals keep running there, and attaching again replays what they kept.
+//! terminals keep running there, and attaching again draws their screen (decision 0166).
 //!
 //! A machine joined to the relay is reached the same way through
 //! `<harness> node --stdio --machine <id>` (decision 0161): one route per
@@ -821,6 +821,13 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
                     .to_string(),
             );
         };
+        // Attached and detached as this computer's terminals are (`Core::attach`), under the shell's id for it.
+        let key = format!("{machine}/{}", request["terminal"].as_str().unwrap_or_default());
+        match request["t"].as_str() {
+            Some("terminal.attach") => return c.attach(&key, Some(node), request, Box::new(move |r| call.reply(r))),
+            Some("terminal.detach") => return c.detach(&key, Some(node), Box::new(move |r| call.reply(r))),
+            _ => {}
+        }
         c.rt.spawn(async move {
             match node.request(request).await {
                 Ok(value) => call.resolve(value),
@@ -829,7 +836,6 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
         });
     });
 
-    let c = core.clone();
     ch.handle("orrery.machineInput", move |call| {
         let d = call.data();
         let Some(node) = node(d["machine"].as_str().unwrap_or_default()) else {
@@ -840,8 +846,8 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
             "terminal": d["terminal"],
             "data": base64::engine::general_purpose::STANDARD.encode(d["text"].as_str().unwrap_or_default()),
         });
-        // In order with everything else typed (`Core::typed`).
-        let _ = c.typed.send((node, request));
+        // In the order typed: the connection carries the keys in order (`Node::post`).
+        node.post(&request);
     });
 }
 

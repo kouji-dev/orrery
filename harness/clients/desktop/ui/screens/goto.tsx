@@ -1,21 +1,23 @@
-// Go to (the old ADE's Search Everywhere): an agent, a saved agent, a view, a command, a file or a project, by
-// part of its name. The palette's box (board: `.o-palette`); the logic is `../goto.ts`, every act the shell's own.
+// Go to (the old ADE's Search Everywhere): a session, a folder, a view, a command or a file, by part of its name
+// (a session by its folder or directory too). The palette's box (board: `.o-palette`); the logic is `../goto.ts`.
 import { cleanup, computed, List, signal, Text, View } from "nsh";
 import { Icon, Input, ds, keymap, palette } from "@getorrery/app/ui";
 import { listEntries } from "app/panels.js";
 import { call, explain, params, post } from "app/orrery.js";
 import { showInPane, showView } from "app/layout.js";
-import { openSaved, type Answer } from "app/wiring.js";
-import { LOCAL, active, base, current, extCommands, hiddenViews, newFolder, say, screen, statusWord, tabs, views, viewsHidden, type ViewInfo } from "app/state.js";
-import { belowOpen, railOpen, railTab, setMode, sideOpen, terminalSize } from "../shell.js";
-import { loadSaved, projects, saved } from "../bits.js";
+import { type Answer } from "app/wiring.js";
+import { LOCAL, active, base, current, extCommands, hiddenViews, say, screen, tabs, views, viewsHidden, type ViewInfo } from "app/state.js";
+import { belowOpen, railOpen, railTab, setMode, sideOpen } from "../shell.js";
+import { loadSessions, openSession } from "../bits.js";
+import { short } from "../raildata.js";
+import { draft, folders, home, sessions } from "../sessions.js";
 import { PREFIXES, first, parse, inFolder, isHead, move, remember, search, segments, type Item, type Kind, type Row } from "../goto.js";
 
 const shut = () => screen.set(null);
 /** What was picked here, newest first: it leads an empty query. Lasts while the app runs. */
 let recent: string[] = [];
 
-const ICON: Record<Kind, string> = { agent: "agent", saved: "history", view: "panel", command: "bolt", file: "file", project: "folder" };
+const ICON: Record<Kind, string> = { session: "terminal", view: "panel", command: "bolt", file: "file", folder: "folder" };
 const HEAD_H = 26;
 const ROW_H = 34;
 
@@ -76,7 +78,7 @@ function Matched(p: { text: string; hits: number[] }) {
 export function GoTo(p: { run: (command: string) => void; open?: (key: string) => Answer }) {
   const q = signal("");
   const pick = signal(-1);
-  loadSaved();
+  loadSessions();
 
   // The focused agent's folder, else the workspace; asked once while the screen is open.
   const t = current();
@@ -94,16 +96,16 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
     return f.state === "ready" ? f.paths.map((path) => ({ kind: "file" as const, id: `file:${path}`, title: path })) : [];
   });
   const items = computed<Item[]>(() => [
-    ...tabs()
-      .filter((x) => x.kind !== "view")
-      .map((x) => ({ kind: "agent" as const, id: `tab:${x.id}`, title: x.name, sub: `${statusWord(x.status())} · ${x.machine === LOCAL ? base(x.cwd) : `${x.machine} · ${base(x.cwd)}`}` })),
-    ...saved().map((a) => ({ kind: "saved" as const, id: `saved:${a.name}`, title: a.name, sub: a.missing ? "folder gone" : base(a.folder) })),
+    ...sessions().map((s) => {
+      const dir = short(s.dir, home());
+      return { kind: "session" as const, id: `session:${s.name}`, title: s.name, sub: s.folder ? `${s.folder} · ${dir}` : dir, also: [s.folder ?? "", dir] };
+    }),
     ...views()
       .filter((v) => v.kind !== "json")
       .map((v) => ({ kind: "view" as const, id: `view:${v.key}`, title: v.title, sub: v.ext })),
     ...listEntries("commands").map((e) => ({ kind: "command" as const, id: `cmd:${e.what}`, title: e.title, sub: e.leader ? `${params.leader} ${e.key}` : e.key })),
     ...fileItems(),
-    ...projects().map((pr) => ({ kind: "project" as const, id: `project:${pr.path}`, title: pr.name, sub: pr.path })),
+    ...folders().map((f) => ({ kind: "folder" as const, id: `folder:${f.name}`, title: f.name, sub: `folder · ${sessions().filter((s) => s.folder === f.name).length} sessions` })),
   ]);
   const rows = computed<Row[]>(() => search(items(), q(), recent));
   // The pick follows the rows: the first one, unless it still points at a row.
@@ -122,13 +124,8 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
     const id = item.id.slice(item.id.indexOf(":") + 1);
     shut();
     switch (item.kind) {
-      case "agent": {
-        const i = tabs().findIndex((x) => x.id === id);
-        if (i >= 0) active.set(i);
-        return;
-      }
-      case "saved":
-        return void openSaved(id, false, terminalSize()).then(tell);
+      case "session":
+        return openSession(id);
       case "view": {
         const v = views().find((x) => x.key === id);
         return v ? showViewAt(v, p.open) : say(`✗ No view ${id}: is its extension installed?`);
@@ -137,9 +134,10 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
         return p.run(id);
       case "file":
         return openFile(inFolder(folder, id), folder);
-      case "project":
-        newFolder.set(id);
-        return p.run("new-agent");
+      // A folder: New session in it, as its menu's New session here.
+      case "folder":
+        draft.set({ folder: id });
+        return screen.set("new-agent");
     }
   };
 
@@ -191,7 +189,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
           <Input
             value={q()}
             autoFocus
-            placeholder="Go to an agent, a view, a command, a file or a project"
+            placeholder="Go to a session, a folder, a view, a command or a file"
             // The agent's terminal is a real control and keeps the keys: the field takes them, again once the
             // screen has settled. Enter keeps them here (a row that runs nothing leaves the field typing).
             ref={(r: any) => {
@@ -247,7 +245,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
         )}
         {filesLine() ? <Text style={{ numberOfLines: 1, paddingHorizontal: 14, paddingBottom: 8, fontSize: 12, color: palette.d }}>{filesLine()}</Text> : null}
         <View style={{ height: 30, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
-          <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.dd }}>{"↑↓ move  ·  enter go  ·  esc close  ·  > commands  @ agents  # projects"}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.dd }}>{"↑↓ move  ·  enter go  ·  esc close  ·  > commands  @ sessions  # folders"}</Text>
         </View>
       </View>
     </View>

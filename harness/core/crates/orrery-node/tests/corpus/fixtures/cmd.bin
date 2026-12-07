@@ -1,0 +1,98 @@
+[?9001h[?1004h[?25l[2J[m[Hdemo>[1C]0;C:\WINDOWS\system32\cmd.EXE[?25hecho hello
+[?25lhello[4;1Hdemo> [?25hdir /b
+[?25lnotes.txt
+readme.md[8;1Hdemo> [?25hcolor 0a
+[?25l[38;5;10m[Hdemo> echo hello[K
+hello[K
+[K
+demo> dir /b[K
+notes.txt[K
+readme.md[K
+[K
+demo> color 0a[K
+[K
+demo>[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[10;7H[?25h[m[38;5;10mp[m[38;5;10mr[m[38;5;10mo[m[38;5;10mm[m[38;5;10mp[m[38;5;10mt[m[38;5;10m [m[38;5;10m[[m[38;5;10md[m[38;5;10me[m[38;5;10mm[m[38;5;10mo[m[38;5;10m][m[38;5;10m$[m[38;5;10mG[m
+[38;5;10m
+[demo]>[m[38;5;10me[m[38;5;10mc[m[38;5;10mh[m[38;5;10mo[m[38;5;10m [m[38;5;10mg[m[38;5;10mr[m[38;5;10me[m[38;5;10me[m[38;5;10mn[m
+[?25l[38;5;10mgreen[15;1H[demo]>[?25h[m[38;5;10mc[m[38;5;10ml[m[38;5;10ms[m
+[?25l[38;5;10m[H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[16;1H]0;C:\WINDOWS\system32\cmd.EXE - cls[?25h[3J[?25l[m[38;5;10m[2;1H[demo]>]0;C:\WINDOWS\system32\cmd.EXE[?25h[m[38;5;10mc[m[38;5;10mo[m[38;5;10ml[m[38;5;10mo[m[38;5;10mr[m
+[?25l[H[K
+[demo]>color[K
+[K
+[demo]>[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[4;8H[?25hecho after cls
+[?25lafter cls[7;1H[demo]>[?25h[?9001l[?1004l

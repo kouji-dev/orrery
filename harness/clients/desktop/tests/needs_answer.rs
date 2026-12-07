@@ -1,0 +1,154 @@
+//! Needs you's Allow and Deny (decision 0173, board `desktop.dc.html#needs-you-answer`), against the fake node
+//! (`common`): the buttons only on a permission whose launcher declares `answers`; a press sends
+//! `orrery.terminalAnswer` once, with the question's id, and opens nothing; a refusal is said and the row follows the
+//! next state. The list itself and a press on a row: `chrome.rs`.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use common::*;
+use serde_json::{Value, json};
+
+const ASKED: &str = "Claude needs your permission to use Bash";
+
+/// `orrery.sessions`: these sessions, each a Claude Code agent, each in its own tab, the first in front.
+fn sessions(node: &Node, names: &[&str]) {
+    let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "run": "claude" })).collect();
+    node.channel.handle("orrery.sessions", move |call| {
+        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    let saved: Vec<Value> = names.iter().enumerate().map(|(i, n)| if i == 0 { json!({ "panes": [n], "shown": true }) } else { json!({ "panes": [n] }) }).collect();
+    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
+    node.channel.handle("orrery.tabsSave", move |call| {
+        let tabs = call.data()["tabs"].clone();
+        call.resolve(json!({ "tabs": tabs, "dropped": [] }))
+    });
+}
+
+/// Claude Code's launcher, with or without its `answers`.
+fn launchers(node: &Node, answers: bool) {
+    let mut claude = json!({ "ext": "claude-code", "id": "claude", "title": "Claude Code", "command": "claude", "args": [], "install": null, "state": "hooks", "found": true });
+    if answers {
+        claude["answers"] = json!({ "permission": { "allow": "1", "deny": "\u{1b}" } });
+    }
+    node.answer("launchers", json!([claude]));
+}
+
+/// A terminal that needs you and asks permission `id`.
+fn asking(id: &str, name: &str, cwd: &str, ask: u64) -> Value {
+    let mut t = agent(id, name, cwd, "needs-you");
+    t["ask"] = json!({ "id": ask, "kind": "permission", "text": ASKED });
+    t
+}
+
+/// `orrery.terminalAnswer`, answered by `reply`; every call kept.
+fn answers(node: &Node, reply: impl Fn(&Value) -> Result<Value, String> + Send + Sync + 'static) -> Arc<Mutex<Vec<Value>>> {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&sent);
+    node.channel.handle("orrery.terminalAnswer", move |call| {
+        let d = call.data().clone();
+        log.lock().unwrap().push(d.clone());
+        call.reply(reply(&d));
+    });
+    sent
+}
+
+/// Alpha in front (it works), beta asks permission 3; the bell opened.
+fn opened(node: &Node) -> nsh_testing::Headless {
+    let mut app = start(node);
+    app.wait_for("label:Pane claude · beta").unwrap();
+    // By the sidebar, not Next session: with one tab open, Next is off.
+    app.press("id:rail >> text:claude · alpha").unwrap();
+    app.wait_for("label:Pane claude · alpha").unwrap();
+    app.press(&bar_icon(&app, BELL)).unwrap();
+    app.wait_for("text:NEEDS YOU").unwrap();
+    app
+}
+
+fn two_with_ask(node: &Node) {
+    sessions(node, &["claude · alpha", "claude · beta"]);
+    node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "running"), asking("t-02", "claude · beta", "C:/p/beta", 3)]));
+}
+
+#[test]
+fn allow_answers_that_question_once_and_opens_nothing() {
+    let node = Node::new();
+    two_with_ask(&node);
+    launchers(&node, true);
+    let sent = answers(&node, |_| Ok(json!({})));
+    let mut app = opened(&node);
+    app.wait_for(&format!("text:{ASKED}")).unwrap();
+    app.wait_for("text:/beta needs your permission/").unwrap();
+    app.press("text:Allow").unwrap();
+    app.press("text:Allow").unwrap();
+    app.wait(GONE).unwrap();
+    let calls = sent.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1, "one answer, sent once: {calls:?}");
+    assert_eq!(calls[0], json!({ "terminal": "t-02", "machine": "this computer", "launcher": "claude", "ask": 3, "answer": "allow" }));
+    // The list stays open and the session in front stays: a button is not the row.
+    app.wait_for("text:NEEDS YOU").unwrap();
+    app.wait_for("label:Pane claude · alpha").unwrap();
+    assert!(app.screen().id("label:Pane claude · beta").is_err(), "Allow opened the session");
+    // The needs-you ends: the row goes.
+    node.channel.send("terminal.state", json!({ "terminal": "t-02", "state": "working" })).unwrap();
+    app.wait_for_gone(&format!("text:{ASKED}"), GONE).unwrap();
+}
+
+#[test]
+fn a_refusal_is_said_and_the_row_follows_the_next_state() {
+    let node = Node::new();
+    two_with_ask(&node);
+    launchers(&node, true);
+    let sent = answers(&node, |d| {
+        if d["ask"] == 3 {
+            Err(json!({ "ok": false, "code": "not_asking", "error": "the question is gone: it was answered or the agent moved on" }).to_string())
+        } else {
+            Ok(json!({}))
+        }
+    });
+    let mut app = opened(&node);
+    app.wait_for(&format!("text:{ASKED}")).unwrap();
+    app.press("text:Deny").unwrap();
+    app.wait_for("text:The question is gone: it was answered or the agent moved on.").unwrap();
+    // A new question comes with its own id and words: the row shows it, and Deny answers that one.
+    node.channel
+        .send("terminal.state", json!({ "terminal": "t-02", "state": "needs-you", "ask": { "id": 4, "kind": "permission", "text": "Claude needs your permission to use Write" } }))
+        .unwrap();
+    app.wait_for("text:Claude needs your permission to use Write").unwrap();
+    app.press("text:Deny").unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while sent.lock().unwrap().len() < 2 {
+        assert!(std::time::Instant::now() < end, "the second Deny was never sent");
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+    }
+    let second = sent.lock().unwrap()[1].clone();
+    assert_eq!((&second["ask"], &second["answer"]), (&json!(4), &json!("deny")));
+}
+
+#[test]
+fn no_answers_no_buttons_and_a_done_row_is_as_before() {
+    let node = Node::new();
+    sessions(&node, &["claude · alpha", "claude · beta", "claude · gamma"]);
+    node.terminals(json!([
+        agent("t-01", "claude · alpha", "C:/p/alpha", "running"),
+        asking("t-02", "claude · beta", "C:/p/beta", 3),
+        agent("t-03", "claude · gamma", "C:/p/gamma", "done"),
+    ]));
+    // The default launchers: Claude Code with no `answers`.
+    launchers(&node, false);
+    let sent = answers(&node, |_| Ok(json!({})));
+    let mut app = opened(&node);
+    // The prompt's words still show; it reads "needs you", with no button to press.
+    app.wait_for(&format!("text:{ASKED}")).unwrap();
+    app.wait_for("text:/Ready for you to look at · gamma/").unwrap();
+    assert!(app.screen().id("text:Allow").is_err(), "Allow without the launcher's keys");
+    assert!(app.screen().id("text:Deny").is_err(), "Deny without the launcher's keys");
+    // The prompt's own words hold "needs your permission": the row's line is what must not say it.
+    assert!(app.screen().id("text:/beta needs your permission/").is_err());
+    // The row still opens its session.
+    app.press(&format!("text:{ASKED}")).unwrap();
+    app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
+    app.wait_for("label:Pane claude · beta").unwrap();
+    assert!(sent.lock().unwrap().is_empty());
+}

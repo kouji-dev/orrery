@@ -3,12 +3,28 @@
 import { cleanup, signal, Text, View } from "nsh";
 import { Icon, Input, Kbd, Muted, Scroll, ds, keymap, palette } from "@getorrery/app/ui";
 import { listEntries, type ListEntry } from "app/panels.js";
-import { params } from "app/orrery.js";
-import { screen } from "app/state.js";
+import { call, explain, params } from "app/orrery.js";
+import { say, screen } from "app/state.js";
 import { chordOf, chords } from "../keybind.js";
 import { COMMANDS } from "../keys.js";
+import { openFeedback } from "../feedback-dialog.js";
 
 const shut = () => screen.set(null);
+/** The app's entries in the desktop's words: its `new-agent` command opens New session (the id and its key stay). */
+const desk = (e: ListEntry): ListEntry => (e.what === "new-agent" ? { ...e, title: "New session" } : e);
+/** The desktop's own: the old Orrery ADE's import (`screens/migrate.tsx`), any time. */
+const IMPORT: ListEntry = { key: "", title: "Import from the old Orrery ADE…", what: "migrate", leader: false };
+/** The Send feedback dialog (the footer and Settings › About open the same). */
+const FEEDBACK: ListEntry = { key: "", title: "Send feedback…", what: "feedback", leader: false };
+/** The desktop's log file (`<home>/logs/desktop.log`), in the system's app for it. */
+const LOG: ListEntry = { key: "", title: "Open the log file", what: "open-log", leader: false };
+const openLog = () =>
+  call<{ path: string }>("openLog").then(
+    (r) => say(`✓ Opened ${r.path}`),
+    (e: unknown) => say(`✗ ${explain(e)}`),
+  );
+/** Back and Forward have no leader key: listed with their chord, when one is set. */
+const HISTORY = () => (["back", "forward"] as const).map((what): ListEntry => ({ key: chords()[what] ?? "", title: COMMANDS.find(([c]) => c === what)![1], what, leader: false }));
 
 /** The board's palette box, near the top of the window over a scrim; a press outside closes it. */
 function Frame(p: { children?: any; foot: string }) {
@@ -39,12 +55,13 @@ function Hint(p: { e: ListEntry }) {
   );
 }
 
-function Commands(p: { run: (what: string) => void }) {
+function Commands(props: { run: (what: string) => void }) {
+  const p = { run: (what: string) => (what === "migrate" ? screen.set("migrate") : what === "feedback" ? openFeedback() : what === "open-log" ? (shut(), openLog()) : props.run(what)) };
   const q = signal("");
   const pick = signal(0);
   const shown = () => {
     const words = q().trim().toLowerCase();
-    return listEntries("commands").filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
+    return [...listEntries("commands").map(desk), ...HISTORY(), IMPORT, FEEDBACK, LOG].filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
   };
   // Enter reaches this twice on some backends (the field's submit and the key binding): the first one runs.
   let ran = false;
@@ -110,7 +127,7 @@ function Commands(p: { run: (what: string) => void }) {
 
 /** The keys grouped by what they act on; read-only. */
 const GROUP: Record<string, string> = {
-  "new-agent": "Agents", close: "Agents", "": "Agents",
+  "new-agent": "Sessions", close: "Sessions", "": "Sessions",
   layout: "Views", views: "Views", "pane.next": "Views", "pane.prev": "Views", sidebar: "Views", mode: "Views",
   extensions: "Screens", machines: "Screens", commands: "Screens", keys: "Screens", quit: "Screens", goto: "Screens", settings: "Screens",
 };
@@ -119,16 +136,16 @@ function Keys() {
   cleanup(keymap.bind({ escape: shut, enter: shut }, { when: "notEditing" }));
   // The leader's keys, then the commands only a direct chord runs (a preset or [keys.bind]).
   const all = [
-    ...listEntries("keys"),
+    ...listEntries("keys").map(desk),
     ...COMMANDS.filter(([what]) => chords()[what] && !what.startsWith("tab-") && !what.endsWith("-tab") && !listEntries("keys").some((e) => e.what === what)).map(([what, title]) => ({ key: "", title, what, leader: false })),
   ];
-  const groups = ["Agents", "Views", "Screens"].map((g) => [g, all.filter((e) => (GROUP[e.what] ?? "Agents") === g)] as const);
+  const groups = ["Sessions", "Views", "Screens"].map((g) => [g, all.filter((e) => (GROUP[e.what] ?? "Sessions") === g)] as const);
   return (
     <Frame foot="esc close">
       <View style={{ height: 46, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
         <Text style={{ fontWeight: "600" }}>Keys</Text>
         <Kbd k={params.leader} />
-        <Muted style={{ fontSize: 13 }}>{Object.keys(chords()).length ? "then one key, or the chord before it. Every other key belongs to the agent." : "then one key. Every other key belongs to the agent."}</Muted>
+        <Muted style={{ fontSize: 13 }}>{Object.keys(chords()).length ? "then one key, or the chord before it. Every other key goes to the terminal." : "then one key. Every other key goes to the terminal."}</Muted>
       </View>
       <Scroll style={{ flexShrink: 1, paddingVertical: 6 }}>
         {groups.map(([g, list]) => (

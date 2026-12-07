@@ -8,21 +8,35 @@
 //   alt+r), ctrl+g a row to go to a line; esc closes either. f7 and shift+f7 go to the next and the previous changed line.
 // - Changes: what differs from the last commit, in nsh's DiffView (unified): removed rows red with −, added rows
 //   green with +, unchanged lines between two changes folded. f7 and shift+f7 go from change to change, around the
-//   ends. A file with changes opens here; a file git says is deleted shows here only, every row removed.
+//   ends. A file with changes opens here (a Markdown file on its preview); a file git says is deleted shows here only.
 // - Tabs: ctrl+w closes the shown one, ctrl+alt+w the others (a right click on a tab too); a tab with unsaved
 //   edits asks first: save, don't save, or cancel. ctrl+pagedown / ctrl+pageup go to the next and previous tab,
-//   alt+← and alt+→ back and forward through what was shown, ctrl+e lists the recent files.
+//   alt+← and alt+→ back and forward through what was shown (the desktop's own Back / Forward, over file tabs and
+//   sessions alike, is alt+shift+← and alt+shift+→), ctrl+e lists the recent files.
 // - Beside the text (`aside.tsx`, read only): a Markdown file's preview (alt+p: source, preview, both), Blame
 //   (alt+b), History (alt+h) and Local history (alt+l); on the desktop, the header's toggle and chips. Restoring a
 //   version asks first, and keeps the tab's text (unsaved edits too) in local history before it writes.
+// - A comment into Review (`comment.tsx`): on the desktop, press the + beside a line number and drag over lines, or
+//   select text in the preview and press Comment at it; alt+m comments on the caret's line or the selected lines
+//   (the preview's selection while it shows). The dialog takes the note: enter adds, esc cancels.
 //
 // A change on disk reads again by itself while nothing is edited; with edits it is never read over them: a notice
 // asks which to keep (Keep mine saves over it, Use the disk's reloads). A binary file, or one the node will not read,
 // shows why instead; a text over 2 MB opens read only, with a notice.
 //
+// On the desktop an image (png, jpg, jpeg, gif, webp, svg) shows as itself, fitted and never drawn larger than its
+// pixels, with its pixel and file size in the header; no editor. Autosave (`[extensions.files] autosave`): off, focus
+// (the text or its tab loses the focus) or delay (a second after the last edit); quiet when it works.
+//
 // Limits:
 // - No undo across a reload, a switch of tab, nor a switch to Changes and back: the text is kept, its edit history
-//   is not. A tab shown again keeps its caret, not its scroll.
+//   is not.
+// - A file shown again (its tab, alt+←→, ctrl+e, f8 back to File, a reload) opens where it was left: scroll and
+//   selections, and a Markdown preview's scroll, kept in memory for the last 200 files (`viewstate.ts`); a line
+//   handed over wins (the preview then opens at its top). Not kept: the place a tab is closed at, anything after the
+//   app closes. The Editor and the preview may draw the file's top for a frame first, and a scroll in the preview's
+//   first 200 ms is put back: nsh takes a scroll only once a view is laid out. The preview's place is in points: an
+//   edit made elsewhere above it, or a narrower tab, leaves it on other text.
 // - Only the shown tab is watched: a tab shown again is read again then, and asks if it changed under edits.
 // - Last writer wins on ctrl+s: a save after the "changed on disk" notice overwrites that change.
 // - Closing the whole File tab, or the app, drops unsaved edits: a notification says which.
@@ -38,8 +52,16 @@
 // - A file with a line over 10,000 characters is shown without syntax colours, in both forms (`hasLongLine`): with
 //   them, nsh's highlighter did not come back from a changed line of 40,000 and every file opened next drew empty.
 // - Over 4 MB the node does not read a file: its refusal is shown. Replace across files is in Search.
+// - An image over 5 MiB is not shown: its size and why. A remote image comes whole over the relay or SSH. Its size
+//   is in points: on a screen scaled over 100% a small image is drawn at its pixel count in points, not upscaled
+//   beyond that. A terminal shows an image as a binary file.
+// - Autosave never writes a file read lossy (not UTF-8), over 2 MB, or changed on disk since it was read (the tab
+//   asks which to keep, as for any change on disk), and reads the file once before each write to know. Each autosave
+//   is a local history copy (30 kept). The setting is read when the view starts: reload it after changing it. A
+//   window losing the focus saves only when nsh tells the text it lost it; closing the File tab or the app drops
+//   edits a pending delay had not saved yet.
 
-import { notify, shared, watch, type Unwatch } from "@getorrery/app";
+import { agents, notify, settings, setShared, shared, watch, type Unwatch } from "@getorrery/app";
 import {
   batch,
   Button,
@@ -57,6 +79,7 @@ import {
   Editor,
   Empty,
   Field,
+  Image,
   keymap,
   MenuList,
   MenuRow,
@@ -76,21 +99,28 @@ import {
 } from "@getorrery/app/ui";
 import {
   baseName,
+  cannotShow,
   foundText,
   isDeleted,
+  isImage,
   isModified,
   lf,
   hasLongLine,
+  inside,
   lineAt,
   loadChangedLines,
   loadCommitted,
   loadFile,
+  loadImage,
   nextChange,
+  ownerOf,
   parentOf,
   readChange,
   relative,
+  revealPath,
   saveText,
   serialByKey,
+  sizeText,
   toDisk,
   type Doc,
   type Found,
@@ -100,7 +130,12 @@ import {
 import { caretText, closeIn, closeOthersIn, crumbs, cycle, dirtyOf, EMPTY, goBack, goForward, LARGE, openIn, titles, type Session } from "./session";
 import { ASIDE_TITLE, BlamePanel, HistoryPanel, LocalPanel, Preview, type Aside, type PanelProps } from "./aside";
 import { snapshot } from "./history";
-import { isMarkdown, MD_LABEL, nextMd, type MdMode } from "./markdown";
+import { isMarkdown, MD_LABEL, nextMd, openingForm, type MdMode } from "./markdown";
+import { autosaveOf, autosaver, mayAutosave } from "./autosave";
+// `commenting`: File has an `asking` of its own (the close question), which shadowed this one.
+import { ask, askPicked, asking as commenting, CommentDialog, decorationsOf, picked, PlusColumn } from "./comment";
+import { selectedLines } from "./review";
+import { fitted, remember, type ViewState } from "./viewstate";
 
 type Mode = "file" | "changes";
 type Option = "caseSensitive" | "wholeWord" | "regex";
@@ -132,11 +167,17 @@ export default function File() {
   const roots = new Map<string, string>();
   /** The tabs not shown. */
   const kept = new Map<string, Kept>();
-  /** The line to put the caret on once the shown file is in the Editor (from 0). */
+  /** The line to put the caret on once the shown file is in the Editor (from 0): it wins over `views`. */
   let pendingCaret: Caret | undefined;
+  /** Where each file was left in the Editor (`viewstate.ts`): back there when it shows again. */
+  const views = new Map<string, ViewState>();
+  /** The shown Markdown file's preview: how far down it is (its `Preview` says each scroll). */
+  let previewAt: { path: string; y: number } | undefined;
 
   const path = computed(() => session().active);
-  const root = () => roots.get(path() ?? "") ?? parentOf(path() ?? "");
+  /** Bumped when a file's folder is found late (below): the shown file's crumb and comments follow. */
+  const rootsFound = signal(0);
+  const root = () => (rootsFound(), roots.get(path() ?? "") ?? parentOf(path() ?? ""));
   const nameOf = (p: string) => relative(roots.get(p) ?? parentOf(p), p);
   const name = () => nameOf(path() ?? "");
   /** What was read, or why not; the Editor is made again only when this (or the form shown) changes. */
@@ -196,10 +237,21 @@ export default function File() {
     const k = kept.get(p);
     return !!k && k.doc?.ok === true && isModified(k.text, k.base);
   };
+  // The files with unsaved edits, for the shell's tab strip (its unsaved dot): sent when the list changes only.
+  const unsaved = computed(() => dirtyOf(session().open, dirty).join("\0"));
+  effect(() => {
+    const u = unsaved();
+    untracked(() => setShared("unsaved", { paths: u ? u.split("\0") : [] }));
+  });
   /** Over 2 MB: shown read only. */
   const large = computed(() => {
     const d = doc();
     return d?.ok === true && d.text.length > LARGE;
+  });
+  /** Not UTF-8: shown read only, so a save never re-encodes it. */
+  const lossy = computed(() => {
+    const d = doc();
+    return d?.ok === true && !!d.lossy;
   });
   /** There is a commit to compare with, and the text differs from it. */
   const differs = () => committed() !== undefined && lf(text()) !== committed();
@@ -216,6 +268,39 @@ export default function File() {
       failed.set(undefined);
     });
 
+  /**
+   * Remember where the shown Editor is (its scroll and selections) before it goes: another file, a reload, Changes.
+   * The Editor tells its scroll only when asked; one that does not answer soon holds nothing up, its caret is kept.
+   */
+  const keepView = async () => {
+    const p = untracked(path);
+    const e = ed;
+    if (!p || !e) return;
+    let got: any;
+    // Never throws: a file's open waits on this, and an Editor that is gone or cannot answer must not hold it back.
+    try {
+      got = await Promise.race([Promise.all([e.scrollOffset(), e.selections()]), new Promise((r) => setTimeout(r, 150))]);
+    } catch (err) {
+      console.warn(`files: the editor's place was not read: ${err}`);
+    }
+    const c = untracked(caret);
+    // Known without asking: the preview says each scroll.
+    const preview = previewAt?.path === p ? previewAt.y : views.get(p)?.preview;
+    remember(views, p, got ? { scroll: got[0], selections: got[1], preview } : { selections: c ? [{ anchor: c, head: c }] : undefined, preview });
+  };
+
+  /** The Editor `e`, just made for `p`, back where `p` was left: its selections (clamped to the text now), then its scroll. */
+  function restoreView(e: any, p: string) {
+    const v = views.get(p);
+    if (!v) return;
+    const sel = v.selections?.length ? fitted(v.selections, lf(untracked(text))) : undefined;
+    if (sel) e.setSelections(sel);
+    if (!v.scroll) return;
+    // After the selection's own reveal, and again after the next layouts: an offset past rows not laid out is cut short.
+    e.setScrollOffset(v.scroll);
+    for (const ms of [50, 200]) setTimeout(() => ed === e && e.setScrollOffset(v.scroll), ms);
+  }
+
   /** What git knows of the file: its committed text, and where it differs as it is saved. */
   const compare = async (p: string) => {
     const [was, lines] = await Promise.all([loadCommitted(p), loadChangedLines(p)]);
@@ -225,17 +310,28 @@ export default function File() {
   };
 
   const load = async (p: string, opened = false) => {
-    const [d] = await Promise.all([loadFile(p), compare(p)]);
+    // An image is shown, never compared nor edited (the desktop: a terminal shows why it cannot).
+    const img = desktop && isImage(p);
+    if (img) {
+      committed.set(undefined);
+      changes = [];
+    }
+    const [d] = await Promise.all([img ? loadImage(p) : loadFile(p), img ? undefined : compare(p)]);
     if (path() !== p) return; // a file picked meanwhile wins
     const was = untracked(committed);
     const deleted = !d.ok && was !== undefined && (await isDeleted(p));
+    // Read again (ctrl+r, Use the disk's): the Editor is made anew, where it was.
+    if (!opened) await keepView();
     if (path() !== p) return;
     batch(() => {
       gone.set(deleted);
       show(d);
-      // A file with changes opens on them, unless a line was asked for; a reload keeps the form shown.
+      // A Markdown file opens on its preview, another file with changes on them, a line asked for on the text; a
+      // reload keeps the form shown.
       if (opened) {
-        mode.set(d.ok && was !== undefined && lf(d.text) !== was && !pendingCaret ? "changes" : "file");
+        const form = openingForm(p, d.ok && was !== undefined && lf(d.text) !== was, !!pendingCaret);
+        mode.set(form === "changes" ? "changes" : "file");
+        if (isMarkdown(p)) md.set(form === "preview" ? "preview" : "source");
         bar.set(null);
         at.set(0);
       }
@@ -243,17 +339,22 @@ export default function File() {
   };
 
   const changed = serialByKey(async (p) => {
+    if (desktop && isImage(p)) return load(p);
     void compare(p);
     if (doc()?.ok !== true) return load(p);
     const r = await readChange(p, () => ({ base: base(), text: text(), writing }));
     if (path() !== p || r === "same") return;
-    if (r === "stale") stale.set(true);
-    else show(r);
+    if (r === "stale") return stale.set(true);
+    await keepView();
+    if (path() === p) show(r);
   });
 
-  const save = async () => {
+  /** `quiet`: an autosave, which says nothing when it worked. */
+  const save = async (quiet = false) => {
     const p = path();
-    if (!p || doc()?.ok !== true || large()) return;
+    const d = doc();
+    if (!p || d?.ok !== true || d.image || large() || lossy()) return;
+    saver.cancel(p);
     const disk = toDisk(text(), base());
     const was = base();
     writing = disk;
@@ -268,8 +369,37 @@ export default function File() {
       failed.set(undefined);
     });
     void compare(p);
-    notify(`Saved ${name()}`);
+    if (!quiet) notify(`Saved ${name()}`);
   };
+
+  // ── Autosave: `[extensions.files] autosave` (off, focus, delay) ───────────
+
+  /**
+   * Save `p` by itself, when `mayAutosave` lets it and the disk still holds what was read: a change made there
+   * meanwhile is never written over (the shown tab says so, as for a change seen by its watch).
+   */
+  const autoSave = async (p: string) => {
+    if (p === untracked(path)) {
+      const d = untracked(doc);
+      const ok = d?.ok === true;
+      if (!mayAutosave({ ok, lossy: untracked(lossy), large: untracked(large), image: ok && !!d.image, stale: untracked(stale), modified: untracked(modified) })) return;
+      const r = await readChange(p, () => ({ base: base(), text: text(), writing }));
+      if (untracked(path) !== p) return;
+      if (r === "stale") return stale.set(true);
+      if (r === "same") await save(true);
+      return;
+    }
+    const k = kept.get(p);
+    const d = k?.doc;
+    const ok = d?.ok === true;
+    if (!k || !mayAutosave({ ok, lossy: ok && !!d.lossy, large: ok && d.text.length > LARGE, image: ok && !!d.image, stale: k.stale, modified: isModified(k.text, k.base) })) return;
+    const now = await loadFile(p);
+    if (!now.ok || now.text !== k.base) return void (k.stale = true);
+    await saveOne(p);
+  };
+  // Read when it is asked: the settings come with the view's first answer from the app.
+  const saver = autosaver(() => autosaveOf(untracked(settings).autosave), (p) => void autoSave(p));
+  cleanup(saver.stop);
 
   /** A copy of what a save wrote, in local history; a copy that fails is said, the save stands. */
   function keep(p: string, disk: string) {
@@ -281,7 +411,7 @@ export default function File() {
   /** Write `version` over the file, after a copy of the tab's text went to local history: a restore loses nothing. */
   const restore = async (version: string) => {
     const p = path();
-    if (!p || doc()?.ok !== true || large()) return;
+    if (!p || doc()?.ok !== true || large() || lossy()) return;
     const kept = await snapshot(root(), p, toDisk(untracked(text), untracked(base)));
     if (!kept.ok && untracked(modified))
       return failed.set({ why: `Your edits could not be kept in local history first: ${kept.why}`, fix: "Save them, or copy them out, then restore again." });
@@ -291,6 +421,8 @@ export default function File() {
     writing = undefined;
     if (path() !== p) return;
     if (!r.ok) return failed.set({ why: r.why, fix: r.fix });
+    await keepView();
+    if (path() !== p) return;
     show({ ok: true, text: disk });
     void compare(p);
     notify(`Restored ${name()}`);
@@ -346,14 +478,27 @@ export default function File() {
     drop(a.close);
   };
 
+  // A tab restored after a restart is opened before the sessions are known, so with no folder that holds it: once a
+  // running session's folder does, that is its folder (its crumb, its comments' session).
+  effect(() => {
+    const list = agents();
+    let found = false;
+    for (const [p, r] of roots) {
+      const own = r && inside(r, p) ? undefined : ownerOf(p, list)?.cwd;
+      if (own) (roots.set(p, own), (found = true));
+    }
+    if (found) untracked(() => rootsFound.update((n) => n + 1));
+  });
+
   effect(() => {
     if (!asked()) return;
     const t = untracked(target)!;
-    roots.set(t.path, t.root);
+    // Sessions already known when the tab is restored: the effect above will not run again for it.
+    roots.set(t.path, t.root && inside(t.root, t.path) ? t.root : (ownerOf(t.path, untracked(agents))?.cwd ?? t.root));
     pendingCaret = t.line ? { line: t.line - 1, column: 0 } : undefined;
     // The file already shown: its caret moves; another: it is shown, then placed.
     if (untracked(path) === t.path && pendingCaret) placeCaret(pendingCaret);
-    session.update((s) => openIn(s, t.path));
+    void keepView().then(() => session.update((s) => openIn(s, t.path)));
   });
 
   effect(() => {
@@ -378,7 +523,6 @@ export default function File() {
         caret.set(k.caret);
       });
       changes = k.changes;
-      pendingCaret ??= k.caret;
       // It may have changed while it was not watched.
       void changed(p);
     } else {
@@ -411,6 +555,7 @@ export default function File() {
         changes,
         caret: untracked(caret),
       });
+      saver.left(p);
     });
   });
 
@@ -424,12 +569,16 @@ export default function File() {
   const setMode = (m: Mode) => {
     if (untracked(gone) || untracked(doc)?.ok !== true || untracked(mode) === m) return;
     if (m === "changes" && untracked(committed) === undefined) return notify(`${name()}: no commit holds it, there is nothing to compare`);
-    ed = dv = undefined;
-    placed = false;
-    batch(() => {
-      bar.set(null);
-      at.set(0);
-      mode.set(m);
+    // File shows again where it was left.
+    void keepView().then(() => {
+      if (untracked(mode) === m) return;
+      ed = dv = undefined;
+      placed = false;
+      batch(() => {
+        bar.set(null);
+        at.set(0);
+        mode.set(m);
+      });
     });
   };
 
@@ -531,7 +680,19 @@ export default function File() {
   };
   // The row's own keys, while its field has the keys: with them in the text, f3 is the Editor's own.
   const inRow = () => untracked(bar) === "find" && !edFocused;
-  const move = (to: (s: Session) => Session) => session.update(to);
+  // The shown file's place is kept first: the Editor goes with the switch.
+  const move = (to: (s: Session) => Session) => void keepView().then(() => session.update(to));
+
+  /** alt+m: a comment on the preview's selection while the preview shows, else on the caret's line or the selected lines. */
+  const commentKey = async () => {
+    const p = path();
+    if (!p || showing() !== "file" || untracked(doc)?.ok !== true || untracked(commenting)) return;
+    const form = isMarkdown(p) ? untracked(md) : "source";
+    if (form !== "source" && untracked(picked)?.path === p && askPicked()) return;
+    if (form === "preview") return notify("Select text in the preview, then press Comment at it or alt+m.");
+    const s = (await ed?.selections())?.at(-1);
+    if (s) ask({ path: p, root: untracked(root), ...selectedLines(s) });
+  };
 
   const key = (keys: string, run: () => void, when: "always" | "notEditing" = "always") => cleanup(keymap.bind(keys, run, { when }));
   key("ctrl+s", () => void save());
@@ -570,6 +731,7 @@ export default function File() {
   key("alt+b", () => flipAside("blame"));
   key("alt+h", () => flipAside("history"));
   key("alt+l", () => flipAside("local"));
+  key("alt+m", () => void commentKey());
   effect(() => {
     if (!restoring()) return;
     cleanup(keymap.bind({ enter: () => answerRestore(true), escape: () => answerRestore(false) }, { when: "always" }));
@@ -596,6 +758,7 @@ export default function File() {
       {recentShown() ? recentModal() : null}
       {tabMenu() ? tabMenuDrawn() : null}
       {restoring() ? restoreModal() : null}
+      {commenting() ? <CommentDialog /> : null}
     </View>
   );
 
@@ -656,7 +819,7 @@ export default function File() {
           <MenuRow text="Save" icon="download" keys="ctrl+s" disabled={!dirty(m.path)} onPress={() => void saveOne(m.path).then(() => tabMenu.set(null))} />
           <MenuRule />
           <MenuRow text="Close" icon="x" keys="ctrl+w" onPress={() => closeTabs([m.path])} />
-          <MenuRow text="Close others" keys="ctrl+alt+w" disabled={!others} onPress={() => closeOthers(m.path)} />
+          <MenuRow text="Close others" icon="x" keys="ctrl+alt+w" disabled={!others} onPress={() => closeOthers(m.path)} />
         </MenuList>
       </View>
     );
@@ -799,36 +962,76 @@ export default function File() {
     const rowShown = computed(() => (bar() === "find" ? findRow() : bar() === "line" ? lineRow() : null));
     // The Editor stays while the preview alone is shown, hidden and read only: its text and history are kept.
     const form = () => (isMarkdown(t.path) ? md() : "source");
-    return (
-      <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "column" }}>
-        {rowShown()}
-        <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "row" }}>
-        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", display: form() === "preview" ? "none" : "flex" }}>
+    // Where the preview was left; a line handed over opens it at its top, as before it was kept.
+    const place = { path: t.path, y: pendingCaret ? 0 : (views.get(t.path)?.preview ?? 0) };
+    if (isMarkdown(t.path)) previewAt = place;
+    // Made once, outside JSX (a child expression runs twice), and hidden by `display`: built in a child expression
+    // on `form()`, as it was, the wheel did not move it.
+    const preview = isMarkdown(t.path) ? (
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, minHeight: 0, flexDirection: "column", display: form() === "source" ? "none" : "flex" }}>
+        {/* The page keys are the preview's only while it shows alone and no find or line row has the keys. */}
+        <Preview text={text} path={t.path} root={t.root} shown={() => form() !== "source"} keys={() => form() === "preview" && !bar()} y={place.y} onY={(y) => (place.y = y)} />
+      </View>
+    ) : null;
+    // Made once, outside JSX, as the preview is: nsh runs a child expression more than once, each run making
+    // another Editor, and keeps one. Built in the expression, a find or line row opening made the Editor anew.
+    const source = (
+        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", display: form() === "preview" ? "none" : "flex" }}>
+        {/* The desktop's + beside the line numbers: press, drag over lines, release to comment (`comment.tsx`). */}
+        {desktop ? <PlusColumn editor={() => ed} path={t.path} root={t.root} /> : null}
+        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
         <Editor
           // Typed into at once: the tab has the keys when a file opens. nsh drops a focus asked for before the
           // editor is laid out, so it is asked again after the next layouts.
-          autoFocus
+          // Off while the preview shows alone, which takes the focus for its page keys; on again (Source shown) it
+          // takes the focus back. A focus() from here does not reach the Editor's field.
+          autoFocus={form() !== "preview"}
           ref={(r: any) => {
-            ed = r;
-            focused(r);
-            const c = pendingCaret;
-            pendingCaret = undefined;
-            if (c) placeCaret(c);
+            // Of the Editors nsh made, only the one it kept answers: that one is the tab's (its calls answer, the
+            // others' never do, or fail when nsh drops them).
+            void r?.canUndo?.().then(() => {
+              ed = r;
+              // Not while the preview shows alone: it has the focus for its page keys, as `autoFocus` above says.
+              if (untracked(form) !== "preview") focused(r);
+              // A line handed over (Search, a comment, `open-file`) wins over where the file was left.
+              const c = pendingCaret;
+              pendingCaret = undefined;
+              if (c) placeCaret(c);
+              else restoreView(r, t.path);
+            }, () => {});
           }}
           style={{ flexGrow: 1 }}
+          accessibilityLabel={`Text of ${baseName(t.path)}`}
           value={text()}
-          readOnly={large() || form() === "preview"}
+          readOnly={large() || lossy() || form() === "preview"}
           language={plain() ? undefined : baseName(t.path)}
-          onChange={({ value }: { value: string }) => text.set(value)}
+          onChange={({ value }: { value: string }) => {
+            text.set(value);
+            saver.edited(t.path);
+          }}
           onFocus={() => (edFocused = true)}
-          onBlur={() => (edFocused = false)}
+          onBlur={() => {
+            edFocused = false;
+            saver.left(t.path);
+          }}
           onSelectionChange={({ selections }: { selections?: { head: Caret }[] }) => caret.set(selections?.at(-1)?.head)}
           search={bar() === "find" && query() ? { query: query(), ...options() } : undefined}
           onSearchChange={({ result }: { result?: Found }) => found.set(result ?? { count: 0 })}
+          // The commented lines' gutter bars, and the lines dragged over: the text read untracked, so typing does not
+          // set them anew (the Editor carries them through edits until they change).
+          decorations={decorationsOf(t.path, () => untracked(text))}
           softWrap
         />
         </View>
-        {form() === "source" ? null : <Preview text={text} />}
+        </View>
+    );
+    return (
+      // minHeight 0 down to the preview's Scroll: a flex box's least height is otherwise its content's.
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+        {rowShown()}
+        <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
+        {source}
+        {preview}
         </View>
       </View>
     );
@@ -881,7 +1084,7 @@ export default function File() {
     const why = plain() ? " · no syntax colours: a line is too long" : "";
     const tabs = " · ctrl+w close · ctrl+e recent · alt+←→ back/forward";
     const side = `${isMarkdown(path() ?? "") ? ` · alt+p ${MD_LABEL[nextMd(md())].toLowerCase()}` : ""} · alt+b blame · alt+h history · alt+l local history`;
-    if (m === "file") return `${caretText(caret())}  ctrl+s save · ctrl+shift+s all · ctrl+f find · ctrl+g line${differs() ? " · f7 next change · f8 changes" : ""}${side}${tabs}${why}`;
+    if (m === "file") return `${caretText(caret())}  ctrl+s save · ctrl+shift+s all · ctrl+f find · ctrl+g line · alt+m comment${differs() ? " · f7 next change · f8 changes" : ""}${side}${tabs}${why}`;
     return `f7 next change · shift+f7 previous${deleted ? "" : " · f8 edit the file"} · ↑↓ pgup pgdn scroll · click ⋯ to show the lines · alt+h history · alt+l local history${why}`;
   }
 
@@ -895,6 +1098,40 @@ export default function File() {
           <Text style={{ color: i === parts.length - 1 ? palette.ink : palette.d }}>{i ? ` › ${s}` : s}</Text>
         ))}
       </Text>
+    );
+  }
+
+  /**
+   * An image (the desktop): fitted to the tab and never drawn larger than its own pixels, on the page's background
+   * as the old ADE showed it; its pixel size (once decoded) and file size in the header. No editor.
+   */
+  function imageForm(t: Open, src: string, bytes: number) {
+    const px = signal<{ width: number; height: number } | null>(null);
+    const broken = signal(false);
+    return (
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, height: 28, gap: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
+          {crumbLine(t)}
+          <View style={{ flexGrow: 1 }} />
+          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{px() ? `${px()!.width} × ${px()!.height} px · ${sizeText(bytes)}` : sizeText(bytes)}</Text>
+        </View>
+        {broken() ? (
+          <View style={{ flexGrow: 1, justifyContent: "center" }}>
+            <Empty text="Cannot show this image" icon="file" body={`${relative(t.root, t.path)} did not decode: it may be damaged. Open it in the system's app.`} />
+          </View>
+        ) : (
+          <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: ds.bg }}>
+            <Image
+              testID="file-image"
+              src={src}
+              accessibilityLabel={baseName(t.path)}
+              onLoad={(e: { size?: { width: number; height: number } }) => (e?.size?.width && e.size.height ? px.set(e.size) : broken.set(true))}
+              onError={() => broken.set(true)}
+              style={px() ? { width: "100%", height: "100%", maxWidth: px()!.width, maxHeight: px()!.height, objectFit: "contain" } : { width: 1, height: 1, opacity: 0 }}
+            />
+          </View>
+        )}
+      </View>
     );
   }
 
@@ -919,16 +1156,36 @@ export default function File() {
     if (!file)
       return desktop ? (
         <View style={{ flexGrow: 1, justifyContent: "center" }}>
-          <Empty text="No file open" icon="file" body="Pick a file in Files, beside an agent, to edit it here. ctrl+e lists the recent ones." />
+          <Empty text="No file open" icon="file" body="Pick a file in Files, beside a session, to edit it here. ctrl+e lists the recent ones." />
         </View>
       ) : (
-        <Text>Pick a file in Files, beside an agent, to edit it here. ctrl+e lists the recent ones.</Text>
+        <Text>Pick a file in Files, beside a session, to edit it here. ctrl+e lists the recent ones.</Text>
       );
+    // The folder read tracked only through `rootsFound`: it changes once, when a restored tab's folder is found.
+    rootsFound();
     const t: Open = { path: file, root: untracked(root) };
     const n = relative(t.root, t.path);
     const d = doc();
     if (!d) return desktop ? <Text style={{ padding: 16, color: palette.d }}>{`Reading ${n}…`}</Text> : <Text>{`Reading ${n}…`}</Text>;
     const deleted = gone();
+    if (d.ok && d.image) return imageForm(t, d.image.src, d.image.bytes);
+    if (!d.ok && !deleted && desktop && cannotShow(d))
+      return (
+        <View style={{ flexGrow: 1, justifyContent: "center" }}>
+          <Empty
+            text={cannotShow(d)!}
+            icon="file"
+            body={`${n}: ${d.why}`}
+            action={
+              <Button
+                text="Show in file manager"
+                icon="folder-open"
+                onPress={() => void revealPath(file).then((r) => (r.ok ? undefined : notify(`${r.why} ${r.fix}`)))}
+              />
+            }
+          />
+        </View>
+      );
     if (!d.ok && !deleted)
       return (
         <View style={{ padding: desktop ? 12 : 0, gap: desktop ? 8 : 0, alignItems: "flex-start" }}>
@@ -963,15 +1220,19 @@ export default function File() {
           : null}
       </View>
     );
+    // Made once, outside JSX: a child expression runs more than once, and each run would make another Editor,
+    // whose ref then answers nothing (its view is never made).
+    const shown = m === "file" ? fileForm(t) : changesForm(t, d.ok ? lf(untracked(text)) : "");
     return (
-      <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "column" }}>
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         {header}
         {large() ? <Notice kind="info" text={`${n} is over 2 MB: it opens read only. Edit it with another program.`} /> : null}
+        {lossy() ? <Notice kind="info" text="Not UTF-8: shown read-only so saving does not damage it" /> : null}
         {stale() ? staleNotice(n) : null}
         {failed() ? <Notice kind="er" text={`${failed()!.why} ${failed()!.fix}`} /> : null}
-        <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "row" }}>
-          <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
-            {m === "file" ? fileForm(t) : changesForm(t, d.ok ? lf(untracked(text)) : "")}
+        <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
+          <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, minHeight: 0, flexDirection: "column" }}>
+            {shown}
           </View>
           {asideView()}
         </View>

@@ -20,7 +20,8 @@ version of `orrery:view`).
   the outcome parsing (they run without wasm).
 - [x] R1.2 `examples/changes-rs`: the Changes example in Rust (same `orrery.toml` shape, `[surface.panel] entry =
   "views/panel.wasm"`, `rust = "."`), parsing `git status --porcelain=v1 -z` and `git diff --numstat -z` in Rust;
-  built with `cargo build --target wasm32-wasip2 --release`; its parser unit-tested natively.
+  built with `cargo build --target wasm32-wasip2 --release`; its parser unit-tested natively. On the desktop it now
+  draws the TypeScript dialog's whole UI and actions (`src/desktop.rs`, the port of `views/desktop.tsx`).
 
 ### R2 · The host in the ADE (owner: `harness/clients/app/src/wasm_views.rs` (new), `ui/tree.tsx` (new), the view loading in `views.rs`/`host.rs`)
 

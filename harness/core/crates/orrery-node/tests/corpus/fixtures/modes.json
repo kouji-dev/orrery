@@ -1,0 +1,17 @@
+{
+  "args": [
+    "--noprofile",
+    "--norc",
+    "-i"
+  ],
+  "cols": 100,
+  "note": "Cursor shapes, hide and show, bracketed paste, mouse modes, application keys, the alternate screen, OSC titles, OSC 9;4 progress and OSC 9 and 777 notifications; some left on at the end.",
+  "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+  "recorded": "2026-12-05",
+  "resizes": [],
+  "rows": 30,
+  "seconds": 4,
+  "versions": {
+    "cmd /d /c ver": "Microsoft Windows [Version 10.0.26300.10075]"
+  }
+}

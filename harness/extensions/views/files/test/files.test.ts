@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import type { Agent } from "@getorrery/app";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
   changedLines,
@@ -20,7 +21,9 @@ import {
   loadStatus,
   NO_STATUS,
   OPEN_FILE,
+  ownerOf,
   parentOf,
+  sessionAt,
   parsePorcelain,
   readChange,
   relative,
@@ -191,10 +194,17 @@ describe("with the double", () => {
     app = createDouble({
       answers: {
         "exec git rev-parse --show-prefix": execOk("sub/\n"),
-        "exec git --no-optional-locks status --porcelain=v1 -z": execOk(" M sub/a.ts\0"),
+        "exec git --no-optional-locks status --ignored --porcelain=v1 -z": execOk(" M sub/a.ts\0!! sub/dist/\0"),
+        "exec git --no-optional-locks diff --numstat -z HEAD": execOk("3\t1\tsub/a.ts\0"),
       },
     }).install();
-    expect([...(await loadStatus("/r/sub")).files]).toEqual([["a.ts", "M"]]);
+    const s = await loadStatus("/r/sub");
+    expect([...s.files]).toEqual([["a.ts", "M"]]);
+    expect([...s.ignored]).toEqual(["dist"]);
+    expect(s.counts.get("a.ts")).toEqual({ add: 3, del: 1 });
+    // No first commit (the diff fails): the marks without counts.
+    app.answers["exec git --no-optional-locks diff --numstat -z HEAD"] = execOk("", 128, "fatal: bad revision 'HEAD'");
+    expect((await loadStatus("/r/sub")).counts.size).toBe(0);
     app.answers["exec git rev-parse --show-prefix"] = execOk("", 128, "fatal: not a git repository");
     expect(await loadStatus("/r/sub")).toBe(NO_STATUS);
     app.answers["exec git rev-parse --show-prefix"] = refuse("`files` may not run git", "accept again");
@@ -247,6 +257,39 @@ describe("with the double", () => {
     expect(app.calls.filter((c) => c.fn === "setShared").at(-1)?.args[1]).toMatchObject({ path: "/q/b.ts", line: 12 });
     stop();
     expect(await app.runCommand(OPEN_FILE, ["/p/a.ts"])).toBe(false);
+  });
+
+  it("opens a file sent without its root (a restored tab) in the folder of the session that holds it", async () => {
+    app = createDouble({ state: { agents: [session("a", "C:\\w\\fr"), session("b", "C:/w")] } }).install();
+    const stop = serveOpenFile(() => undefined);
+    await app.runCommand(OPEN_FILE, ["c:/w/fr/docs/readme.md"]);
+    await app.runCommand(OPEN_FILE, ["C:\\w\\fr\\docs\\readme.md", "D:\\elsewhere"]);
+    await app.runCommand(OPEN_FILE, ["D:\\x\\b.md"]);
+    expect(app.calls.filter((c) => c.fn === "setShared").map((c) => (c.args[1] as { root: string }).root)).toEqual(["C:\\w\\fr", "C:\\w\\fr", "D:\\x"]);
+    stop();
+  });
+});
+
+const session = (id: string, cwd: string, state: Agent["state"] = "running"): Agent => ({ id, name: id, command: "", args: [], cwd, machine: "local", state });
+
+describe("ownerOf and sessionAt", () => {
+  const all = [session("outer", "C:\\w"), session("inner", "c:/w/fr"), session("gone", "C:/w/fr/docs", "exited"), session("p", "/p")];
+  it("picks the deepest running session's folder that holds the path, either slash and drive case", () => {
+    expect(ownerOf("C:/w/fr/docs/readme.md", all)?.id).toBe("inner");
+    expect(ownerOf("c:\\W-not\\a.md", all)).toBeUndefined();
+    expect(ownerOf("C:\\w\\top.md", all)?.id).toBe("outer");
+    expect(ownerOf("/p/src/a.ts", all)?.id).toBe("p");
+    expect(ownerOf("/q/a.ts", all)).toBeUndefined();
+    expect(ownerOf("C:/w", all)).toBeUndefined();
+    expect(ownerOf("/p/a.ts", [])).toBeUndefined();
+  });
+  it("sends a comment to the session running in the root, even when another is focused", () => {
+    expect(sessionAt("c:/w/fr", "C:\\w\\fr\\a.md", all, all[0])).toBe("inner");
+    expect(sessionAt("c:/w/fr", "C:\\w\\fr\\a.md", all, all[1])).toBe("inner");
+    expect(sessionAt("c:/w/fr", "C:\\w\\fr\\a.md", all)).toBe("inner");
+    expect(sessionAt("C:/w/fr/docs", "C:/w/fr/docs/a.md", all)).toBeUndefined();
+    expect(sessionAt("D:/x", "D:/x/a.md", all)).toBeUndefined();
+    expect(sessionAt("/p", "/q/a.md", all, all[3])).toBeUndefined();
   });
 });
 

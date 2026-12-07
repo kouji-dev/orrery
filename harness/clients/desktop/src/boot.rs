@@ -1,0 +1,195 @@
+//! The window's start (the board's `#boot`): the window opens first, then this reaches the node, each step told
+//! to the shell as it begins (`boot` event; `orrery.boot` answers the latest, for a shell that loads after it was
+//! sent). A failure is said with its fix and waits for `orrery.bootRetry`, never a restart of the app. The views
+//! are held (`Shared::hold_views`) until the node is there. What comes after (the sessions, the tabs, the views
+//! listed) is the shell's own part (`ui/boot.ts`).
+
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+use orrery_app::host::Core;
+use serde_json::{Value, json};
+
+/// The latest state and its order: an answer and an event that cross keep the newer.
+#[derive(Default)]
+struct State {
+    seq: u64,
+    now: Value,
+}
+
+/// The host's part of the start, as the shell reads it: `{ phase: "loading", step }`, `{ phase: "failed", what,
+/// fix }` or `{ phase: "ready" }`, with `seq`.
+pub fn state(seq: u64, phase: &Phase) -> Value {
+    match phase {
+        Phase::Loading(step) => json!({ "phase": "loading", "step": step, "seq": seq }),
+        Phase::Failed(why) => {
+            let (what, fix) = said(why);
+            json!({ "phase": "failed", "what": what, "fix": fix, "seq": seq })
+        }
+        Phase::Ready => json!({ "phase": "ready", "seq": seq }),
+    }
+}
+
+/// Where the host's part is.
+pub enum Phase {
+    Loading(String),
+    Failed(String),
+    Ready,
+}
+
+/// The node's own words as what happened and what to do: its messages end in the command that fixes it
+/// (`…: start it with \`orrery node up\``); one with no command (a refusal) gets the status command.
+pub fn said(why: &str) -> (String, String) {
+    let sentence = |s: &str| {
+        let s = s.trim().trim_end_matches('.');
+        let mut c = s.chars();
+        c.next().map_or_else(String::new, |f| format!("{}{}.", f.to_uppercase(), c.as_str()))
+    };
+    match why.rsplit_once(": ").filter(|(_, fix)| fix.contains('`')) {
+        Some((what, fix)) => (sentence(what), format!("{} Then press Retry.", sentence(fix))),
+        None => (
+            sentence(why),
+            "Run `orrery node status` in a terminal to see why, then press Retry.".to_owned(),
+        ),
+    }
+}
+
+/// The host's part of the start, shared by its two calls and the task that reaches the node.
+#[derive(Clone)]
+pub struct Boot {
+    core: Core,
+    node: Option<String>,
+    token: Option<String>,
+    state: Arc<Mutex<State>>,
+    running: Arc<AtomicBool>,
+}
+
+impl Boot {
+    /// The latest state (`orrery.boot`); the first step when none was told yet.
+    pub fn now(&self) -> Value {
+        let now = self.state.lock().expect("boot").now.clone();
+        if now.is_null() { state(0, &Phase::Loading("service".into())) } else { now }
+    }
+
+    /// Reaches the node again (`orrery.bootRetry`), only after a failure: a start under way, or done, is left alone.
+    pub fn retry(&self) {
+        if self.state.lock().expect("boot").now["phase"] == "failed" {
+            self.begin();
+        }
+    }
+
+    fn begin(&self) {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.clone();
+        self.core.rt.spawn(async move {
+            let tell = |phase: Phase| {
+                let mut s = me.state.lock().expect("boot");
+                s.seq += 1;
+                s.now = state(s.seq, &phase);
+                let _ = me.core.shell.send("boot", s.now.clone());
+            };
+            let reached = orrery_app::node::reach(
+                me.node.as_deref(),
+                me.token.as_deref(),
+                me.core.listener(),
+                |step| tell(Phase::Loading(step.to_owned())),
+            )
+            .await;
+            match reached {
+                Ok(n) => {
+                    *me.core.node.lock().expect("node") = Some(n);
+                    me.core.shared.lock().expect("shared").hold_views = false;
+                    tell(Phase::Ready);
+                }
+                Err(why) => {
+                    orrery_app::log::warn("node", &format!("not connected: {why}"));
+                    tell(Phase::Failed(why));
+                }
+            }
+            me.running.store(false, Ordering::SeqCst);
+        });
+    }
+}
+
+/// Serves `orrery.boot` and `orrery.bootRetry` and starts reaching the node (`--node`, `--token` as given) on the
+/// app's runtime: the window opens meanwhile. The views wait for it.
+pub fn serve(core: &Core, node: Option<String>, token: Option<String>) -> Boot {
+    core.shared.lock().expect("shared").hold_views = true;
+    let boot = Boot { core: core.clone(), node, token, state: Arc::default(), running: Arc::new(AtomicBool::new(false)) };
+    let b = boot.clone();
+    core.shell.handle("orrery.boot", move |call| call.resolve(b.now()));
+    let b = boot.clone();
+    core.shell.handle("orrery.bootRetry", move |call| {
+        b.retry();
+        call.resolve(Value::Null);
+    });
+    boot.begin();
+    boot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_ending_in_its_command_is_split_into_what_and_fix() {
+        let (what, fix) = said(
+            "could not reach the node at ws://127.0.0.1:1/ws (refused): start it with `orrery node up`",
+        );
+        assert_eq!(what, "Could not reach the node at ws://127.0.0.1:1/ws (refused).");
+        assert_eq!(fix, "Start it with `orrery node up`. Then press Retry.");
+        let (what, fix) = said("the node did not start within 10 s: `orrery node status` says why");
+        assert_eq!(what, "The node did not start within 10 s.");
+        assert!(fix.starts_with("`orrery node status` says why."));
+    }
+
+    #[test]
+    fn a_refusal_in_the_nodes_own_words_gets_the_status_command() {
+        let (what, fix) = said("this node takes no token-less clients");
+        assert_eq!(what, "This node takes no token-less clients.");
+        assert!(fix.contains("`orrery node status`") && fix.ends_with("Retry."));
+    }
+
+    #[test]
+    fn each_state_carries_its_order() {
+        assert_eq!(state(3, &Phase::Loading("starting".into())), json!({ "phase": "loading", "step": "starting", "seq": 3 }));
+        assert_eq!(state(4, &Phase::Ready), json!({ "phase": "ready", "seq": 4 }));
+        let failed = state(5, &Phase::Failed("x: run `y`".into()));
+        assert_eq!((failed["phase"].as_str(), failed["seq"].as_u64()), (Some("failed"), Some(5)));
+    }
+
+    /// A node that answers nothing: the start fails with the node's words and their fix, Retry tries again (a
+    /// newer state), and the views stay held all along.
+    #[test]
+    fn an_unreachable_node_fails_with_its_fix_and_retry_runs_the_start_again() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        // Port 1 on this computer: nothing listens; the connect is refused at once.
+        let boot = serve(&core, Some("http://127.0.0.1:1".into()), None);
+        assert!(boot.now()["phase"] != "ready");
+        let failed_after = |seq: u64| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                let now = boot.now();
+                if now["phase"] == "failed" && now["seq"].as_u64().unwrap() > seq {
+                    return now;
+                }
+                assert!(std::time::Instant::now() < end, "never failed after {seq}: {now}");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        };
+        let first = failed_after(0);
+        assert!(first["what"].as_str().unwrap().contains("127.0.0.1:1"), "{first}");
+        assert!(first["fix"].as_str().unwrap().contains("`orrery node up`"), "{first}");
+        assert!(core.shared.lock().unwrap().hold_views);
+        // Each step before it was told in order: service, then connecting (no start: `--node` was given).
+        assert_eq!(first["seq"], 3);
+        boot.retry();
+        failed_after(3);
+        assert!(core.shared.lock().unwrap().hold_views);
+    }
+}

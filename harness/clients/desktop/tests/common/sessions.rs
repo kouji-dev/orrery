@@ -1,0 +1,138 @@
+//! The host's sessions store, faked (`orrery.sessions` and its calls, as `app/src/sessions.rs` answers them: the
+//! whole list after each), for the tests of the rail, its menus and Go to. Included by path (`common/mod.rs` stays
+//! as it is): `#[path = "common/sessions.rs"] mod store;`.
+#![allow(dead_code)]
+
+use std::sync::{Arc, Mutex};
+
+use crate::common::*;
+use nsh_testing::Headless;
+use serde_json::{Value, json};
+
+/// The fake store: the folders and sessions, and every call made to it, in order.
+#[derive(Clone)]
+pub struct Store {
+    state: Arc<Mutex<(Vec<Value>, Vec<Value>)>>,
+    pub log: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+fn take_out(list: &mut Vec<Value>, name: &str) -> Option<Value> {
+    let i = list.iter().position(|v| v["name"] == name)?;
+    Some(list.remove(i))
+}
+fn put(list: &mut Vec<Value>, v: Value, before: &Value) {
+    let at = before.as_str().and_then(|b| list.iter().position(|x| x["name"] == b)).unwrap_or(list.len());
+    list.insert(at, v);
+}
+
+impl Store {
+    /// Answers the seven calls on `node`'s channel over `folders` and `sessions`.
+    pub fn new(node: &Node, folders: Value, sessions: Value) -> Self {
+        let store = Store {
+            state: Arc::new(Mutex::new((folders.as_array().unwrap().clone(), sessions.as_array().unwrap().clone()))),
+            log: Arc::default(),
+        };
+        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove"] {
+            let me = store.clone();
+            node.channel.handle(format!("orrery.{name}"), move |call| {
+                let d = call.data().clone();
+                me.log.lock().unwrap().push((name.to_owned(), d.clone()));
+                call.reply(me.apply(name, &d));
+            });
+        }
+        store
+    }
+
+    fn apply(&self, name: &str, d: &Value) -> Result<Value, String> {
+        let mut st = self.state.lock().unwrap();
+        let (folders, sessions) = &mut *st;
+        match name {
+            "sessionSave" => {
+                let s = d["session"].clone();
+                let new = s["name"].as_str().unwrap_or_default();
+                if d["was"] != new && sessions.iter().any(|x| x["name"] == new) {
+                    return Err(refused(&format!("A session named {new} exists already"), "Type another name."));
+                }
+                match d["was"].as_str().and_then(|w| sessions.iter().position(|x| x["name"] == w)) {
+                    Some(i) => sessions[i] = s,
+                    None => sessions.push(s),
+                }
+            }
+            "sessionRemove" => drop(take_out(sessions, d["name"].as_str().unwrap_or_default())),
+            "sessionMove" => {
+                let mut s = take_out(sessions, d["name"].as_str().unwrap_or_default()).ok_or("no such session")?;
+                match d["folder"].as_str() {
+                    Some(f) => s["folder"] = json!(f),
+                    None => drop(s.as_object_mut().unwrap().remove("folder")),
+                }
+                put(sessions, s, &d["before"]);
+            }
+            "folderSave" => {
+                let new = d["name"].as_str().unwrap_or_default().to_owned();
+                if d["was"] != new.as_str() && folders.iter().any(|x| x["name"] == new) {
+                    return Err(refused(&format!("A folder named {new} exists already"), "Type another name."));
+                }
+                match d["was"].as_str() {
+                    Some(was) => {
+                        for f in folders.iter_mut().filter(|f| f["name"] == was) {
+                            f["name"] = json!(new);
+                        }
+                        for s in sessions.iter_mut().filter(|s| s["folder"] == was) {
+                            s["folder"] = json!(new);
+                        }
+                    }
+                    None => folders.push(json!({ "name": new })),
+                }
+            }
+            "folderRemove" => {
+                let n = d["name"].as_str().unwrap_or_default();
+                drop(take_out(folders, n));
+                for s in sessions.iter_mut().filter(|s| s["folder"] == n) {
+                    s.as_object_mut().unwrap().remove("folder");
+                }
+            }
+            "folderMove" => {
+                let f = take_out(folders, d["name"].as_str().unwrap_or_default()).ok_or("no such folder")?;
+                put(folders, f, &d["before"]);
+            }
+            _ => {}
+        }
+        Ok(json!({ "folders": folders, "sessions": sessions, "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    }
+
+    /// The data of every `name` call, in order.
+    pub fn calls(&self, name: &str) -> Vec<Value> {
+        self.log.lock().unwrap().iter().filter(|(n, _)| n == name).map(|(_, d)| d.clone()).collect()
+    }
+
+    /// Waits for a `name` call `pred` takes; the test fails when none comes.
+    pub fn wait(&self, app: &mut Headless, name: &str, pred: impl Fn(&Value) -> bool) -> Value {
+        for _ in 0..100 {
+            if let Some(v) = self.calls(name).into_iter().find(|v| pred(v)) {
+                return v;
+            }
+            app.wait(std::time::Duration::from_millis(50)).unwrap();
+        }
+        panic!("no matching `{name}`; the store heard: {:?}", self.log.lock().unwrap());
+    }
+
+    /// Lets the shell run a while, then checks no `name` call came.
+    pub fn never(&self, app: &mut Headless, name: &str) {
+        app.wait(std::time::Duration::from_millis(400)).unwrap();
+        assert!(self.calls(name).is_empty(), "`{name}` must not have come: {:?}", self.calls(name));
+    }
+}
+
+/// Two loose sessions (a shell at home, docs-site in a repository), payments with api, infra with tf.
+pub fn fixture(node: &Node) -> Store {
+    Store::new(
+        node,
+        json!([{ "name": "payments" }, { "name": "infra" }]),
+        json!([
+            { "name": "shell" },
+            { "name": "docs", "dir": "C:/Users/me/code/docs-site", "branch": "main" },
+            { "name": "api", "folder": "payments", "dir": "C:\\Users\\me\\code\\payments-service", "branch": "main", "run": "claude" },
+            { "name": "tf", "folder": "infra", "dir": "C:/Users/me/code/infra" },
+        ]),
+    )
+}

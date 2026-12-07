@@ -26,17 +26,29 @@ export function Stop(p: { index: () => number }) {
   );
 }
 
+/** Closing the window stops nothing (decision 0164 §8): it says what keeps running, and offers to stop it all. */
 export function Quit() {
-  const n = () => runningAgents().length;
-  keys({ enter: () => post("quit"), s: stopAllAndQuit, escape: shut });
+  const running = runningAgents;
+  const n = () => running().length;
+  const close = () => post("quit");
+  keys({ enter: close, s: stopAllAndQuit, escape: shut });
   return (
     <Modal
-      title="Quit Orrery?"
-      width={500}
+      title={`Close the window · ${n() === 1 ? "1 session keeps" : `${n()} sessions keep`} running`}
+      width={480}
       onClose={shut}
-      footer={[<Button text="Cancel" onPress={shut} />, <Button text="Stop every agent and quit" kind="danger" onPress={stopAllAndQuit} />, <Button text="Quit" kind="primary" onPress={() => post("quit")} />]}
+      footer={[<Button text="Stop all and quit" onPress={stopAllAndQuit} />, <Button text="Close window" kind="primary" onPress={close} />]}
     >
-      <Text style={{ color: palette.d2 }}>{`${n()} agent${n() === 1 ? "" : "s"} keep running. They will be here when you open Orrery again.`}</Text>
+      <Text style={{ color: palette.d2 }}>Your sessions run in Orrery's background service, not in this window. Open Orrery again and they are back as you left them: folders, sessions and what runs in them.</Text>
+      <View style={{ borderRadius: 6, borderWidth: 1, borderColor: ds.hair, flexDirection: "column", overflow: "hidden" }}>
+        {running().slice(0, 8).map((t, i) => (
+          <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, borderTopWidth: i ? 1 : 0, borderColor: ds.hair }}>
+            <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 13, fontWeight: "500", color: palette.ink }}>{t.name}</Text>
+            <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{`${t.command} · ${t.status() === "needs-you" ? "needs you" : "running"}`}</Text>
+          </View>
+        ))}
+        {n() > 8 ? <Muted style={{ fontSize: 12, padding: 8 }}>{`… and ${n() - 8} more`}</Muted> : null}
+      </View>
     </Modal>
   );
 }

@@ -1,10 +1,7 @@
 //! The desktop shell, headless: it mounts on nsh's engine with no window, over a fake node on the host
 //! channel (as the app's `tests/headless.rs`), and draws what the node holds with the components' desktop form.
 
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex};
 
 use nsh_core::{Points, Size};
 use nsh_engine::{Bundle, EngineConfig, HostChannel};
@@ -16,6 +13,7 @@ type Log = Arc<Mutex<Vec<Value>>>;
 
 /// A node that holds `terminals` and finds Claude Code; the shell's launch parameters as the desktop host sets them.
 fn fake_node(terminals: Value, log: Log) -> HostChannel {
+    let listed = terminals.clone();
     let channel = HostChannel::new();
     let mut params = serde_json::Map::new();
     params.insert("cwd".into(), json!("C:/p/shop"));
@@ -44,6 +42,23 @@ fn fake_node(terminals: Value, log: Log) -> HostChannel {
     channel.handle("orrery.saved", |call| call.resolve(json!({ "projects": [], "savedAgents": [] })));
     channel.handle("orrery.machines", |call| call.resolve(json!([])));
     channel.handle("orrery.migration", |call| call.resolve(Value::Null));
+    // A session per agent's terminal (`sessions.rs`): matched by name, so the rail lists it.
+    let sessions: Vec<Value> = listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| !t["name"].as_str().unwrap_or_default().starts_with("terminal:"))
+        .map(|t| json!({ "name": t["name"], "dir": t["cwd"], "run": t["command"] }))
+        .collect();
+    channel.handle("orrery.sessions", move |call| {
+        call.resolve(json!({ "folders": [], "sessions": sessions.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    // `[[tabs]]` (`sessions.rs`): nothing saved; what the shell writes is answered as written.
+    channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [], "dropped": [] })));
+    channel.handle("orrery.tabsSave", |call| {
+        let tabs = call.data()["tabs"].clone();
+        call.resolve(json!({ "tabs": tabs, "dropped": [] }))
+    });
     channel.handle("orrery.extensions", |call| {
         call.resolve(json!({ "installed": [], "broken": [] }))
     });
@@ -69,12 +84,13 @@ fn one_agent() -> Value {
 #[test]
 fn the_shell_draws_what_the_node_holds() {
     let mut app = shell(orrery_desktop::shell(), one_agent());
-    // The rail's row and the session's header name the agent the node holds; the top bar counts it.
+    // The rail's row and the session's header name the agent the node holds; the status bar counts it.
     app.wait_for("text:/claude · shop/").unwrap();
-    app.wait_for("text:/1 agent/").unwrap();
-    app.wait_for("text:/1 need you/").unwrap();
-    // The rail's button, its words alone (the board's: an icon, then "Spawn"); the cell form pads them with spaces.
-    app.wait_for("text:Spawn").unwrap();
+    app.wait_for("text:/· 1 session$/").unwrap();
+    app.wait_for("text:1 need attention").unwrap();
+    // The rail's row of that session, and the top bar's Commands.
+    app.wait_for("id:rail >> text:claude · shop").unwrap();
+    app.wait_for("text:Commands").unwrap();
 }
 
 #[test]
@@ -98,40 +114,4 @@ fn dev_compiles_the_shell_from_a_checkout() {
     let why = orrery_desktop::shell_from(&nowhere).err().expect("refused");
     assert!(why.contains("give --dev the folder of an Orrery checkout"), "{why}");
     assert!(orrery_desktop::stamp(&nowhere).is_none());
-}
-
-/// A plain terminal (the bottom dock's Terminal tab) runs the person's shell in the focused agent's folder, and
-/// is never an agent: not a tab, not in the counts. The node lists it by its `terminal:` name.
-#[test]
-fn the_terminal_dock_runs_the_shell_in_the_agents_folder_and_is_no_agent() {
-    let log = Log::default();
-    let held = json!([
-        { "terminal": "t-01", "name": "claude · api", "command": "claude", "cwd": "C:/p/shop/api", "state": "running" },
-        { "terminal": "t-09", "name": "terminal:pwsh 1", "command": "pwsh", "cwd": "C:/p/shop", "state": "running" },
-    ]);
-    let mut app = shell_logged(orrery_desktop::shell(), held, Arc::clone(&log));
-    app.wait_for("text:/claude · api/").unwrap();
-    app.wait_for("text:/1 agent running/").unwrap();
-    app.wait_for_gone("text:/2 agents/", Duration::from_millis(500)).unwrap();
-
-    // The dock opens on its Terminal tab, listing the one the node kept; a new one runs the shell.
-    app.send_host_event("dev.run", json!({ "line": "terminal new" })).unwrap();
-    app.wait_for("text:pwsh 2").unwrap();
-    app.wait_for("text:pwsh 1").unwrap();
-    let open = log
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|r| r["t"] == "terminal.open")
-        .cloned()
-        .expect("terminal.open sent");
-    // The workspace is a Windows folder: PowerShell first (`pwsh`), in the focused agent's folder.
-    assert_eq!(open["command"], "pwsh");
-    assert_eq!(open["cwd"], "C:/p/shop/api");
-    assert_eq!(open["name"], "terminal:pwsh 2");
-    assert!(open["cols"].as_u64().unwrap() >= 20, "{open}");
-    // Still one agent: the rail's row, the count and the tabs never hold a plain terminal.
-    app.wait_for("text:/1 agent running/").unwrap();
-    app.wait_for_gone("text:/2 agents/", Duration::from_millis(500)).unwrap();
-    app.wait_for_gone("text:/terminal:/", Duration::from_millis(500)).unwrap();
 }

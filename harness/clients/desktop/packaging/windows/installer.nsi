@@ -145,6 +145,8 @@ Section "Install"
   File "/oname=${EXE}" "${STAGE}\orrery-desktop.exe"
   File "/oname=orrery.exe" "${STAGE}\orrery.exe"
   File "/oname=orrery.ico" "${__FILEDIR__}\orrery.ico"
+  ; The licences of the fonts built into the app (SIL OFL 1.1 asks that they travel with it).
+  File "/oname=THIRD-PARTY-FONTS.md" "${__FILEDIR__}\..\THIRD-PARTY-FONTS.md"
   ; The old ADE's app binary (0.25.0 and later).
   !insertmacro ASIDE "orrery-ade.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -219,6 +221,7 @@ Section "Uninstall"
   !insertmacro ASIDE "orrery.exe"
   Delete "$INSTDIR\*.old"
   Delete "$INSTDIR\orrery.ico"
+  Delete "$INSTDIR\THIRD-PARTY-FONTS.md"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   ; Only this install's: the Apps entry names its folder. Another copy's shortcuts and entry stay.

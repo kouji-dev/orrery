@@ -19,6 +19,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 
+mod feedback;
 mod update;
 
 /// The options of `orrery --ade`, and `--dev`.
@@ -57,6 +58,13 @@ fn main() -> ExitCode {
         eprintln!("orrery-desktop: Windows and macOS only; on this system run `orrery --ade`");
         return ExitCode::FAILURE;
     }
+    // Before anything else: the node's address, or why not, comes in the log after these lines.
+    let home = args.home.clone().or_else(orrery_config::layer::user_dir);
+    if let Some(path) = orrery_app::log::default_path(home.as_deref()) {
+        let start = orrery_app::log::start_lines("orrery-desktop", env!("CARGO_PKG_VERSION"), home.as_deref());
+        orrery_app::log::init(path, start);
+    }
+    let (node, token) = (args.node.clone(), args.token.clone());
     let started = orrery_app::start(&orrery_app::Start {
         home: args.home,
         node: args.node,
@@ -66,6 +74,8 @@ fn main() -> ExitCode {
         desktop: true,
         dev: args.dev.is_some(),
         version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        // The window first: the node is reached behind its boot screen (`boot.rs`).
+        node_later: true,
     });
     // `_runtime` lives until the app ends: the node's connection runs on it.
     let orrery_app::Started {
@@ -78,6 +88,11 @@ fn main() -> ExitCode {
     };
     // A `--dev` window is never an installed copy: `update` finds no install and offers nothing.
     update::serve(&core);
+    feedback::serve(&core);
+    // Reaching the node starts now, on the runtime; the window opens meanwhile and shows each step.
+    orrery_desktop::boot::serve(&core, node, token);
+    // Before any window: every engine (the shell, the views, the tray) measures with them from its first frame.
+    orrery_desktop::fonts::register();
     orrery_app::window::run_as(&core, &config, orrery_desktop::look(args.dev))
 }
 

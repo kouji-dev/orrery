@@ -28,10 +28,15 @@ const CALLS: &[&str] = &[
     "about",
     "answer",
     "app",
+    // `boot`: none by default (the answer `null`), so the shell mounts at once with no boot screen (`ui/boot.ts`).
+    "boot",
+    "bootRetry",
     "browse",
     "consent",
     "extEnabled",
     "extensions",
+    // `desktop/src/feedback.rs`: `about` says sending is on; `send` that it went.
+    "feedback",
     "files",
     "fs",
     "git",
@@ -46,13 +51,30 @@ const CALLS: &[&str] = &[
     "machineRequest",
     "machines",
     "migration",
+    "migrationImport",
+    "migrationPreview",
+    "newSessionDefaults",
     "notifyPress",
+    "openLog",
+    "openLog",
     "processes",
     "remove",
     "saved",
     "savedAdd",
     "savedRemove",
     "session.close",
+    "sessionMove",
+    "sessionRemove",
+    "sessionSave",
+    "sessions",
+    "folderMove",
+    "folderRemove",
+    "folderSave",
+    "shellDefault",
+    "tabs",
+    "tabsSave",
+    "shellRemove",
+    "shellSave",
     "session.open",
     "session.send",
     "setting",
@@ -95,7 +117,7 @@ pub fn about() -> Value {
         "userFile": "C:/Users/me/.orrery/config-ade.toml",
         "workspaceFile": "C:/p/shop/.orrery/config-ade.toml",
         "leader": "ctrl+space",
-        "keys": { "preset": "orrery", "bind": {} },
+        "keys": { "preset": "orrery", "bind": {}, "terminal": null },
         "look": { "theme": "dark" },
         "welcome": { "seen": true, "version": "0.30.0" },
         "layout": { "right": [], "left": [], "below": [], "hidden": [] },
@@ -182,6 +204,10 @@ impl Node {
     fn default_reply(&self, key: &str, d: &Value) -> Result<Value, String> {
         Ok(match key {
             "request:terminal.list" => json!({ "terminals": [] }),
+            // The host answers an attach as the node does with `v: 2`, less the snapshot (sent as output); no `state`
+            // or `size`, so the listed state stands and no test but the one that says so draws another's size.
+            "request:terminal.attach" => json!({ "terminal": d["terminal"], "sub": 1, "seq": 0 }),
+            "request:terminal.detach" => json!({}),
             "request:terminal.open" => {
                 json!({ "terminal": format!("t-{}", self.next.fetch_add(1, Ordering::SeqCst)) })
             }
@@ -198,6 +224,10 @@ impl Node {
             "extensions" => json!({ "installed": [], "broken": [] }),
             "about" => about(),
             "update" => json!({ "state": "none" }),
+            "feedback" if d["op"] == "about" => {
+                json!({ "on": true, "version": "0.30.0", "system": "Windows", "mail": "maintainer@example.test" })
+            }
+            "feedback" => json!({ "ok": true }),
             "setting" | "layout" | "machineAdd" => {
                 if key == "machineAdd" {
                     validate(d)?;
@@ -215,6 +245,19 @@ impl Node {
             // `enabled.rs`: the new state and the file written.
             "extEnabled" => json!({ "id": d["id"], "enabled": d["enabled"], "file": "C:/Users/me/.orrery/config.toml" }),
             "savedAdd" => json!({ "name": "project" }),
+            // `sessions.rs`: every store call answers the whole list (empty here; `common/sessions.rs` keeps one).
+            // The open tabs (plan 61): none saved, and a save answers what it was given.
+            "tabs" => json!({ "tabs": [], "dropped": [] }),
+            "tabsSave" => json!({ "tabs": d["tabs"], "dropped": [] }),
+            "sessions" | "sessionSave" | "sessionRemove" | "sessionMove" | "folderSave" | "folderRemove" | "folderMove"
+            | "shellSave" | "shellRemove" | "shellDefault" | "newSessionDefaults" => {
+                json!({ "folders": [], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] })
+            }
+            // `sessions.rs`: no old ADE on this computer; an import adds nothing.
+            "migrationPreview" => json!({ "found": false, "file": null, "projects": 0, "worktrees": 0, "agents": [], "folders": [], "skipped": [] }),
+            "migrationImport" => {
+                json!({ "folders": [], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [], "imported": { "folders": 0, "sessions": 0 } })
+            }
             // `migration`: no old ADE to ask about; the rest answer nothing in particular.
             _ => Value::Null,
         })
@@ -286,7 +329,7 @@ pub fn start_desktop(node: &Node) -> Headless {
     })
 }
 
-fn start_with(node: &Node, change: impl FnOnce(&mut EngineConfig)) -> Headless {
+pub fn start_with(node: &Node, change: impl FnOnce(&mut EngineConfig)) -> Headless {
     let mut config = EngineConfig::new(orrery_desktop::shell());
     config.host = node.channel.clone();
     config.ui_sets = vec![nsh_base::registry()];

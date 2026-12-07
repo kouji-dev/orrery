@@ -6,12 +6,21 @@
 // Limits:
 // - Blame is of the file as saved: unsaved edits are not in it (the panel says so while there are some).
 // - History lists the newest 200 commits; a version over 2 MB or binary is named, not shown.
-// - The preview shows no images (their alt text instead) and fetches nothing; a link opens outside the app only
-//   when the app lets views open links; a link inside the folder is not followed.
+// - The preview shows a file's images (png, jpg, gif, webp, svg up to 5 MB, under the extension's read grant; an
+//   HTML `<img>` as its alt text); one that cannot be shown is its alt text. A web image shows only if the app lets
+//   views load it. A web or mail link opens in the browser (`openUrl`); a link to a file inside the folder opens it
+//   in a tab; any other link does nothing. It draws the first 256 KB, a block at a time (`blocksOf`), a table or code
+//   block in a sideways scroll of its own (`Wide`, its bar shown while it overflows). The middle button autoscrolls
+//   as in a browser: held, or clicked then moved, the page goes the pointer's way, faster the farther from where it
+//   started, and a table or code block it started on goes sideways; a release (held), any press, esc or the pointer
+//   leaving ends it. nsh reports no middle press, so a hold starts at its first move. Text selected in a block shows Comment at
+//   the selection's end, which opens the comment dialog on the block's lines, quoting the selection (`comment.tsx`;
+//   a selection stays inside one block, each a document of its own to nsh). The page keys scroll it while it shows
+//   alone (the hidden Editor keeps the focus); with Source beside it they are the Editor's.
 // - Local history keeps the newest 30 copies of a file, 5 MB together, in the agent's folder: on a remote machine,
 //   on that machine.
 
-import { focused, notify } from "@getorrery/app";
+import { agents, focused, notify, openUrl, readImage, type Result } from "@getorrery/app";
 import {
   Button,
   CH,
@@ -25,8 +34,12 @@ import {
   Editor,
   effect,
   Empty,
+  Icon,
+  IconButton,
+  Input,
   keymap,
   Loading,
+  Markdown,
   Muted,
   Notice,
   palette,
@@ -35,12 +48,13 @@ import {
   Section,
   signal,
   Text,
-  TextView,
   Toggle,
+  tone,
   untracked,
   View,
 } from "@getorrery/app/ui";
-import { baseName, hasLongLine, type Doc } from "./files";
+import { askPicked, asking, marks, picked, type Box } from "./comment";
+import { baseName, hasLongLine, openInTab, sessionAt, type Doc } from "./files";
 import {
   age,
   committed,
@@ -57,7 +71,7 @@ import {
   type Got,
   type Snap,
 } from "./history";
-import { forPreview, isOutsideLink } from "./markdown";
+import { AUTO_DEAD, autoSpeed, blocksOf, capped, forPreview, gapAbove, imageAt, linkTo, PREVIEW_CAP, whereOf, type Block } from "./markdown";
 
 export type Aside = "blame" | "history" | "local";
 export const ASIDE_TITLE: Record<Aside, string> = { blame: "Blame", history: "History", local: "Local history" };
@@ -86,26 +100,313 @@ const remote = () => {
 
 // ── The preview ─────────────────────────────────────────────────────────────
 
-export function Preview(p: { text: () => string }) {
-  const md = computed(() => forPreview(p.text()));
+/** What the preview shows for image `src` of `file`: a file's bytes as a `data:` URL, a web URL as it is, else nothing. */
+async function loadImage(src: string, file: string): Promise<string | undefined> {
+  const at = imageAt(src, file);
+  if (!at) return undefined;
+  if ("url" in at) return at.url;
+  const r = await readImage(at.path);
+  return r.ok ? r.value : undefined;
+}
+
+/** How far an arrow moves the preview, in points: about two lines of its text. */
+const STEP = 44;
+
+/** A failed call said as one line: the refusal's why and fix, or the error. */
+const failText = (r: Result<unknown>) => (r.ok ? "" : "refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
+
+type Mouse = { pressedButton?: string | null; button?: string | null; position?: { x: number; y: number } };
+
+/** Moves a table or code block sideways by `dx` points: an autoscroll started on it (`Preview`). */
+type Sideways = (dx: number) => void;
+
+/**
+ * nsh's own sideways bar, shown always while the content is wider than the view (nsh's `ScrollbarMode` "always"
+ * never shows while the content fits). A view whose axis has no look keeps the platform's fading indicator.
+ */
+const SIDEWAYS = {
+  mode: "always",
+  horizontal: {
+    style: { position: "absolute", left: 0, right: 0, bottom: 0, height: 10, padding: 2 },
+    thumbStyle: { backgroundColor: palette.dd, borderRadius: 3 },
+    accessibilityLabel: "Scroll sideways",
+  },
+};
+
+/**
+ * A table or code block in a sideways scroll of its own, laid out at its content's width (never narrower than the
+ * view): its bar shows whenever it is wider. `onMiddle` hears a middle-button move or release on it, before the
+ * page does (nsh gives a mouse event to the innermost view first), with how to move it sideways.
+ */
+function Wide(p: { children?: unknown; onMiddle?: (by: Sideways) => void }) {
+  let sv: any;
+  let x = 0;
+  let content = 0;
+  const width = signal(0);
+  const by: Sideways = (dx) => {
+    x = Math.max(0, Math.min(Math.max(0, content - width()), x + dx));
+    sv?.scrollTo({ x, animated: false });
+  };
   return (
-    <Scroll style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, ...(desktop ? { borderLeftWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg } : {}) }}>
-      <View style={desktop ? { paddingHorizontal: 24, paddingVertical: 16, maxWidth: 820 } : { paddingHorizontal: CW }}>
-        {md().trim() ? (
-          <TextView
-            markdown={md()}
-            links="open"
-            selectable
-            onLinkPress={(e: { url?: string }) => {
-              const url = e?.url ?? "";
-              if (url && !url.startsWith("#") && !isOutsideLink(url)) notify(`${url}: open it from Files; the preview opens web links only`);
-            }}
-          />
+    <Scroll
+      horizontal
+      // Only once it answers: nsh runs a child expression more than once and keeps one Scroll; the others never do.
+      ref={(r: any) => void r?.measure?.().then(() => (sv = r), () => {})}
+      scrollbar={SIDEWAYS}
+      onLayout={(e: { bounds?: { size?: { width: number } } }) => width.set(e?.bounds?.size?.width ?? 0)}
+      onScroll={(e: { offset?: { x: number } }) => (x = e?.offset?.x ?? x)}
+      onMouseMove={(e: Mouse) => e?.pressedButton === "middle" && p.onMiddle?.(by)}
+      onMouseUp={(e: Mouse) => e?.button === "middle" && p.onMiddle?.(by)}
+      style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}
+    >
+      {/* Room under the content for the bar, so it never covers the last row. */}
+      <View onLayout={(e: { bounds?: { size?: { width: number } } }) => (content = e?.bounds?.size?.width ?? content)} style={{ minWidth: width(), paddingBottom: desktop ? 10 : 0 }}>
+        {p.children}
+      </View>
+    </Scroll>
+  );
+}
+
+/** What nsh's TextView says of its selection (`onSelectionChange`): the text, and its box in the view when known. */
+type Selected = { text?: string; start?: number; bounds?: Box | null };
+
+/**
+ * Made once per file and kept while Source shows (hidden), so its place survives Source <-> Preview and a save.
+ * `shown`: drawn now (while hidden the text is not parsed again). `keys`: the page keys scroll it now (pageup,
+ * pagedown, space, home, end, up, down). A field of its own, unseen, takes the focus then: the hidden Editor's
+ * bindings of those keys, made while it has the focus, win over any of a view's, and nsh gives the focus only to a
+ * field on Windows. The File tab gives the focus back to the Editor when Source shows again.
+ * `y`: where it opens (points down), once first shown; `onY` hears each scroll of a reader after that.
+ */
+export function Preview(p: { text: () => string; path: string; root: string; shown?: () => boolean; keys?: () => boolean; y?: number; onY?: (y: number) => void }) {
+  let sv: any;
+  let sink: any;
+  let at = { y: 0, size: 0, content: 0 };
+  // Until the place is set again, a scroll heard is the first layout's (at the top), not the reader's.
+  const want = p.y ?? 0;
+  let settled = !want;
+  // Each image read once while the file is open: typing in Both remakes the document, not the reads.
+  const images = new Map<string, Promise<string | undefined>>();
+  const to = (y: number) => sv?.scrollTo({ y: Math.max(0, Math.min(Math.max(0, at.content - at.size), y)), animated: false });
+  const page = () => Math.max(STEP, at.size - STEP);
+  effect(() => {
+    // The comment dialog has the keys while it is open (space, the arrows).
+    if (asking()) return;
+    if (!p.keys?.()) return;
+    // Asked again after the next layouts: nsh drops a focus asked for before the view is laid out.
+    const later = [0, 50, 200].map((ms) => setTimeout(() => sink?.focus(), ms));
+    cleanup(() => later.forEach(clearTimeout));
+    cleanup(
+      keymap.bind(
+        {
+          pageup: () => to(at.y - page()),
+          pagedown: () => to(at.y + page()),
+          space: () => to(at.y + page()),
+          home: () => to(0),
+          end: () => to(at.content),
+          up: () => to(at.y - STEP),
+          down: () => to(at.y + STEP),
+        },
+        { when: "always" },
+      ),
+    );
+  });
+  // Only a preview laid out reads the text: one left unmounted by a body made again costs nothing.
+  const live = signal(false);
+  let last = { text: "", cut: false };
+  const doc = computed(() => (live() && (p.shown?.() ?? true) ? (last = capped(p.text())) : last));
+  const md = computed(() => forPreview(doc().text));
+  const cut = computed(() => doc().cut);
+  effect(() => {
+    if (settled || !live() || !(p.shown?.() ?? true)) return;
+    // Again after the next layouts, as the Editor's place: nsh cuts an offset past blocks not laid out yet short.
+    const later = [0, 50, 200].map((ms, i) =>
+      setTimeout(() => {
+        sv?.scrollTo({ y: want, animated: false });
+        if (i === 2) settled = true;
+      }, ms),
+    );
+    cleanup(() => later.forEach(clearTimeout));
+  });
+  const has = computed(() => !live() || md().trim() !== "");
+  const blocks = computed(() => blocksOf(md()));
+  /** The session a comment goes to: the one running in `root`, focused or not; none (no comment) for a file outside it. */
+  const agent = () => sessionAt(p.root, p.path, agents(), focused());
+  const load = (src: string) => images.get(src) ?? (images.set(src, loadImage(src, p.path)), images.get(src)!);
+  const onLink = (e: { url?: string }) => {
+    const to = linkTo(e?.url ?? "", p.path, p.root);
+    if (!to) return;
+    if ("file" in to) return openInTab(to.file, p.root);
+    void openUrl(to.web).then((r) => !r.ok && notify(`${to.web} did not open. ${failText(r)}`));
+  };
+  /** One block: its Markdown (a table in a sideways scroll of its own), Comment at its selection, its mark once commented. */
+  const block = (b: () => Block) => {
+    const width = signal(0);
+    const onSelect = (e: Selected) => {
+      const mine = picked()?.key === b().key && picked()?.path === p.path;
+      if (e?.text?.trim()) picked.set({ path: p.path, root: p.root, key: b().key, start: b().start, end: b().end, text: e.text, at: e.bounds ?? undefined });
+      else if (mine) picked.set(null);
+    };
+    const body = (bars: boolean) => <Markdown markdown={b().text} selectable links="report" scrollbars={bars} onLinkPress={onLink} loadImage={load} onSelectionChange={(e) => onSelect(e as Selected)} />;
+    /** Comment, at the end of the selection's box (its right edge, its last row), kept inside the block. */
+    const action = () => {
+      const s = picked();
+      if (!s || s.path !== p.path || s.key !== b().key || !agent()) return null;
+      const at = s.at;
+      const left = at ? Math.max(0, Math.min(at.origin.x + at.size.width + 4, width() - 26)) : Math.max(0, width() - 26);
+      const top = at ? Math.max(0, at.origin.y + at.size.height - 24) : 0;
+      return (
+        // On the press going down, as the old ADE's mousedown: the press may clear the text's selection before it ends.
+        <View style={{ position: "absolute", left, top }} onPressDown={() => askPicked()}>
+          <IconButton icon="feedback" size={22} title="Comment on selection" label="Comment on selection" onPress={() => askPicked()} />
+        </View>
+      );
+    };
+    /** The comments added on this block's lines this run: a mark in the margin, its notes on hover. */
+    const notes = () => marks().filter((m) => m.path === p.path && m.start <= b().end && m.end >= b().start);
+    // Each block is a document of its own to nsh, so the space between two is ours (it was nsh's).
+    const above = () => {
+      const all = blocks();
+      const i = all.findIndex((x) => x.key === b().key);
+      return desktop ? gapAbove(all[i - 1]?.kind, b().kind) : 0;
+    };
+    return (
+      <View style={{ flexDirection: "column", marginTop: above() }} onLayout={(e: { bounds?: { size?: { width: number } } }) => width.set(e?.bounds?.size?.width ?? 0)}>
+        {b().kind === "table" || b().kind === "code" ? <Wide onMiddle={(by) => auto || (side = by)}>{body(false)}</Wide> : <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>{body(true)}</View>}
+        {action()}
+        {notes().length ? (
+          // In the reading column's margin, so the text does not move (the old ADE's `.md-mark`).
+          <View
+            tooltip={notes().map((m) => `${whereOf(m)}: ${m.note}`).join("\n")}
+            accessibilityLabel={`Commented · ${notes().map((m) => whereOf(m)).join(", ")}`}
+            style={
+              desktop
+                ? { position: "absolute", right: -24, top: 2, width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: ds.ind, backgroundColor: palette.sel, alignItems: "center", justifyContent: "center" }
+                : { position: "absolute", right: 0, top: 0 }
+            }
+          >
+            {desktop ? <Icon name="feedback" size={11} color={ds.ind} /> : <Text style={{ color: tone("ac") }}>●</Text>}
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+  // ── The middle button's autoscroll, as browsers' ──
+  // nsh tells a view nothing when the middle button goes down (nsh-platform-windows input.rs: a press of a button
+  // other than the left goes no further), only its moves (`pressedButton`) and its release (`onMouseUp`): a hold
+  // starts at its first move, a click at its release.
+  /** Where it started and where the pointer is (the preview's points); `held`: the button is still down. */
+  let auto: { x: number; y: number; px: number; py: number; held: boolean } | null = null;
+  /** The table or code block it started on, which the pointer's sideways distance moves. */
+  let side: Sideways | null = null;
+  /** A press ended a click's autoscroll: its moves and its release start nothing. */
+  let skip = false;
+  let goal = 0;
+  let tick: ReturnType<typeof setInterval> | undefined;
+  const anchor = signal<{ x: number; y: number } | null>(null);
+  const stop = () => {
+    clearInterval(tick);
+    tick = undefined;
+    auto = null;
+    side = null;
+    anchor.set(null);
+  };
+  cleanup(stop);
+  effect(() => {
+    if (anchor()) cleanup(keymap.bind("escape", stop, { when: "always" }));
+  });
+  const start = (x: number, y: number, held: boolean) => {
+    auto = { x, y, px: x, py: y, held };
+    goal = at.y;
+    anchor.set({ x, y });
+    tick = setInterval(() => {
+      if (!auto) return;
+      const v = autoSpeed(auto.py - auto.y);
+      if (v) to((goal = Math.max(0, Math.min(Math.max(0, at.content - at.size), goal + v))));
+      const h = autoSpeed(auto.px - auto.x);
+      if (h) side?.(h);
+    }, 16);
+  };
+  const onMove = (e: Mouse) => {
+    const q = e?.position;
+    if (!q) return;
+    if (skip) return void (e.pressedButton || (skip = false));
+    if (!auto) return void (e.pressedButton === "middle" && start(q.x, q.y, true));
+    // Held: a move without the middle button is its release (one outside the window is never heard). After a
+    // click: a press of any button ends it.
+    if (auto.held ? e.pressedButton !== "middle" : e.pressedButton) {
+      skip = !auto.held;
+      return stop();
+    }
+    auto.px = q.x;
+    auto.py = q.y;
+  };
+  const onUp = (e: Mouse) => {
+    if (skip) return void (skip = false);
+    const q = e?.position;
+    if (!auto) return void (e?.button === "middle" && q && start(q.x, q.y, false));
+    // Released near where it went down: a click, which stays on until the next press; a hold ends.
+    const near = Math.max(Math.abs(auto.px - auto.x), Math.abs(auto.py - auto.y)) <= AUTO_DEAD;
+    if (auto.held && e?.button === "middle" && near) auto.held = false;
+    else stop();
+  };
+  return (
+    <View
+      style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, minHeight: 0, flexDirection: "column" }}
+      onMouseMove={onMove}
+      onMouseUp={onUp}
+      onMouseLeave={() => auto && stop()}
+    >
+    {/* The keys' field: empty, unseen, out of the pointer's way; what is typed in it is dropped. */}
+    <Input
+      ref={(r: any) => (sink = r)}
+      value=""
+      onChange={() => {}}
+      accessibilityLabel="Markdown preview: page keys scroll it"
+      style={{ position: "absolute", left: 0, top: 0, width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
+    />
+    <Scroll
+      // Only once it answers, as `Wide`'s: a ref nsh made and dropped never does.
+      ref={(r: any) => void r?.measure?.().then(() => (sv = r), () => {})}
+      onLayout={(e: { bounds?: { size?: { height: number } } }) => {
+        at.size = e?.bounds?.size?.height ?? at.size;
+        live.set(true);
+      }}
+      onScroll={(e: { offset?: { y: number }; size?: { height: number }; contentSize?: { height: number } }) => {
+        at = { y: e?.offset?.y ?? at.y, size: e?.size?.height ?? at.size, content: e?.contentSize?.height ?? at.content };
+        // Hidden (Source alone), its offset is the empty box's, not the reader's.
+        if (settled && (p.shown?.() ?? true)) p.onY?.(at.y);
+      }}
+      // minHeight 0: a flex child's least height is otherwise its content's.
+      style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, minHeight: 0, ...(desktop ? { borderLeftWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg } : {}) }}
+    >
+      {/* `.md-body .rte-view`: a 760-point reading column, centred. */}
+      <View
+        onLayout={(e: { bounds?: { size?: { height: number } } }) => (at.content = e?.bounds?.size?.height ?? at.content)}
+        style={desktop ? { width: "100%", maxWidth: 760, alignSelf: "center", paddingTop: 28, paddingHorizontal: 32, paddingBottom: 60 } : { paddingHorizontal: CW }}
+      >
+        {cut() ? <Notice kind="info" text={`A long file: the preview draws its first ${PREVIEW_CAP / 1024} KB. Source has all of it.`} /> : null}
+        {has() ? (
+          <Each of={blocks()} key={(b: Block) => b.key}>
+            {(b: () => Block) => block(b)}
+          </Each>
         ) : (
           <Empty text="Nothing to preview" icon="file" body="The file is empty: type in Source to see it here." />
         )}
       </View>
     </Scroll>
+    {anchor() ? (
+      // Over the page while it runs: the cursor says so, and a press ends it without following a link or selecting.
+      <View testID="md-autoscroll" onPressDown={stop} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, cursor: "all-scroll" }}>
+        {desktop ? (
+          // Where it started, as browsers mark it.
+          <View style={{ position: "absolute", left: anchor()!.x - 10, top: anchor()!.y - 10, width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: palette.d2, backgroundColor: ds.panel, alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+            <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: palette.d2 }} />
+          </View>
+        ) : null}
+      </View>
+    ) : null}
+    </View>
   );
 }
 
@@ -187,7 +488,7 @@ export function BlamePanel(p: PanelProps) {
   return (
     <Frame title="Blame" onClose={p.onClose} hint="alt+j/k next/previous · press a row for its commit · alt+b close">
       {p.large() ? (
-        <Empty text="No blame over 2 MB" icon="git" body="Run git blame in the agent's terminal." />
+        <Empty text="No blame over 2 MB" icon="git" body="Run git blame in the session's terminal." />
       ) : (
         <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "column" }}>
           {p.dirty() ? <Notice kind="info" text="Blame is of the saved file: save to see your edits here." /> : null}

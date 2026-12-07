@@ -1,0 +1,126 @@
+[?9001h[?1004h[?2004h[?25l[2J[m[H]0;C:\Program Files\Git\bin\bash.exe[?25hdemo$ vim -u NONE -N -i NONE notes.txt
+[?2004l[?1049h[?25l[H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[2;1H[?25h[22;0;0t[?1h=[?2004h[?1004h[?12h[?12l[22;2t[22;1t[?25l[H[?25h[2J[0%m[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+"notes.txt" [unix] 3L, 34B[K[?25l[74C[?4m[Hfirst line
+second line[K
+third line[K[94m
+~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   [H[?25h[m[?25l[1m[30;1H-- INSERT --[22m[K[88C[Hhello from vim
+first line[K
+second line
+third line                                                                                          [1m[30;1H-- INSERT --[22m[K[1;15H[?25h[?25l[38;5;130m[H  1 [mhello from vim[38;5;130m
+  2 [mfirst line[38;5;130m
+  3 [msecond line[38;5;130m
+  4 [mthird line[30;1H:set number[K[1;18H[?25h[?25l[8;24;80t[38;5;130m[H  1 [mhello from vim[K[38;5;130m
+  2 [mfirst line[K[38;5;130m
+  3 [msecond line[K[38;5;130m
+  4 [mthird line                                                                  [94m~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               [1;18H[?25h[?25l[m[H[?25h[2J[?25l[38;5;130m  1 [mhello from vim[K[38;5;130m
+  2 [mfirst line[K[38;5;130m
+  3 [msecond line[K[38;5;130m
+  4 [mthird line[K[94m
+~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               [m
+[K[1;18H[?25h[?25l[4;5H[?25h[?25l[1m[24;1H-- INSERT --[22m[38;5;130m[5;1H  5 [m漢字 wide                                                                   [1m[24;1H-- INSERT --[22m[K[5;14H[?25h[?25l[38;5;130m[H  1 [mhello from vim[K[38;5;130m
+  2 [mfirst line[K[38;5;130m
+  3 [msecond line[K[38;5;130m
+  4 [mthird line[K[38;5;130m
+  5 [m漢字 wide                                                                                       [94m~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   [m[1m-- INSERT --[22m[K[1m
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    [5;14H[?25h[?25l[22m[H[?25h[2J[38;5;130m  1 [mhello from vim[K[38;5;130m
+  2 [mfirst line[K[38;5;130m
+  3 [msecond line[K[38;5;130m
+  4 [mthird line[K[38;5;130m
+  5 [m漢字 wide[K[94m
+~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   [m
+[K
+[K
+[K[?25l[100C[94m[28;1H~                                                                                                   ~                                                                                                   [m[1m-- INSERT --[5;14H[?25h[22m[?25l[?2004l[23;2t[23;1t[?2004l[?1l>[30;1H[K[100C[?1049l[23;0;0t[?2004h[Hdemo$ vim -u NONE -N -i NONE notes.txt[K
+demo$[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[2;7H[?25hecho after vim
+[?2004l[?2004hafter vim
+demo$ [?9001l[?1004l

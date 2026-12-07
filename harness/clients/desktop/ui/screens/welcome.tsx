@@ -1,7 +1,7 @@
 // Welcome: the first run's screen, before New agent. What Orrery is, the agent CLIs found here, and the starter
 // views offered by name, each installed only when the person ticks it and allows it (the consent Add-ons asks).
 import { signal, Text, View } from "nsh";
-import { Badge, Button, Check, Chip, Modal, Muted, Notice, ds, palette } from "@getorrery/app/ui";
+import { AgentIcon, Badge, Button, Check, Chip, Modal, Muted, Notice, ds, palette } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { AGENT, WORKSPACE, asksLines, loadExtensions, type Row } from "app/extensions.js";
 import { type Launcher } from "app/panels.js";
@@ -108,7 +108,7 @@ export function Welcome() {
             <Each of={found()}>
               {(l: () => Launcher) => (
                 <View style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: l().color ?? palette.d2 }}>{l().glyph ?? l().title.slice(0, 1).toUpperCase()}</Text>
+                  <AgentIcon brand={l().id} label={l().title} glyph={l().glyph ?? l().title.slice(0, 1).toUpperCase()} color={l().color ?? undefined} size={16} />
                   <Text style={{ numberOfLines: 1, fontSize: 13, color: palette.ink }}>{l().title}</Text>
                   <Text style={{ fontSize: 12, color: palette.ok }}>✓</Text>
                 </View>

@@ -15,6 +15,7 @@ description = "Read the agent's changes a hunk at a time, comment on each, and s
 spawn = ["git"]
 
 [surface.review]
+shows = "repository"
 entry = "views/panel.tsx"
 place = "tab"
 title = "Review"

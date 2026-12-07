@@ -62,9 +62,9 @@ export interface DoubleState {
 export interface DoubleOptions {
   /**
    * Answers by the call spelled out: `exec <cmd> <args joined by spaces>`, `read <path>`, `write <path>`,
-   * `list <path>`, `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`. A machine or
-   * extension call with no entry answers an error naming the missing key. `write`, `watch`, `run` and
-   * `openTab` answer ok when absent; `run processes` (what `processes()` reads) answers `noProcesses()`.
+   * `list <path>`, `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`, `openUrl <url>`. A machine or
+   * extension call with no entry answers an error naming the missing key. `write`, `watch`, `run`,
+   * `openTab` and `openUrl` answer ok when absent; `run processes` (what `processes()` reads) answers `noProcesses()`.
    */
   answers?: Record<string, Answer>;
   state?: Partial<DoubleState>;
@@ -164,6 +164,10 @@ export function createDouble(options: DoubleOptions = {}): Double {
       record("openTab", surface, props);
       return answer(`openTab ${surface}`, () => ({ tab: `tab-${surface}` }));
     },
+    async openUrl(url) {
+      record("openUrl", url);
+      return answer<void>(`openUrl ${url}`, () => undefined);
+    },
 
     async exec(cmd, args, opts) {
       record("exec", cmd, args, opts);
@@ -172,6 +176,10 @@ export function createDouble(options: DoubleOptions = {}): Double {
     async readTextFile(path) {
       record("readTextFile", path);
       return answer<string>(`read ${path}`);
+    },
+    async readImage(path) {
+      record("readImage", path);
+      return answer<string>(`image ${path}`);
     },
     async writeTextFile(path, text) {
       record("writeTextFile", path, text);

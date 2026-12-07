@@ -1,5 +1,6 @@
 // The shell's logic, with no drawing: what the node holds as tabs, the views and their asks, the commands and
 // the leader's keys. The terminal's shell (`main.tsx`) and the desktop client's (decision 0163 §2) both run it.
+import * as nsh from "nsh";
 import { effect, signal, untracked, type Signal } from "nsh";
 import { call, explain, on, params, post, refusal, request, typeTo } from "./orrery.js";
 import {
@@ -26,8 +27,6 @@ import {
   viewsHidden,
   PLAIN,
   desktopCommands,
-  plainTab,
-  shells,
   type Status,
   type SavedAgent,
   type Tab,
@@ -35,6 +34,7 @@ import {
 } from "./state.js";
 import { addTab, askToSend, closeTab, named, openAgent, quit, renaming, trackFocus, type Launcher } from "./panels.js";
 import { checkMigration } from "./migrate.js";
+import { playCue } from "./cue.js";
 import { trackMachines } from "./machines.js";
 import { cyclePane, enterLayout, showView, syncHidden, toggleViews } from "./layout.js";
 import { forProgram } from "./terminal.js";
@@ -94,6 +94,7 @@ export function openSaved(wanted: string, fresh: boolean, size: { cols: number; 
 
 /** What one key after the leader does; the desktop's direct chords run the same (`next-tab` is `n`). */
 export function leaderKey(k: string, runCommand: (what: string) => void) {
+  if (desktopCommands.tab && ((k >= "1" && k <= "9") || k === "n" || k === "p")) return desktopCommands.tab(k);
   if (k >= "1" && k <= "9") return tabs().length >= Number(k) && active.set(Number(k) - 1);
   if (k === "n") return active.update((i) => (tabs().length ? (i + 1) % tabs().length : 0));
   if (k === "p") return active.update((i) => (tabs().length ? (i + tabs().length - 1) % tabs().length : 0));
@@ -110,11 +111,25 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
   // shows it, and a press goes back to the host, which goes to that agent. In a window only.
   if (params.window)
     import("nsh").then((m) => {
-      type Shown = { id: string; title: string; body?: string };
+      type Shown = { id: string; title: string; body?: string; silent?: boolean };
       const n = (m as unknown as { Notifications?: { show(o: Shown): Promise<unknown>; on(e: "press", f: (o: { id: string }) => void): unknown } }).Notifications;
       if (!n) return;
-      on("notify.show", (o) => void n.show({ id: String(o?.id ?? ""), title: String(o?.title ?? ""), body: o?.body ? String(o.body) : undefined }).catch(() => undefined));
-      n.on("press", ({ id }) => void call("notifyPress", { id }).catch(() => undefined));
+      // A refusal is said once (it used to be swallowed: no notification ever showed, and nothing said why).
+      let said = false;
+      const told = (e: unknown) => {
+        if (!said) say(`✗ Notifications do not show: ${explain(e)}`);
+        said = true;
+      };
+      on("notify.show", (o) => {
+        void n.show({ id: String(o?.id ?? ""), title: String(o?.title ?? ""), body: o?.body ? String(o.body) : undefined, silent: o?.silent === true }).catch(told);
+        // `[notifications] cue`: Orrery's own sound, the toast silent.
+        if (o?.cue) playCue(String(o.cue), Number(o.volume ?? 70));
+      });
+      try {
+        n.on("press", ({ id }) => void call("notifyPress", { id }).catch(() => undefined));
+      } catch (e) {
+        told(e);
+      }
     });
   const closing = signal(0);
 
@@ -129,11 +144,10 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     // The node answers `{ terminals: [...] }` (decision 0145 §1).
     request<{ terminals?: any[] }>({ t: "terminal.list" }).then(
       (answer) => {
-        // A plain terminal (the desktop's Terminal dock) is the person's shell: never a tab, never counted as an agent.
+        // A plain terminal (the desktop's old Terminal dock, gone) is the person's shell: never a tab, never listed.
         for (const t of answer?.terminals ?? [])
-          if (String(t.name ?? "").startsWith(PLAIN)) shells.update((l) => [...l, plainTab(t)]);
-          else {
-            const tab = addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state });
+          if (!String(t.name ?? "").startsWith(PLAIN)) {
+            const tab = addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, ask: t.ask });
             if (typeof t.started === "number") tab.started = t.started;
           }
         if (!tabs().length) startScreen();
@@ -196,7 +210,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     const t = current();
     if (t?.kind !== "agent") return;
     typeTo(t.machine, t.terminal, forProgram(t, String(f?.text ?? ""), f?.paste === true));
-    if (t.status() === "needs-you") t.status.set(t.last ?? "running");
+    if (t.status() === "needs-you") (t.status.set(t.last ?? "running"), t.ask?.set(null));
   });
   trackMachines(on);
   on("node.lost", () => say("✗ The node went away: agents keep running there; start it with `orrery node up`, then reopen the app."));
@@ -213,6 +227,12 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     if (ask.op === "run") {
       const r = runAsked(String(a.ext ?? ""), String(ask.name ?? ""), Array.isArray(ask.args) ? ask.args.map(String) : [], (later) => answer(a, later));
       if (r) answer(a, r);
+    }
+    // The host checked `[requires] ui = ["links"]` and the scheme already; opening is the shell's, as a terminal link is.
+    if (ask.op === "openUrl") {
+      const open = (nsh as any).openUrl as ((u: string) => Promise<unknown>) | undefined;
+      if (!open) answer(a, { ok: false, error: "Links do not open from this Orrery: copy the address into your browser" });
+      else open(String(ask.url ?? "")).then(() => answer(a, { ok: true }), (e: unknown) => answer(a, { ok: false, error: explain(e) }));
     }
   });
   trackFocus();
@@ -352,6 +372,8 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     // `open-file <path> [folder]`: the view that said it opens files (the Files extension) gets it.
     if (name === "open-file") {
       if (!args[0]) return { ok: false, error: 'open-file takes a path: run("open-file", [path])' };
+      // The desktop: a file tab of its own, which asks Files to show the file.
+      if (desktopCommands.openFile) return desktopCommands.openFile(args[0]), { ok: true, value: null };
       const opener = extCommands().find((c) => c.name === "open-file");
       if (!opener)
         return { ok: false, refused: { why: "no extension here opens files", fix: "install Files (ctrl+space e), then open the file again" } };
@@ -408,7 +430,16 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       runCommand(name);
       return { ok: true, value: null };
     }
-    return { ok: false, error: `\`${name}\` is not a command: ${COMMANDS.join(", ")}, new-agent saved:<name>, agent.open saved:<name> [new], saved.remove agent|project <name>, saved.add project <folder>, open-file <path>, processes, fs.mkdir <path>, fs.rename <from> <to>, fs.remove <path>, clipboard <text>, reveal <path>, agent.send <agent> <text> or agent.new <folder>` };
+    // A command a view declared with `command(...)`: its view gets it. The host checked `[requires] ui = ["run:<name>"]`
+    // when the caller is another extension's view. Ok means delivered, not what the handler did.
+    const declared = extCommands().find((c) => c.name === name);
+    if (declared) {
+      if (viewsHidden() || hiddenViews().includes(declared.key))
+        return { ok: false, refused: { why: `${declared.ext} is closed, and \`${name}\` is its command`, fix: "show the views again (ctrl+space g), then run it again" } };
+      post("viewCommand", { key: declared.key, name, args });
+      return { ok: true, value: null };
+    }
+    return { ok: false, error: `\`${name}\` is not a command, or its extension is not installed or its view not loaded: ${COMMANDS.join(", ")},new-agent saved:<name>, agent.open saved:<name> [new], saved.remove agent|project <name>, saved.add project <folder>, open-file <path>, processes, fs.mkdir <path>, fs.rename <from> <to>, fs.remove <path>, clipboard <text>, reveal <path>, agent.send <agent> <text> or agent.new <folder>` };
   };
 
   const runCommand = (what: string) => {
@@ -422,6 +453,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       case "new-agent":
         return screen.set("new-agent");
       case "close":
+        if (desktopCommands.close) return desktopCommands.close();
         closing.set(active());
         return closeTab(active(), true);
       case "extensions":
@@ -462,11 +494,11 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
         renaming.set(t);
         return params.desktop ? undefined : screen.set("rename");
       }
-      // Plain terminals beside the agents: the desktop client's Terminal dock.
+      // The desktop's Terminal dock is gone (a session is a terminal); kept so an old chord says what to do.
       case "terminal":
       case "terminal-new":
       case "terminal-split":
-        return desktopCommands.run ? desktopCommands.run(what) : say("Plain terminals are in the desktop app; here, open another terminal window beside Orrery.");
+        return say(params.desktop ? "Each session is a terminal: start a shell with New session (the leader, then t)." : "Plain terminals are in the desktop app; here, open another terminal window beside Orrery.");
       // Stop every running agent, then open them again: the desktop's top bar (its `pause.ts` sets the hook).
       case "pause":
       case "run-all": {

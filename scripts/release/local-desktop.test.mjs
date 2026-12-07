@@ -1,0 +1,60 @@
+// node --test scripts/release/local-desktop.test.mjs
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { held, mayUpload, parseArgs, publishPlan, uploads } from './local-desktop.mjs';
+
+test('options: one verb, its own flags, a typo says what exists', () => {
+  assert.deepEqual(parseArgs(['build']), { verb: 'build', dryRun: false, build: true, yes: false });
+  assert.deepEqual(parseArgs(['build', '--dry-run', '--no-build']), { verb: 'build', dryRun: true, build: false, yes: false });
+  assert.deepEqual(parseArgs(['publish', '--yes']), { verb: 'publish', dryRun: false, build: true, yes: true });
+  assert.throws(() => parseArgs([]), /build .*status.*publish/);
+  assert.throws(() => parseArgs(['publish', '--dry-run']), /go with build/);
+  assert.throws(() => parseArgs(['build', '--yes']), /goes with publish/);
+  assert.throws(() => parseArgs(['biuld']), /unknown argument "biuld"/);
+});
+
+test('a build uploads its installers and signatures, never what was staged', () => {
+  assert.deepEqual(uploads(['stage', 'app', 'Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig']), [
+    'Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig',
+  ]);
+  assert.deepEqual(uploads(['Orrery.app.tar.gz.sig', 'Orrery_0.30.0_aarch64.dmg', 'Orrery.app.tar.gz', 'dmg', 'notes.txt']), [
+    'Orrery.app.tar.gz', 'Orrery.app.tar.gz.sig', 'Orrery_0.30.0_aarch64.dmg',
+  ]);
+});
+
+test('a platform is there only with its signature', () => {
+  const win = ['Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig'];
+  const mac = ['Orrery_0.30.0_aarch64.dmg', 'Orrery.app.tar.gz', 'Orrery.app.tar.gz.sig'];
+  assert.deepEqual(held([]), { windows: false, mac: false, latest: false });
+  assert.deepEqual(held([win[0]]), { windows: false, mac: false, latest: false });
+  assert.deepEqual(held([...win, 'latest.json']), { windows: true, mac: false, latest: true });
+  assert.deepEqual(held([...win, ...mac]), { windows: true, mac: true, latest: false });
+  assert.equal(held(mac.slice(1)).mac, false, 'no .dmg: the site has nothing to hand a person');
+});
+
+test('a published release takes the Mac, never a second Windows installer', () => {
+  assert.equal(mayUpload(null, 'win32'), null);
+  assert.equal(mayUpload(true, 'win32'), null);
+  assert.equal(mayUpload(false, 'darwin'), null);
+  assert.match(mayUpload(false, 'win32'), /already published/);
+});
+
+test('publish: Windows first, the Mac may join later', () => {
+  const none = { windows: false, mac: false, latest: false };
+  assert.match(publishPlan(null, none).error, /run `build` first/);
+  assert.match(publishPlan(true, { ...none, mac: true }).error, /no signed Windows installer/);
+  assert.deepEqual(publishPlan(true, { ...none, windows: true }), {
+    release: true, latestJson: true, require: 'windows-x86_64', macFeed: false,
+  });
+  assert.deepEqual(publishPlan(true, { windows: true, mac: true, latest: false }), {
+    release: true, latestJson: true, require: 'windows-x86_64,darwin-aarch64', macFeed: true,
+  });
+  // Published with Windows only, the Mac built since: latest.json gains it, the release is not published twice.
+  assert.deepEqual(publishPlan(false, { windows: true, mac: true, latest: true }), {
+    release: false, latestJson: true, require: 'windows-x86_64,darwin-aarch64', macFeed: true,
+  });
+  // Published and nothing new: nothing to write.
+  assert.deepEqual(publishPlan(false, { windows: true, mac: false, latest: true }), {
+    release: false, latestJson: false, require: 'windows-x86_64', macFeed: false,
+  });
+});

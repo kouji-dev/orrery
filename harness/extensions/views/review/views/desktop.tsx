@@ -6,6 +6,7 @@
 import { agents, focused, notify, type Agent } from "@getorrery/app";
 import {
   Badge,
+  batch,
   Button,
   cleanup,
   Close,
@@ -18,6 +19,7 @@ import {
   Icon,
   IconButton,
   keymap,
+  List,
   Modal,
   Notice,
   palette,
@@ -25,14 +27,17 @@ import {
   signal,
   Text,
   Toggle,
+  untracked,
   View,
 } from "@getorrery/app/ui";
 import {
-  counts,
+  commentCounts,
   filePatch,
   lineOfComment,
-  loadDiff,
+  loadList,
+  loadPatches,
   moved,
+  patchCache,
   PER_MESSAGE,
   putAgent,
   queuedCount,
@@ -41,8 +46,9 @@ import {
   sendQueue,
   setLineComment,
   type Comment,
-  type Diff,
   type FilePatch,
+  type Listing,
+  type ListFile,
   type Problem,
   type Queued,
   type Side,
@@ -56,79 +62,133 @@ const byFile = (cs: Comment[]) => {
   for (const c of cs) m.set(c.path, [...(m.get(c.path) ?? []), c]);
   return m;
 };
+/** Scrolls a `List` so item `i` is in the middle, only when it is out of view (`scrollToIndex` always moves). */
+async function reveal(list: any, i: number, size: number) {
+  const [m, at] = await Promise.all([list.measure(), list.measureScrollPosition()]);
+  const rows = Math.floor((m?.bounds?.size?.height ?? 0) / size);
+  if (at && i > at.index && i < at.index + rows - 1) return;
+  list.scrollToIndex({ index: i, viewPosition: 0.5 });
+}
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // The shell's refusals are lower case without a stop: read as two sentences.
 const said = (p: Problem) => `${cap(p.why).replace(/\.?$/, ".")} ${cap(p.fix).replace(/\.?$/, ".")}`;
 const lineLabel = (c: Comment) => {
   const at = lineOfComment(c);
-  return at ? `${at.side === "old" ? "−" : ""}:${at.line + 1}` : "hunk";
+  return at ? `${at.side === "old" ? "−" : ""}:${at.line + 1}` : c.header.startsWith("@@") ? "hunk" : c.where || "file";
 };
 
 export default function DesktopReview() {
-  const diff = signal<Diff | undefined>(undefined);
+  // The list is git's numstat only; a file's patch is read when it is shown, and kept until the list is read again.
+  const list = signal<Listing | undefined>(undefined);
   const picked = signal("");
   const draft = signal<{ side: Side; line: number; text: string } | undefined>(undefined);
   const split = signal(false);
   const problems = signal<Record<string, Problem>>({});
   const sending = signal(false);
   const feedback = signal(false);
-  // Other agents' diffs, read when Feedback opens, to say which comments' lines moved.
+  // Queued agents' commented files, read when Feedback opens, to say which comments' lines moved.
   const diffs = signal<Record<string, FilePatch[] | undefined>>({});
+  const version = signal(0);
+  const cache = patchCache(() => version.update((n) => n + 1));
 
   let last: Agent | undefined;
   const agent = () => (last = focused() ?? last ?? agents()[0]);
-  const files = () => {
-    const d = diff();
-    return d?.ok ? d.files : [];
+  const files = computed(() => {
+    const l = list();
+    return l?.ok ? l.files : [];
+  });
+  const file = computed(() => files().find((f) => f.path === picked()) ?? files()[0]);
+  /** A string: each row reads it, and only a change of the shown file reaches them. */
+  const shown = computed(() => file()?.path ?? "");
+  const patchState = (path: string) => (version(), cache.get(path));
+  const patchOf = () => {
+    const s = patchState(shown());
+    return s?.state === "ok" ? s.file : undefined;
   };
-  const file = () => files().find((f) => f.path === picked()) ?? files()[0];
   const mine = () => readQueue()[agent()?.id ?? ""];
   const comments = () => mine()?.comments ?? [];
   const note = () => mine()?.note ?? "";
+  const perFile = computed(() => commentCounts(comments()));
+  const total = computed(() => files().reduce((t, f) => ({ added: t.added + f.added, deleted: t.deleted + f.deleted }), { added: 0, deleted: 0 }));
+  const phase = computed(() => {
+    if (!agent()) return "none";
+    const l = list();
+    return !l ? "reading" : !l.ok ? "failed" : l.files.length ? "files" : "empty";
+  });
   const setMine = (cs: Comment[], n = note()) => {
     const a = agent();
     if (a) saveQueue(putAgent(readQueue(), a, cs, n));
   };
 
+  let reads = 0;
   const load = async () => {
     const a = agent();
     if (!a) return;
-    diff.set(await loadDiff(a.cwd));
+    const n = ++reads;
+    const l = await loadList(a.cwd);
+    if (n !== reads) return;
+    batch(() => {
+      cache.drop(a.cwd);
+      list.set(l);
+    });
   };
   const cwd = computed(() => agent()?.cwd);
   effect(() => {
     cwd();
     void load();
   });
+  // The shown file's patch, read once per listing (a refresh drops them all).
+  effect(() => {
+    const f = file();
+    if (f) untracked(() => void cache.want(f));
+  });
+  // Another file shown (picked, or the picked one gone after a refresh) drops the draft: its line was in the old one.
+  effect(() => {
+    shown();
+    untracked(() => draft.set(undefined));
+  });
 
   const keep = () => {
     const d = draft();
-    const f = file();
+    const f = patchOf();
     if (d && f) setMine(setLineComment(comments(), f, d.side, d.line, d.text));
     draft.set(undefined);
   };
   const begin = (side: Side, line: number) => {
-    const f = file();
+    const f = patchOf();
     if (!f) return;
     const had = comments().find((c) => c.path === f.path && c.header === `L:${side}:${line}`);
     draft.set({ side, line, text: had?.text ?? "" });
   };
-  /** The diff each queued agent's comments are checked against: the focused agent's as shown, others' read now. */
-  const diffOf = (q: Queued) => (q.agent === agent()?.id ? files() : diffs()[q.agent]);
+  /** The commented files of a queue, read now: what its comments are checked against. */
+  const readCommented = async (cwd: string, cs: Comment[]) => {
+    const r = await loadPatches(cwd, [...new Set(cs.map((c) => c.path))]);
+    return r.ok ? r.files : undefined;
+  };
+  /** Whether the focused agent's comment's line moved, from the patches already read: unknown until its file is. */
+  const staleHere = (c: Comment) => {
+    if (!lineOfComment(c) || !c.quote) return false;
+    if (!files().some((f) => f.path === c.path)) return true;
+    const p = patchState(c.path);
+    return p?.state === "ok" ? moved(c, [p.file]) : false;
+  };
+  const diffOf = (q: Queued) => diffs()[q.agent];
   const openFeedback = async () => {
     feedback.set(true);
     const here = agent();
     for (const q of Object.values(readQueue())) {
       // exec runs on the focused agent's machine: an agent on another one is not checked.
-      if (q.agent === here?.id || q.machine !== here?.machine) continue;
-      const d = await loadDiff(q.cwd);
-      diffs.update((m) => ({ ...m, [q.agent]: d.ok ? d.files : undefined }));
+      if (q.machine !== here?.machine) continue;
+      const fs = await readCommented(q.cwd, q.comments);
+      diffs.update((m) => ({ ...m, [q.agent]: fs }));
     }
   };
   const send = async (only?: string[]) => {
     if (sending()) return;
     sending.set(true);
     const all = Object.fromEntries(Object.values(readQueue()).map((q) => [q.agent, diffOf(q)]));
+    const a = agent();
+    if (a && readQueue()[a.id]) all[a.id] = await readCommented(a.cwd, comments());
     const r = await sendQueue(all, only);
     sending.set(false);
     problems.update((p) => {
@@ -152,6 +212,30 @@ export default function DesktopReview() {
   cleanup(keymap.bind({ r: () => void load(), enter: () => (feedback() ? void send() : undefined) }, { when: "notEditing" }));
   cleanup(keymap.bind("escape", () => (draft() ? draft.set(undefined) : feedback.set(false)), { when: "always" }));
 
+  // A file shown other than by a press on its row (the first after a read, the picked one gone) is scrolled into view.
+  // `lst` is set once the List answers: nsh's other copies never do.
+  let lst: any;
+  let pressed = "";
+  const showFile = () => {
+    const i = files().findIndex((f) => f.path === shown());
+    if (lst && i >= 0) reveal(lst, i, 28).catch(() => {});
+  };
+  effect(() => {
+    const own = shown() === pressed;
+    pressed = "";
+    if (!own) untracked(showFile);
+  });
+
+  // Made once, here: a list made in a child expression is made anew when a signal it reads changes. The `List` makes
+  // only the rows near the viewport and recycles them as it scrolls; a recycled row reads its new file through `f`.
+  const fileList = (
+    <List
+      ref={(r: any) => void r?.measure?.().then(() => ((lst = r), untracked(showFile)), () => {})}
+      style={{ flexGrow: 1, flexBasis: 0 }} contentStyle={{ paddingVertical: 4 }} each={files()} keyExtractor={(f: ListFile) => f.path} estimatedItemSize={28}>
+      {(f: () => ListFile) => fileRow(f)}
+    </List>
+  );
+
   return (
     <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.bg }}>
       {header()}
@@ -163,10 +247,6 @@ export default function DesktopReview() {
 
   function header() {
     const fs = files();
-    const total = fs.reduce((t, f) => {
-      const c = counts(f);
-      return { added: t.added + c.added, deleted: t.deleted + c.deleted };
-    }, { added: 0, deleted: 0 });
     const n = queuedCount(readQueue());
     return (
       <View style={{ flexDirection: "row", alignItems: "center", height: 40, gap: 10, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
@@ -175,8 +255,8 @@ export default function DesktopReview() {
         {fs.length ? (
           <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>
             {`${plural(fs.length, "file")} · `}
-            <Text style={{ color: palette.ok }}>{`+${total.added}`}</Text>
-            <Text style={{ color: palette.er }}>{` −${total.deleted}`}</Text>
+            <Text style={{ color: palette.ok }}>{`+${total().added}`}</Text>
+            <Text style={{ color: palette.er }}>{` −${total().deleted}`}</Text>
           </Text>
         ) : null}
         <View style={{ flexGrow: 1 }} />
@@ -199,62 +279,96 @@ export default function DesktopReview() {
     );
   }
 
+  /** Untracked files, under the list or the empty state. */
+  function newFiles() {
+    const l = list();
+    const u = l?.ok ? l.untracked : [];
+    const n = u.length;
+    return n ? <Notice kind="info" text={n === 1 ? `${u[0]} is new: not in the diff until added.` : `${n} new files: not in the diff until added.`} /> : null;
+  }
+
+  function failed() {
+    const l = list();
+    return l && !l.ok ? l : { why: "", fix: "" };
+  }
+
+  // Reads `phase()` only: the file list is made once (`fileList`) and placed here, never per pick, comment or keystroke.
   function body() {
-    if (!agent()) return quiet("Open an agent to review its changes.");
-    const d = diff();
-    if (!d) return quiet("Reading the diff…");
-    if (!d.ok)
+    const p = phase();
+    if (p === "none") return quiet("Open a session to review its changes.");
+    if (p === "reading") return quiet("Reading the diff…");
+    if (p === "failed")
       return (
         <View style={{ flexGrow: 1, padding: 16, gap: 10, alignItems: "flex-start" }}>
-          <Notice kind="er" text={d.why} />
-          <Text style={{ color: palette.d2 }}>{d.fix}</Text>
+          <Notice kind="er" text={failed().why} />
+          <Text style={{ color: palette.d2 }}>{failed().fix}</Text>
           <Button text="Read again" onPress={() => void load()} />
         </View>
       );
-    const n = d.untracked.length;
-    const untracked = n ? <Notice kind="info" text={n === 1 ? `${d.untracked[0]} is new: not in the diff until added.` : `${n} new files: not in the diff until added.`} /> : null;
-    if (!d.files.length)
+    if (p === "empty")
       return (
         <View style={{ flexGrow: 1, padding: 24, gap: 12, alignItems: "flex-start" }}>
           <Text style={{ color: palette.d }}>No changes since the last commit.</Text>
-          {untracked}
+          {newFiles()}
         </View>
       );
-    const f = file()!;
     return (
       <View style={{ flexGrow: 1, flexDirection: "row", minHeight: 0 }}>
         {/* Gives way first in a narrow pane: the diff keeps the room. */}
         <View style={{ flexBasis: 240, flexShrink: 1, minWidth: 120, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
-          <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
-            <View style={{ flexDirection: "column", paddingVertical: 4 }}>{d.files.map((x) => fileRow(x, x.path === f.path))}</View>
-          </Scroll>
-          {untracked ? <View style={{ padding: 8 }}>{untracked}</View> : null}
+          {fileList}
+          {newFiles() ? <View style={{ padding: 8 }}>{newFiles()}</View> : null}
         </View>
-        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", height: 30, gap: 6, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
-            <Icon name="file" size={14} />
-            <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>
-              {f.from ? `${f.from} → ${f.path}` : f.path}
-            </Text>
-            <View style={{ flexGrow: 1 }} />
-            <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.dd }}>Click a line number to comment</Text>
-          </View>
-          {f.binary ? quiet("Binary file: no lines to show.") : fileDiff(f)}
-        </View>
+        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>{pane()}</View>
       </View>
     );
   }
 
-  function fileRow(f: FilePatch, on: boolean) {
-    const c = counts(f);
-    const n = comments().filter((x) => x.path === f.path).length;
+  /** The shown file: its name, then its patch once read. */
+  function pane() {
+    const f = file();
+    if (!f) return null;
+    return (
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", height: 30, gap: 6, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
+          <Icon name="file" size={14} />
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>
+            {f.from ? `${f.from} → ${f.path}` : f.path}
+          </Text>
+          <View style={{ flexGrow: 1 }} />
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.dd }}>Click a line number to comment</Text>
+        </View>
+        {f.binary ? quiet("Binary file: no lines to show.") : patchPane(f)}
+      </View>
+    );
+  }
+
+  function patchPane(f: ListFile) {
+    const s = patchState(f.path);
+    if (!s || s.state === "loading") return quiet("Reading the file's diff…");
+    if (s.state === "failed")
+      return (
+        <View style={{ flexGrow: 1, padding: 16, gap: 10, alignItems: "flex-start" }}>
+          <Notice kind="er" text={s.why} />
+          <Text style={{ color: palette.d2 }}>{s.fix}</Text>
+          <Button text="Read again" onPress={() => void cache.want(f, true)} />
+        </View>
+      );
+    return fileDiff(s.file);
+  }
+
+  /** One row, made once per path: every prop reads its signal through a getter, so a change updates it in place. */
+  function fileRow(f: () => ListFile) {
+    const on = () => f().path === shown();
+    const n = () => perFile().get(f().path) ?? 0;
     return (
       <View
         onPress={() => {
           draft.set(undefined);
-          picked.set(f.path);
+          pressed = f().path;
+          picked.set(f().path);
         }}
-        hoverStyle={{ backgroundColor: on ? palette.sel : palette.chip }}
+        hoverStyle={{ backgroundColor: on() ? palette.sel : palette.chip }}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -263,17 +377,17 @@ export default function DesktopReview() {
           paddingLeft: 10,
           paddingRight: 10,
           borderLeftWidth: 2,
-          borderLeftColor: on ? palette.pri : "transparent",
-          backgroundColor: on ? palette.sel : "transparent",
+          borderLeftColor: on() ? palette.pri : "transparent",
+          backgroundColor: on() ? palette.sel : "transparent",
           cursor: "pointer",
         }}
       >
-        <Text style={{ numberOfLines: 1, flexShrink: 0, maxWidth: 150, color: on ? palette.ink : palette.d2 }}>{name(f.path)}</Text>
-        <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 11, color: palette.dd }}>{dir(f.path)}</Text>
-        {n ? <Badge text={String(n)} tint="ac" /> : null}
+        <Text style={{ numberOfLines: 1, flexShrink: 0, maxWidth: 150, color: on() ? palette.ink : palette.d2 }}>{name(f().path)}</Text>
+        <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 11, color: palette.dd }}>{dir(f().path)}</Text>
+        {n() ? <Badge text={String(n())} tint="ac" /> : null}
         <Text style={{ fontFamily: ds.mono, fontSize: 11 }}>
-          <Text style={{ color: palette.ok }}>{c.added ? `+${c.added}` : ""}</Text>
-          <Text style={{ color: palette.er }}>{c.deleted ? ` −${c.deleted}` : ""}</Text>
+          <Text style={{ color: palette.ok }}>{f().added ? `+${f().added}` : ""}</Text>
+          <Text style={{ color: palette.er }}>{f().deleted ? ` −${f().deleted}` : ""}</Text>
         </Text>
       </View>
     );
@@ -371,7 +485,7 @@ export default function DesktopReview() {
                     <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well }}>
                       {c.quote ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{`“${c.quote}”`}</Text> : null}
                       <Text style={{ color: palette.ink }}>{c.text}</Text>
-                      {movedNote(c, files())}
+                      {staleHere(c) ? movedText() : null}
                     </View>
                     <Close dim onPress={() => setMine(comments().filter((x) => x !== c))} />
                   </View>
@@ -396,8 +510,12 @@ export default function DesktopReview() {
     );
   }
 
+  function movedText() {
+    return <Text style={{ fontSize: 12, color: palette.at }}>the line moved or changed</Text>;
+  }
+
   function movedNote(c: Comment, fs: FilePatch[] | undefined) {
-    return fs && moved(c, fs) ? <Text style={{ fontSize: 12, color: palette.at }}>the line moved or changed</Text> : null;
+    return fs && moved(c, fs) ? movedText() : null;
   }
 
   /** Feedback (the board's dialog): per agent its comments by file, each removable, a note; OK sends each its own. */

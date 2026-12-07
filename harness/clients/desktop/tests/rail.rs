@@ -1,93 +1,51 @@
-//! The rail's data against the fake node (`common`): an agent's changed lines from `orrery.git`, the search, the
-//! archived fold, and the top bar's theme button.
+//! The rail around its list (the list itself: `sessions_rail.rs`): the same in both modes, a store that cannot be
+//! read, the empty state, and the top bar's theme button.
 
 mod common;
+#[path = "common/sessions.rs"]
+mod store;
 
 use common::*;
-use serde_json::{Value, json};
+use serde_json::json;
+use store::*;
 
-fn saved_one(node: &Node) {
-    node.answer(
-        "saved",
-        json!({ "projects": [{ "name": "shop", "path": "C:/p/shop" }], "savedAgents": [{ "name": "api-fix", "launcher": "claude", "folder": "C:/p/api", "branch": "fix/x", "session": true, "missing": false }] }),
-    );
+#[test]
+fn the_rail_lists_the_same_sessions_in_ide_mode() {
+    let node = Node::new();
+    fixture(&node);
+    let mut app = start_desktop(&node);
+    app.wait_for("text:tf").unwrap();
+    app.press("text:IDE").unwrap();
+    app.wait_for("text:SESSIONS").unwrap();
+    app.wait_for("text:payments").unwrap();
+    app.wait_for("text:tf").unwrap();
+    app.wait_for("id:rail >> label:New session").unwrap();
 }
 
 #[test]
-fn an_agents_changed_lines_show_from_git() {
+fn sessions_that_cannot_be_read_say_so_with_the_fix() {
     let node = Node::new();
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
-    node.on("git", |d: &Value| {
-        Ok(if d["args"] == json!(["diff", "--shortstat", "HEAD"]) {
-            json!({ "code": 0, "out": " 3 files changed, 256 insertions(+), 75 deletions(-)\n", "err": "" })
-        } else {
-            json!({ "code": 128, "out": "", "err": "fatal: not a git repository" })
-        })
-    });
-    let mut app = start(&node);
-    let asked = node.wait_call(&mut app, "git", |d| d["args"] == json!(["diff", "--shortstat", "HEAD"]));
-    assert_eq!(asked["folder"], "C:/p/shop");
-    assert_eq!(asked["machine"], "this computer");
-    app.wait_for("text:+256").unwrap();
-    app.wait_for("text:\u{2212}75").unwrap();
+    node.channel.handle("orrery.sessions", |call| call.reply(Err(refused("config-ade.toml does not parse", "Fix line 3, then reopen the window"))));
+    let mut app = start_desktop(&node);
+    app.wait_for("text:The sessions could not be read").unwrap();
+    app.wait_for("text:/Fix line 3, then reopen the window/").unwrap();
 }
 
 #[test]
-fn a_folder_that_is_not_a_repository_shows_no_counts() {
+fn no_session_and_no_folder_reads_no_sessions_yet() {
     let node = Node::new();
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
-    let mut app = start(&node);
-    node.wait_call(&mut app, "git", |d| d["args"] == json!(["diff", "--shortstat", "HEAD"]));
-    app.wait_for("text:claude · shop").unwrap();
-    app.wait_for_gone("text:/^\\+\\d+$/", GONE).unwrap();
-}
-
-#[test]
-fn the_search_filters_agents_and_projects_by_name() {
-    let node = Node::new();
-    node.terminals(json!([
-        agent("t-01", "claude · alpha", "C:/p/shop", "running"),
-        agent("t-02", "claude · beta", "C:/p/other", "running"),
-    ]));
-    saved_one(&node);
-    let mut app = start(&node);
-    app.wait_for("text:claude · beta").unwrap();
-    let field = "label:Filter agents";
-    app.type_text(field, "beta").unwrap();
-    app.wait_for_gone("text:claude · alpha", GONE).unwrap();
-    app.wait_for("text:claude · beta").unwrap();
-    // A project's name keeps every agent under it.
-    app.clear(field).unwrap();
-    app.type_text(field, "shop").unwrap();
-    app.wait_for("text:claude · alpha").unwrap();
-    app.wait_for_gone("text:claude · beta", GONE).unwrap();
-    app.clear(field).unwrap();
-    app.type_text(field, "zzz").unwrap();
-    app.wait_for("text:/No agent or project matches/").unwrap();
-}
-
-#[test]
-fn the_agents_not_running_show_and_fold_away() {
-    let node = Node::new();
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
-    saved_one(&node);
-    let mut app = start(&node);
-    // Shown from the start: a person's saved agents are theirs to see.
-    app.wait_for("text:api-fix").unwrap();
-    app.wait_for("text:Hide the agents not running").unwrap();
-    app.press("text:Hide the agents not running").unwrap();
-    app.wait_for_gone("text:api-fix", GONE).unwrap();
-    app.wait_for("text:1 not running").unwrap();
-    app.press("text:1 not running").unwrap();
-    app.wait_for("text:api-fix").unwrap();
+    Store::new(&node, json!([]), json!([]));
+    let mut app = start_desktop(&node);
+    app.wait_for("text:No sessions yet").unwrap();
+    app.wait_for("text:0 folders · 0 sessions").unwrap();
 }
 
 #[test]
 fn the_theme_button_shows_light_and_writes_it() {
     let node = Node::new();
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    fixture(&node);
     let mut app = start(&node);
-    app.wait_for("text:Spawn").unwrap();
+    app.wait_for("id:rail >> label:New session").unwrap();
     app.press(&bar_icon(&app, "Theme")).unwrap();
     node.wait_call(&mut app, "setting", |d| d["key"] == json!(["look", "theme"]) && d["value"] == "light");
     // And back.

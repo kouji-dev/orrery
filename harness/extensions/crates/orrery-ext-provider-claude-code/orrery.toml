@@ -11,18 +11,22 @@ providers = ["claude-code"]
 # Claude Code in a tab of the ADE (decisions 0148, 0149): the same `claude`, so no new [requires].
 # Its state comes from its own hooks (decision 0151): `--settings` adds, for this run only, hooks that
 # run `orrery node notify` (a prompt or a tool: working; a permission or a question: needs-you; the
-# end of a reply: done). The node gives the terminal's id in ORRERY_TERMINAL; outside one, notify does
+# end of a reply: done). A permission also says what it asks (decision 0173): `--ask permission
+# --stdin` takes the hook's `message` as the question, so the ADE's Needs you can answer it with
+# `answers` below. The node gives the terminal's id in ORRERY_TERMINAL; outside one, notify does
 # nothing. No `|`, `&`, `<`, `>` or `^` in the JSON: on Windows `claude.cmd` passes it through cmd.exe.
 [[provides.launchers]]
 id      = "claude"
 title   = "Claude Code"
 command = "claude"
-args    = ["--settings", '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"orrery node notify --state needs-you","timeout":5}]},{"matcher":"elicitation_dialog","hooks":[{"type":"command","command":"orrery node notify --state needs-you","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"orrery node notify --state done","timeout":5}]}]}}']
+args    = ["--settings", '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"orrery node notify --state needs-you --ask permission --stdin","timeout":5}]},{"matcher":"elicitation_dialog","hooks":[{"type":"command","command":"orrery node notify --state needs-you","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"orrery node notify --state done","timeout":5}]}]}}']
 detect  = ["claude", "--version"]
 install = "https://code.claude.com/docs/en/setup"
 state   = "hooks"
 # A saved agent reopens its session (decision 0159 §5): added after `args`.
 resume  = ["--resume", "{session}"]
+# Continue picks up its last conversation in the directory (decision 0167): added after `args`.
+continue = ["--continue"]
 # Its icon where a list has no room for its title (the Projects panel): Claude's mark, in its orange.
 glyph   = "✻"
 color   = "#d97757"
@@ -32,6 +36,9 @@ models  = ["fable", "opus", "sonnet", "haiku"]
 model   = ["--model", "{model}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]
 effort  = ["--effort", "{effort}"]
+# The keys Allow and Deny type into its permission dialog (decision 0173): `1` picks "Yes", Esc
+# declines. Observed in the CLI's dialog today, not in its docs: a new version can change them.
+answers = { permission = { allow = "1", deny = "\u001b" } }
 
 # The `claude` program, shown at install. No `net` and no `creds`: `claude` owns
 # its login and its network; this extension holds neither (decision 0114).

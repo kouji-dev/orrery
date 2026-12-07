@@ -22,7 +22,7 @@ function restore(name: string) {
       for (const t of answer?.terminals ?? []) {
         const known = tabs().find((x) => x.machine === name && x.terminal === t.terminal);
         if (known) known.gen.update((n) => n + 1);
-        else addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, machine: name });
+        else addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, ask: t.ask, machine: name });
       }
     },
     (e) => say(`✗ ${name}: ${explain(e)}`),

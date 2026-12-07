@@ -1,0 +1,20 @@
+{
+  "args": [
+    "-NoProfile",
+    "-NoLogo",
+    "-NoExit",
+    "-Command",
+    "Set-PSReadLineOption -HistorySavePath '{hist}' -PredictionSource History; function prompt { 'PS demo> ' }"
+  ],
+  "cols": 100,
+  "note": "PowerShell 7 with PSReadLine: syntax colours while typing, an inline prediction from the seeded history, the list view (F2), an error, cls.",
+  "program": "pwsh",
+  "recorded": "2026-12-05",
+  "resizes": [],
+  "rows": 30,
+  "seconds": 15,
+  "versions": {
+    "cmd /d /c ver": "Microsoft Windows [Version 10.0.26300.10075]",
+    "pwsh -NoProfile -Command 'pwsh ' + $PSVersionTable.PSVersion + ', PSReadLine ' + (Get-Module -ListAvailable PSReadLine | Select-Object -First 1).Version": "pwsh 7.7.0, PSReadLine 2.4.5"
+  }
+}

@@ -842,7 +842,7 @@ function Banner(p: { n: any; empty: boolean }) {
     <View style={{ ...col, gap: 10, paddingTop: 8 }}>
       <Card>
         <View style={{ ...rowS, gap: 10 }}>
-          <AgentIcon glyph="agent" color={ink.ac} size={28} />
+          <AgentIcon brand="orrery" label="Orrery" glyph="agent" color={ink.ac} size={28} />
           <View style={{ ...col, gap: 2, flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
             <View style={{ ...rowS, gap: 8 }}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: ink.ink }}>{String(n.name ?? "Orrery")}</Text>

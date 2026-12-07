@@ -33,6 +33,11 @@ fn spelled(chord: &str) -> String {
     let vk = match key[0] {
         "pageup" => Some(0x21),
         "pagedown" => Some(0x22),
+        "enter" => Some(0x0D),
+        "left" => Some(0x25),
+        "up" => Some(0x26),
+        "right" => Some(0x27),
+        "down" => Some(0x28),
         f if f.len() > 1 && f.starts_with('f') => f[1..].parse::<u16>().ok().map(|n| 0x6F + n),
         _ => None,
     };
@@ -55,9 +60,18 @@ fn shifted_symbol(chord: &str) -> bool {
 #[test]
 fn the_presets_are_read_from_keys_ts() {
     let all = preset_chords();
-    for c in ["ctrl+p", "ctrl+shift+p", "ctrl+shift+a", "ctrl+f4", "alt+f12", "ctrl+\\", "ctrl+`", "ctrl+,", "ctrl+pagedown", "alt+9"] {
+    for c in ["ctrl+p", "ctrl+shift+p", "ctrl+shift+a", "ctrl+w", "ctrl+f", "ctrl+\\", "ctrl+,", "ctrl+enter", "ctrl+pagedown", "alt+9", "alt+n", "alt+shift+left", "alt+shift+right"] {
         assert!(all.iter().any(|x| x == c), "{c} is not among {all:?}");
     }
+}
+
+#[test]
+fn ctrl_w_closes_in_every_preset_and_a_terminal_keeps_it_by_default() {
+    // IntelliJ took VS Code's ctrl+w over its own ctrl+f4 (one chord per command), Orrery's names VS Code's.
+    assert!(!KEYS_TS.contains("\"ctrl+f4\""), "a preset still binds ctrl+f4");
+    assert!(KEYS_TS.contains("close: \"ctrl+w\"") && KEYS_TS.contains("close: VSCODE.close"), "close is not ctrl+w in every preset");
+    assert!(KEYS_TS.contains("export const TERMINAL_DEFAULT = [\"close\"];"), "unset [keys] terminal no longer leaves close to a terminal");
+    assert_eq!(spelled("ctrl+w"), "ctrl+w");
 }
 
 #[test]

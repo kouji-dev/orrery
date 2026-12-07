@@ -112,6 +112,8 @@ function mac(version, bins, out) {
   mkdirSync(join(app, 'Contents', 'Resources'), { recursive: true });
   writeFileSync(join(app, 'Contents', 'Info.plist'), infoPlist(readFileSync(join(packaging, 'macos', 'Info.plist'), 'utf8'), version));
   copyFileSync(join(packaging, 'macos', 'Orrery.icns'), join(app, 'Contents', 'Resources', 'Orrery.icns'));
+  // The licences of the fonts built into the app (SIL OFL 1.1 asks that they travel with it).
+  copyFileSync(join(packaging, 'THIRD-PARTY-FONTS.md'), join(app, 'Contents', 'Resources', 'THIRD-PARTY-FONTS.md'));
   // The harness beside the app's exe: the app finds `orrery` there.
   for (const exe of ['orrery-desktop', 'orrery']) {
     copyFileSync(join(bins, exe), join(app, 'Contents', 'MacOS', exe));

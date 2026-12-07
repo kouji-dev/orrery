@@ -17,6 +17,8 @@ command = "gemini"
 args    = []
 detect  = ["gemini", "--version"]
 install = "https://geminicli.com/docs/get-started/installation/"
+# Continue picks up its last conversation in the directory (decision 0167): added after `args`.
+continue = ["--resume", "latest"]
 # Its icon where a list has no room for its title (the Projects panel): Gemini's spark, in its blue.
 glyph   = "✦"
 color   = "#4c8df6"

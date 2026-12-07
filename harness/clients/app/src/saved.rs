@@ -163,7 +163,8 @@ pub fn check(core: &Core) -> Result<Value, String> {
     Ok(v)
 }
 
-fn import(extra: &[&str]) -> Result<Value, String> {
+/// `orrery ade import --json` with `extra`: the harness reads the old ADE's database (`sessions.rs` previews with it).
+pub(crate) fn import(extra: &[&str]) -> Result<Value, String> {
     let mut args = vec!["ade", "import", "--json"];
     args.extend_from_slice(extra);
     let out = crate::host::run_harness(&args)?;

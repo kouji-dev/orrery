@@ -49,6 +49,8 @@ pub struct View {
     pub surface: String,
     pub title: String,
     pub place: String,
+    /// `[surface.<id>] shows`: `always`, `repository` or `agent` (decision 0164 §6).
+    pub shows: &'static str,
     pub order: usize,
     pub dev: bool,
     /// `[layout] hidden` lists it: the shell keeps its block off screen.
@@ -111,8 +113,8 @@ impl Views {
                 let hidden = config.hidden(&key);
                 if let Some(pos) = self.list.iter().position(|v| v.key == key) {
                     let mut view = self.list.remove(pos);
-                    (view.place, view.order, view.title, view.hidden) =
-                        (place, order, title, hidden);
+                    (view.place, view.order, view.title, view.hidden, view.shows) =
+                        (place, order, title, hidden, decl.shows.as_str());
                     next.push(view);
                     continue;
                 }
@@ -131,6 +133,7 @@ impl Views {
                     surface: surface.clone(),
                     title,
                     place,
+                    shows: decl.shows.as_str(),
                     order,
                     dev: ext.dev,
                     hidden,
@@ -250,7 +253,7 @@ impl Views {
                     };
                     json!({
                         "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
-                        "place": v.place, "dev": v.dev, "hidden": v.hidden, "state": state, "detail": detail,
+                        "place": v.place, "shows": v.shows, "dev": v.dev, "hidden": v.hidden, "state": state, "detail": detail,
                     })
                 })
                 .collect(),

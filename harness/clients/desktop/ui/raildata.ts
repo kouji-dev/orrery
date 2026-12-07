@@ -1,36 +1,54 @@
-// What the rail's rows add to an agent, with no drawing and no imports (node runs it as it is, `raildata.test.ts`):
-// the changed lines of its folder (`git diff --shortstat HEAD`, asked at most every 15 s a folder, kept between
-// asks), how long it has run, the search's match and the j / k walk.
+// The rail's data with no drawing and no imports (node runs it as it is, `raildata.test.ts`): a session's directory
+// as the rail writes it, the folders and sessions the filter keeps, the j / k walk, and where a drag lands.
 
-/** Lines added and removed against HEAD. */
-export interface Counts {
-  add: number;
-  del: number;
+/** What the rail reads of a session (`sessions.ts` `Session`). */
+export interface Row {
+  name: string;
+  folder?: string;
+  dir?: string;
+  branch?: string;
 }
 
-/** How often one folder's changed lines are asked again, in ms. */
-export const EVERY = 15_000;
-
-/** `git diff --shortstat` read: ` 3 files changed, 256 insertions(+), 75 deletions(-)`; empty output is no change. */
-export function parseShortstat(out: string): Counts {
-  const n = (word: string) => Number(new RegExp(`(\\d+) ${word}`).exec(out)?.[1] ?? 0);
-  return { add: n("insertion"), del: n("deletion") };
+/** `dir` against the home folder: unset or home itself is `~`, inside it `~/code/x`; forward slashes. */
+export function short(dir: string | undefined, home: string): string {
+  if (!dir) return "~";
+  const d = dir.replace(/\\/g, "/").replace(/\/+$/, "");
+  const h = home.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!h) return d;
+  if (d.toLowerCase() === h.toLowerCase()) return "~";
+  return d.toLowerCase().startsWith(h.toLowerCase() + "/") ? "~" + d.slice(h.length) : d;
 }
 
-/** `38s`, `21m 24s`, `3h 12m`, `2d 4h`: how long since `start` (ms). */
-export function elapsed(start: number, now: number): string {
-  const s = Math.floor(Math.max(0, now - start) / 1000);
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-  return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
-}
+/** A row's tooltip: its name, its directory and branch, and the last notification when there is one. */
+export const tip = (s: Row, home: string, note?: string) => [s.name, `${short(s.dir, home)}${s.branch ? ` · ${s.branch}` : ""}`, note].filter(Boolean).join("\n");
 
-/** The search holds: empty, or any of the names has it (case aside). */
+/** The search holds: empty, or any of the texts has it (case aside). */
 export const matches = (query: string, ...names: (string | undefined)[]) => {
   const q = query.trim().toLowerCase();
   return !q || names.some((n) => n?.toLowerCase().includes(q));
 };
+
+export interface Groups<T> {
+  /** In no folder, or in one that is gone: listed first. */
+  loose: T[];
+  folders: { name: string; rows: T[] }[];
+}
+
+/**
+ * The rail's lists, in the file's order. A filter keeps a session whose name, folder or directory has it, and a
+ * folder whose name has it whole; a folder with nothing kept goes.
+ */
+export function group<T extends Row>(folders: { name: string }[], sessions: T[], query: string, home: string): Groups<T> {
+  const known = new Set(folders.map((f) => f.name));
+  const hit = (s: T) => matches(query, s.name, s.folder, short(s.dir, home));
+  const loose = sessions.filter((s) => !(s.folder && known.has(s.folder)) && hit(s));
+  const out = folders
+    .map((f) => ({ name: f.name, whole: !!query.trim() && matches(query, f.name), rows: sessions.filter((s) => s.folder === f.name) }))
+    .map((f) => ({ name: f.name, rows: f.whole ? f.rows : f.rows.filter(hit), keep: !query.trim() || f.whole }))
+    .filter((f) => f.keep || f.rows.length)
+    .map(({ name, rows }) => ({ name, rows }));
+  return { loose, folders: out };
+}
 
 /** The row after (`by` 1) or before (-1) `at` among `keys`, staying at the ends; the first when `at` is not there. */
 export function step(keys: string[], at: string | null, by: 1 | -1): string | null {
@@ -40,81 +58,97 @@ export function step(keys: string[], at: string | null, by: 1 | -1): string | nu
   return keys[Math.max(0, Math.min(keys.length - 1, i + by))];
 }
 
-/** What `orrery.git` answers. */
-export interface Ran {
-  code: number;
-  out: string;
+/**
+ * A part of the rail a drag can land on, measured in the window's points: a session's `row` (its `folder`), a
+ * folder's `head`, its whole `group` (head and rows), its `empty` line, or the `top` area of the sessions in no folder.
+ */
+export interface Spot {
+  kind: "row" | "head" | "group" | "empty" | "top";
+  /** The session's or the folder's name; empty for `top`. */
+  name: string;
+  /** A row's folder; null in none. */
+  folder: string | null;
+  y: number;
+  h: number;
 }
+
+/** Where a session lands (`sessionMove`'s `folder` and `before`), or a folder (`folderMove`'s `before`). */
+export type Drop = { kind: "session"; folder: string | null; before: string | null; into?: boolean } | { kind: "folder"; before: string | null };
+
+const inside = (s: Spot, y: number) => y >= s.y && y < s.y + s.h;
 
 /**
- * The changed lines of every folder asked for, each asked again no sooner than `EVERY` after its last answer and
- * never twice at once. A folder that is not a repository (git's exit code is not 0) or that git cannot read has
- * none (`null`). `changed` runs after each answer, so the rail draws again.
+ * What a release at `y` does with the session or folder `dragged`: over a row, above it (its lower half: above the
+ * next row of its folder, else last there); over a folder's head or its empty line, last in it; over the top area,
+ * last in no folder. A folder lands above the folder it is over (its lower half: above the next one). Null: nothing
+ * there, or the place it is already.
  */
-export function changedLines(ask: (folder: string) => Promise<Ran>, now: () => number, changed: () => void) {
-  const known = new Map<string, { at: number; counts: Counts | null; busy: boolean }>();
-  return {
-    /** Asks for the folders whose answer is due. */
-    want(folders: string[]) {
-      for (const f of new Set(folders)) {
-        const k = known.get(f);
-        if (k && (k.busy || now() - k.at < EVERY)) continue;
-        known.set(f, { at: k?.at ?? 0, counts: k?.counts ?? null, busy: true });
-        const done = (counts: Counts | null) => {
-          known.set(f, { at: now(), counts, busy: false });
-          changed();
-        };
-        ask(f).then(
-          (r) => done(r?.code === 0 ? parseShortstat(r.out ?? "") : null),
-          () => done(null),
-        );
-      }
-    },
-    /** The folder's last counts; null when none is known (yet, or not a repository). */
-    get: (folder: string): Counts | null => known.get(folder)?.counts ?? null,
-  };
+export function dropAt(spots: Spot[], y: number, dragged: { kind: "session" | "folder"; name: string }): Drop | null {
+  if (dragged.kind === "folder") {
+    const groups = spots.filter((s) => s.kind === "group").sort((a, b) => a.y - b.y);
+    const i = groups.findIndex((g) => inside(g, y));
+    if (i < 0 || groups[i].name === dragged.name) return null;
+    const lower = y >= groups[i].y + groups[i].h / 2;
+    const rest = groups.filter((g) => g.name !== dragged.name);
+    const at = rest.indexOf(groups[i]) + (lower ? 1 : 0);
+    return { kind: "folder", before: rest[at]?.name ?? null };
+  }
+  const rows = spots.filter((s) => s.kind === "row").sort((a, b) => a.y - b.y);
+  const row = rows.find((r) => inside(r, y));
+  if (row) {
+    if (row.name === dragged.name) return null;
+    if (y < row.y + row.h / 2) return { kind: "session", folder: row.folder, before: row.name };
+    const same = rows.filter((r) => r.folder === row.folder && r.name !== dragged.name);
+    return { kind: "session", folder: row.folder, before: same[same.indexOf(row) + 1]?.name ?? null };
+  }
+  const head = spots.find((s) => (s.kind === "head" || s.kind === "empty") && inside(s, y));
+  if (head) return { kind: "session", folder: head.name, before: null, into: true };
+  if (spots.some((s) => s.kind === "top" && inside(s, y))) return { kind: "session", folder: null, before: null };
+  return null;
 }
 
-export function selfCheck(): Promise<void> {
+/** Throws on the first wrong answer: `raildata.test.ts` runs it under node. */
+export function selfCheck(): void {
   const eq = (a: unknown, b: unknown, what: string) => {
     if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
   };
-  eq(parseShortstat(" 3 files changed, 256 insertions(+), 75 deletions(-)\n"), { add: 256, del: 75 }, "both");
-  eq(parseShortstat(" 1 file changed, 1 insertion(+)"), { add: 1, del: 0 }, "one insertion");
-  eq(parseShortstat(" 1 file changed, 2 deletions(-)"), { add: 0, del: 2 }, "deletions only");
-  eq(parseShortstat(""), { add: 0, del: 0 }, "clean");
-  eq([elapsed(0, 38_000), elapsed(0, 1_284_000), elapsed(0, 11_520_000), elapsed(0, 187_200_000), elapsed(5, 0)], ["38s", "21m 24s", "3h 12m", "2d 4h", "0s"], "elapsed");
+  eq([short(undefined, "C:/Users/me"), short("C:\\Users\\me", "C:/Users/me"), short("c:/users/me/code/pay", "C:\\Users\\me\\"), short("D:/x/", "C:/Users/me"), short("C:/Users/mex", "C:/Users/me")], ["~", "~", "~/code/pay", "D:/x", "C:/Users/mex"], "short");
+  eq([tip({ name: "api", dir: "C:/Users/me/code/pay", branch: "main" }, "C:/Users/me"), tip({ name: "sh" }, "C:/Users/me", "Build done")], ["api\n~/code/pay · main", "sh\n~\nBuild done"], "tip");
   eq([matches("", "a"), matches("API", "fix", "api-svc"), matches("zz", "a", undefined)], [true, true, false], "matches");
   eq([step(["a", "b", "c"], "a", 1), step(["a", "b", "c"], "c", 1), step(["a", "b"], "a", -1), step(["a", "b"], null, 1), step(["a", "b"], "x", -1), step([], "a", 1)], ["b", "c", "a", "a", "b", null], "step");
 
-  // The poll: one ask per folder at once, none again before EVERY, then again; not a repository has none.
-  let t = 0;
-  const asked: string[] = [];
-  const answers: Record<string, () => void> = {};
-  let redrawn = 0;
-  const lines = changedLines(
-    (f) =>
-      new Promise<Ran>((ok, no) => {
-        asked.push(f);
-        answers[f] = () => (f === "bad" ? no(new Error("x")) : ok(f === "plain" ? { code: 128, out: "" } : { code: 0, out: " 1 file changed, 4 insertions(+), 2 deletions(-)" }));
-      }),
-    () => t,
-    () => redrawn++,
-  );
-  lines.want(["repo", "plain", "bad", "repo"]);
-  lines.want(["repo"]);
-  eq(asked, ["repo", "plain", "bad"], "once each, one at a time");
-  Object.values(answers).forEach((a) => a());
-  return Promise.resolve()
-    .then(() => undefined)
-    .then(() => {
-      eq([lines.get("repo"), lines.get("plain"), lines.get("bad"), redrawn], [{ add: 4, del: 2 }, null, null, 3], "answers");
-      t = EVERY - 1;
-      lines.want(["repo"]);
-      eq(asked.length, 3, "not before EVERY");
-      t = EVERY;
-      lines.want(["repo"]);
-      eq(asked.slice(3), ["repo"], "again after EVERY");
-      eq(lines.get("repo"), { add: 4, del: 2 }, "kept while asked again");
-    });
+  const F = [{ name: "pay" }, { name: "infra" }, { name: "empty" }];
+  const S: Row[] = [{ name: "shell" }, { name: "api", folder: "pay", dir: "C:/u/code/payments" }, { name: "lost", folder: "gone" }, { name: "tf", folder: "infra", dir: "C:/u/code/infra" }];
+  const names = (g: Groups<Row>) => [g.loose.map((s) => s.name), g.folders.map((f) => `${f.name}:${f.rows.map((r) => r.name).join(",")}`)];
+  eq(names(group(F, S, "", "C:/u")), [["shell", "lost"], ["pay:api", "infra:tf", "empty:"]], "no filter: every folder, a gone folder's session loose");
+  eq(names(group(F, S, "payments", "C:/u")), [[], ["pay:api"]], "by directory");
+  eq(names(group(F, S, "infra", "C:/u")), [[], ["infra:tf"]], "a folder's name keeps it whole");
+  eq(names(group(F, S, "emp", "C:/u")), [[], ["empty:"]], "an empty folder found by name");
+
+  // Two loose rows, then pay's head and one row, then infra's head, empty line; the top area round the loose rows.
+  const spots: Spot[] = [
+    { kind: "top", name: "", folder: null, y: 0, h: 100 },
+    { kind: "row", name: "a", folder: null, y: 0, h: 50 },
+    { kind: "row", name: "b", folder: null, y: 50, h: 50 },
+    { kind: "group", name: "pay", folder: null, y: 100, h: 80 },
+    { kind: "head", name: "pay", folder: null, y: 100, h: 30 },
+    { kind: "row", name: "c", folder: "pay", y: 130, h: 50 },
+    { kind: "group", name: "infra", folder: null, y: 180, h: 60 },
+    { kind: "head", name: "infra", folder: null, y: 180, h: 30 },
+    { kind: "empty", name: "infra", folder: null, y: 210, h: 30 },
+  ];
+  const s = (name: string) => ({ kind: "session" as const, name });
+  eq(dropAt(spots, 55, s("c")), { kind: "session", folder: null, before: "b" }, "upper half: above the row");
+  eq(dropAt(spots, 90, s("c")), { kind: "session", folder: null, before: null }, "lower half of the last: last of its folder");
+  eq(dropAt(spots, 30, s("c")), { kind: "session", folder: null, before: "b" }, "lower half: above the next");
+  eq(dropAt(spots, 30, s("b")), { kind: "session", folder: null, before: null }, "the next is itself: last");
+  eq(dropAt(spots, 60, s("b")), null, "onto itself");
+  eq(dropAt(spots, 110, s("a")), { kind: "session", folder: "pay", before: null, into: true }, "a head: into");
+  eq(dropAt(spots, 220, s("a")), { kind: "session", folder: "infra", before: null, into: true }, "an empty folder's line: into");
+  eq(dropAt(spots, 500, s("a")), null, "nothing there");
+  const f = (name: string) => ({ kind: "folder" as const, name });
+  eq(dropAt(spots, 110, f("infra")), { kind: "folder", before: "pay" }, "a folder above another");
+  eq(dropAt(spots, 230, f("pay")), { kind: "folder", before: null }, "lower half of the last: last");
+  eq(dropAt(spots, 120, f("pay")), null, "a folder onto itself");
+  eq(dropAt(spots, 20, f("pay")), null, "a folder over the loose rows");
 }

@@ -5,4 +5,4 @@ import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
 import { selfCheck } from "./raildata.ts";
 
-test("Rail: changed lines, elapsed, search, walk, the 15 s poll", () => selfCheck());
+test("Rail: directories, the filter, the walk, where a drag lands", () => selfCheck());

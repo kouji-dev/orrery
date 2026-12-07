@@ -1,13 +1,14 @@
 // Go to's logic, with no drawing and no imports (node runs it as it is, `goto.test.ts`): the query's prefix, the
 // fuzzy score, the groups in their order, the rows the list draws.
 
-export type Kind = "agent" | "saved" | "view" | "command" | "file" | "project";
-/** One thing Go to can reach: `title` is what is matched and drawn, `sub` a dim note after it. */
+export type Kind = "session" | "view" | "command" | "file" | "folder";
+/** One thing Go to can reach: `title` is what is matched and drawn, `sub` a dim note after it; `also` matched too (a session's folder, its directory). */
 export interface Item {
   kind: Kind;
   id: string;
   title: string;
   sub?: string;
+  also?: string[];
 }
 export interface Hit {
   item: Item;
@@ -18,24 +19,23 @@ export type Row = { head: string; kind: Kind } | Hit;
 
 /** The groups, in the order they are drawn. */
 export const GROUPS: [Kind, string][] = [
-  ["agent", "Agents"],
-  ["saved", "Saved agents"],
+  ["session", "Sessions"],
   ["view", "Views"],
   ["command", "Commands"],
   ["file", "Files"],
-  ["project", "Projects"],
+  ["folder", "Folders"],
 ];
 /** The most rows a group keeps: the list is virtual, but nobody reads past this. */
-const LIMIT: Record<Kind, number> = { agent: 50, saved: 50, view: 50, command: 50, file: 500, project: 50 };
-/** Shown for an empty query: the recent agents and commands, at most this many commands. */
+const LIMIT: Record<Kind, number> = { session: 50, view: 50, command: 50, file: 500, folder: 50 };
+/** Shown for an empty query: the sessions and the recent commands, at most this many commands. */
 const EMPTY_COMMANDS = 8;
 
-export const PREFIXES = "> commands, @ agents, # projects; plain text searches everything";
+export const PREFIXES = "> commands, @ sessions, # folders; plain text searches everything";
 
-/** `>` commands only, `@` agents only (open and saved), `#` projects only; plain text, every group. */
+/** `>` commands only, `@` sessions only, `#` folders only; plain text, every group. */
 export function parse(raw: string): { only: Kind[] | null; text: string } {
   const t = raw.trimStart();
-  const only: Kind[] | null = t[0] === ">" ? ["command"] : t[0] === "@" ? ["agent", "saved"] : t[0] === "#" ? ["project"] : null;
+  const only: Kind[] | null = t[0] === ">" ? ["command"] : t[0] === "@" ? ["session"] : t[0] === "#" ? ["folder"] : null;
   return { only, text: (only ? t.slice(1) : t).trim() };
 }
 
@@ -126,7 +126,8 @@ export function segments(text: string, hits: number[]): { text: string; on: bool
 
 /**
  * The rows for `raw` over `items`, grouped in `GROUPS`' order, each group best first. An empty query lists the
- * agents and the first commands, the ones in `recent` (ids, newest first) leading.
+ * sessions and the first commands, the ones in `recent` (ids, newest first) leading. A match on `also` only ranks
+ * under every match on a title.
  */
 export function search(items: Item[], raw: string, recent: string[] = []): Row[] {
   const { only, text } = parse(raw);
@@ -140,7 +141,7 @@ export function search(items: Item[], raw: string, recent: string[] = []): Row[]
     const mine = items.filter((it) => it.kind === kind);
     let hits: Hit[];
     if (!text) {
-      if (!only && kind !== "agent" && kind !== "command") continue;
+      if (!only && kind !== "session" && kind !== "command") continue;
       hits = mine.map((item, i) => ({ item, hits: [], score: -rank(item.id) * 1e4 - i })).sort((a, b) => b.score - a.score);
       if (!only && kind === "command") hits = hits.slice(0, EMPTY_COMMANDS);
     } else {
@@ -148,6 +149,7 @@ export function search(items: Item[], raw: string, recent: string[] = []): Row[]
       for (const item of mine) {
         const f = fuzzy(text, item.title);
         if (f) hits.push({ item, hits: f.hits, score: f.score - rank(item.id) / 100 });
+        else if (item.also?.some((a) => a.toLowerCase().includes(text.toLowerCase()))) hits.push({ item, hits: [], score: -1e3 - rank(item.id) / 100 });
       }
       hits.sort((a, b) => b.score - a.score);
     }
@@ -185,8 +187,8 @@ export function selfCheck(): void {
     if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
   };
   eq(parse(" >  new"), { only: ["command"], text: "new" }, "prefix >");
-  eq(parse("@cl").only, ["agent", "saved"], "prefix @");
-  eq(parse("#shop").only, ["project"], "prefix #");
+  eq(parse("@cl").only, ["session"], "prefix @");
+  eq(parse("#shop").only, ["folder"], "prefix #");
   eq(parse("abc").only, null, "plain");
   eq(fuzzy("xyz", "abc"), null, "no subsequence");
   eq(fuzzy("ABC", "a-b-c")!.hits, [0, 2, 4], "case ignored");
@@ -200,16 +202,17 @@ export function selfCheck(): void {
   if (!(fuzzy("ab", "xab")!.score > fuzzy("ab", "xaxb")!.score)) throw new Error("consecutive");
   eq(segments("abc", [1]), [{ text: "a", on: false }, { text: "b", on: true }, { text: "c", on: false }], "segments");
   const items: Item[] = [
-    { kind: "agent", id: "t1", title: "claude · shop" },
+    { kind: "session", id: "s1", title: "api server", also: ["payments", "~/code/shop"] },
     { kind: "command", id: "c1", title: "New agent" },
     { kind: "command", id: "c2", title: "Extensions" },
     { kind: "file", id: "f1", title: "src/shop.ts" },
-    { kind: "project", id: "p1", title: "shop" },
+    { kind: "folder", id: "p1", title: "shop" },
   ];
-  eq(search(items, "shop").filter(isHead).map((r) => r.head), ["Agents", "Files", "Projects"], "groups in order");
+  eq(search(items, "shop").filter(isHead).map((r) => r.head), ["Sessions", "Files", "Folders"], "groups in order; a session by its directory");
+  eq(search(items, "payments").filter((r) => !isHead(r)).map((r) => (r as Hit).item.id), ["s1"], "a session by its folder");
   eq(search(items, ">ext").filter((r) => !isHead(r)).length, 1, "> commands only");
-  eq(search(items, "#").filter((r) => !isHead(r)).length, 1, "# lists every project");
-  eq(search(items, "", ["c2"]).filter((r) => !isHead(r)).map((r) => (r as Hit).item.id), ["t1", "c2", "c1"], "empty: agents, recent commands first");
+  eq(search(items, "#").filter((r) => !isHead(r)).length, 1, "# lists every folder");
+  eq(search(items, "", ["c2"]).filter((r) => !isHead(r)).map((r) => (r as Hit).item.id), ["s1", "c2", "c1"], "empty: sessions, recent commands first");
   const rows = search(items, "");
   eq(move(rows, first(rows), 1), 3, "move skips heads");
   eq(move(rows, 3, 1), 4, "move down");

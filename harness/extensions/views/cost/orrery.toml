@@ -16,6 +16,7 @@ description = "Tokens and what they cost for each Claude Code session, project a
 read = ["**/.claude/projects", "**/.claude/projects/**"]
 
 [surface.cost]
+shows = "agent"
 entry = "views/panel.tsx"
 place = "pane.right"
 title = "Cost"

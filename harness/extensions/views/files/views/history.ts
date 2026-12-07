@@ -18,15 +18,15 @@ const git = (path: string, args: string[]) => exec("git", ["--no-optional-locks"
 export function gitFailure(r: Result<ExecResult>, path: string): Failed {
   const name = baseName(path);
   if (!r.ok) {
-    const p = problem(r, "Check that git is installed on the agent's machine and on its PATH, then press Try again.");
+    const p = problem(r, "Check that git is installed on the session's machine and on its PATH, then press Try again.");
     return { ok: false, kind: "error", ...p };
   }
   const err = r.value.stderr;
   if (/not a git repository/i.test(err))
-    return { ok: false, kind: "repo", why: "This folder is not in a git repository.", fix: "Run git init in the agent's terminal to keep its history." };
+    return { ok: false, kind: "repo", why: "This folder is not in a git repository.", fix: "Run git init in the session's terminal to keep its history." };
   if (/no such path|does not exist in|bad revision 'HEAD'|no such ref|ambiguous argument 'HEAD'/i.test(err))
     return { ok: false, kind: "tracked", why: `${name} is not in git yet.`, fix: "Commit it, and its history shows here." };
-  return { ok: false, kind: "error", why: err.trim() || `git stopped with code ${r.value.code}.`, fix: "Check the repository in the agent's terminal, then press Try again." };
+  return { ok: false, kind: "error", why: err.trim() || `git stopped with code ${r.value.code}.`, fix: "Check the repository in the session's terminal, then press Try again." };
 }
 
 /** `when` (seconds since 1970) as people say an age: `now`, `5m`, `3h`, `2d`, `4mo`, `1y`. */
@@ -137,7 +137,7 @@ export async function loadLog(path: string): Promise<Got<Commit[]>> {
 /** A version's text as the File tab shows it (`\n` line ends), or why not: binary, or over 2 MB. */
 export function asVersion(text: string): Doc {
   if (text.slice(0, 8000).includes("\0")) return { ok: false, why: "This version is binary.", fix: "Files shows text only." };
-  if (text.length > LARGE) return { ok: false, why: "This version is over 2 MB.", fix: "Look at it with git in the agent's terminal." };
+  if (text.length > LARGE) return { ok: false, why: "This version is over 2 MB.", fix: "Look at it with git in the session's terminal." };
   return { ok: true, text: lf(text) };
 }
 
@@ -214,7 +214,7 @@ export function toPrune(snaps: readonly Snap[]): Snap[] {
   });
 }
 
-const outside: Problem = { why: "Local history keeps files inside the agent's folder only.", fix: "Open the file from Files, beside its agent." };
+const outside: Problem = { why: "Local history keeps files inside the session's folder only.", fix: "Open the file from Files, beside its session." };
 
 /** Keep `text` as `path`'s newest copy, then drop what is past the limits. A text over the cap is not kept. */
 export async function snapshot(root: string, path: string, text: string, now = Date.now()): Promise<Done> {
@@ -229,7 +229,7 @@ export async function snapshot(root: string, path: string, text: string, now = D
     for (const d of [join(root, ".orrery"), join(join(root, ".orrery"), "history"), dir]) await run("fs.mkdir", [d]);
     w = await writeTextFile(file, text);
   }
-  if (!w.ok) return { ok: false, ...problem(w, "Check that the agent's folder can be written, then save again.") };
+  if (!w.ok) return { ok: false, ...problem(w, "Check that the session's folder can be written, then save again.") };
   const l = await listDir(dir);
   if (l.ok) for (const s of toPrune(parseSnaps(l.value))) await run("fs.remove", [join(dir, s.name)]);
   return { ok: true };

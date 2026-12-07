@@ -6,10 +6,10 @@ order: 6.7
 
 # The desktop app
 
-Orrery's desktop app (`orrery-desktop`) is [the ADE](ade.md) in a window drawn for a desktop: proportional type,
-icons, panes you drag, menus under the pointer. It is the same ADE underneath: the same node, the same agents, the
-same extensions and the same `config-ade.toml`. An agent you start here is there in `orrery --ade`, and the other
-way round.
+Orrery's desktop app (`orrery-desktop`) manages terminals. A **session** is a terminal: it runs your shell, or an
+agent's CLI if you pick one. Sessions sit in **folders** you name, and keep running when the window is closed. It
+runs on the same node, extensions and `config-ade.toml` as [the ADE](ade.md) (`orrery --ade`), which keeps its own
+list of projects and agents.
 
 It replaces the old ADE (the `orrery-ade` app): an installed old ADE updates to it by itself.
 
@@ -32,35 +32,260 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 
 | Part | What it holds |
 |---|---|
-| Top bar | The mode (**Agent** or **IDE**), previous and next session, Commands, **Feedback** while review comments wait, the Needs-you bell, the theme button (dark or light), **Pause** (it becomes **Run all** once it has stopped agents), Machines, Add-ons, Settings. In IDE mode the open tabs are here. |
-| Rail (left) | Your agents by project, the saved ones under them, **Spawn**. A running agent's row shows how long it has run and the lines it changed (`+256 −75`, against the last commit). A filter field finds an agent or a project by name (`/` goes to it); the row at the foot folds the agents that are not running away. In IDE mode: the running agents, then the views placed on the left (Files, Projects). |
-| Centre | The agent: its terminal, or Orrery's own conversation. Above it, its state, folder and machine, and its actions. |
-| Side pane (right) | The views placed on the right (Changes, Review, Search). |
-| Bottom pane | The views placed below. |
-| Footer and status bar | Footer views (Performance), then what runs, what needs you, the machines and the workspace. |
+| Top bar | The mode (**Agent** or **IDE**), previous and next session, Commands, **Feedback** while review comments wait, the Needs-you bell, the theme button (dark or light), **Pause** (it becomes **Run all** once it has stopped agents), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open tabs are here: each as wide as its name needs (96 to 220 points, a longer name ends in `…`), its state dot on the left and its **✕** on the right (shown on the tab in view, dimmed on the others until the pointer is over it). Crowded, the tabs narrow to 96 points, then the row slides to keep the shown tab whole. |
+| Rail (left) | Your sessions: the ones in no folder first, then each folder. A row is one line: the session's mark and name, its branch on the right, "needs you" when its agent waits for you; its directory is in its tooltip. `+` in the header opens New session; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by name, folder or directory (`esc` clears it). In both modes. |
+| Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, what a waiting agent asked for, and a button for each view that applies to it. |
+| Panel (right, inside the pane) | The view a header button opened, one at a time. Each pane of a split has its own. |
+| Bottom pane | The views placed below (`[layout] below`); with none, there is no bottom pane and the session runs down to the bottom strip. |
+| Bottom strip | One line: what runs, what needs you, folders and sessions, the machines, the directory and `keys` on the left (a message takes the directory's place for the few seconds it shows); footer views take the rest, ending at the right. Performance there reads `cpu 4%  memory 1.3 GB  6 processes  frame 6 ms  details ›` in the same type; **details** (or a press on the figures) opens its processes in a dialog: the totals, then every process in a table you sort by pressing a column's header. |
 
+- **IDE mode**, the default, docks the panes and puts the tabs in the top bar.
 - **Agent mode** shows one agent, large. The side and bottom panes open from the agent's action bar.
-- **IDE mode** docks the panes and puts the tabs in the top bar.
+- The mode you pick is saved as `[layout] mode` (`"ide"` or `"agent"`) in `config-ade.toml`, and the next start
+  opens in it.
 - A border between two panes drags. Released, the sizes are saved as [layout mode](ade.md) saves them
   (`[layout.size]`).
 
-### New agent
+### Starting
 
-**Spawn** (or `ctrl+space t`) asks which agent, and where:
+The window opens at once, on the loading screen: the Orrery mark, one line saying what the app is doing, and a
+moving bar. The line follows the real steps, in order:
 
-- **Model** and **Effort**: shown only when the agent's launcher lists them ([Launchers](../extend/launchers.md#model-and-effort)). **default** (nothing picked) adds nothing: the CLI uses its own default. The footer shows the command that will run. A saved agent does not keep them: reopened, it starts with the CLI's default.
-- **Project**: one of your saved projects fills the folder; **Other folder** lets you type one.
-- **Branch**: the folder's branch is shown. Pick another, or **+ New branch…**.
-- **In a new worktree**: the agent starts in a worktree of that branch, made beside the repository
-  (`<repo>-worktrees/<branch>`). The folder is shown before you press Start.
-- **First prompt** (optional): after the agent starts, Orrery asks before it types the prompt into it.
+1. **Finding the service…**, then **Starting the service…** when it is not running yet (the background service
+   that keeps your sessions; with `--node` there is nothing to start), then **Connecting…**.
+2. **Reading your sessions…**
+3. **Restoring 2 of 3 sessions…**: each running session's terminal attaches again.
+4. **Loading the views…**
+
+Then the screen fades into the window. The title bar's strip and its three buttons work all along.
+
+- **Slow:** after 5 seconds on one step, the line says what it waits for, with the seconds ("Waiting for the
+  background service to answer (7 s)…"), and **Open the log file** shows under it.
+- **Failed:** the screen says what happened and what to do, in the service's own words ("Could not reach the
+  node at …. Start it with `orrery node up`. Then press Retry."). **Retry** (or `enter`) runs the start again
+  without restarting the app; **Open the log file** and **Quit** sit beside it.
+
+**Limits:**
+
+- **"Loading the views…" ends when the views are listed**, not when they are drawn: a view can still be building
+  when the window shows.
+- **A terminal that never attaches holds the start 20 seconds at most;** its pane says why once the window shows.
+- **A broken app build** (the window's own code fails to load) still shows the old error dialog, not this screen.
+- **Closing the window before the service connects quits at once:** there is nothing running to ask about yet.
+- **No colour or reduced motion:** the bar is a still line; without colour the screen is grey.
+- **The light theme is not designed yet:** the screen takes the theme's colours, but its grid and glow are drawn
+  for the dark one.
+- **macOS is written and not yet run.**
+
+### The title bar
+
+The top bar is the window's title bar: there is no system caption above it. Drag its empty part to move the window;
+a double press there maximizes it or brings it back. The window resizes from its edges and corners, and Windows'
+snapping (Win+arrows, dragging to a screen edge, the layouts shown over maximize) works as for any window. The three
+buttons at its right end minimize, maximize (restore while maximized) and close. Close, Alt+F4 and the taskbar's
+close all ask first while sessions keep running ("Close the window · N sessions keep running"); with none running
+the window closes at once. On macOS the system's traffic lights stay at the bar's left, and the app draws no buttons.
+
+### Sessions and folders
+
+**New session** (the rail's `+`, a folder's **New session here**, or `ctrl+space t`) always opens the dialog:
+
+- **Name** (optional): a name is made from the directory or the shell when you give none.
+- **Folder**: no folder, one of yours, or **New folder…** typed in place.
+- **Directory**: your home folder unless you type another. Any directory; the session's folder has none.
+- **Branch** and **In a new worktree**: only when the directory is a git repository. The worktree is made beside
+  the repository (`<repo>-worktrees/<branch>`, or your **Worktrees folder**) and the session starts in it.
+  **+ New branch…** proposes your **Branch template** until you type in it.
+- **Run**: your shells first (the default one picked, or your default **Run**), then the agents installed. With an
+  agent: **Model**, **Effort** and an optional **First prompt** (Orrery asks before typing it into the agent).
+
+**New session defaults** (Settings › Terminals › New session, `[new-session]` in `config-ade.toml`; each unset is the
+behaviour above):
+
+- **Run** (`run`): a shell or an installed agent New session starts picked on; **Default shell** clears it. Only
+  agents installed on this computer are offered; a saved one that is gone stays in the list as `(not here)`.
+- **Model** (`model`) and **Effort** (`effort`): shown when **Run** is an agent that lists them (Claude Code does,
+  Codex does not); New session opens with them picked, and you can still change them there. **default** clears one:
+  the CLI's own model, no effort added. Changing **Run** clears both.
+- **Branch template** (`branch`): proposed for a new branch, like `agent/{name}`; `{name}` is the session's name in
+  lower case, each run of other characters a `-`.
+- **Worktrees folder** (`worktrees`): where a new worktree goes, as `<this>/<branch>`; `{repo}` is the repository's
+  folder, a leading `~` your home folder. Default `{repo}-worktrees`.
+
+A row saves when it changes (a field on `enter` or when you leave it); a value the file refuses is said under its row
+and nothing is written.
+
+**Limits:**
+
+- They apply to sessions made after the change; **Edit session** ignores them and keeps a session's own.
+- `{name}` needs a typed name: with none (the made-up name does not count), a template with `{name}` proposes
+  nothing until you type one.
+- A **Run** naming an agent not installed here, or a shell no longer in `[[shells]]`, falls back to the default shell;
+  a **Model** or **Effort** that agent does not list falls back to its default. New session says so once while the
+  app runs, with the fix. The file cannot check a launcher's id, a model or an effort, only that `run` is not empty.
+- **Model** and **Effort** apply only while New session runs **Run**'s agent: pick another card and it starts on that
+  CLI's default. There is one model and one effort, not one per agent.
+- A resumed or continued agent, and **Edit session**, pick again: nothing of them is saved with the session.
+- A relative **Worktrees folder** (`wt`) is refused: start it with `{repo}`, `~` or a drive.
+- A branch template that is no branch name once `{name}` is put in (a space, `..`, a trailing `/`) is refused.
+
+The caret beside the `+` has the one shortcut: **Shell in ~** starts a shell in your home folder at once.
+
+Organizing:
+
+- **Rename**: press a name twice, or `F2` on the selected row; `enter` keeps it, `esc` does not. Folders too.
+- **Edit session…** (a session's menu): the same dialog, filled in. A new directory, branch, shell or program
+  applies when the session restarts; **Restart now** does it on Save.
+- **Move**: drag a session onto a folder, onto the top of the list (no folder), or between two rows; drag a folder
+  among the folders. `esc` cancels a drag. Or **Move to folder** in its menu.
+- **New folder**: the caret's menu; type its name in place.
+- **Delete folder**: its sessions stay, in no folder. **Undo** shows for 8 seconds.
+- **Delete session…** (a session's menu): stops it and removes it from the sidebar; it asks first.
+
+### Tabs, panes and groups
+
+- **A press on a session opens it in its own tab** (and starts it when it is stopped). If it is open already, that
+  tab shows. Nothing replaces what a tab holds.
+- **A tab holds one pane, or a group of two or three**, side by side or stacked. Make a group with **Split
+  right** / **Split down** (a pane's … menu), **Open beside the current one** (a session's menu), or by dragging
+  a tab or a sidebar session onto a pane's edge. **Move to a new tab** takes a pane out. A double press on a
+  group's tab renames it.
+- **The top-left of a pane switches its session:** press the name, pick another (type to filter). A session shown
+  in another pane swaps places with this one. **New session…** at the foot starts one in this pane.
+- **Closing a tab or a pane never stops a session.** The pane's ✕ closes the pane; a tab closes with its last
+  pane. `ctrl+alt` + an arrow moves between panes.
+- **A view's tab:** a view that opens as a tab (Git graph, Pull requests, Review, Search, Worktrees, Backlog) opens
+  in one tab of its own, filling the centre, by its key (leader `h` for Git graph), **Go to**, **Commands**, or
+  **Open view** in a pane's … menu, which lists the ones that apply to that session (Git graph only in a
+  repository). Opened again, the same tab shows. It reads the session focused last (its tooltip names it): focus
+  another session, come back, and it reads that one. Its ✕, `ctrl+w` / leader `w`, Close others and Close to the
+  right close it; tab cycling and `alt+N` reach it.
+- Tabs and groups are saved (`[[tabs]]` in `config-ade.toml`) and come back at the next start; a view's tab is not.
+- **Many tabs:** they shrink to 96 points each (the name ends in `…`, its tooltip says it whole). When even that is too
+  wide, the top bar first gives the strip the room of **Previous** / **Next**, **Go to** and the words of
+  **Commands** and the mode switch (their keys and Commands still reach them), then shows only the tabs that fit.
+  The wheel over the strip moves along them, the shown tab is always in view, and **⌄ N** at the strip's end (N: how
+  many are not drawn) lists every tab, the shown one checked: a press shows it.
+
+**Limits:**
+
+- **No tab is ever drawn cut or under a button:** a tab that does not fit whole is left out of the strip, never
+  half-shown. In a very narrow window, one tab and **⌄ N** may be all the strip holds.
+- **The wheel moves a whole tab a notch**, not smoothly; a touchpad's swipe adds up to one.
+- **Dragging a tab** onto the strip lands it among the tabs drawn; to move one past them, drag it in steps or use
+  the tab's menu.
+- The old ADE only scrolled its strip; the menu of every tab is this app's.
+- **A view's tab is not saved** in `[[tabs]]` (a file's tab is): reopen it after a restart. One tab per view: a view
+  cannot show two sessions side by side.
+- **A view's tab is never in a group:** dragged onto a pane it stays a tab, and nothing drops onto it.
+- **Open view on a stopped session:** the view reads the last running session focused until this one runs.
+- No session focused yet: the view shows its own empty state.
+
+### Start, Stop, Continue
+
+A session runs whether a tab shows it or not.
+
+- **Stop** (the red square: a pane's header, a sidebar row under the pointer, the menus) ends its terminal and
+  keeps the session. It asks first while an agent works. A stopped pane shows **Stopped**, its directory and
+  **Start**: its screen is gone.
+- **Start** (the play button) starts it again, fresh.
+- **Continue** (beside Start, for an agent whose CLI can) starts it resuming the agent's last conversation in that
+  directory.
+
+The sidebar shows each session's state on its icon: nothing (stopped, the name dimmed), a dot (running), a turning
+mark (an agent working), a badge (it needs you), and a bar at the row's left when a tab shows it. The icons-only
+sidebar shows the same; a folder's icon shows the strongest state of its sessions. Tabs show no state.
+
+It is all in `config-ade.toml` (`[[folders]]`, `[[sessions]]`), and writing the file by hand does the same
+([Configuration keys](../reference/config-keys.md)).
+
+### The compact sidebar
+
+The rail button of the top bar, or `ctrl+b`, narrows the rail to icons: one for each session in no folder and one
+for each folder (its initial, how many sessions it holds, a dot when one of them needs you). A folder does not
+open in the rail there: point at it, or press it, and its sessions list beside it; press one to show it. `↑` `↓`
+move in the list, `enter` shows the session, `esc` closes it; **New session here** is at its foot. The choice is
+kept: `[layout] rail = "icons"` in `config-ade.toml`.
+
+Above the icons the top bar keeps the Orrery logo. Point at it (or reach it with `tab`) and the open-sidebar button
+takes its place; press it, or `ctrl+b`, and the rail slides open from the left while the logo stays where it is.
+
+### Shells
+
+**Settings › Terminals** lists the shells a session can run: add one (a name, the program, its arguments), pick
+the default, or add one of those found on this computer with a press. With none, a session runs the system's
+shell. They are `[[shells]]` and `[terminal] shell` in `config-ade.toml`.
+
+### Views on a session
+
+A view (Files, Changes, Review…) belongs to a session, not to the window. A button for it shows in the pane's
+header when it applies: some always, some when the session's directory is in a git repository (Files, Changes,
+Review), a shell or an agent. A plain shell in your home folder shows none.
+
+- A press opens the view on the right, inside the pane; a second press, or its ✕, closes it.
+- **Changes** opens as a dialog over the window: the changed files, the diff, the commit box. `esc` closes it. A
+  changed file pressed in Files opens it on that file.
+- In **Files**, a changed file's name and the folders above it take its git colour. One press on a changed file
+  opens Changes on it; a double press on any file opens it in a tab of its own (highlighted, editable, `ctrl+s`
+  saves, a dot on the tab while unsaved).
+- **Changes** lists files as a tree (**Settings › Views** or the switch in the dialog makes it a flat list:
+  `[extensions.changes] list`); a checkbox stages or unstages a file, or everything under a folder.
+- **Changes ⋯ → Create pull request…** drafts a pull request from the branch's commits (title, description, the
+  branch to merge into, draft or not) and creates it with the GitHub CLI; then it shows the new number and opens it
+  on GitHub. A branch not on GitHub is pushed first, after a yes; a branch that has an open pull request shows that
+  one instead. See [Changes](ade-extensions.md) for what it needs.
+- Each pane of a group has its own buttons and panel.
+
+### With the window closed
+
+Closing the window stops nothing: the dialog says how many sessions keep running, and offers **Stop all and
+quit**. Opened again, the app shows the same folders and sessions. A session whose terminal is gone (the computer
+restarted) shows as not running and starts again when you open it: a shell in its directory, an agent with its
+own CLI session when Orrery knows it.
+
+A session shown again (the window reopened, reloaded or reconnected to its machine) draws its screen as the node
+keeps it: the same screen and the last 500 lines of scrollback, never its output twice. When another window or
+client is showing the same session at another size, the session keeps that size and its header says **sized by
+another client**; type in it and it takes this window's size.
+
+### The tray
+
+The tray icon's tooltip counts the running sessions and those that need you. Its menu lists the sessions whose
+terminal is open, shells and agents alike, each with its state: the ones that need you first, then the running
+ones, then those whose program ended. Choosing one brings the window forward on that session, its tab opened. Under
+the list: **Open Orrery**, **Add Orrery ADE to the Start menu** (while the shortcut is missing), the update, and
+**Quit Orrery**. A press on the icon opens the window.
+
+**Limits:**
+
+- **Nine sessions at most:** past nine, the last item reads **N more…** and opens the window.
+- **A stopped session is not listed:** start it from the sidebar.
+- **Windows only:** macOS has no tray menu yet.
 
 ### Menus
 
-A right press opens a menu on: an agent in the rail (go to, new agent in its folder, a terminal there, copy its
-path, reveal it, stop), a saved agent (open, open as a new session, remove), a project (new agent here, copy path,
-remove), a tab of the top bar (close, close others, close to the right, move), and a pane's tab (hide, reload).
-**Rename** is in an agent's menu; pressing a tab's title twice does the same (`enter` keeps the name, `esc` not). The name lasts while the agent runs.
+A right press opens a menu on: a session (Open in a new tab, Open beside the current one, Rename, Edit session…,
+Move to folder, Start / Continue / Stop, Delete session…), a pane's … (Split right, Split down, Swap with…, Move
+to a new tab, Open view ›, Reveal in file manager, Copy path, Start / Continue / Stop, Close pane), a folder
+(New session here, Rename, Delete folder), a tab of the top bar (Rename group, Close tab, Close others, Close to the right), a
+pane's view tab (Hide this view, Reload). A button's … (a pane's, a Needs-you row's) and the caret beside
+**New session** open theirs under the button.
+
+The app draws its menus, in its own look: an icon before each item, its key at the right (Rename: `F2`), a ✓ on
+the one that holds, what removes or stops something in red, a dimmed item that cannot be chosen now. A menu opens
+at the pointer, and above it or to its left when there is no room below or to the right. It shows over the views.
+
+| Key | In an open menu |
+|---|---|
+| `↑` `↓`, `Home` `End` | move between the items (the dimmed ones are passed over) |
+| `Enter`, `Space` | choose the item |
+| `→`, `←` | open a submenu (Move to folder), go back out of it |
+| a letter | the next item that starts with it |
+| `Esc` | close the submenu, then the menu |
+
+A press outside, a press on a view, or another app taking the focus closes it, nothing chosen. A submenu also
+opens when the pointer rests on its item. A dropdown (a Pick in a dialog or a screen) opens the same menu under
+it, its choice checked; past ten choices a field over them keeps the ones that hold what you type.
 
 ### Arranging the panes
 
@@ -89,19 +314,133 @@ The bell lists every agent that waits for you, the latest first: one that asks a
 that is done. A press goes to that agent; you answer in its own tab. The dot on the bell is amber while a question
 is open.
 
-### Terminals
+When an agent asks a permission and its CLI says so (Claude Code, through its hook), its row reads **"needs your
+permission"** with the prompt's words under the name, and offers **Allow** and **Deny** on the right. A button
+answers without opening the session: Orrery types the keys the CLI's prompt takes, which its launcher declares
+([`answers`](../extend/launchers.md)). The rest of the row opens the session, as before. While an answer is on its
+way, that row's buttons are off; the row goes once the agent moves on. If the question was already gone (you
+answered in its terminal, or the agent moved on), the bottom strip says **"The question is gone: it was answered or
+the agent moved on."** and nothing is typed. Any other failure says what failed, and to answer in the conversation.
+The prompt's own dialog stays in the terminal and still takes its keys there.
 
-The bottom pane has a **Terminal** tab: plain terminals in the agent's folder, beside the views placed below. They
-run your shell (PowerShell on Windows, `$SHELL` elsewhere) in the node, so they are still there when the window
-opens again.
+**Limits**
 
-| Do | How |
-|---|---|
-| Show or hide the pane | `ctrl+space T`, or **Terminal** in the agent's action bar |
-| A new terminal | `ctrl+space +`, or **+** in the pane |
-| Split it right | `ctrl+space S`: two side by side, a border you drag between them |
-| Rename | Press its tab twice; the name lasts while the terminal runs |
-| Close | **✕** on its tab; it asks first while a program still runs |
+- **Claude Code only, for now.** Another CLI gets the buttons once its launcher declares `answers` and a hook of
+  its says the wait is a permission; a CLI that only rings a bell (Codex, Cursor, Copilot, Pi) keeps "answer in the
+  conversation".
+- **The keys are the CLI's own, observed, not documented** (Claude Code: `1` allows, `esc` denies). A new version
+  of the CLI can change them; then Allow or Deny types the wrong thing into its prompt. The launcher's `answers` is
+  where they are corrected.
+- **Allow once and Deny only.** "Always allow", or a refusal with a comment, is answered in the conversation.
+- **One line of the prompt.** The row shows the hook's words, not the whole command, and cuts them to fit: open the
+  session to read a long command before you allow it.
+- **The launcher comes from this computer.** The keys are those of the launcher installed here for the session's
+  agent; a session with no agent launcher (a shell, a command typed by hand) gets no buttons.
+- **Another machine** answers the same way while it is connected; lost or reconnecting, the answer fails and says
+  to answer in the conversation.
+- **No button on the system notification:** its body carries the prompt's words; pressing it opens the session.
+- **The desktop app only:** the terminal ADE has no Needs you list. No key answers from the list: it has no
+  selected row.
+
+### Terminal colours
+
+A session's terminal draws what the program asks for, as a terminal would:
+
+- **The 16 colours** (`30`–`37`, `90`–`97`, their backgrounds, and `38;5;0`–`15`) use the app's terminal palette,
+  one for the dark theme and one for the light, so they read on either.
+- **256 colours and truecolour** (`38;5;n`, `38;2;r;g;b`, and the colon forms `38:2::r:g:b`) are drawn as given.
+- **Faint** (`2`) blends the text's colour halfway toward its background, whatever the colour, as Windows Terminal
+  does: PowerShell's inline prediction (`97;2;3`) shows a light grey after what you type. Italic, bold, underline,
+  strikethrough, reverse and hidden are drawn too.
+
+To check them, print each in PowerShell:
+
+```powershell
+Write-Host "`e[0mtyped `e[97;2;3mpredicted`e[0m `e[93mGet-Item`e[0m `e[90m-Path`e[0m `e[36m'a'`e[0m `e[91merror`e[0m `e[30;47mselected`e[0m `e[2;31mfaint red`e[0m `e[2;38;2;255;160;0mfaint orange`e[0m `e[38;5;238mgrey 238`e[0m `e[7mreverse`e[0m"
+```
+
+### The mouse in a session
+
+A program that reads the mouse (Claude Code's clickable panels and links, `htop`, `vim` with `set mouse=a`, any
+mouse-aware TUI) gets it in the session's terminal, as in Windows Terminal:
+
+- **Press and release** of the left button, and the right button's press and release together; the right button
+  opens no menu there.
+- **Drag** while a button is held, when the program asks for it (`?1002`); **every move**, for hover, only when it
+  asks for that (`?1003`). A move inside the same cell sends nothing.
+- **The wheel** goes to the program, a notch a line.
+- **Shift** held: the mouse is the terminal's again, so a drag selects text to copy.
+
+A program that does not ask for the mouse leaves the terminal as it was: a drag selects, the wheel scrolls back.
+Closing and opening the window again keeps it: the node keeps the modes the program set.
+
+**Limits:**
+
+- Reports go in SGR (`?1006`) or xterm's first encoding; `?1005` and `?1015` are not spoken, and the first
+  encoding reaches only column and row 95.
+- The middle button is not sent (the window reports no press of it), nor the back and forward buttons.
+- No focus reports (`?1004`), and no wheel-as-arrows on the alternate screen (`?1007`) for a program that does
+  not read the mouse.
+- The cell under the pointer is worked out from the terminal's size: at the far right of a wide terminal a click
+  can land half a cell off.
+- While the program reads the mouse, text cannot be selected without Shift, and the wheel no longer scrolls back.
+
+### Links in a session
+
+Hold `Ctrl` (`Cmd` on macOS) over a web address a session printed (`https://…`, `http://…`) or a mail address
+(`mailto:…`): it is underlined, and a press opens it in your browser or your mail app. Without the key a press is
+the terminal's, as always: it focuses and selects.
+
+**Limits:**
+
+- **Only `http`, `https` and `mailto`:** a `file:` address, a path or another app's scheme never opens.
+- **Plain-text addresses only:** a program's hyperlinks (OSC 8, a link text over a hidden address) are not read; their
+  text opens only when it is the address itself.
+- **While a program reads the mouse** (see above), the press is the program's, `Ctrl` included.
+- **Read from the screen as it is now:** scrolled back into the scrollback, the line under the pointer is not the
+  one read; an address cut by the line's end opens only its first line's part; wide characters (CJK, emoji) before
+  it on the line shift it.
+- **The underline shows on the next move of the mouse** after `Ctrl` goes down.
+
+### Find in a session
+
+**Find in terminal** opens a find row over the top right of a session's terminal: from Commands, the pane's **…**
+menu, the leader then `/`, or `ctrl+f` in the VS Code and IntelliJ keys while the terminal has the keys. Type, and
+it counts the matches in the scrollback and the screen (`3 of 17`). `enter` or **↓** goes to the next, `shift+enter`
+or **↑** to the previous (the last wraps to the first), **Aa** matches case, `esc` or **✕** closes the row and gives
+the terminal its keys back.
+
+**Limits:**
+
+- **The view does not scroll to a match:** the terminal Orrery draws with has no way to scroll to a line or mark
+  one. The current match is outlined only while it is on the screen; one in the scrollback is counted, not shown.
+- **Outlined where the line would be at the end:** scrolled back by hand, the outline does not follow.
+- **Counted when you type or step:** output printed meanwhile counts at the next `enter`.
+- **Plain text, what the window holds:** no regular expression or whole word; the window's terminal keeps 1000
+  lines (500 after the session is shown again); at most 10 000 matches are counted. A match cut by the line's end is not found.
+- **`ctrl+f` stays the shell's in the Orrery keys** (it moves the cursor there): use the leader then `/`.
+- **Wide characters** (CJK, emoji) before a match on its line shift its outline.
+
+### Paste and drop
+
+Paste in a session's terminal (`ctrl+shift+v` or `shift+insert`) with an image on the
+clipboard and no text: Orrery saves the image as a PNG under `<ORRERY_HOME>/tmp/paste/` and types its path, as if
+you had typed it, and an agent CLI that reads image paths (Claude Code) attaches it. Drag files from your file
+manager onto a session: their paths are typed, separated by spaces. A path is quoted as the session's program
+reads it: PowerShell's single quotes, cmd's double quotes, a POSIX shell's single quotes; an agent CLI gets it in
+double quotes only when it has a space. Text pastes as before, as one bracketed paste when the program asked for
+one.
+
+**Limits:**
+
+- **Windows only for images:** on macOS and Linux an image paste says so; drop the saved file instead.
+- **PNG only:** an app that copies only a bitmap is refused with the fix (copy from the Snipping Tool or a browser,
+  or save the image and drop the file). Images over 20 MB are refused.
+- **The program must ask for bracketed paste:** agent CLIs, bash and zsh do; a program that does not hears nothing
+  of an image paste.
+- **Kept for 7 days:** pasted images older than that are removed when Orrery starts and at the next paste.
+- **On this computer only:** in a session on another machine a paste of an image or a drop is refused (the file is
+  here, not there).
 
 ### Feedback
 
@@ -112,9 +451,9 @@ there.
 
 ### Go to
 
-The file button of the top bar opens **Go to**: type part of a name to jump to an agent, a saved agent, a view, a
-command, a file of the agent's folder, or a project. Start with `>` for commands only, `@` for agents, `#` for
-projects. `↑` `↓` move, `enter` goes, `esc` closes. `ctrl+space f` opens it too.
+The file button of the top bar opens **Go to**: type part of a name to jump to a session, a folder, a view, a
+command, or a file of the session's directory. Start with `>` for commands only, `@` for sessions, `#` for
+folders. `↑` `↓` move, `enter` goes, `esc` closes. `ctrl+space f` opens it too.
 
 ### Keys
 
@@ -125,35 +464,123 @@ Every command has a key after the leader (`ctrl+space ?` lists them). **Settings
 - **your own chord** for any command: **Change**, press the chord, and it is written to `[keys.bind]`; **Reset**
   goes back to the preset's.
 
+The old ADE's git, Performance and split keys:
+
+| Command (`[keys.bind]`) | Orrery (the leader, then) | VS Code | IntelliJ |
+|---|---|---|---|
+| `commit`: open Changes; pressed while it shows, commit | `c` | `ctrl+enter` | `ctrl+k` |
+| `push`: open Changes; pressed while it shows, push | `u` | `ctrl+shift+k` | `ctrl+shift+k` |
+| `graph`: the Git graph tab | `h` | `ctrl+shift+g` | `alt+9` |
+| `performance`: the processes | `r` | `ctrl+shift+u` | `ctrl+shift+u` |
+| `split`: split the pane, or unsplit it | `s` | `ctrl+\` | `ctrl+\` |
+| `find`: the find row over the session's terminal | `/` | `ctrl+f` | `ctrl+f` |
+| `next-waiting`: the next session that needs you, around the end | `b` | `alt+n` | `alt+n` |
+| `back`: what was shown before (a session's pane, a file tab, a view tab) | none | `alt+shift+left` | `alt+shift+left` |
+| `forward`: forward again after Back | none | `alt+shift+right` | `alt+shift+right` |
+
+`alt+shift+left` and `alt+shift+right` are `back` and `forward` in the Orrery keys too. Back and Forward walk the last 50 places
+shown; a place closed since is skipped. Next session that needs you says "No session is waiting for you." when none
+is.
+
+Save is the file tab's own: `ctrl+s` saves the file, `ctrl+shift+s` every file tab.
+
 A chord two commands would share, the leader's own, and the keys the window or an agent needs (`ctrl+c`, `ctrl+v`,
 `ctrl+d`, `ctrl+q`, `alt+f4`, `f11`) are refused, with the reason.
 
 A direct chord works whichever part of the window has the keys: an agent's terminal, an extension's view or the
-shell. It does nothing while a screen or a dialog is open (New agent, Commands, Settings, a question): those keep
+shell. It does nothing while a screen or a dialog is open (New session, Commands, Settings, a question): those keep
 their own keys.
+
+To leave a command's chord to the program in a terminal, turn off its **In a terminal** switch in **Settings → Keys**
+(written to `[keys] terminal`, a list of commands):
+
+```toml
+[keys]
+terminal = ["back", "forward"]   # while a terminal has the keys, these chords go to its program
+```
+
+Unset, every chord is taken. While a session's terminal has the keys, a listed chord reaches its program; on a file
+tab, a view's tab, a view you gave the keys, or the shell, it runs as before. `find` has no switch: its `ctrl` and a
+letter already work only in a terminal (listed, the file is refused with the reason).
 
 ### Appearance
 
 **Settings → Appearance**: Dark, Light, or System (follows your computer while Orrery runs). It applies at once, to
 the window and to every view.
 
+**Motion** (`[layout] motion`): **System** (the default) follows your computer's reduce-motion setting (Windows:
+Settings › Accessibility › Visual effects › Animation effects; macOS: Accessibility › Display › Reduce motion);
+**On** always moves; **Off** never does. Off, the sidebar opens and closes at once, the working mark stands still and
+the logo swaps without a fade. It applies at once.
+
+**Limits:**
+
+- **Only the app's own motion:** what the toolkit animates by itself (a view's collapsing section, say) follows your
+  computer's setting, not this one. The app's menus do not fade either way.
+- **A session already working** keeps its mark turning until its state next changes.
+
+The app draws in its own fonts, built in: Inter for the interface, JetBrains Mono for paths, counts and keys,
+Space Grotesk for the wordmark. Nothing to install; their licences are in `THIRD-PARTY-FONTS.md` beside the app.
+
 ### The first start, and after an update
 
 With no agent yet, **Welcome** lists the agent CLIs found on your computer (and where to get the others) and the
 starter views by name, each with what it does. Tick the ones you want: they install as from Add-ons, with the same
-question about what each may reach. **Skip** goes straight to New agent. It opens once (`[welcome] seen`).
+question about what each may reach. **Skip** closes it. It opens once (`[welcome] seen`).
 
 After an update, **What's new** shows that version's notes once (`[welcome] version`). Both are in Commands.
+
+### Coming from the old ADE
+
+When the old Orrery ADE's data is on this computer and you have not answered yet, the first start asks to bring it
+over. It reads the old ADE's `orrery.db` (in `%APPDATA%\com.kouji.orrery` on Windows,
+`~/Library/Application Support/com.kouji.orrery` on macOS), read-only: nothing in the old ADE changes.
+
+| In the old ADE | Becomes |
+|---|---|
+| A project | A folder of the same name. A folder with that name already is used, never made twice. |
+| Each of its worktrees (an agent) | A session in that folder: its directory, its branch, its agent in **Run**. |
+| The agent's conversation | The session's `session`: **Continue** picks it up. |
+| An agent no launcher here opens | A plain shell in that directory, said in the list. |
+
+The dialog counts what it found, lists each project with its worktrees, a checkbox on each (a project's box picks
+or drops all of its sessions), and what stays behind and why. **Import** writes the ticked ones to your
+`config-ade.toml` as `[[folders]]` and `[[sessions]]` and says how many came. **Not now** writes nothing and asks
+again at the next start; **Don't ask again** sets `[migration] old-ade = "skipped"` (an import sets `"imported"`).
+Nothing starts: the sessions come in stopped, until you press one.
+
+Run it again any time from **Settings → About → Import from the old Orrery ADE…** or Commands. A second run lists
+only what is new: a worktree is known by its directory and its agent.
+
+Limits:
+
+- **What comes is projects and their worktrees only.** The old ADE's layouts and open tabs, theme and settings,
+  tickets and their comments, review queues, its extensions, each agent's model, effort and task, a project's icon
+  and colour, and terminal output stay behind.
+- **A worktree whose directory is gone stays behind**, named with the reason, and so does an agent with no CLI
+  recorded.
+- **Only the usual place is read.** A database elsewhere: `orrery ade import --from <orrery.db>` brings it into
+  the terminal ADE's lists, which the desktop takes in only at its own first start.
+- **With the old ADE open**, what it has not written to disk yet is not seen: close it first.
+- **A folder's name decides where sessions go:** a folder of yours with the same name as an old project gets its
+  sessions, even if you made it for something else.
+- **The answer is shared with `orrery --ade`:** once you import or say no in either, neither asks again.
+- **Three things the old ADE had are left out:** a language server in the editor (hover, go to definition,
+  references, Go to symbol), the grid of every agent in Agent mode, and the settings for auto-approve, tool trust
+  and a budget cap (an agent's CLI asks and limits in its own way).
+- **Three smaller ones too:** a file opened in your system's app (copy its path from the row's menu), sessions
+  started again by themselves after a restart (a stopped session is one press on its row), and the line of what an
+  agent is doing under its name (its CLI shows it in its tab).
 
 ### Screens
 
 | Screen | Opens from | What it does |
 |---|---|---|
-| New agent | **Spawn**, **+**, `ctrl+space t` | Pick the agent and its folder; a machine, when you have others. |
+| New session | **New session**, **+**, `ctrl+space t` | A shell or an agent, its folder, directory and branch. |
 | Commands | The top bar, `ctrl+space :` | Every command, by name. Type to filter; `enter` runs the picked row. |
 | Add-ons | The top bar, `ctrl+space e` | Install, update and remove extensions, in their two groups (Workspace, Orrery agent). Install shows what it may reach first; **Remove** asks first, closes its views and keeps its settings in `config.toml`. |
 | Machines | The top bar | The computers your agents run on. |
-| Settings | The top bar | The leader key and direct chords, the theme, pane sizes, hidden views, updates, notifications, and where your setup lives. Each row names its key in `config-ade.toml`: writing the key by hand does the same. |
+| Settings | The top bar | The leader key and direct chords (and which a terminal keeps), the theme, the shells and what New session starts on (Run, model, effort), pane sizes, hidden views, updates, notifications, and where your setup lives. Each row names its key in `config-ade.toml`: writing the key by hand does the same. |
 
 ## Updates
 
@@ -175,7 +602,7 @@ and the chip says so.
 ## Notifications
 
 The app shows a system notification when an agent stops to ask you something (**"checkout-fix needs you"**, with its
-folder) or finishes its turn (**"checkout-fix is done"**). Pressing it brings the window forward on that agent's tab.
+folder, or the permission it asks in its CLI's words when the CLI says so) or finishes its turn (**"checkout-fix is done"**). Pressing it brings the window forward on that agent's tab.
 Set it in **Settings → Notifications**, or by hand in
 [`[notifications]`](../reference/config-keys.md#config-adetoml) of `config-ade.toml`:
 
@@ -184,6 +611,13 @@ Set it in **Settings → Notifications**, or by hand in
 | `needs-you` | `true` (default) or `false` |
 | `done` | `true` (default) or `false` |
 | `when` | `"unfocused"` (default): only while another window is in front. `"always"`: also while Orrery is. `"never"`: none. |
+| `sound` | `true` (default): the notification makes a sound (`cue` says which). `false`: it shows silently. |
+| `cue` | `"system"` (default): the toast plays your system's notification sound. `"ping"`, `"chime"`, `"pop"`, `"glass"` or `"submarine"`: Orrery plays its own cue (the old ADE's five) and the toast is silent. |
+| `volume` | `0` to `100`, default `70`: the loudness of Orrery's cue (squared, so 50 is a quarter of the power). `0` plays nothing. The system's sound keeps the system's volume. |
+
+In Settings, **Sound** is one list: **None** writes `sound = false`; **System** and each cue write `cue` (and turn
+`sound` back on when it was off). **Play** beside it plays the picked cue at the set volume; **Volume** shows while a
+cue of Orrery's is picked.
 
 - One per change: an agent already waiting when the app opens is not announced, nor again while it stays so.
 - Never for the agent you are looking at while the window has the focus.
@@ -201,7 +635,132 @@ Set it in **Settings → Notifications**, or by hand in
 - **The focus check is Windows only:** elsewhere `"unfocused"` shows every one, as `"always"` does.
 - **A press goes to the tab only among the first nine;** a later tab's only brings the window forward.
 - **Coalescing waits:** a notification shows up to 2 seconds after the change.
-- **No sound of Orrery's own:** the system's, as its settings say.
+- **`cue = "system"` is the system's sound,** as its settings say (Windows: **Settings → System → Notifications**);
+  **Play** does not play it. Focus Assist mutes it, but not Orrery's cue, which plays even when the toast is hidden.
+- **No sound device, muted output, or a play that fails:** silence, and one line in the log (the first time a run);
+  never a dialog.
+- **Orrery's cues are made by Orrery,** not sound files: no cue of your own.
+- **A bad value is refused with the file:** `volume = 150` or `cue = "beep"` makes `config-ade.toml` refused; the
+  notification then uses the defaults (System, 70) and the log says what to write. Settings refuses them before
+  writing.
+- **`sound` only matters with a notification:** `when = "never"`, or `needs-you` / `done` off, plays nothing.
+- **The terminal ADE (`orrery --ade`) plays no cue:** it shows no notifications.
+
+## Send feedback
+
+**Send feedback** in the bottom strip (the send arrow; the arrow alone in a narrow window or beside a footer view), **Send feedback…** in
+Commands and **Settings → About** open your mail app on a message to the Orrery team, with the version line filled
+in (`Orrery 0.30.0 · Windows`). Write it and send it from there.
+
+Orrery ships no sending service of its own. With one set in `config-ade.toml` (`[feedback] url`, and `key` for
+Web3Forms: [config keys](../reference/config-keys.md#config-adetoml)), the same three places open a dialog
+instead, and Orrery sends the message itself:
+
+1. Pick a kind: **Bug report**, **Feature request** or **Other**.
+2. Write the message. **Enter** starts a new line; **Ctrl+Enter** sends. **Send** stays off, and its tooltip says
+   what is missing, until both are there.
+3. Your email, only if you want an answer: replies go there.
+4. **Send**. Orrery sends it itself, no mail app needed; the dialog says **Sent. Thank you.** and closes, and the
+   bottom strip says **✓ Feedback sent. Thank you.** for a moment. **Esc** or **Cancel** closes it without sending.
+
+**What is sent:** the kind, the message, your email when you gave one, and the line the dialog shows:
+`Orrery 0.30.0 · Windows`. Nothing else: no file, no path, no session's or folder's name, no machine's name, no log.
+
+**When it does not go:** the dialog says what happened and keeps your text, with **Try again**, **Copy the message**
+(the kind, the text and the version line, ready to paste) and **Open your mail app instead** (the same, as a mail).
+Offline, it says **You are offline** with the same ways out.
+
+`url = ""` turns the dialog off again: every Send feedback opens your mail app.
+
+**Limits:**
+
+- **No mail app set up:** nothing opens, and nothing says so: the system decides what a mail link does. Write to
+  the address on the site instead.
+- **No key is shipped:** the dialog needs a service of your own. With Web3Forms, set `[feedback] key` to your
+  access key; with another endpoint, `[feedback] url`.
+The dialog only:
+
+- **Needs the network and the service:** offline, or with Web3Forms down or refusing, nothing is sent (it says so
+  within 15 s); copy the message or use your mail app.
+- **Web3Forms may refuse a desktop app:** its free plan is meant for posts from web pages; a refusal says
+  **refused this app** and offers your mail app. Unknown until tried with a real key.
+- **Rate limit:** past Web3Forms's limit it says **taking too many messages right now**; try again later.
+- **A third party carries it:** Web3Forms receives the text and mails it on. If that is not for you, set
+  `url = ""` and send from your own mail app.
+- **The key is not a secret:** anyone can read it in `config-ade.toml`; it only says which inbox the mail goes to. It is never shown in a message or the log.
+- **No delivery guarantee:** "Sent" means the service took it; a spam filter can still lose it. A send you cancel
+  while it is on its way may still arrive.
+- **5,000 characters at most,** plain text; a count shows from 4,500. No attachment, no screenshot, no log.
+- **The email is checked for its shape only** (`name@example.com`): a wrong one means no answer, and nothing says so.
+- **Nothing is kept after a restart:** closing the dialog keeps your text until Orrery closes, not longer.
+- **Open your mail app instead** needs a mail app that handles `mailto:` links.
+
+## The log
+
+The app writes what went wrong to `<Orrery home>/logs/desktop.log` (`~/.orrery/logs/desktop.log` by default,
+beside the harness's `orrery.log`). **Open the log file** in Commands opens it in your system's app for `.log`
+files; attach it to a bug report.
+
+Each line is the time (UTC), a level, where it happened (`app`, `host`, `node`, `view:<id>:<view>`, `update`,
+`panic`) and what. It starts with the app's version, your system and the Orrery home, then the node's address or
+why it could not be reached. Then: a view that stopped, kept its last good build or was refused, and why; the link
+to the node lost; a call to the node or to `orrery` that failed, with its error; a failed update check or install;
+a crash.
+
+Never in it: what a terminal shows, the keys you type, files' contents, prompts, environment values or extensions'
+secrets. A token that shows up in an error is written as `***`.
+
+### Trace events
+
+For a bug a failure line does not explain, **Settings → About → Trace events** (or `[log] trace = true` in
+`config-ade.toml`, [config keys](../reference/config-keys.md#config-adetoml)) writes a `TRACE` line for every event
+Orrery's host sends the window and every call or post the window makes: its direction (`→`, `← call`, `← post`), its
+name and its size in bytes. Payloads are never written:
+
+```text
+2026-12-07T10:04:05Z TRACE shell ← call orrery.setting 38 B
+2026-12-07T10:04:05Z TRACE shell → terminal.output 4120 B
+```
+
+The switch applies at once, without a restart; the file is read at start too. Turn it off when the bug is caught.
+
+**Limits:**
+
+- **Payloads are never written:** names and sizes only, so what a terminal showed, what you typed and any secret
+  stay out of it; it tells you what passed and how big it was, not what it said.
+- **It stops by itself at 20 MB** written since it was turned on, and says so in the log; turn it on again in
+  Settings. The log is set aside at the next start when over 2 MiB, so one run can leave about 22 MB.
+- **It costs while on:** each event opens the file; a busy terminal makes the window slower. Off, it costs nothing
+  but one check an event.
+- **Events and calls only, not their answers,** and only the window's: the views' own channels are not traced.
+- **The desktop app only:** `orrery --ade` keeps no log, so its trace writes nothing.
+
+**Limits:**
+
+- **On this computer only:** nothing sends it anywhere. Read it before you share it: paths and session folders are
+  in it.
+- **2 MiB, then one old file:** at start, a log over 2 MiB becomes `desktop.log.1` (the previous one is replaced). A
+  long session can grow it past 2 MiB until the next start.
+- **A view that keeps failing** (a call it repeats) writes a line each time.
+- **A warning from a library Orrery is built on** is written once a run, however often it repeats.
+- **The desktop app only:** `orrery --ade` writes no log, and its Commands has no such entry. Deleted while the app
+  runs, the file starts again, with its first lines, at the next event or **Open the log file**.
+
+## Slow checkouts on Windows
+
+Windows Defender scans every file a new worktree or checkout writes, which can make creating one several times
+slower. **Settings → About → Slow checkouts on Windows?** shows the PowerShell line that excludes the folder your
+sessions' directories share (`Add-MpPreference -ExclusionPath '…'`); **Copy** puts it on the clipboard. Run it in
+PowerShell opened as administrator.
+
+**Limits:**
+
+- **Orrery never runs it**, and never asks for administrator rights: you run the line, or not. The old ADE ran it
+  itself behind Windows' administrator prompt.
+- **Files in that folder are no longer scanned** while they are written. Exclude only a folder of code you trust.
+- **The folder is a guess:** the one every session's directory is in. When that is a drive or your home folder, the
+  line shows `C:\path\to\your\code` to edit first.
+- **Windows only:** the row is not shown elsewhere. A policy set by your organisation may refuse the change.
 
 ## Options
 
@@ -213,16 +772,73 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
 
 ## Limits
 
+- **Three panes a tab at most**, all side by side or all stacked; a file's or a view's tab is never in a group.
+- **`ctrl+w` is the program's while a terminal has the keys** (a shell's and Claude Code's delete-word): it closes
+  a file's or a view's tab, and a terminal's pane closes with the leader then `w`. **Settings › Keys**, the "In a
+  terminal" switch of Close pane, turns that off: `ctrl+w` then closes a terminal's pane too. Clicking into a
+  view beside a session does not take the keys from its terminal.
+- **"Working" is what an agent's CLI reports:** a plain shell that prints shows as running.
+- **Continue needs the CLI's own flag:** no button for a shell, or for an agent whose launcher names none. Orrery's
+  own agent starts fresh.
+- **A stopped session keeps nothing of its screen**, and a terminal that was already running before the window
+  opened gets a tab only when you press it.
+- **A single press in Files waits half a second** before opening Changes, so a double press does not flash it.
+- **A folder that is not a git repository is not watched by Changes**, and Files reads a busy folder at most a few
+  times a second: a change there can take a moment to show; `r` reads at once.
+- **Changes draws only the rows in view** (the TypeScript and the Rust one): 10,000 changed files open as fast as 50. What it
+  gives up: a row that scrolls out loses the keyboard focus; a file picked from outside the list (handed over
+  from Files, the first after a read) is scrolled to and its folders opened, and they stay open; the scroll bar can shift slightly while the taller rows (a conflict, the merge box) are first
+  measured; the merge message keeps its text but not its focus when scrolled out and back. A file's diff is read
+  only when the file is picked.
 - **Windows and macOS only.** On Linux use `orrery --ade`.
+- **A row does not show its directory:** it is in the row's tooltip and in the pane's header once the session
+  shows. Ports and a program's notifications are not shown yet.
+- **The compact sidebar has no drag and no rename in place:** widen it first. A window too narrow for the rail
+  hides it whatever the setting says.
+- **The sidebar's slide (0.2 s) is drawn over the session:** the terminal keeps its size until the rail has opened
+  (and takes its new size as soon as the rail starts to close), so it is resized once. A view filling the centre
+  stays over the moving rail until it settles. **Settings → Appearance → Motion** turns it off.
+- **`ctrl+b` is the app's:** a program in a terminal no longer gets it (bash's back a character, tmux's prefix).
+  `[keys.bind] sidebar = ""` gives it back to the terminal.
+- **A chord is taken from every terminal unless you leave it:** the VS Code preset's `ctrl+enter`, `ctrl+\` and the
+  IntelliJ preset's `ctrl+k` no longer reach a program in a session (`ctrl+\` is a shell's quit, `ctrl+k` its kill
+  line). `[keys] terminal` (Settings › Keys › In a terminal) leaves one to the terminal and keeps it everywhere
+  else; `[keys.bind] <command> = ""` takes it away everywhere. The Orrery preset puts these commands on the leader only.
+- **A chord left to the terminal** (`[keys] terminal`) still runs everywhere else; the leader always works, so the
+  command is the leader's key there. A program that ignores the key just loses it. A view in the sidebar you click
+  into, with a session shown, counts as the terminal: the chord goes to that view, which drops it.
+- **Commit and push need the Changes add-on** (the TypeScript one): the key opens its dialog on the shown session,
+  and does nothing but say so when Changes is not installed or the session is not in a git repository. Graph and
+  Performance need Git graph and Performance.
+- **The palette lists Commit and Push as Changes' commands**, without their chord; graph, Performance and split
+  are in the Keys list and Settings › Keys, not in the palette.
+- **An agent typed into a shell is not seen as an agent.** Only a session made with an agent in **Run** shows the
+  agent's chip, the views for agents and "needs you".
+- **Views follow the session's directory as you set it**, not where you `cd` to afterwards.
+- **A screen shown again is the node's copy of it:** character sets (line drawing), tab stops, hyperlinks, images,
+  blink and strike-through are not in it; what the program prints next carries them again. The node keeps 2 000
+  lines of scrollback a session; a session shown again gets the last 500.
+- **Two clients, one size:** a session has one size, the one of the client typed in last. The other client draws
+  that grid in the top left of its pane (or cut, when it is larger) until you type in it.
+- **A shell does not come back with its screen** after the computer restarts: it starts again, empty, in its
+  directory. Model and effort apply to the start made from the dialog only.
+- **The directory is typed:** there is no folder picker.
+- **One view shows in one pane at a time:** in a split, the second pane says the view is open beside it.
+- **The bottom strip keeps 55% of its width for the status items** while a footer view shows: past that they are
+  cut (the directory first), never drawn under the view. Performance cuts its frame time, then its process count.
+- **Performance's dialog is 720 by 480** (smaller in a smaller window) and is a snapshot: **Refresh** or `r` reads
+  again. Its bars compare each process with the heaviest one shown, not with the whole computer.
+- **`[layout] left` is ignored** by the desktop app: nothing sits left of the centre but the rail.
+- **The first start imports once:** each project of the ADE becomes a folder and each saved agent a session.
+  After that the two lists are separate.
+- **Pause** stops the sessions that run an agent, not plain shells.
 - **The changed-lines count is for agents on this computer**, read at most every 15 seconds for each folder; a
   folder that is not a git repository shows none. The time running counts from when the node started the agent.
 - **The file list for `@` is the folder's first 20 000 files** that git does not ignore; with more, type more of
   the path. The review card shows what the Review view queued; it is read-only there (edit a comment in Review).
-- **Pause stops, it does not freeze:** every running agent's terminal is closed after one question (the
-  terminals of the dock are left alone, and so are agents on a machine that is not connected: the message says
-  how many). **Run all** opens them again: a saved agent with its session, any other with its launcher's
-  command in its folder, not the arguments it was started with. An agent whose command no launcher has cannot
-  be opened again, and Run all names it. The list of what was paused lasts until the window closes or reloads.
+- **Pause stops, it does not freeze:** the terminal of every session that runs an agent is closed after one
+  question (plain shells are left alone, and so are sessions on a machine that is not connected: the message says
+  how many). **Run all** opens them again. The list of what was paused lasts until the window closes or reloads.
 - **Branch and New worktree are for agents on this computer.** On another machine the agent starts in the folder
   as it is. A branch other than the one checked out needs New worktree: Orrery never switches the branch of a
   folder under you.
@@ -234,27 +850,68 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
 - **Dropping a tab on its own row does not reorder it:** use the … menu. A view named in `[layout]` that is not
   installed is kept in the file and shown greyed in Layout.
 - **What's new needs the notes the updater saved before installing:** an install done by hand shows none.
-- **Plain terminals run on this computer only**, never on another machine. A split and a tab's new name last until
-  the window closes; the terminals themselves stay. `orrery --ade` in a terminal does not list them.
+- **There is no bottom Terminal:** a session is a terminal; for a shell, start one with New session (or **Shell
+  in ~**). A plain terminal an older version opened is not listed and keeps running in the node until the node
+  stops (`orrery node down`).
+- **A tab's ✕ shows on hover only when the pointer is over the ✕ itself:** on the tabs not in view it is dimmed,
+  never hidden, since the app cannot style a child on its tab's hover.
+- **Picking a mode writes `config-ade.toml`;** a mode that cannot be saved is still shown and says so in the status
+  bar.
 - **Go to lists at most 20 000 files** of the folder, the ones git does not ignore (`rg --files`, else
   `git ls-files`); with neither installed it lists no file and says so.
 - **A direct chord is taken before the agent's terminal hears it:** a chord you bind is one the agent's program no
-  longer gets, nor does a view. While a screen or a dialog is open the chord is not caught: the key goes where it
+  longer gets, nor does a view, unless `[keys] terminal` lists its command. While a screen or a dialog is open the chord is not caught: the key goes where it
   would go without it.
+- **Back and Forward forget on reload:** the history lasts while the window is open. A pane moved to another tab
+  is still the same place; a session deleted is skipped. A step back, then a new place, drops what was ahead.
+- **A file outside every running session's folder does not open:** Files reads the folders sessions work in and
+  nothing else, so its tab says the file may not be read, with Reload. Start a session in that folder, then press
+  Reload.
+- **A file tab kept from the last time takes the folder of the running session that holds the file** (the deepest
+  one when several do): its path is shown from there, and its comments go to that session. While that session is
+  not running, the tab is refused the same way (the file may not be read) and has no Comment; it clears once the
+  session runs.
+- **Screen readers:** the window's buttons, tabs and rows have names; a terminal's text is not read out, and a
+  dialog's title is announced as a button.
+- **Back and Forward are `alt+shift+left` and `alt+shift+right`, not VS Code's `alt+left` and `alt+right`:** the
+  window takes a bound chord from every terminal, and those two move by a word in a shell and in an agent's prompt.
+  `[keys.bind] back = "alt+left"` binds VS Code's anyway.
+- **Next session that needs you goes by when each began to wait**, the latest first, as the bell's list does; it
+  has no leader `n` (that is the next tab).
 - **Escape in the `@` file list** closes the list first; a second Escape goes where Escape went before.
 - **The `@` list shows eight matches**, a file's name before its folders, the shortest path first; type more of
   the path for the rest.
 - **A chord names the key, not what shift types on it:** `ctrl+shift+1`, never `ctrl+shift+!`; the same on any
   keyboard layout. `ctrl+-` and `ctrl+minus` are one chord; `plus` is the keypad's `+`.
-- **In the light theme an agent's terminal keeps the colours its program draws:** a CLI that prints grey for a
-  dark terminal is faint on light. The secondary text of the light theme is below the AA contrast for small text.
-- **A link in a Markdown preview does not open:** a view cannot open the browser yet.
+- **In the light theme a terminal keeps a program's 256 and truecolour colours:** a CLI that prints its own grey
+  for a dark terminal is faint on light; the 16 colours follow the theme. The secondary text of the light theme is
+  below the AA contrast for small text.
+- **Terminal colours, what is not honoured:** a change of theme recolours what is printed after it, not what is
+  already on the screen; faint text that is also reversed dims the background it becomes, not the text; the
+  underline colour (`58`) and blink are not drawn; italic shows only when the terminal font has an italic.
+- **A link in a Markdown preview opens only web and mail addresses** (`http`, `https`, `mailto`), after Files'
+  consent for it; an extension that does not declare links cannot open any
+  ([Views](../extend/views.md)).
+- **Files shows on a session in a git repository only**, a shell or an agent; a session elsewhere opens files from
+  Commands.
 - **macOS is written and not yet run:** the window, the views inside it, the installer and the updater were built on
   Windows and have not been tried on a Mac.
-- **The title bar is the system's.** The mockups draw their own; Native Shell cannot yet, without losing the
-  resize borders and the shadow.
-- **A view is a window of its own inside the app.** While a menu, a dialog or the Needs-you list is open, the views
-  are hidden so it is not drawn under them.
+- **The title bar (Windows):** the system's caption shows for a moment as the window opens, until the shell has
+  started. The resize border is the window's outer few pixels: where a view's pane reaches the window's edge, that
+  edge resizes only outside the pane. A maximized window has no resize border, no shadow and square corners, as
+  Windows draws any maximized window.
+- **The title bar (macOS) is written and not yet run:** the hidden title bar and the traffic lights' room at the
+  bar's left were never tried on a Mac.
+- **A narrow window** can push the bar's right end, its three buttons with it, out of sight; widen the window, or
+  use Alt+F4 and the taskbar.
+- **A view is a window of its own inside the app.** While a dialog or the Needs-you list is open, the views are
+  hidden so it is not drawn under them. A menu leaves them on screen: the part of a view under the menu is cut away
+  while it is open. Its shadow stops at a view's edge.
+- **A menu over an agent's terminal:** the terminal keeps the keyboard, so what you type walks the menu instead of
+  reaching the program; nothing typed while a menu is open reaches it. No item is lit until the first arrow.
+- **A view's own menus** (Files' right press, a file tab's) are drawn inside its window: they stop at its edges and
+  take the pointer only.
+- **A menu is 180 to 320 points wide;** a longer item ends in an ellipsis and says itself whole in its tooltip.
 - **One line of text is cut with an ellipsis** in a narrow pane; widen the pane to read it all.
 - **The queue's "since" is this run's:** how long an agent has waited counts from when this window saw it, not from
   when it began.
@@ -262,4 +919,6 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
 - **An update holds the installer in memory** while it is checked (tens of MB).
 - **Cursor and GitHub Copilot** show "needs you" only when their CLI rings: they report no state of their own
   ([Launchers](../extend/launchers.md#limits)).
-- **Fonts are the system's** (Segoe UI, Cascadia Mono on Windows): Inter and JetBrains Mono are not shipped yet.
+- **A character the built-in fonts lack** (Chinese, Japanese, Korean, most emoji, some symbols) draws in a system font
+  that has it, so a line mixing scripts can look uneven. The fonts carry only the weights the app uses (Inter 400 to
+  700, JetBrains Mono 400 to 600): no italics. They add about 0.8 MB to the program, loaded at start.

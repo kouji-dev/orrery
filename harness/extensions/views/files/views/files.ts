@@ -2,10 +2,12 @@
 // write a file as text, open a file in the File tab, and run one read per folder at a time.
 
 import {
+  agents,
   command,
   exec,
   listDir,
   openTab,
+  readImage,
   readTextFile,
   run,
   setShared,
@@ -16,7 +18,9 @@ import {
 
 export type Problem = { why: string; fix: string };
 export type Listing = { ok: true; entries: DirEntry[] } | ({ ok: false } & Problem);
-export type Doc = { ok: true; text: string } | ({ ok: false } & Problem);
+/** `lossy`: not UTF-8, its bad bytes shown as U+FFFD; kept read-only, as a save would re-encode it. */
+/** `image`: shown as a picture, never edited (its text is empty). */
+export type Doc = { ok: true; text: string; lossy?: true; image?: { src: string; bytes: number } } | ({ ok: false } & Problem);
 
 /** One row of nsh's `Tree`: a folder has children, a file none. */
 export interface Item {
@@ -48,6 +52,23 @@ export function join(dir: string, name: string): string {
 export function parentOf(path: string): string {
   const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return i <= 0 ? path : path.slice(0, i);
+}
+
+/** One path whichever slash and drive case it is written with: the node reports `C:/x/a`, a listing says `c:\x\a`. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => {
+    const s = p.replace(/\\/g, "/").replace(/(.)\/+$/, "$1");
+    return /^[A-Za-z]:/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+  };
+  return norm(a) === norm(b);
+}
+
+/** The key `listings` holds the folder of a watched `path` under, whatever its separators; none when it is not open. */
+export function listedFolder(path: string, listings: ReadonlyMap<string, unknown>): string | undefined {
+  const dir = parentOf(path);
+  if (listings.has(dir)) return dir;
+  for (const k of listings.keys()) if (samePath(k, dir)) return k;
+  return undefined;
 }
 
 export function baseName(path: string): string {
@@ -93,16 +114,18 @@ export async function loadDir(path: string): Promise<Listing> {
  * The Tree's items under `dir`. A folder not read yet holds one disabled `…` row, so it can be expanded (and is
  * read then); an empty folder holds `(empty)`. Ids are paths; a placeholder's id has a NUL, which no path has.
  */
-export function toItems(dir: string, listings: ReadonlyMap<string, Listing>): Item[] {
+export function toItems(dir: string, listings: ReadonlyMap<string, Listing>, skeleton = false): Item[] {
   const l = listings.get(dir);
-  if (!l) return [{ id: `${dir}\0…`, label: "…", children: [], disabled: true }];
+  // The desktop draws a folder being read as a note and three bars (the board's skeleton), each a row of its own.
+  const reading = (k: string, label: string): Item => ({ id: `${dir}\0${k}`, label, children: [], disabled: true });
+  if (!l) return skeleton ? [reading("…", "Loading…"), reading("skel1", ""), reading("skel2", ""), reading("skel3", "")] : [reading("…", "…")];
   if (!l.ok) return [{ id: `${dir}\0✗`, label: `✗ ${l.why}`, children: [], disabled: true }];
   if (l.entries.length === 0) return [{ id: `${dir}\0empty`, label: "(empty)", children: [], disabled: true }];
   return l.entries.map((e) => {
     const path = join(dir, e.name);
     // The label is the name only: the Tree's row draws the ▸/▾, and typeahead matches the name.
     return e.kind === "dir"
-      ? { id: path, label: `${e.name}/`, children: toItems(path, listings) }
+      ? { id: path, label: `${e.name}/`, children: toItems(path, listings, skeleton) }
       : { id: path, label: e.name, children: [] };
   });
 }
@@ -115,12 +138,47 @@ export function isDir(path: string, listings: ReadonlyMap<string, Listing>): boo
 
 /** A file's text; a file with a NUL in its first 8000 characters is binary and not shown. */
 export async function loadFile(path: string): Promise<Doc> {
-  const r = await readTextFile(path);
+  return docOf(await readTextFile(path));
+}
+
+/** The title of a file that cannot be shown (binary, or more than the node reads); none for another failure. */
+export function cannotShow(d: Doc): string | undefined {
+  if (d.ok) return undefined;
+  if (d.why === "This looks like a binary file.") return "Binary file: no preview";
+  if (/more than a view reads/.test(d.why)) return "Too large to show";
+  if (/more than the preview shows/.test(d.why)) return "Too large to preview";
+  return undefined;
+}
+
+/** A file the File tab shows as a picture: png, jpg, jpeg, gif, webp, svg (what `readImage` reads). */
+export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
+
+/** The bytes a `data:` URL holds, from its base64. */
+export function dataBytes(src: string): number {
+  const b64 = src.slice(src.indexOf(",") + 1);
+  return Math.max(0, Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0));
+}
+
+/** A size for people: `512 B`, `12.3 KB`, `4.1 MB`. */
+export function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** An image as a Doc: its `data:` URL and size; over 5 MiB or not an image, why (the node's words say its size). */
+export async function loadImage(path: string): Promise<Doc> {
+  const r = await readImage(path);
+  return r.ok ? { ok: true, text: "", image: { src: r.value, bytes: dataBytes(r.value) } } : { ok: false, ...problem(r, "Open it in the system's app.") };
+}
+
+/** A read as a Doc: binary (a NUL in its first 8000 characters) is not shown; `lossy` (not UTF-8) is kept. */
+export function docOf(r: Result<string> & { lossy?: boolean }): Doc {
   if (!r.ok) return { ok: false, ...problem(r) };
   if (r.value.slice(0, 8000).includes("\0")) {
-    return { ok: false, why: "This looks like a binary file.", fix: "Files shows text only; open it with another program." };
+    return { ok: false, why: "This looks like a binary file.", fix: "Open it in the system's app." };
   }
-  return { ok: true, text: r.value };
+  return r.lossy ? { ok: true, text: r.value, lossy: true } : { ok: true, text: r.value };
 }
 
 // ── Editing ─────────────────────────────────────────────────────────────────
@@ -257,9 +315,29 @@ export function openInTab(path: string | undefined, root: string | undefined, li
   void openTab("file", { title: baseName(path) });
 }
 
-/** Serve `open-file [path, root, line]`; a missing root is `fallbackRoot()` (the focused agent's folder). */
+/** The running session whose folder holds `path`, the deepest folder when several do; exited ones never. */
+export function ownerOf<T extends { cwd: string; state: string }>(path: string, sessions: readonly T[]): T | undefined {
+  let best: T | undefined;
+  for (const s of sessions) if (s.state !== "exited" && inside(s.cwd, path) && (!best || s.cwd.length > best.cwd.length)) best = s;
+  return best;
+}
+
+/** The session a comment on `path`, shown inside `root`, goes to: the focused one when it runs there, else one that does. */
+export function sessionAt<T extends { id: string; cwd: string; state: string }>(root: string, path: string, sessions: readonly T[], focused?: T): string | undefined {
+  if (!inside(root, path)) return undefined;
+  if (focused && samePath(focused.cwd, root)) return focused.id;
+  return sessions.find((s) => s.state !== "exited" && samePath(s.cwd, root))?.id;
+}
+
+/**
+ * Serve `open-file [path, root, line]`. A root that does not hold the file (none, as a `[[tabs]]` tab restored after a
+ * restart sends) is the folder of the running session that does, else `root`, else `fallbackRoot()` (the focused agent's).
+ */
 export function serveOpenFile(fallbackRoot: () => string | undefined): () => void {
-  return command(OPEN_FILE, ([path, root, line]) => openInTab(path, root || fallbackRoot(), Number(line) || undefined));
+  return command(OPEN_FILE, ([path, root, line]) => {
+    const own = path && !(root && inside(root, path)) ? ownerOf(path, agents())?.cwd : undefined;
+    openInTab(path, own || root || fallbackRoot(), Number(line) || undefined);
+  });
 }
 
 // ── Changing the tree ───────────────────────────────────────────────────────
@@ -292,14 +370,14 @@ export function namesIn(dir: string, listings: ReadonlyMap<string, Listing>): st
   return l?.ok ? l.entries.map((e) => e.name) : [];
 }
 
-const outside = (root: string): Done => ({ ok: false, why: "That is outside the agent's folder.", fix: `Files changes only what is inside ${root}.` });
+const outside = (root: string): Done => ({ ok: false, why: "That is outside the session's folder.", fix: `Files changes only what is inside ${root}.` });
 
 /** An app command's answer; a command this Orrery does not serve says to update. */
 async function app(name: string, args: string[], what: string): Promise<Done> {
   const r = await run(name, args);
   if (r.ok) return { ok: true };
   if ("refused" in r) return { ok: false, ...r.refused };
-  if (/is not a command/.test(r.error)) return { ok: false, why: `This Orrery cannot ${what} yet.`, fix: "Update Orrery, or do it in the agent's terminal." };
+  if (/is not a command/.test(r.error)) return { ok: false, why: `This Orrery cannot ${what} yet.`, fix: "Update Orrery, or do it in the session's terminal." };
   return { ok: false, ...problem(r) };
 }
 
@@ -320,6 +398,41 @@ export async function createFolder(root: string, dir: string, name: string): Pro
 export async function renamePath(root: string, path: string, name: string): Promise<Done> {
   const to = join(parentOf(path), name.trim());
   return inside(root, path) && inside(root, to) ? app("fs.rename", [path, to], "rename") : outside(root);
+}
+
+/**
+ * Where `from` goes when dropped on the folder `into`: its new path, `null` when it is already there (nothing to
+ * do), or why not (outside the agent's folder, into itself, or a name the folder already holds: the node never
+ * writes over an entry, so that drop is refused rather than asked about).
+ */
+export function moveTarget(root: string, from: string, into: string, listings: ReadonlyMap<string, Listing>): { to: string } | null | { why: string } {
+  if (!inside(root, from) || !(samePath(into, root) || inside(root, into))) return { why: `Files moves only what is inside ${root}.` };
+  if (samePath(from, into) || inside(from, into)) return { why: "A folder cannot go into itself." };
+  if (samePath(parentOf(from), into)) return null;
+  const name = baseName(from);
+  if (namesIn(into, listings).some((n) => n.toLowerCase() === name.toLowerCase()))
+    return { why: `${name} is already in ${baseName(into)}: rename one of them first.` };
+  return { to: join(into, name) };
+}
+
+/** A row of the tree where it is drawn (from its `measure`). */
+export interface Spot {
+  id: string;
+  folder: boolean;
+  y: number;
+  h: number;
+}
+
+/** The folder a drag at `y` lands in: the folder row under it, a file row's folder, else (no row) the root. */
+export function dropFolder(spots: readonly Spot[], y: number, root: string): string {
+  const s = spots.find((r) => y >= r.y && y < r.y + r.h);
+  if (!s) return root;
+  return s.folder ? s.id : parentOf(s.id);
+}
+
+/** `from` moved to `to` (another folder, the same name): the app's rename. */
+export async function movePath(root: string, from: string, to: string): Promise<Done> {
+  return inside(root, from) && inside(root, to) ? app("fs.rename", [from, to], "move") : outside(root);
 }
 
 /** `path` deleted, a folder with all it holds. */
@@ -363,6 +476,30 @@ export function serialByKey(work: (key: string) => Promise<void>): (key: string)
   };
 }
 
+/**
+ * Watch events gathered for `ms`: `flush` gets the keys once a window, not once an event. A folder something writes
+ * to all the time (the home folder: Windows' own logs) was a listing, a `git` run and a tree drawn again an event.
+ */
+export function gather(ms: number, flush: (keys: string[]) => void) {
+  let keys = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    add(key: string) {
+      keys.add(key);
+      timer ??= setTimeout(() => {
+        const k = [...keys];
+        keys = new Set();
+        timer = undefined;
+        flush(k);
+      }, ms);
+    },
+    stop() {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
 // ── Git status ──────────────────────────────────────────────────────────────
 
 /** A file's git status, as one letter: M modified, A added, ? untracked, D deleted, R renamed, U conflict. */
@@ -371,11 +508,22 @@ export type Mark = "M" | "A" | "?" | "D" | "R" | "U";
 /** What git said, keyed by the path inside the agent's folder with `/` (`src/a.ts`); a folder ends without `/`. */
 export interface GitStatus {
   files: ReadonlyMap<string, Mark>;
-  /** Every folder that holds a change, at any depth. */
-  dirs: ReadonlySet<string>;
+  /** Every folder that holds a change, at any depth: the strongest change inside it and how many there are. */
+  dirs: ReadonlyMap<string, { state: Mark; count: number }>;
+  /** What git ignores (`!!`): a file, or a folder and all it holds. */
+  ignored: ReadonlySet<string>;
+  /** Lines added and removed since HEAD (`git diff --numstat`); none for an untracked or binary file. */
+  counts: ReadonlyMap<string, { add: number; del: number }>;
 }
 
-export const NO_STATUS: GitStatus = { files: new Map(), dirs: new Set() };
+export const NO_STATUS: GitStatus = { files: new Map(), dirs: new Map(), ignored: new Set(), counts: new Map() };
+
+/** Which change a folder shows when it holds several: conflicted, modified, added, deleted, renamed, untracked. */
+const RANK: Record<Mark, number> = { U: 6, M: 5, A: 4, D: 3, R: 2, "?": 1 };
+/** The stronger of two states; `undefined` loses to any. */
+export function strongest(a: Mark | undefined, b: Mark | undefined): Mark | undefined {
+  return !a ? b : !b ? a : RANK[b] > RANK[a] ? b : a;
+}
 
 const CONFLICTS = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 const LETTER: Record<string, Mark> = { M: "M", T: "M", A: "A", C: "A", D: "D", R: "R" };
@@ -383,28 +531,55 @@ const LETTER: Record<string, Mark> = { M: "M", T: "M", A: "A", C: "A", D: "D", R
 /**
  * `git status --porcelain=v1 -z` (`XY path\0`, a rename `XY to\0from\0`), paths from the repository's top.
  * `prefix` is the agent's folder inside it (`git rev-parse --show-prefix`, `sub/`): paths outside it are dropped.
- * The worktree's letter wins over the index's; an untracked folder (`?? dir/`) is marked as the folder.
+ * The worktree's letter wins over the index's; an untracked folder (`?? dir/`) is marked as the folder. `numstat`
+ * is `git diff --numstat -z HEAD`, for the +/− counts.
  */
-export function parsePorcelain(z: string, prefix = ""): GitStatus {
+export function parsePorcelain(z: string, prefix = "", numstat = ""): GitStatus {
   const files = new Map<string, Mark>();
-  const dirs = new Set<string>();
+  const dirs = new Map<string, { state: Mark; count: number }>();
+  const ignored = new Set<string>();
+  const inside = (full: string) => (full.startsWith(prefix) ? full.slice(prefix.length) : "");
   const fields = z.split("\0");
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i];
     if (f.length < 4) continue; // the empty tail after the last \0
     const xy = f.slice(0, 2);
     if (/[RC]/.test(xy)) i++; // the old path follows
-    if (xy === "!!") continue;
+    const path = inside(f.slice(3).replace(/\/$/, ""));
+    if (!path) continue;
+    if (xy === "!!") {
+      ignored.add(path);
+      continue;
+    }
     const mark: Mark | undefined =
       xy === "??" ? "?" : CONFLICTS.has(xy) ? "U" : (LETTER[xy[1]] ?? LETTER[xy[0]]);
-    const full = f.slice(3).replace(/\/$/, "");
-    if (!mark || !full.startsWith(prefix)) continue;
-    const path = full.slice(prefix.length);
-    if (!path) continue;
+    if (!mark) continue;
     files.set(path, mark);
-    for (let j = path.lastIndexOf("/"); j > 0; j = path.lastIndexOf("/", j - 1)) dirs.add(path.slice(0, j));
+    for (let j = path.lastIndexOf("/"); j > 0; j = path.lastIndexOf("/", j - 1)) {
+      const d = path.slice(0, j);
+      const was = dirs.get(d);
+      dirs.set(d, { state: strongest(was?.state, mark)!, count: (was?.count ?? 0) + 1 });
+    }
   }
-  return { files, dirs };
+  return { files, dirs, ignored, counts: parseNumstat(numstat, inside) };
+}
+
+/** `add\tdel\tpath\0` (a rename `add\tdel\t\0from\0to\0`); a binary file's `-` counts are left out. */
+function parseNumstat(z: string, inside: (full: string) => string): Map<string, { add: number; del: number }> {
+  const counts = new Map<string, { add: number; del: number }>();
+  const fields = z.split("\0");
+  for (let i = 0; i < fields.length; i++) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(fields[i]);
+    if (!m) continue;
+    let full = m[3];
+    if (!full) {
+      full = fields[i + 2] ?? ""; // a rename: from, then to
+      i += 2;
+    }
+    const path = inside(full);
+    if (path && m[1] !== "-") counts.set(path, { add: Number(m[1]), del: Number(m[2]) });
+  }
+  return counts;
 }
 
 /** `rel`'s own mark; a path inside an untracked folder is untracked too. */
@@ -415,6 +590,27 @@ export function statusOf(rel: string, s: GitStatus): Mark | undefined {
     if (s.files.get(rel.slice(0, j)) === "?") return "?";
   }
   return undefined;
+}
+
+/** A row's git state: its letter (`!` ignored), its +/− counts, and a folder's count of the changes inside it. */
+export interface RowGit {
+  state: Mark | "!" | "";
+  add?: number;
+  del?: number;
+  count?: number;
+}
+
+/**
+ * What a row shows of git: a file its own state and counts; a folder the strongest state of what it holds and how
+ * many changed (folded or not, at any depth), else its own (an untracked folder); what git ignores is `!`.
+ */
+export function rowGit(rel: string, folder: boolean, s: GitStatus): RowGit {
+  const inner = folder ? s.dirs.get(rel) : undefined;
+  if (inner) return { state: inner.state, count: inner.count };
+  const own = statusOf(rel, s);
+  if (own) return { state: own, ...s.counts.get(rel) };
+  for (let j = rel.length; j > 0; j = rel.lastIndexOf("/", j - 1)) if (s.ignored.has(rel.slice(0, j))) return { state: "!" };
+  return { state: "" };
 }
 
 export function hasChanges(rel: string, s: GitStatus): boolean {
@@ -434,9 +630,13 @@ export function gitPath(root: string, path: string): string {
 export async function loadStatus(cwd: string): Promise<GitStatus> {
   const top = await exec("git", ["rev-parse", "--show-prefix"], { cwd });
   if (!top.ok || top.value.code !== 0) return NO_STATUS;
-  const r = await exec("git", ["--no-optional-locks", "status", "--porcelain=v1", "-z"], { cwd });
+  const [r, n] = await Promise.all([
+    exec("git", ["--no-optional-locks", "status", "--ignored", "--porcelain=v1", "-z"], { cwd }),
+    exec("git", ["--no-optional-locks", "diff", "--numstat", "-z", "HEAD"], { cwd }),
+  ]);
   if (!r.ok || r.value.code !== 0) return NO_STATUS;
-  return parsePorcelain(r.value.stdout, top.value.stdout.trim());
+  // No counts without a first commit, or when the diff fails: the marks still show.
+  return parsePorcelain(r.value.stdout, top.value.stdout.trim(), n.ok && n.value.code === 0 ? n.value.stdout : "");
 }
 
 /** A row's mark at its end: its git letter, ● for a folder holding a change, nothing for a …, (empty) or ✗ row. */

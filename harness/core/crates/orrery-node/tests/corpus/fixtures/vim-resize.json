@@ -1,0 +1,29 @@
+{
+  "args": [
+    "--noprofile",
+    "--norc",
+    "-i"
+  ],
+  "cols": 100,
+  "note": "A full-screen program: vim edits a file, the terminal is resized while it runs, then it quits.",
+  "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+  "recorded": "2026-12-05",
+  "resizes": [
+    {
+      "at": 3643,
+      "cols": 80,
+      "rows": 24
+    },
+    {
+      "at": 7387,
+      "cols": 100,
+      "rows": 30
+    }
+  ],
+  "rows": 30,
+  "seconds": 10,
+  "versions": {
+    "C:\\Program Files\\Git\\usr\\bin\\vim.exe --version": "VIM - Vi IMproved 9.1 (2024 Jan 02, compiled Apr 06 2024 06:03:34)",
+    "cmd /d /c ver": "Microsoft Windows [Version 10.0.26300.10075]"
+  }
+}

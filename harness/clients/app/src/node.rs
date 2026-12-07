@@ -211,6 +211,13 @@ impl Node {
         }
     }
 
+    /// Send `request` and wait for nothing: what is typed. The node answers one connection's requests in the
+    /// order sent, so keys stay in order; its reply (and a refusal, an exited terminal's) is dropped. Waiting for
+    /// each reply before the next key held a burst back by a round trip a key.
+    pub fn post(&self, request: &Value) {
+        let _ = self.out.send(request.to_string());
+    }
+
     /// Send `request` (an object with `t`; its `id` is set here) and wait for
     /// its reply: the reply's `value`, or the whole reply when it was not
     /// carried out.
@@ -251,6 +258,54 @@ impl Node {
 
 fn lost() -> Value {
     json!({ "error": "not connected: the node went away; start it again with `orrery node up`" })
+}
+
+/// This machine's node, reached as the app starts: `--node` as given, else the one `node.json` records, started
+/// when none runs or the recorded one is gone. `step` hears each step as it begins (`service`, `starting` only when
+/// a node is started, `connecting`): the desktop's boot screen shows them.
+///
+/// # Errors
+///
+/// No node could be found, started or reached, or it refused the client, in its own words with what to do.
+pub async fn reach(
+    given: Option<&str>,
+    token: Option<&str>,
+    listen: Listener,
+    step: impl Fn(&str),
+) -> Result<Node, String> {
+    step("service");
+    let url = match given {
+        Some(given) => ws_url(given)?,
+        None => {
+            let dir = orrery_config::layer::user_dir()
+                .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?
+                .join("node");
+            match recorded(&dir) {
+                Some(url) => url,
+                None => {
+                    step("starting");
+                    start(None).await?
+                }
+            }
+        }
+    };
+    step("connecting");
+    match Node::connect(&url, token, Arc::clone(&listen)).await {
+        // The record of a node that is gone (the computer restarted, the node crashed): start one.
+        Err(why) if given.is_none() => {
+            step("starting");
+            match start(Some(&url)).await {
+                Ok(url) => {
+                    crate::log::info("node", &format!("started a node at {url}"));
+                    step("connecting");
+                    Node::connect(&url, token, listen).await
+                }
+                // Nothing new was recorded: the node is there and refused us, so its own words stand.
+                Err(_) => Err(why),
+            }
+        }
+        other => other.inspect(|_| crate::log::info("node", &format!("connected to {url}"))),
+    }
 }
 
 /// The node's WebSocket for this machine: `--node` as given, else the one

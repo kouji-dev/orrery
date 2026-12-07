@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orrery desktop · sessions</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="../ds/orrery/tokens.css">
+<link rel="stylesheet" href="../ds/orrery/components/bundle.css">
+<script src="../ds/orrery/components/bundle.js"></script>
+</head>
+<body>
+<x-dc><helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap">
+<style>
+body{margin:0}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes blink{50%{opacity:0}}
+.pl-note{display:flex;align-items:center;gap:14px;box-sizing:border-box;min-height:40px;padding:6px 16px;background:var(--bg);border-bottom:1px solid var(--hair);color:var(--ink-3);font:13px var(--font-ui)}
+.pl-note>span:last-child{min-width:0}
+.pl-built{display:inline-flex;align-items:center;gap:8px;flex:none;height:24px;padding:0 11px;border:1px solid var(--attn-line);border-radius:var(--r-pill);background:var(--attn-fill);color:var(--sem-attn);font:500 12px/1 var(--font-mono);white-space:nowrap}
+.pl-built::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pl-prop{flex:none;color:var(--ink-2);font:12px var(--font-mono);white-space:nowrap}
+.pb{box-sizing:border-box;min-height:100dvh;padding:0 64px 72px;background-color:var(--bg);background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);background-size:34px 34px;color:var(--ink);font-family:var(--font-ui);font-size:14px;letter-spacing:-.14px;-webkit-font-smoothing:antialiased}
+.pb *,.pb *::before,.pb *::after{box-sizing:border-box}
+.pb-head{padding-top:58px}
+.pb-eyebrow{color:var(--ink-4);font-size:12px;letter-spacing:2.64px;text-transform:uppercase}
+.pb-title{margin:9px 0 0;font-size:28px;font-weight:600;letter-spacing:-.56px;line-height:1.25;color:var(--ink)}
+.pb-lede{margin:11px 0 0;max-width:760px;color:var(--ink-2);line-height:24.5px}
+.pb-marks{display:flex;align-items:center;gap:14px;margin-top:18px}
+.pb-built{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 12px;border:1px solid var(--attn-line);border-radius:var(--r-pill);background:var(--attn-fill);color:var(--sem-attn);font:500 12.5px/1 var(--font-mono);letter-spacing:0}
+.pb-built::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pb-marks-note{color:var(--ink-3);font-size:13px}
+.pb-sec{display:flex;flex-direction:column;gap:8px;margin-top:40px;max-width:900px}
+.pb-cap{color:var(--ink-3);font-size:10.5px;letter-spacing:1.68px;text-transform:uppercase}
+.pb-note{color:var(--ink-3);font-size:13px;line-height:1.55}
+.pb-lim{list-style:disc;margin:0;padding-left:18px;color:var(--ink-2);font-size:13px;line-height:1.7}
+.pb-lim li+li{margin-top:4px}
+.pb-lim b{font-weight:500;color:var(--ink)}
+.pb code{font-family:var(--font-mono);font-size:12px}
+.pb-tbl{border-collapse:collapse;font-size:13px;color:var(--ink-2)}
+.pb-tbl th,.pb-tbl td{padding:5px 14px 5px 0;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}
+.pb-tbl th{color:var(--ink-3);font-weight:500;font-size:12px}
+.pb-tbl td:first-child{color:var(--ink)}
+.pb-legend{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;color:var(--ink-2);font-size:13px}
+.pb-legend li{display:flex;align-items:center;gap:10px}.pb-legend b{font-weight:500;color:var(--ink);min-width:190px}
+.lg-dot,.lg-none{flex:none;width:9px;height:9px;border-radius:50%;box-sizing:border-box}.lg-open{background:var(--sem-live)}.lg-bg{border:1.5px solid var(--sem-live)}.lg-none{border:1px dashed var(--ink-4)}
+.lg-spin{flex:none;width:10px;height:10px;box-sizing:border-box;border-radius:50%;border:1.5px solid var(--sem-live);border-right-color:transparent;animation:lg-spin 1.2s linear infinite}@keyframes lg-spin{to{transform:rotate(360deg)}}
+.lg-bar{flex:none;width:3px;height:14px;border-radius:2px;background:var(--accent);margin:0 3px}
+.lg-badge{flex:none;padding:1px 6px;border-radius:var(--r-pill);background:var(--attn-fill);color:var(--sem-attn);font-size:11px}
+.bt-win{position:relative;display:flex;align-items:center;justify-content:center;height:100%;background-color:var(--bg);background-image:linear-gradient(var(--bg-grid) 1px,transparent 1px),linear-gradient(90deg,var(--bg-grid) 1px,transparent 1px),radial-gradient(46% 38% at 50% 43%,color-mix(in oklch,var(--ink),transparent 95%),transparent 72%);background-size:34px 34px,34px 34px,100% 100%;color:var(--ink);font:14px var(--font-ui);letter-spacing:-.14px;-webkit-font-smoothing:antialiased;overflow:hidden}
+.bt-win *,.bt-win *::before,.bt-win *::after{box-sizing:border-box}
+.bt-cap{position:absolute;top:0;right:0;display:flex}
+.bt-cap .o-btn{height:31px}
+.bt-boot{display:flex;flex-direction:column;align-items:center;max-width:440px;padding:0 24px;text-align:center;animation:bt-fade 520ms ease-out both}
+.bt-mark{position:relative}
+.bt-mark>ds-logo{position:relative;display:block}
+.bt-halo{position:absolute;left:50%;top:50%;width:62%;height:62%;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:color-mix(in oklch,var(--brand-2),transparent 78%);filter:blur(26px)}
+.bt-word{margin-top:18px;font:600 28px/1.1 var(--font-brand);letter-spacing:.01em;color:var(--ink)}
+.bt-status{margin-top:10px;min-height:20px;color:var(--ink-3);font:13px/20px var(--font-ui)}
+.bt-bar{position:relative;width:140px;height:2px;margin-top:13px;border-radius:2px;background:var(--hair);overflow:hidden}
+.bt-bar>i{position:absolute;top:0;bottom:0;left:0;width:40%;border-radius:2px;background:linear-gradient(90deg,var(--brand-1),var(--brand-2),var(--brand-3));animation:bt-sweep 1.6s cubic-bezier(.4,0,.2,1) infinite}
+.bt-msg{margin:10px 0 0;color:var(--ink-2);font-size:13px;line-height:1.55}
+.bt-msg b{color:var(--ink);font-weight:500}
+.bt-acts{display:flex;gap:8px;justify-content:center;margin-top:16px}
+.bt-mono{--brand-1:var(--ink-3);--brand-2:var(--ink-3);--brand-3:var(--ink-3);--ui-fill:var(--ink);--ui-on-fill:var(--bg);filter:grayscale(1)}
+.bt-mono .bt-halo{display:none}
+.bt-mono *{animation:none!important;transition:none!important}
+.bt-mono .bt-bar>i{left:0;width:100%;background:var(--ink-3)}
+@keyframes bt-fade{from{opacity:0}to{opacity:1}}
+@keyframes bt-sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.fb-demo{position:relative;display:flex;flex-direction:column;height:680px;background:var(--bg);border-bottom:1px solid var(--hair);font-family:var(--font-ui)}
+.fb-radio{position:absolute;opacity:0;pointer-events:none;width:0;height:0}
+.fb-app{flex:1;min-height:0;padding:14px 16px;background:var(--bg)}
+.fb-term{font:13px/var(--desk-term-lh) var(--font-mono);color:var(--ink-2)}
+.fb-dim{color:var(--ink-4)}
+.fb-caret{display:inline-block;width:7px;height:14px;vertical-align:-2px;background:var(--ink-2);animation:blink 1s steps(1) infinite}
+.fb-strip{height:var(--desk-status-h);flex:none;font-size:12px;gap:14px;padding:0 0 0 14px;position:relative;overflow:visible}
+.fb-strip ds-icon{color:var(--ink-3)}
+.fb-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.fb-mono{font-family:var(--font-mono)}
+.fb-views{align-self:stretch;display:inline-flex;align-items:center;padding:0 14px;border-left:1px solid var(--hair);color:var(--ink-3)}
+.fb-sb{display:inline-flex;align-items:center;gap:6px;height:100%;padding:0 6px;color:var(--ink-3);cursor:pointer;border-radius:0}
+.fb-sb:hover,.fb-sb.is-hover{color:var(--ink);background:var(--panel-3)}
+.fb-sb:hover ds-icon,.fb-sb.is-hover ds-icon{color:var(--ink)}
+.fb-sb.is-focus{box-shadow:inset 0 0 0 1px var(--ui-focus);color:var(--ink)}
+.fb-said{display:flex;align-items:center;min-width:0}
+.fb-said-ok{display:none;color:var(--sem-add)}
+.fb-demo .fb-scrim{display:none;z-index:2}
+.fb-demo:has(#fb-open:checked) .fb-scrim,.fb-demo:has(#fb-sending:checked) .fb-scrim{display:grid}
+.fb-demo:has(#fb-sending:checked) .fb-scrim{animation:fb-out 3.6s step-end forwards}
+.fb-demo:has(#fb-sending:checked) .fb-said-ok{display:inline;animation:fb-in 3.6s step-end both}
+.fb-dlg{width:480px;position:relative}
+.fb-dlg .o-dialog__head,.fb-dlg .o-dialog__foot{flex:none}
+.fb-dlg .o-dialog__sub{font-weight:400}
+.fb-dlg .o-seg__opt{height:var(--ctl-h-sm);font-size:12px}
+.fb-dlg .o-seg__opt:has(input:checked){background:var(--panel-3);color:var(--ink);box-shadow:0 0 0 1px var(--hair-2)}
+.fb-msg{min-height:128px;font-family:var(--font-ui)}
+.fb-with{display:flex;align-items:flex-start;gap:8px;color:var(--ink-3);font-size:12px;line-height:1.5}
+.fb-with ds-icon{flex:none;margin-top:2px}
+.fb-with b{font-weight:500;color:var(--ink-2)}
+.fb-busy{display:none}
+.fb-demo:has(.fb-msg:placeholder-shown) .fb-send,.fb-demo:not(:has(.fb-kind input:checked)) .fb-send{opacity:.4;pointer-events:none}
+.fb-demo:has(#fb-sending:checked) .fb-send{display:none}
+.fb-demo:has(#fb-sending:checked) .fb-busy{display:inline-flex;cursor:progress}
+.fb-demo:has(#fb-sending:checked) .fb-form{opacity:.6;pointer-events:none}
+.fb-done{display:none;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--panel);text-align:center;padding:24px}
+.fb-demo:has(#fb-sending:checked) .fb-done{display:flex;animation:fb-mid 3.6s step-end both}
+.fb-done ds-icon,.fb-donebody ds-icon{color:var(--sem-add)}
+.fb-done-t{font-size:15px;font-weight:600;color:var(--ink)}
+.fb-done-b{max-width:320px;font-size:13px;color:var(--ink-2);line-height:1.5}
+.fb-donebody{align-items:center;justify-content:center;text-align:center;gap:8px;padding:28px 18px 8px}
+@keyframes fb-in{from{visibility:hidden;opacity:0}to{visibility:visible;opacity:1}}
+@keyframes fb-out{from{visibility:visible}to{visibility:hidden}}
+@keyframes fb-mid{0%{visibility:hidden}39%{visibility:visible}100%{visibility:hidden}}
+.fb-strips{display:flex;flex-direction:column;gap:12px;padding:20px 64px 28px;background:var(--bg)}
+.fb-strip-row{display:flex;align-items:center;gap:16px}
+.fb-strip-row>.fb-strip{flex:1;max-width:1120px;border:1px solid var(--hair);padding-right:0}
+.fb-cap{width:56px;flex:none;color:var(--ink-4);font:11px var(--font-mono)}
+.fb-tip{position:absolute;right:120px;bottom:calc(100% + 6px);padding:4px 8px;border-radius:var(--r-sm);background:var(--panel-3);border:1px solid var(--hair-2);color:var(--ink);font-size:12px;white-space:nowrap;box-shadow:var(--shadow)}
+.fb-strip-row:has(.fb-tip){margin-top:28px}
+.fb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(500px,1fr));gap:24px;padding:20px 64px 8px;background:var(--bg)}
+.fb-frame{margin:0;display:flex;flex-direction:column;gap:10px}
+.fb-frame figcaption{color:var(--ink-3);font:13px/1.5 var(--font-ui);min-height:58px}
+.fb-frame figcaption b{color:var(--ink);font-weight:500;margin-right:6px}
+.fb-host{height:600px;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--bg)}
+.fb-still,.fb-host .o-scrim{animation:none}
+.fb-ta{min-height:96px;height:auto;color:var(--ink);white-space:normal}
+.fb-in{display:flex;align-items:center;color:var(--ink)}
+.fb-ph{color:var(--ink-4)}
+.fb-locked{opacity:.6}
+.fb-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ny-pop{width:560px;max-width:100%;padding:4px;border-radius:8px;border:1px solid var(--hair-2);background:var(--elev);box-shadow:var(--shadow);overflow:hidden;font:14px var(--font-ui);box-sizing:border-box}
+.ny-head{height:43px;display:flex;align-items:center;gap:9px;padding:0 14px;border-bottom:1px solid var(--hair)}
+.ny-head ds-icon{color:var(--sem-attn)}
+.ny-cap{font-size:12px;letter-spacing:1.44px;color:var(--ink-3)}
+.ny-count{min-width:20px;height:18px;padding:0 6px;border-radius:9px;border:1px solid var(--hair);background:var(--panel-2);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:500;color:var(--ink-2);box-sizing:border-box}
+.ny-hint{margin-left:auto;font-size:12px;color:var(--ink-4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ny-x{width:24px;height:24px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink-3);flex:none}
+.ny-row{height:48px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:5px}
+.ny-row.is-hover{background:var(--elev-hover)}
+.ny-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.ny-text{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:1px}
+.ny-l1,.ny-l2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ny-l1{color:var(--ink-2)}
+.ny-l1 b{color:var(--ink);font-weight:500}
+.ny-l2{font-size:12px;color:var(--ink-3)}
+.ny-ago{font-size:13px;color:var(--ink-4);flex:none}
+.ny-row .o-btn{flex:none}
+.ny-row [aria-busy="true"]{opacity:.45;pointer-events:none}
+.ny-mono{filter:grayscale(1)}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<ds-screens index="">
+<section id="app" data-title="Prototype · sessions in folders">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>The desktop app, redesigned around sessions: a session is a terminal; an agent is only a program you run in it. Try it: press a session (it opens in its own tab), a pane’s name to swap it, ■ to stop and ▶ to resume, a tab’s ⋯ or right-click, drag a tab onto a pane’s edge, New session, drag a row into a folder, double-click a name, right-click a row or a folder, / to filter, Ctrl+B for the icons-only rail; in Files a single press on a changed file opens Changes on it, a double press opens it in a tab you can edit (Ctrl+S); the window’s ✕.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="sessions"></ds-ade-prototype></div></div>
+</section>
+<section id="boot" data-title="Starting · first frames">
+<div style="background: var(--bg)" data-theme="graphite">
+<div class="pb" style="min-height: 0; padding-bottom: 32px"><div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">Starting · first frames</h1>
+<p class="pb-lede">The old ADE’s loading page, in the desktop window: the Monogram (it plays once, then rests; it is the loader), Orrery, one status line and a short brand bar, centred in the whole window on its halo. Behind it, as in the old page: a faint 34 px line grid and a soft light shade centred just above the middle, both still. Only the window’s minimize, maximize and close are drawn; the shell replaces the page with a fade. The status line, in order: Finding the service… · Starting the service… (only when none runs) · Connecting… · Reading your sessions… · Restoring 4 sessions… · Loading the views…</p>
+<div class="pb-marks"><span class="pb-built">built</span><span class="pb-marks-note">harness/clients/desktop/ui/boot-screen.tsx · no decision yet · no plan</span></div></div></div>
+<div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">01 · loading</span><span>The pixel Monogram plays its loading state once (3.2 s, as the old ADE), then rests as drawn here. The bar sweeps until the shell is ready.</span></div>
+<div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><div class="bt-win"><span class="bt-cap"><button type="button" class="o-btn o-btn--caption" aria-label="Minimize" title="Minimize"><ds-icon name="minus" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption" aria-label="Maximize" title="Maximize"><ds-icon name="square" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption-close" aria-label="Close" title="Close"><ds-icon name="x" size="sm"></ds-icon></button></span><div class="bt-boot" role="status" aria-live="polite"><div class="bt-mark"><span class="bt-halo"></span><ds-logo type="pixel" grid="40" size="118" state="static"></ds-logo></div><div class="bt-word">Orrery</div><div class="bt-status">Connecting…</div><div class="bt-bar" aria-hidden="true"><i></i></div></div></div></div>
+<div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">02 · many sessions</span><span>The same, with a count once the sessions are known: 69 sessions in 22 folders. Text only; the bar keeps sweeping.</span></div>
+<div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><div class="bt-win"><span class="bt-cap"><button type="button" class="o-btn o-btn--caption" aria-label="Minimize" title="Minimize"><ds-icon name="minus" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption" aria-label="Maximize" title="Maximize"><ds-icon name="square" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption-close" aria-label="Close" title="Close"><ds-icon name="x" size="sm"></ds-icon></button></span><div class="bt-boot" role="status" aria-live="polite"><div class="bt-mark"><span class="bt-halo"></span><ds-logo type="pixel" grid="40" size="118" state="static"></ds-logo></div><div class="bt-word">Orrery</div><div class="bt-status">Restoring 41 of 69 sessions…</div><div class="bt-bar" aria-hidden="true"><i></i></div></div></div></div>
+<div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">03 · slow</span><span>After 5 s on one step the line says what it waits for, with the seconds (one wording per step), and Open the log file (~/.orrery/logs/desktop.log) comes under it; if it does not open, why shows under it.</span></div>
+<div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><div class="bt-win"><span class="bt-cap"><button type="button" class="o-btn o-btn--caption" aria-label="Minimize" title="Minimize"><ds-icon name="minus" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption" aria-label="Maximize" title="Maximize"><ds-icon name="square" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption-close" aria-label="Close" title="Close"><ds-icon name="x" size="sm"></ds-icon></button></span><div class="bt-boot" role="status" aria-live="polite"><div class="bt-mark"><span class="bt-halo"></span><ds-logo type="pixel" grid="40" size="118" state="static"></ds-logo></div><div class="bt-word">Orrery</div><div class="bt-status">Waiting for the background service to start (7 s)…</div><div class="bt-bar" aria-hidden="true"><i></i></div><div class="bt-acts" style="margin-top: 12px"><ds-button variant="link" size="sm">Open the log file</ds-button></div></div></div></div>
+<div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">04 · failed</span><span>The service did not start or refused the connection: the Monogram at rest (no error state in the app yet); the line and the bar give way to what happened, what to do, and Retry, Open the log file, Quit.</span></div>
+<div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><div class="bt-win"><span class="bt-cap"><button type="button" class="o-btn o-btn--caption" aria-label="Minimize" title="Minimize"><ds-icon name="minus" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption" aria-label="Maximize" title="Maximize"><ds-icon name="square" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption-close" aria-label="Close" title="Close"><ds-icon name="x" size="sm"></ds-icon></button></span><div class="bt-boot" role="status" aria-live="polite"><div class="bt-mark"><span class="bt-halo"></span><ds-logo type="pixel" grid="40" size="118" state="static"></ds-logo></div><div class="bt-word">Orrery</div><p class="bt-msg" style="margin-top: 16px"><b>Orrery could not start its background service.</b></p><p class="bt-msg" style="margin-top: 2px">Run <code>orrery node status</code> in a terminal to see why, then retry.</p><div class="bt-acts"><ds-button variant="default" size="sm" icon="refresh">Retry</ds-button><ds-button variant="outline" size="sm">Open the log file</ds-button><ds-button variant="ghost" size="sm">Quit</ds-button></div></div></div></div>
+<div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">05 · no colour, reduced motion</span><span>Frames 01 and 04 with no colour and no motion: the Monogram still, no halo, the bar a full still line in ink; the failure reads by its words and its buttons.</span></div>
+<div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><div class="bt-win bt-mono"><span class="bt-cap"><button type="button" class="o-btn o-btn--caption" aria-label="Minimize" title="Minimize"><ds-icon name="minus" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption" aria-label="Maximize" title="Maximize"><ds-icon name="square" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption-close" aria-label="Close" title="Close"><ds-icon name="x" size="sm"></ds-icon></button></span><div class="bt-boot" role="status" aria-live="polite"><div class="bt-mark"><span class="bt-halo"></span><ds-logo type="pixel" grid="40" size="118" state="static"></ds-logo></div><div class="bt-word">Orrery</div><div class="bt-status">Connecting…</div><div class="bt-bar" aria-hidden="true"><i></i></div></div></div></div>
+<div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><div class="bt-win bt-mono"><span class="bt-cap"><button type="button" class="o-btn o-btn--caption" aria-label="Minimize" title="Minimize"><ds-icon name="minus" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption" aria-label="Maximize" title="Maximize"><ds-icon name="square" size="sm"></ds-icon></button><button type="button" class="o-btn o-btn--caption-close" aria-label="Close" title="Close"><ds-icon name="x" size="sm"></ds-icon></button></span><div class="bt-boot" role="status" aria-live="polite"><div class="bt-mark"><span class="bt-halo"></span><ds-logo type="pixel" grid="40" size="118" state="static"></ds-logo></div><div class="bt-word">Orrery</div><p class="bt-msg" style="margin-top: 16px"><b>Orrery could not start its background service.</b></p><p class="bt-msg" style="margin-top: 2px">Run <code>orrery node status</code> in a terminal to see why, then retry.</p><div class="bt-acts"><ds-button variant="default" size="sm" icon="refresh">Retry</ds-button><ds-button variant="outline" size="sm">Open the log file</ds-button><ds-button variant="ghost" size="sm">Quit</ds-button></div></div></div></div>
+</div>
+<div class="pb" style="min-height: 0; padding-top: 8px" data-theme="graphite">
+<section class="pb-sec" style="margin-top: 24px"><div class="pb-cap">Motion</div><ul class="pb-lim">
+<li>The page fades in over 520 ms from rest; the pixel Monogram plays its loading state once (36 frames over 3.6 s, stepped every 100 ms, held at rest after 3.2 s as the old ADE did); the bar sweeps (1.6 s) until the shell is ready.</li>
+<li>The status line changes in place. The shell takes over with a fade, never a jump.</li>
+<li>Reduced motion (the system setting, or <code>[layout] motion</code>): nothing moves; the Monogram is drawn at rest; the bar is a still line. Retry takes Enter.</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">Limits</div><ul class="pb-lim">
+<li><b>The window must open first.</b> Today orrery_app::start reaches or starts the service before any window (up to 10 s of nothing on screen); this page needs that order changed.</li>
+<li>Before the shell’s script runs, only the window’s background colour shows.</li>
+<li>The bar says it is working, not how far: a count shows only once the sessions are known.</li>
+<li>No home directory means no log: Open the log file is not shown.</li>
+<li>Light theme is not drawn (the pixel planet stays white).</li>
+<li>The pixel frames are baked from the design system’s mark (harness/clients/desktop/ui/boot-mark.ts): a change to the mark on the canvas needs them baked again.</li>
+</ul></section></div>
+</section>
+<section id="sessions" data-title="Sessions · a plain shell selected">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A plain shell, in its own tab in the top bar: the pane is a terminal and nothing else. The rail lists sessions in no folder first, then the folders, one line each: the name on the left; branch, ports and badges on the right. The directory and a notification’s text are in the row’s tooltip and the pane’s header. The header’s + opens New session; the caret beside it has the one-press Shell in ~ and New folder.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="sessions" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="agent-session" data-title="An agent running in a session">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Claude Code runs in stripe-retry, so three plugins apply: Files, Changes 4, Review 2 in the pane’s header. Files is open on the right inside the pane (drawn in detail in Files · the panel), the terminal keeps the rest, a splitter between them. A plugin reads the session (directory, branch, changes, what runs), not the window: the same plugin draws in the terminal app and the desktop.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="agent-session" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="states" data-title="Session states · the sidebar">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>The five readings side by side, in the full rail (top) and the icons-only rail (below). shell: running, a steady dot. api server, idempotency-keys: working, the turning sync glyph. stripe-retry: needs you, its badge. terraform: stopped, no indicator, the name dimmed. docs-site and eu-central logs: open in a tab, the accent bar (docs-site has the focus, the stronger bar). In the icons rail the folder icon takes the strongest state of its sessions; its popover rows read like the full rail’s. Reduced motion: the glyph stops turning and becomes a ring.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="states" still=""></ds-ade-prototype></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="states-compact" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="files-panel" data-title="Files · the panel">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>The Files plugin’s panel: the folder’s tree as the ADE draws it (chevrons, icons, indentation). Git state colours the name: modified, added, deleted (struck through), renamed, conflicted, untracked; the letter and +/− at the right. It propagates up: src, src/legacy (folded) and scripts (folded) take the colour of their strongest change with a count, so a folded folder still says something changed. dist and node_modules are ignored, dimmed. A long name ends in an ellipsis. A single press on a changed file opens Changes on it; a double press on any file opens it in a tab; the foot says so.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="files-panel" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="files-states" data-title="Files · loading, failed, empty">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>vendor is loading: a row skeleton under it. fixtures failed: the reason in the row, with Retry. tmp is an empty folder. src and docs are folded and coloured by what changed inside.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="files-states" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="agent-exited" data-title="The agent exited · the shell is back">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">designed · not built</span><span class="pl-prop">decision 0167</span><span>The same session after Claude Code exits: the chip, Files and Review leave (no agent runs); Changes stays, it is a repository. The prompt is back and the session stays.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="agent-exited" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="repo-shell" data-title="A plain shell in a repository">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>terraform is a shell in a git repository: only the Changes plugin applies, with its count. A shell in ~ shows no plugin at all.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="repo-shell" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="changes-dialog" data-title="Changes · the dialog">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Changes is a large dialog over the window, never a panel: on the left the changed files in the Files panel’s tree and colours (Staged and Unstaged with counts; the picked row highlighted). The checkbox is part of the tree’s hierarchy: the group’s checkbox (Staged, Unstaged) and the root rows’ share one x; each deeper level’s checkbox moves right by the indent step with its row (checkbox, chevron, icon, name), so a nested file’s checkbox sits under its parent folder’s content. In Flat every row is level one and all align. The deepest drawn path (src/payments/providers/stripe/webhooks/…) keeps its name readable, ending in an ellipsis. Every row, folder and group has the design system’s checkbox, now quieter (a hairline box, a muted accent fill, the focus outline; ratios in its card) (ds-checkbox: its size, radius, border, the checked mark, the indeterminate mark for a group or folder with some files staged, hover and focus ring) in a 24 px target; src/config/queue.ts is partly staged, so it shows in both groups and its Unstaged box is indeterminate. Tree is the default (Settings · Changes list, written to the configuration). Tree / Flat and Unified / Side by side are icon-only segmented controls (ds-seg): 24×24, the active one highlighted, tooltips and screen-reader names Tree, Flat, Unified, Side by side, the commit box under them (message, branch, pull 0, push 2, Commit); on the right the picked file’s diff (line numbers, hunk headers, syntax colours; Unified or Side by side). The header: Changes · stripe-retry, its directory, its branch, Esc. A single press on a changed file in Files opens it on that file.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="changes-dialog" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="changes-states" data-title="Changes · empty, binary, large, conflicts">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Top: nothing changed: No changes, the tree is clean. Second: a binary file: no preview, its size before and after, Open in the system’s app. Third: a very large diff (package-lock.json, 8,197 lines): folded until Show anyway. Last: a merge stopped on conflicts: Conflicts above Staged with the operation (Merging main into stripe-retry), each file with its kind, Resolve with the agent (a session that runs an agent only), Continue (off while a file is unmerged; a merge takes a message) and Abort (asks first); the picked file’s hunks with Ours, Theirs and Both, and Take ours, Take theirs, Mark resolved (refused while a marker is left), Open in a tab. The ⋯ menu shown open: Fetch, Stashes, Amend, Merge main into this branch, Rebase onto main, Create pull request…, Discard every change.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="changes-empty" still=""></ds-ade-prototype></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="changes-binary" still=""></ds-ade-prototype></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="changes-large" still=""></ds-ade-prototype></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="changes-conflict" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="new-session" data-title="New session · the defaults">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>New session always opens this dialog, as New agent does today: Shell picked, no folder, your terminal’s default directory. Only the caret’s Shell in ~ skips it. Run is a grid of cards, three a row; a launcher that is not installed is dashed and says so.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="new-session" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="new-session-repo" data-title="New session · a repository, a new worktree, Claude Code">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A repository directory adds Branch and In a new worktree; picking an agent adds Model and Effort.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="new-session-repo" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="session-menu" data-title="A session’s menu · Move to folder">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Right-click a session (or its ⋯): Open in a new tab, Open beside the current one, Rename, Edit session…, Move to folder ▸, Stop session; when stopped Start session and, for an agent session, Continue last conversation; Delete session… (it asks; it stops what runs first).</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="session-menu" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="folder-menu" data-title="A folder’s menu">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A folder is only a group of sessions, with no directory: New session here, Rename, Delete folder (its sessions stay, in no folder).</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="folder-menu" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="rename" data-title="Renaming a session inline">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Double-click a name, or F2: the name becomes a field in place. Enter keeps it, Esc cancels.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="rename" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="edit-session" data-title="Edit session">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Edit session… is the New session dialog, prefilled. The directory changed here (a new worktree), so it says the change applies when the session restarts, with Restart now.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="edit-session" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="drag-to-folder" data-title="Dragging a session into a folder">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Drag a row: its ghost follows the pointer; a folder under it highlights and opens if it was folded. Dropping on the top area takes a session out of its folder.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="drag-to-folder" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="drag-reorder" data-title="Reordering by dragging">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Between two rows an insertion line shows where the session lands; folders drag the same way to reorder.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="drag-reorder" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="new-folder" data-title="New folder">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>New folder (in the caret’s menu beside +, or Move to folder ▸ New folder…) appears at the end with its name being typed. An empty folder reads Drop a session here.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="new-folder" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="split" data-title="A group of two, side by side">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A group: one tab showing api server and stripe-retry side by side. api server has the focus; stripe-retry notified while it was not focused, so its pane wears the accent ring until it gets the focus.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="split" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="empty" data-title="No session, no folder">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Nothing yet: New session… and its key; pick a shell or an agent, and where it starts.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="empty" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="closing" data-title="Closing the window">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>The window is a client of the background service: closing it says the sessions keep running, and offers to stop them all and quit. Open again, the tabs and groups come back exactly: they are saved in the configuration.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="closing" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="restored" data-title="Opened again · restored">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Opening Orrery again brings back the folders, the sessions, and the tabs and groups exactly as they were (they are in the configuration, the app’s database: the app writes every change to it, and a change made to the file by hand shows in the app, live), and says how many sessions were running.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="restored" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="tabs" data-title="Tabs · one session or a group">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>The top bar’s tab strip. Pressing a session in the sidebar opens it in its own new tab (started if it was stopped) and never replaces a tab’s view; a session already shown elsewhere brings its tab forward. Three tabs: shell, a group api server +1, docs-site. Tabs carry no state: a tab is its mark, its name and its close. Tabs and groups are saved in the configuration and restored exactly; the configuration file is the app’s database: every change in the app is written to it and every change made to the file by hand shows in the app, live. Session states, in the sidebar only: running, a small steady dot by the icon; working (an agent busy, or something running in it), a small sync glyph that keeps turning; needs you, its badge; stopped, no indicator and the name dimmed. Open in a tab is the row’s own reading, not a state: a brighter name and a thin accent bar at its left edge, a stronger bar for the focused pane’s session.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="tabs" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="group" data-title="A group · three panes">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A tab holds one session or a group of two or three panes, side by side or stacked; each pane has its own plugin panels (Files, Review). This group is renamed payments (double-click its tab); its tab shows the sessions’ marks, no state. A file tab never joins a group. Ctrl+W closes the focused pane only; the tab closes with its last pane; closing never stops a session.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="group" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="drag-to-group" data-title="Dragging a tab onto a pane’s edge">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>docs-site’s tab dragged onto api server’s right edge: that half lights up; dropping makes the group api server +1. The same zones (left, right, top, bottom) take a session dragged from the sidebar. A pane dragged by its header onto the tab strip becomes its own tab.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="drag-to-group" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="switcher" data-title="Swapping a pane’s session">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>The pane’s name (its mark, name and chevron) opens every session, by folder, with a filter and each one’s state: running, needs you, stopped, and open in another tab. Picking one shows it here; the one that was here keeps running. Picking a session shown in another pane swaps the two. Its foot: New session….</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="switcher" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="stopped" data-title="Stopping and resuming">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Start and stop are about the session, its terminal, whatever runs in it, and do not depend on detecting an agent. Stopped means nothing streams any more and the terminal’s content is gone: the pane shows a placeholder (Stopped, the directory, Start session in primary). Top: terraform, a shell. Middle: stripe-retry, set to run Claude Code: Start runs it fresh, Continue resumes its last conversation. Below: stopping while Claude Code works asks first. A tab’s or a pane’s ✕ never stops anything.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="stopped" still=""></ds-ade-prototype></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="stopped-agent" still=""></ds-ade-prototype></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="stop-ask" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="settings-new-session" data-title="Settings · New session defaults, In a terminal">
+<div class="pb" style="min-height: 0; padding-bottom: 8px" data-theme="graphite"><div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">Settings · what New session starts on, and chords a terminal keeps</h1>
+<p class="pb-lede">The old ADE’s Agent defaults (tool, model, effort), in Settings › Terminals › New session: Run picks a shell or an installed agent; for an agent that lists them, Model and Effort follow under it. New session opens with them picked and the person can still change them there. Only agents installed on this computer are offered; a saved one that is gone stays in its list as “(not here)”, and New session says once that it fell back. Settings › Keys: each command with a chord has its In a terminal switch (off: the chord goes to the program while a terminal has the keys).</p>
+<div class="pb-marks"><span class="pb-built">built</span><span class="pb-marks-note">harness/clients/desktop/ui/screens/settings.tsx, new-agent.tsx · [new-session] model, effort · [keys] terminal · differs: Effort is a list, not New session’s toggle (one control per Settings row); the switch shows only for a command that has a chord</span></div></div></div>
+<div class="fb-grid" data-theme="graphite">
+<figure class="fb-frame"><figcaption><b>Default</b>Claude Code is the default Run; it lists models and efforts, so Model and Effort show. Changing Run clears both.</figcaption><div class="fb-host" style="padding: 0 20px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">New session</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Run</span><span class="o-set-row__key">[new-session] run</span><span class="o-set-row__hint">What Run starts picked on. One not on this computer: the default shell.</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Run" style="width: 192px"><option>Default shell</option><option>pwsh</option><option selected>Claude Code</option><option>Codex</option></select></div></div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Model</span><span class="o-set-row__key">[new-session] model</span><span class="o-set-row__hint">Claude Code’s model New session starts on. Default: the CLI’s own.</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Model" style="width: 192px"><option>default</option><option>sonnet</option><option selected>opus</option></select></div></div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Effort</span><span class="o-set-row__key">[new-session] effort</span><span class="o-set-row__hint">Claude Code’s effort New session starts on. Default: none added.</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Effort" style="width: 192px"><option>default</option><option>low</option><option>medium</option><option selected>high</option></select></div></div>
+</div>
+<div class="o-set-group"><div class="o-set-group__head">Keys</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Close the focused pane, or the shown tab</span><span class="o-set-row__key">[keys.bind] close</span><span class="o-set-row__hint">From the preset</span></div><div class="o-set-row__ctl"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>W</kbd></span><span class="o-switch" aria-checked="false" title="Off: while a terminal has the keys, this chord goes to the program in it."><span class="o-switch__track"></span>In a terminal</span><span class="o-btn o-btn--ghost o-btn--sm">Change</span></div></div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Go to a session, a file or a command</span><span class="o-set-row__key">[keys.bind] goto</span><span class="o-set-row__hint">From the preset</span></div><div class="o-set-row__ctl"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>P</kbd></span><span class="o-switch" aria-checked="true"><span class="o-switch__track"></span>In a terminal</span><span class="o-btn o-btn--ghost o-btn--sm">Change</span></div></div>
+</div></div></figure>
+<figure class="fb-frame"><figcaption><b>Empty list</b>No agent CLI found on this computer: Run offers the shells only, and no Model or Effort row shows. A launcher that lists no models (Codex) shows neither row either.</figcaption><div class="fb-host" style="padding: 0 20px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">New session</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Run</span><span class="o-set-row__key">[new-session] run</span><span class="o-set-row__hint">What Run starts picked on. One not on this computer: the default shell.</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Run" style="width: 192px"><option selected>Default shell</option><option>pwsh</option></select></div></div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Branch template</span><span class="o-set-row__key">[new-session] branch</span></div><div class="o-set-row__ctl"><input class="o-input" style="width: 220px" placeholder="none proposed"></div></div>
+</div>
+<div class="o-set-group"><div class="o-set-group__head">Keys · a command with no chord</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Quit</span><span class="o-set-row__key">[keys.bind] quit</span></div><div class="o-set-row__ctl"><span class="o-hint">none</span><span class="o-btn o-btn--ghost o-btn--sm">Change</span></div></div>
+</div></div></figure>
+<figure class="fb-frame"><figcaption><b>Long names, a default that is gone</b>A saved launcher or model this computer no longer has stays picked, marked “(not here)”; a long id ends in an ellipsis inside the 24-column list. New session falls back and says so once, with the fix.</figcaption><div class="fb-host" style="padding: 0 20px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">New session</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Run</span><span class="o-set-row__key">[new-session] run</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Run" style="width: 192px; text-overflow: ellipsis"><option selected>Claude Code (Anthropic, enterprise build)</option></select></div></div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Model</span><span class="o-set-row__key">[new-session] model</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Model" style="width: 192px; text-overflow: ellipsis"><option selected>claude-opus-4-1-20250805-preview (not here)</option></select></div></div>
+</div>
+<div class="o-toast o-toast--warn" style="animation: none; margin-top: 16px"><div class="o-toast__body"><span class="o-toast__title">[new-session] model = "claude-opus-4-1-20250805-preview" is not one Claude Code offers: New session starts on its default. Pick another in Settings › Terminals, or remove the key.</span></div></div>
+<div class="o-toast o-toast--warn" style="animation: none; margin-top: 8px"><div class="o-toast__body"><span class="o-toast__title">[new-session] run = "pi" is not on this computer: New session starts on the default shell. Install it, or pick another in Settings › Terminals.</span></div></div>
+</div></figure>
+<figure class="fb-frame"><figcaption><b>Narrow window, 40 columns (320 px)</b>Each row stacks: the label, key and hint, then its control under them at full width. The Keys row’s switch wraps under the chord.</figcaption><div class="fb-host" style="width: 320px; padding: 0 12px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">New session</div>
+<div class="o-set-row o-set-row--wide"><div class="o-set-row__text"><span class="o-set-row__label">Run</span><span class="o-set-row__key">[new-session] run</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Run" style="width: 100%"><option selected>Claude Code</option></select></div></div>
+<div class="o-set-row o-set-row--wide"><div class="o-set-row__text"><span class="o-set-row__label">Model</span><span class="o-set-row__key">[new-session] model</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Model" style="width: 100%"><option selected>opus</option></select></div></div>
+<div class="o-set-row o-set-row--wide"><div class="o-set-row__text"><span class="o-set-row__label">Effort</span><span class="o-set-row__key">[new-session] effort</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Effort" style="width: 100%"><option selected>high</option></select></div></div>
+</div>
+<div class="o-set-group"><div class="o-set-group__head">Keys</div>
+<div class="o-set-row o-set-row--wide"><div class="o-set-row__text"><span class="o-set-row__label">Close the focused pane, or the shown tab</span><span class="o-set-row__key">[keys.bind] close</span></div><div class="o-set-row__ctl" style="flex-wrap: wrap"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>W</kbd></span><span class="o-switch" aria-checked="false"><span class="o-switch__track"></span>In a terminal</span><span class="o-btn o-btn--ghost o-btn--sm">Change</span></div></div>
+</div></div></figure>
+</div>
+<div class="pb" style="min-height: 0; padding-top: 0" data-theme="graphite">
+<section class="pb-sec"><div class="pb-cap">Limits</div><ul class="pb-lim">
+<li><b>Model and Effort follow Run’s launcher only.</b> Pick another agent in New session and it starts on that CLI’s own default; Settings has one model and one effort, not one per launcher.</li>
+<li><b>Changing Run clears Model and Effort</b>: another launcher’s ids would not match.</li>
+<li><b>The file cannot check them:</b> what a launcher lists is known only once it is read; an unknown one falls back and New session says so once per run of the app.</li>
+<li><b>Edit session ignores the defaults</b>; a resumed agent picks again.</li>
+<li><b>In a terminal</b> shows only for a command with a chord; Find has none (it already runs only in a terminal). Turning it on or off never changes the chord itself.</li>
+</ul></section></div>
+</section>
+<section id="settings-sound-trace" data-title="Settings · Notification sound, event trace">
+<div class="pb" style="min-height: 0; padding-bottom: 8px" data-theme="graphite"><div class="pb-head"><div class="pb-eyebrow">Orrery desktop · settings</div><h1 class="pb-title">Settings · a notification sound of Orrery’s own, and the event trace</h1>
+<p class="pb-lede">The old ADE’s Cue &amp; volume and its raw emit trace. Settings › Notifications: Sound picks None, System (the toast’s own sound) or one of Orrery’s five cues, with Play to hear it; Volume shows while an Orrery cue is picked. Settings › About: Trace events, under the log file row, writes every event and call between the window and Orrery’s host into the log while it is on; it applies at once and stops by itself at 20 MB.</p>
+<div class="pb-marks"><span class="pb-built">built</span><span class="pb-marks-note">harness/clients/desktop/ui/screens/settings.tsx, app/ui/cue.ts, app/src/notify.rs, app/src/log.rs · [notifications] sound, cue, volume · [log] trace · differs: the cues are made by Orrery, not audio files; the volume is a list of tens (any 0 to 100 by hand stays listed)</span></div></div></div>
+<div class="fb-grid" data-theme="graphite">
+<figure class="fb-frame"><figcaption><b>Default</b>Sound on, Chime picked, Volume 70. Trace events off: nothing is written for events.</figcaption><div class="fb-host" style="padding: 0 20px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">Notifications</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Sound</span><span class="o-set-row__key">[notifications] sound, cue</span><span class="o-set-row__hint">System: the toast plays your system’s sound. A cue: Orrery plays its own and the toast is silent. None: silent.</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Sound" style="width: 192px"><option>None</option><option>System</option><option>Ping</option><option selected>Chime</option><option>Pop</option><option>Glass</option><option>Submarine</option></select><span class="o-btn o-btn--ghost o-btn--sm">Play</span></div></div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Volume</span><span class="o-set-row__key">[notifications] volume</span><span class="o-set-row__hint">Orrery’s cue only, 0 to 100. Default 70.</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Volume" style="width: 96px"><option>0 (silent)</option><option>60</option><option selected>70</option><option>80</option><option>100</option></select></div></div>
+</div>
+<div class="o-set-group"><div class="o-set-group__head">About</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Log file</span><span class="o-set-row__hint">logs/desktop.log in Orrery’s home: what went wrong on this computer. Never terminal text, keys or file contents.</span></div><div class="o-set-row__ctl"><span class="o-btn o-btn--sm">Open the log file</span></div></div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Trace events</span><span class="o-set-row__key">[log] trace</span><span class="o-set-row__hint">Writes every event and call between the window and Orrery into the log, for a bug report. Applies now; stops by itself at 20 MB.</span></div><div class="o-set-row__ctl"><span class="o-switch" aria-checked="false"><span class="o-switch__track"></span>Off</span></div></div>
+</div></div></figure>
+<figure class="fb-frame"><figcaption><b>Sound none, trace on</b>None: no Play and no Volume. Trace on: the log fills with one line per event: its direction, name and size in bytes, never its payload.</figcaption><div class="fb-host" style="padding: 0 20px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">Notifications</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Sound</span><span class="o-set-row__key">[notifications] sound, cue</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Sound" style="width: 192px"><option selected>None</option></select></div></div>
+</div>
+<div class="o-set-group"><div class="o-set-group__head">About</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Trace events</span><span class="o-set-row__key">[log] trace</span><span class="o-set-row__hint">On: the log grows while you work. Turn it off when the bug is caught.</span></div><div class="o-set-row__ctl"><span class="o-switch" aria-checked="true"><span class="o-switch__track"></span>On</span></div></div>
+</div>
+<pre style="margin: 12px 0 0; font: 11px/1.5 var(--mono); color: var(--ink-3); white-space: pre-wrap">2026-12-07T10:04:05Z TRACE shell ← call orrery.setting 38 B
+2026-12-07T10:04:05Z TRACE shell → terminal.output 4120 B
+2026-12-07T10:04:06Z TRACE shell ← post orrery.input 41 B</pre>
+</div></figure>
+<figure class="fb-frame"><figcaption><b>Long labels, a refused value</b>The hint wraps under the label; the list keeps its width. A hand-written volume = 150 is refused when the file is read: the notification falls back to its defaults and the log says what to write.</figcaption><div class="fb-host" style="padding: 0 20px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">Notifications</div>
+<div class="o-set-row"><div class="o-set-row__text"><span class="o-set-row__label">Sound</span><span class="o-set-row__key">[notifications] sound, cue</span><span class="o-set-row__hint">System: the toast plays your system’s sound. A cue: Orrery plays its own and the toast is silent. None: silent.</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Sound" style="width: 192px; text-overflow: ellipsis"><option selected>Submarine</option></select><span class="o-btn o-btn--ghost o-btn--sm">Play</span></div></div>
+</div>
+<div class="o-toast o-toast--warn" style="animation: none; margin-top: 16px"><div class="o-toast__body"><span class="o-toast__title">[notifications] volume = 150: write a number from 0 to 100, or remove it for 70.</span></div></div>
+</div></figure>
+<figure class="fb-frame"><figcaption><b>Narrow window, 40 columns (320 px)</b>Each row stacks; Sound’s list takes the width and Play wraps under it.</figcaption><div class="fb-host" style="width: 320px; padding: 0 12px; overflow: hidden">
+<div class="o-set-group"><div class="o-set-group__head">Notifications</div>
+<div class="o-set-row o-set-row--wide"><div class="o-set-row__text"><span class="o-set-row__label">Sound</span><span class="o-set-row__key">[notifications] sound, cue</span></div><div class="o-set-row__ctl" style="flex-wrap: wrap"><select class="o-select" aria-label="Sound" style="width: 100%"><option selected>Ping</option></select><span class="o-btn o-btn--ghost o-btn--sm">Play</span></div></div>
+<div class="o-set-row o-set-row--wide"><div class="o-set-row__text"><span class="o-set-row__label">Volume</span><span class="o-set-row__key">[notifications] volume</span></div><div class="o-set-row__ctl"><select class="o-select" aria-label="Volume" style="width: 100%"><option selected>50</option></select></div></div>
+</div>
+<div class="o-set-group"><div class="o-set-group__head">About</div>
+<div class="o-set-row o-set-row--wide"><div class="o-set-row__text"><span class="o-set-row__label">Trace events</span><span class="o-set-row__key">[log] trace</span></div><div class="o-set-row__ctl"><span class="o-switch" aria-checked="false"><span class="o-switch__track"></span>Off</span></div></div>
+</div></div></figure>
+</div>
+<div class="pb" style="min-height: 0; padding-top: 0" data-theme="graphite">
+<section class="pb-sec"><div class="pb-cap">Limits</div><ul class="pb-lim">
+<li><b>Play plays Orrery’s cues only.</b> System’s sound is the toast’s; there is no Play for it.</li>
+<li><b>No sound device, muted, a failed play:</b> silence, and one line in the log; never a dialog.</li>
+<li><b>The trace writes events and calls, not their answers.</b> Payloads are never written: names and sizes only, as the old ADE’s.</li>
+<li><b>The trace stops at 20 MB</b> written since it was turned on, and says so in the log; the log is set aside at the next start when over 2 MB.</li>
+<li><b>Tracing costs:</b> every event opens the log file; a busy terminal makes Orrery slower while it is on.</li>
+</ul></section></div>
+</section>
+<section id="needs-you-answer" data-title="Needs you · Allow or Deny a permission">
+<div class="pb" style="min-height: 0; padding-bottom: 8px" data-theme="graphite"><div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">Needs you · Allow or Deny a permission from the list</h1>
+<p class="pb-lede">The old ADE’s answer from the queue. When an agent’s CLI says what it waits for (Claude Code’s permission prompt, through its hook) and its launcher declares the keys its prompt takes, its row in Needs you gets <b>Allow</b> and <b>Deny</b>, with the prompt’s words on the second line. A button answers without opening the session; the rest of the row opens it, as before. Every other row is unchanged, and the header still says answer in the conversation. The popover is the one drawn in <code>ade.dc.html#needs-you</code>: 560 wide (the window less 24 when narrower), rows 48 high.</p>
+<div class="pb-marks"><span class="pb-built">built</span><span class="pb-marks-note">harness/clients/desktop/ui/needs.tsx, app/ui/state.ts, app/src/host.rs (orrery.terminalAnswer), app/src/notify.rs · decision 0173 · differs: no a / d keys (the popover has no selected row); no spinner while an answer is on its way, the two buttons dim instead</span></div></div></div>
+<div class="fb-grid" data-theme="graphite">
+<figure class="fb-frame"><figcaption><b>01 · a permission, a question, a done</b>The first row asks for a permission its launcher can answer: Allow (primary) and Deny on the right, the prompt’s words under the name. The second needs you with no answer offered (no hook, or no keys): today’s note. The third is done.</figcaption><div class="fb-host" style="height: auto; padding: 16px; overflow: hidden">
+<div class="ny-pop">
+<div class="ny-head"><ds-icon name="bell" size="15"></ds-icon><span class="ny-cap">NEEDS YOU</span><span class="ny-count">3</span><span class="ny-hint">answer in the conversation</span><span class="ny-x"><ds-icon name="x" size="13"></ds-icon></span></div>
+<div class="ny-row is-hover"><span class="ny-dot" style="background: var(--sem-attn)"></span><div class="ny-text"><span class="ny-l1"><b>claude · payments</b> needs your permission</span><span class="ny-l2">Claude needs your permission to use Bash</span></div><span class="o-btn o-btn--default o-btn--sm">Allow</span><span class="o-btn o-btn--outline o-btn--sm">Deny</span><span class="ny-ago">now</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+<div class="ny-row"><span class="ny-dot" style="background: var(--sem-attn)"></span><div class="ny-text"><span class="ny-l1"><b>codex · web</b> needs you</span><span class="ny-l2">A permission or a question · web</span></div><span class="ny-ago">4m</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+<div class="ny-row"><span class="ny-dot" style="background: var(--sem-add)"></span><div class="ny-text"><span class="ny-l1"><b>claude · docs</b> is done</span><span class="ny-l2">Ready for you to look at · docs</span></div><span class="ny-ago">12m</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+</div></div></figure>
+<figure class="fb-frame"><figcaption><b>02 · after a press</b>Allow pressed: both buttons dim at once (a second press sends nothing) until the agent’s next state; the row then goes, as the needs-you ends. The question was gone already (the agent moved on, or it was answered in its terminal): the bottom strip says so for a few seconds, nothing is typed, and the row follows the agent’s next state. Any other failure says what failed, and to answer in the conversation; the buttons come back.</figcaption><div class="fb-host" style="height: auto; padding: 16px; overflow: hidden; display: flex; flex-direction: column; gap: 14px">
+<div class="ny-pop">
+<div class="ny-head"><ds-icon name="bell" size="15"></ds-icon><span class="ny-cap">NEEDS YOU</span><span class="ny-count">2</span><span class="ny-hint">answer in the conversation</span><span class="ny-x"><ds-icon name="x" size="13"></ds-icon></span></div>
+<div class="ny-row"><span class="ny-dot" style="background: var(--sem-attn)"></span><div class="ny-text"><span class="ny-l1"><b>claude · payments</b> needs your permission</span><span class="ny-l2">Claude needs your permission to use Bash</span></div><span class="o-btn o-btn--default o-btn--sm" aria-busy="true">Allow</span><span class="o-btn o-btn--outline o-btn--sm" aria-busy="true">Deny</span><span class="ny-ago">now</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+<div class="ny-row"><span class="ny-dot" style="background: var(--sem-add)"></span><div class="ny-text"><span class="ny-l1"><b>claude · docs</b> is done</span><span class="ny-l2">Ready for you to look at · docs</span></div><span class="ny-ago">12m</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+</div>
+<div class="o-status fb-strip" style="border: 1px solid var(--hair)"><span class="o-status__item"><span class="fb-dot" style="background: var(--sem-live)"></span>2 running</span><span class="o-status__item" style="color: var(--ink-2)">The question is gone: it was answered or the agent moved on.</span></div>
+<div class="o-status fb-strip" style="border: 1px solid var(--hair)"><span class="o-status__item"><span class="fb-dot" style="background: var(--sem-live)"></span>2 running</span><span class="o-status__item" style="color: var(--ink-2)">✗ claude · payments: not connected to the node. Answer in the conversation.</span></div>
+</div></figure>
+<figure class="fb-frame"><figcaption><b>03 · narrow window and long text</b>The popover is the window less 24 (here 360). The buttons and the time keep their size; the name and the prompt’s words cut with an ellipsis. The whole prompt is in the session: open it to read a long command before you allow it.</figcaption><div class="fb-host" style="height: auto; padding: 16px; overflow: hidden">
+<div class="ny-pop" style="width: 360px">
+<div class="ny-head"><ds-icon name="bell" size="15"></ds-icon><span class="ny-cap">NEEDS YOU</span><span class="ny-count">1</span><span class="ny-hint">answer in the conversation</span><span class="ny-x"><ds-icon name="x" size="13"></ds-icon></span></div>
+<div class="ny-row"><span class="ny-dot" style="background: var(--sem-attn)"></span><div class="ny-text"><span class="ny-l1"><b>claude · payments-service-migration</b> needs your permission</span><span class="ny-l2">Claude needs your permission to use Bash: pnpm exec prisma migrate deploy --schema packages/db/schema.prisma</span></div><span class="o-btn o-btn--default o-btn--sm">Allow</span><span class="o-btn o-btn--outline o-btn--sm">Deny</span><span class="ny-ago">2m</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+</div></div></figure>
+<figure class="fb-frame"><figcaption><b>04 · no colour</b>The words carry it: needs your permission, needs you, is done; Allow and Deny are words, never a colour alone.</figcaption><div class="fb-host ny-mono" style="height: auto; padding: 16px; overflow: hidden">
+<div class="ny-pop">
+<div class="ny-head"><ds-icon name="bell" size="15"></ds-icon><span class="ny-cap">NEEDS YOU</span><span class="ny-count">2</span><span class="ny-hint">answer in the conversation</span><span class="ny-x"><ds-icon name="x" size="13"></ds-icon></span></div>
+<div class="ny-row"><span class="ny-dot" style="background: var(--ink-3)"></span><div class="ny-text"><span class="ny-l1"><b>claude · payments</b> needs your permission</span><span class="ny-l2">Claude needs your permission to use Write</span></div><span class="o-btn o-btn--default o-btn--sm">Allow</span><span class="o-btn o-btn--outline o-btn--sm">Deny</span><span class="ny-ago">now</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+<div class="ny-row"><span class="ny-dot" style="background: var(--ink-3)"></span><div class="ny-text"><span class="ny-l1"><b>claude · docs</b> is done</span><span class="ny-l2">Ready for you to look at · docs</span></div><span class="ny-ago">12m</span><span class="ny-x"><ds-icon name="more" size="15"></ds-icon></span></div>
+</div></div></figure>
+</div>
+<div class="pb" style="min-height: 0; padding-top: 0" data-theme="graphite">
+<section class="pb-sec"><div class="pb-cap">Limits</div><ul class="pb-lim">
+<li><b>The keys are the CLI’s own, observed, not documented.</b> A new version of the CLI can change them; then Allow or Deny types the wrong thing into its prompt. The launcher’s <code>answers</code> is where they are corrected.</li>
+<li><b>Allow once and Deny only.</b> Always allow, or a comment with the refusal, is answered in the conversation.</li>
+<li><b>One line of the prompt.</b> The row shows the hook’s words, not the whole command; open the session to read it before you allow it.</li>
+<li><b>Only CLIs that say what they ask.</b> A bell or an OSC says nothing: those rows keep answer in the conversation. Today Claude Code only.</li>
+<li><b>Another machine:</b> answered the same way while that machine is connected; lost or reconnecting, the answer fails and says to answer in the conversation once it is back.</li>
+<li><b>The launcher is this computer’s.</b> The keys come from the launcher installed here, by the session’s agent; a session started with no launcher (a command typed by hand) gets no buttons.</li>
+<li><b>No button on the system’s notification.</b> Its body carries the prompt’s words; pressing it opens the session.</li>
+<li><b>The desktop app only:</b> the terminal ADE has no Needs you list.</li>
+</ul></section></div>
+</section>
+<section id="settings-changes" data-title="Settings · Changes list">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A row in Settings: Changes list, Tree (the default) or Flat. It is written to the configuration ([changes] list), and an edit to the file by hand shows here at once.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="settings-changes" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="file-tab" data-title="A file in a tab">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A double press in Files opens retry.ts in a tab of its own, beside the session tabs: a file icon, its name in its git colour (modified), the unsaved dot. It belongs to stripe-retry (its tooltip and the header say so). The editor: line numbers, syntax colours, the current line, editable; Ctrl+S saves. Ctrl+F opens the find bar (attempt: 2 of 4). Below: a file that cannot be shown says why, with Open in the system’s app.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="file-tab" still=""></ds-ade-prototype></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="file-tab-binary" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="file-tab-markdown" data-title="A Markdown file · Preview">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167 · the old ADE's sizes</span><span>retry-design.md with Preview on; Source shows the text to edit.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="file-tab-markdown" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="play-stop" data-title="Play and stop">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Start, Continue and Stop, always in reach, as icon buttons in the design system’s schemes: Start session ▶ in the primary scheme, Continue the last conversation (history icon, outline) only for a session set to run an agent whose launcher can resume, Stop session ■ in the danger scheme; 24×24, read by their shapes without colour. In every pane’s header, on a sidebar row on hover (drawn shown here), in its menu, and in the icons rail’s folder popover. Stopping a working agent asks first.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="play-stop" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="tab-menu" data-title="A tab’s menu">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Right-click a tab: Rename group (a group only), Close tab, Close others, Close to the right. Closing shows less: the sessions keep running in the background (a ring in the sidebar).</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="tab-menu" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="pane-menu" data-title="A pane’s menu">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>A pane’s ⋯: Split right, Split down (the new pane asks which session), Swap with…, Move to a new tab, Stop session, or Start session and Continue last conversation when stopped, Close pane (Ctrl+W; the session keeps running). A group holds three panes at most.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="pane-menu" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="migration" data-title="Coming from Orrery ADE">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decision 0167</span><span>The first start, for a person coming from the current Orrery ADE: each project becomes a folder of the same name; each of its worktrees a session in it (its directory the worktree, its branch, its agent, usually Claude Code, set to Continue its last conversation). Import or Not now; nothing in Orrery ADE changes.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="migration" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="compact-rail" data-title="The icons-only rail">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Ctrl+B, or the rail button in the top bar: the rail keeps 48 px and lists only the root: sessions in no folder (their mark, with the same states as the full rail at its corner: the steady dot, the turning glyph, the needs-you dot; an open session has the accent bar at the rail’s edge; a tooltip has the name and directory) and one icon per folder (its initial, a count, and the strongest state of its sessions at its corner). A folder never opens in the rail: hovering, focusing or pressing it opens a popover beside it with its sessions as one-line rows, here payments with four. Press a row to show it; arrows move, Enter picks, Esc or leaving closes it; New session here is at its foot. Right-click a folder for its menu. + stays. Over the 48 px the top bar keeps the round logo, always; under the pointer or the focus the open-sidebar button takes its place (same box, a 120 ms cross-fade, "Open the sidebar · Ctrl+B"). Opening and closing take 200 ms, eased out, left to right: the logo never moves, the wordmark comes in from its right, and the rows are clipped by the moving edge; the app draws the rail over the session while it moves and resizes the terminal once, at the end of opening or the start of closing. Reduced motion: instant.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="compact-rail" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="filter" data-title="Filtering the rail">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>Type while the rail has the focus, or press / anywhere: the header becomes a field and the rail keeps the sessions whose name, directory or branch match, folders opened. Enter opens the first, Esc clears.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="filter" still=""></ds-ade-prototype></div></div>
+</section>
+<section id="density" data-title="Density · before and after">
+<div class="pb" data-theme="graphite">
+<div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">Density · before and after</h1>
+<p class="pb-lede">One compact density for the whole desktop, no setting: every size below comes from a token, and the icons-only rail is the one mode you toggle (Ctrl+B or the rail button in the top bar). The app still draws the earlier, roomier version until this is validated.</p>
+<div class="pb-marks"><span class="pb-built">designed · not built</span><span class="pb-marks-note">proposal · no decision yet · measured on this board</span></div></div>
+<section class="pb-sec"><div class="pb-cap">01 · What fits</div><p class="pb-note">Rows: sessions only, no folder headers, in the rail’s list. Lines: the terminal of one pane, no side panel. The terminal gains 32 px of height at both sizes; the icons-only rail gives it 204 px of width (about 26 more columns).</p><table class="pb-tbl"><thead><tr><th>Window</th><th>Session rows before</th><th>after</th><th>icons-only (root items)</th><th>Terminal lines before</th><th>after</th></tr></thead><tbody><tr><td>1440 × 900</td><td>12</td><td>33</td><td>26</td><td>40</td><td>46</td></tr><tr><td>1280 × 720</td><td>9</td><td>26</td><td>20</td><td>30</td><td>36</td></tr></tbody></table></section>
+<section class="pb-sec"><div class="pb-cap">02 · Sizes, in px</div><table class="pb-tbl"><thead><tr><th>Element</th><th>Before</th><th>After</th><th>Token</th></tr></thead><tbody><tr><td>Top bar</td><td>44</td><td>32</td><td><code>--desk-top-h</code></td></tr><tr><td>Bottom strip (one)</td><td>24</td><td>22</td><td><code>--desk-status-h</code></td></tr><tr><td>Rail header</td><td>35</td><td>28</td><td><code>--desk-rail-head-h</code></td></tr><tr><td>Session row</td><td>53 to 56, two lines, 55 apart</td><td>24, one line, 24 apart</td><td><code>--desk-rail-row-h</code></td></tr><tr><td>Folder row</td><td>32 + 6</td><td>24 + 4</td><td><code>--desk-rail-row-h</code></td></tr><tr><td>Rail foot (New session) + hint</td><td>45 + 39</td><td>gone</td><td></td></tr><tr><td>Icons-only rail</td><td>56 wide (agents)</td><td>48 wide, rows 28 + 2</td><td><code>--desk-rail-compact-w</code></td></tr><tr><td>Pane header</td><td>34</td><td>28</td><td><code>--desk-pane-head-h</code></td></tr><tr><td>Pane padding</td><td>6</td><td>4</td><td></td></tr><tr><td>Terminal padding</td><td>10 / 14</td><td>6 / 10</td><td></td></tr><tr><td>Terminal line</td><td>13 px / 19</td><td>13 px / 17</td><td><code>--desk-term-lh</code></td></tr><tr><td>Icon buttons</td><td>20 to 22</td><td>24 × 24</td><td></td></tr><tr><td>New session dialog</td><td>640 wide, header 52, padding 18, gaps 16, Run cards 40</td><td>560 wide, header 40, padding 14, gaps 12, Run cards 32</td><td></td></tr><tr><td>Menu items</td><td>28</td><td>24</td><td></td></tr><tr><td>Toast</td><td>48</td><td>32</td><td></td></tr></tbody></table></section>
+<section class="pb-sec"><div class="pb-cap">03 · What moved where</div><ul class="pb-lim">
+<li><b>Directory:</b> from the row’s second line to the row’s tooltip and the pane’s header.</li>
+<li><b>Notification text:</b> from the row’s second line to the tooltip and the pane’s header, beside the directory; the row keeps its unread badge.</li>
+<li><b>Branch, ports, needs you:</b> stay on the row, right-aligned; with needs you the branch moves to the tooltip.</li>
+<li><b>Counts</b> (folders · sessions): the line under the brand goes; the bottom strip and the rail header’s count show them.</li>
+<li><b>The hint line</b> (F2, drag, right-click) goes: the menus show the keys.</li>
+<li><b>New session:</b> the button at the rail’s foot goes; the header’s + opens the dialog, its caret holds Shell in ~ and New folder (the header’s folder button went there too).</li>
+<li><b>Filter:</b> no field until you type in the rail or press /.</li>
+<li><b>Tabs:</b> the tab strip is the top bar’s middle (where Agent mode and its counts were), so tabs cost no height: the figures above hold with tabs open.</li>
+<li><b>Icons-only rail:</b> only root items; a folder’s sessions are in a popover beside its icon (hover, focus or press), never inside the rail; names and directories are in tooltips.</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">04 · Limits</div><ul class="pb-lim">
+<li>A long name, a badge and a branch share one line: the branch gives way first, then the name truncates; the tooltip has the rest.</li>
+<li>A tooltip needs a hover or the focus: on a touch screen the directory is only in the pane’s header.</li>
+<li>In a narrow split pane the notification text in the header is the first thing to go.</li>
+<li>The icons-only rail tells sessions apart by their mark only; two shells look the same until you hover.</li>
+<li>A folder’s popover needs a hover, the focus or a press; it closes a quarter second after the pointer leaves both the folder and the popover, so a fast diagonal move can close it.</li>
+<li>Icons-only counts: “rows” are root items (sessions in no folder and folder icons); a folder holds any number behind one icon.</li>
+<li>Text stays at 11 px or more, icon buttons at 24 × 24, rows 24 high with the whole row the target; focus rings and contrast are unchanged.</li>
+<li>Not drawn: light theme, no colour, the Settings and Add-ons screens (they stay on the ADE board).</li>
+</ul></section>
+</div>
+</section>
+<section id="feedback" data-title="Feedback · from the footer">
+<div class="pb" style="min-height: 0; padding-bottom: 8px" data-theme="graphite"><div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">Send feedback · from the footer</h1>
+<p class="pb-lede">The old ADE’s feedback popup, in the desktop: Send feedback sits in the bottom strip, after the app’s own items and before the footer views, an icon then its words. It opens a small dialog over the window: what kind (Bug report, Feature request, Other, as the old ADE), the message, your email if you want an answer, and one line that says exactly what goes with it. By default (decision 0174) Send feedback opens your mail app on a message to the Orrery team instead, with the version line filled in; this dialog shows only with a <code>[feedback] key</code> or <code>url</code> of your own. The top bar’s speech bubble (review comments for agents) is a different thing and keeps its place.</p>
+<div class="pb-marks"><span class="pb-built">built</span><span class="pb-marks-note">harness/clients/desktop/ui/feedback-dialog.tsx · decision 0170 · plan 61 · differs: the dialog's head has no icon or subtitle (the kit's Modal has none); the Kind is the kit's Toggle (no arrow keys) and the focus opens on Message; no key hints in the buttons and no spinner (the kit's Button has neither); the banner's two buttons sit under it and offline uses the warning mark, not the globe; offline keeps Send on as Try again (no network watch); the system line names the OS without its version (Windows, not Windows 11)</span></div></div></div>
+<div class="pl-note" data-theme="graphite"><span class="pl-built">built</span><span class="pl-prop">01 · try it</span><span>Press Send feedback in the bottom strip. Pick a kind and type: Send turns on. Send walks sending, then sent; the dialog closes by itself and the strip says it went. Cancel or ✕ closes it.</span></div>
+<div class="fb-demo o-sheet-host" data-theme="graphite">
+<input type="radio" name="fb-demo" id="fb-closed" class="fb-radio" checked="">
+<input type="radio" name="fb-demo" id="fb-open" class="fb-radio">
+<input type="radio" name="fb-demo" id="fb-sending" class="fb-radio">
+<div class="fb-app"><div class="fb-term"><div>Last login: Fri Dec  5 09:12:44 on ttys004</div><div>~/code/payments $ pnpm test</div><div class="fb-dim">  ✓ retry.spec.ts (14)</div><div class="fb-dim">  ✓ idempotency.spec.ts (9)</div><div>~/code/payments $ <span class="fb-caret"></span></div></div></div>
+<div class="o-status fb-strip"><span class="o-status__item"><span class="fb-dot" style="background: var(--sem-live)"></span>2 running</span><span class="o-status__item" style="color: var(--sem-attn)"><span class="fb-dot" style="background: var(--sem-attn)"></span>1 need attention</span><span class="o-status__item fb-mono">2 folders · 7 sessions</span><span class="o-status__item"><ds-icon name="server" size="13"></ds-icon><span class="fb-dot" style="background: var(--sem-add)"></span>1/1 machine</span><span class="o-status__item"><ds-icon name="folder" size="11"></ds-icon>~/code/payments</span><span class="o-status__spacer fb-said"><span class="fb-said-ok">✓ Feedback sent. Thank you.</span></span><label for="fb-open" class="fb-sb" title="Send feedback to the Orrery team"><ds-icon name="send" size="13"></ds-icon>Send feedback</label><span class="o-status__item"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>G</kbd></span>keys</span><span class="fb-views">Performance</span></div>
+<div class="o-scrim o-scrim--local fb-scrim">
+<div class="o-dialog fb-dlg" role="dialog" aria-modal="true" aria-label="Send feedback">
+<div class="o-dialog__head"><span class="o-dialog__ico"><ds-icon name="send" size="14"></ds-icon></span><span class="o-dialog__title">Send feedback<div class="o-dialog__sub">To the Orrery team</div></span><label for="fb-closed" class="o-btn o-btn--ghost o-btn--icon o-btn--sm o-dialog__close" title="Close (Esc)"><ds-icon name="x" size="14"></ds-icon></label></div>
+<div class="o-dialog__body fb-form">
+<div class="o-field"><span class="o-label">Kind</span><div class="o-seg fb-kind" role="radiogroup"><label class="o-seg__opt"><input type="radio" name="fb-kind-demo" class="fb-radio">Bug report</label><label class="o-seg__opt"><input type="radio" name="fb-kind-demo" class="fb-radio">Feature request</label><label class="o-seg__opt"><input type="radio" name="fb-kind-demo" class="fb-radio">Other</label></div></div>
+<div class="o-field"><span class="o-label">Message</span><textarea class="o-textarea fb-msg" placeholder="What happened, or what would you like? Links are welcome; images are not."></textarea><span class="o-hint">Enter: a new line · Ctrl+Enter: send</span></div>
+<div class="o-field"><span class="o-label">Your email · optional</span><input class="o-input" type="email" placeholder="Only if you want an answer"></div>
+<div class="fb-with"><ds-icon name="info" size="13"></ds-icon><span>Sent with it: <b>Orrery 0.9.2 · Windows 11</b>. Nothing else: no file, no path, no session’s name.</span></div>
+</div>
+<div class="o-dialog__foot fb-foot"><label for="fb-closed" class="o-btn o-btn--outline">Cancel<span class="o-kbd"><kbd>Esc</kbd></span></label><label for="fb-sending" class="o-btn o-btn--default fb-send"><ds-icon name="send" size="13"></ds-icon>Send<span class="o-kbd"><kbd>Ctrl</kbd><kbd>↵</kbd></span></label><span class="o-btn o-btn--default fb-busy" aria-busy="true"><span class="o-spin o-spin--sm"></span>Sending…</span></div>
+<div class="fb-done"><ds-icon name="check-circle" size="28"></ds-icon><div class="fb-done-t">Sent. Thank you.</div><div class="fb-done-b">It reached the Orrery team. If you left your email, the answer comes there.</div></div>
+</div>
+</div>
+</div>
+<div class="pl-note" data-theme="graphite"><span class="pl-built">built</span><span class="pl-prop">02 · the footer entry</span><span>At rest, on hover (ink and the panel’s hover fill, as the strip’s other buttons) and with the keyboard focus (the ring). In a narrow window the words go and the icon stays, with its tooltip, before any other item shrinks.</span></div>
+<div class="fb-strips" data-theme="graphite">
+<div class="fb-strip-row"><span class="fb-cap">rest</span><div class="o-status fb-strip"><span class="o-status__item"><span class="fb-dot" style="background: var(--sem-live)"></span>2 running</span><span class="o-status__item"><span class="fb-dot" style="background: var(--ink-4)"></span>0 need attention</span><span class="o-status__item fb-mono">2 folders · 7 sessions</span><span class="o-status__item"><ds-icon name="server" size="13"></ds-icon><span class="fb-dot" style="background: var(--sem-add)"></span>1/1 machine</span><span class="o-status__item"><ds-icon name="folder" size="11"></ds-icon>~/code/payments</span><span class="o-status__spacer"></span><span class="fb-sb"><ds-icon name="send" size="13"></ds-icon>Send feedback</span><span class="o-status__item"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>G</kbd></span>keys</span><span class="fb-views">Performance</span></div></div>
+<div class="fb-strip-row"><span class="fb-cap">hover</span><div class="o-status fb-strip"><span class="o-status__item"><span class="fb-dot" style="background: var(--sem-live)"></span>2 running</span><span class="o-status__item"><span class="fb-dot" style="background: var(--ink-4)"></span>0 need attention</span><span class="o-status__item fb-mono">2 folders · 7 sessions</span><span class="o-status__item"><ds-icon name="server" size="13"></ds-icon><span class="fb-dot" style="background: var(--sem-add)"></span>1/1 machine</span><span class="o-status__item"><ds-icon name="folder" size="11"></ds-icon>~/code/payments</span><span class="o-status__spacer"></span><span class="fb-sb is-hover"><ds-icon name="send" size="13"></ds-icon>Send feedback</span><span class="o-status__item"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>G</kbd></span>keys</span><span class="fb-views">Performance</span><span class="fb-tip">Send feedback to the Orrery team</span></div></div>
+<div class="fb-strip-row"><span class="fb-cap">focus</span><div class="o-status fb-strip"><span class="o-status__item"><span class="fb-dot" style="background: var(--sem-live)"></span>2 running</span><span class="o-status__item"><span class="fb-dot" style="background: var(--ink-4)"></span>0 need attention</span><span class="o-status__item fb-mono">2 folders · 7 sessions</span><span class="o-status__item"><ds-icon name="server" size="13"></ds-icon><span class="fb-dot" style="background: var(--sem-add)"></span>1/1 machine</span><span class="o-status__item"><ds-icon name="folder" size="11"></ds-icon>~/code/payments</span><span class="o-status__spacer"></span><span class="fb-sb is-focus"><ds-icon name="send" size="13"></ds-icon>Send feedback</span><span class="o-status__item"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>G</kbd></span>keys</span><span class="fb-views">Performance</span></div></div>
+<div class="fb-strip-row"><span class="fb-cap">narrow</span><div class="o-status fb-strip" style="width: 640px"><span class="o-status__item"><span class="fb-dot" style="background: var(--sem-live)"></span>2 running</span><span class="o-status__item"><span class="fb-dot" style="background: var(--ink-4)"></span>0 need attention</span><span class="o-status__item"><ds-icon name="server" size="13"></ds-icon><span class="fb-dot" style="background: var(--sem-add)"></span>1/1</span><span class="o-status__item"><ds-icon name="folder" size="11"></ds-icon>~/code/payments</span><span class="o-status__spacer"></span><span class="fb-sb" title="Send feedback"><ds-icon name="send" size="13"></ds-icon></span><span class="o-status__item"><span class="o-kbd"><kbd>Ctrl</kbd><kbd>G</kbd></span>keys</span></div></div>
+</div>
+<div class="pl-note" data-theme="graphite"><span class="pl-built">built</span><span class="pl-prop">03 to 07 · states</span><span>Each frame is the dialog alone, at its real size (480 wide), over the window’s scrim.</span></div>
+<div class="fb-grid" data-theme="graphite">
+
+<figure class="fb-frame"><figcaption><b>03 · empty</b> No kind and no text: Send is off. Its tooltip says what is missing (Pick a kind and write a message).</figcaption><div class="fb-host o-sheet-host"><div class="o-scrim o-scrim--local"><div class="o-dialog fb-dlg fb-still">
+<div class="o-dialog__head"><span class="o-dialog__ico"><ds-icon name="send" size="14"></ds-icon></span><span class="o-dialog__title">Send feedback<div class="o-dialog__sub">To the Orrery team</div></span><span class="o-btn o-btn--ghost o-btn--icon o-btn--sm o-dialog__close"><ds-icon name="x" size="14"></ds-icon></span></div>
+<div class="o-dialog__body">
+<div class="o-field"><span class="o-label">Kind</span><div class="o-seg"><span class="o-seg__opt">Bug report</span><span class="o-seg__opt">Feature request</span><span class="o-seg__opt">Other</span></div></div>
+<div class="o-field"><span class="o-label">Message</span><div class="o-textarea fb-ta fb-ph">What happened, or what would you like? Links are welcome; images are not.</div><span class="o-hint">Enter: a new line · Ctrl+Enter: send</span></div>
+<div class="o-field"><span class="o-label">Your email · optional</span><div class="o-input fb-in fb-ph">Only if you want an answer</div></div>
+<div class="fb-with"><ds-icon name="info" size="13"></ds-icon><span>Sent with it: <b>Orrery 0.9.2 · Windows 11</b>. Nothing else: no file, no path, no session’s name.</span></div>
+</div>
+<div class="o-dialog__foot"><span class="o-btn o-btn--outline">Cancel<span class="o-kbd"><kbd>Esc</kbd></span></span><span class="o-btn o-btn--default" aria-disabled="true"><ds-icon name="send" size="13"></ds-icon>Send<span class="o-kbd"><kbd>Ctrl</kbd><kbd>↵</kbd></span></span></div>
+</div></div></div></figure>
+
+<figure class="fb-frame"><figcaption><b>04 · sending</b> The fields lock, Send turns to its spinner; Cancel stays (it stops the send, the text is kept). After 15 s with no answer it fails (06).</figcaption><div class="fb-host o-sheet-host"><div class="o-scrim o-scrim--local"><div class="o-dialog fb-dlg fb-still">
+<div class="o-dialog__head"><span class="o-dialog__ico"><ds-icon name="send" size="14"></ds-icon></span><span class="o-dialog__title">Send feedback<div class="o-dialog__sub">To the Orrery team</div></span><span class="o-btn o-btn--ghost o-btn--icon o-btn--sm o-dialog__close"><ds-icon name="x" size="14"></ds-icon></span></div>
+<div class="o-dialog__body fb-locked">
+<div class="o-field"><span class="o-label">Kind</span><div class="o-seg"><span class="o-seg__opt" aria-checked="true">Bug report</span><span class="o-seg__opt">Feature request</span><span class="o-seg__opt">Other</span></div></div>
+<div class="o-field"><span class="o-label">Message</span><div class="o-textarea fb-ta">A session in a folder does not restore its tab after a restart. It comes back in the rail but not in the top bar.</div><span class="o-hint">Enter: a new line · Ctrl+Enter: send</span></div>
+<div class="o-field"><span class="o-label">Your email · optional</span><div class="o-input fb-in">ada@example.com</div></div>
+<div class="fb-with"><ds-icon name="info" size="13"></ds-icon><span>Sent with it: <b>Orrery 0.9.2 · Windows 11</b>. Nothing else: no file, no path, no session’s name.</span></div>
+</div>
+<div class="o-dialog__foot"><span class="o-btn o-btn--outline">Cancel<span class="o-kbd"><kbd>Esc</kbd></span></span><span class="o-btn o-btn--default" aria-busy="true"><span class="o-spin o-spin--sm"></span>Sending…</span></div>
+</div></div></div></figure>
+
+<figure class="fb-frame"><figcaption><b>05 · sent</b> The dialog says so for 2 s, then closes by itself (Esc or Close sooner); the bottom strip keeps ✓ Feedback sent. Thank you. as its last thing said. The text is cleared.</figcaption><div class="fb-host o-sheet-host"><div class="o-scrim o-scrim--local"><div class="o-dialog fb-dlg fb-still">
+<div class="o-dialog__head"><span class="o-dialog__ico"><ds-icon name="send" size="14"></ds-icon></span><span class="o-dialog__title">Send feedback<div class="o-dialog__sub">To the Orrery team</div></span><span class="o-btn o-btn--ghost o-btn--icon o-btn--sm o-dialog__close"><ds-icon name="x" size="14"></ds-icon></span></div>
+<div class="o-dialog__body fb-donebody"><ds-icon name="check-circle" size="28"></ds-icon><div class="fb-done-t">Sent. Thank you.</div><div class="fb-done-b">It reached the Orrery team. If you left your email, the answer comes there.</div></div>
+<div class="o-dialog__foot"><span class="o-btn o-btn--outline">Close<span class="o-kbd"><kbd>Esc</kbd></span></span></div>
+</div></div></div></figure>
+
+<figure class="fb-frame"><figcaption><b>06 · failed</b> What happened, in one line, and what to do: Try again, Copy the message (kind, text and the version line, ready to paste), or Open your mail app instead (today’s mail, prefilled). The text stays.</figcaption><div class="fb-host o-sheet-host"><div class="o-scrim o-scrim--local"><div class="o-dialog fb-dlg fb-still">
+<div class="o-dialog__head"><span class="o-dialog__ico"><ds-icon name="send" size="14"></ds-icon></span><span class="o-dialog__title">Send feedback<div class="o-dialog__sub">To the Orrery team</div></span><span class="o-btn o-btn--ghost o-btn--icon o-btn--sm o-dialog__close"><ds-icon name="x" size="14"></ds-icon></span></div>
+<div class="o-dialog__body">
+<div class="o-banner o-banner--error"><ds-icon name="alert" size="15"></ds-icon><div class="o-banner__body"><b>Not sent:</b> the feedback service did not answer in 15 s. Try again, or send it another way.<div class="fb-acts"><span class="o-btn o-btn--outline o-btn--sm"><ds-icon name="copy" size="12"></ds-icon>Copy the message</span><span class="o-btn o-btn--outline o-btn--sm"><ds-icon name="external" size="12"></ds-icon>Open your mail app instead</span></div></div></div>
+<div class="o-field"><span class="o-label">Kind</span><div class="o-seg"><span class="o-seg__opt" aria-checked="true">Bug report</span><span class="o-seg__opt">Feature request</span><span class="o-seg__opt">Other</span></div></div>
+<div class="o-field"><span class="o-label">Message</span><div class="o-textarea fb-ta">A session in a folder does not restore its tab after a restart. It comes back in the rail but not in the top bar.</div></div>
+<div class="fb-with"><ds-icon name="info" size="13"></ds-icon><span>Sent with it: <b>Orrery 0.9.2 · Windows 11</b>. Nothing else: no file, no path, no session’s name.</span></div>
+</div>
+<div class="o-dialog__foot"><span class="o-btn o-btn--outline">Cancel<span class="o-kbd"><kbd>Esc</kbd></span></span><span class="o-btn o-btn--default"><ds-icon name="refresh" size="13"></ds-icon>Try again</span></div>
+</div></div></div></figure>
+
+<figure class="fb-frame"><figcaption><b>07 · offline</b> No network when the dialog opens or when Send is pressed: Send is off and says why; the same two ways out. Send turns on again by itself when the network is back.</figcaption><div class="fb-host o-sheet-host"><div class="o-scrim o-scrim--local"><div class="o-dialog fb-dlg fb-still">
+<div class="o-dialog__head"><span class="o-dialog__ico"><ds-icon name="send" size="14"></ds-icon></span><span class="o-dialog__title">Send feedback<div class="o-dialog__sub">To the Orrery team</div></span><span class="o-btn o-btn--ghost o-btn--icon o-btn--sm o-dialog__close"><ds-icon name="x" size="14"></ds-icon></span></div>
+<div class="o-dialog__body">
+<div class="o-banner o-banner--warn"><ds-icon name="globe" size="15"></ds-icon><div class="o-banner__body"><b>You are offline.</b> Send comes back when the network does; your text stays here until you close Orrery.<div class="fb-acts"><span class="o-btn o-btn--outline o-btn--sm"><ds-icon name="copy" size="12"></ds-icon>Copy the message</span><span class="o-btn o-btn--outline o-btn--sm"><ds-icon name="external" size="12"></ds-icon>Open your mail app instead</span></div></div></div>
+<div class="o-field"><span class="o-label">Kind</span><div class="o-seg"><span class="o-seg__opt">Bug report</span><span class="o-seg__opt" aria-checked="true">Feature request</span><span class="o-seg__opt">Other</span></div></div>
+<div class="o-field"><span class="o-label">Message</span><div class="o-textarea fb-ta">A way to pin a session to the top of the rail.</div></div>
+<div class="fb-with"><ds-icon name="info" size="13"></ds-icon><span>Sent with it: <b>Orrery 0.9.2 · Windows 11</b>. Nothing else: no file, no path, no session’s name.</span></div>
+</div>
+<div class="o-dialog__foot"><span class="o-btn o-btn--outline">Cancel<span class="o-kbd"><kbd>Esc</kbd></span></span><span class="o-btn o-btn--default" aria-disabled="true"><ds-icon name="send" size="13"></ds-icon>Send<span class="o-kbd"><kbd>Ctrl</kbd><kbd>↵</kbd></span></span></div>
+</div></div></div></figure>
+
+</div>
+<div class="pb" style="min-height: 0; padding-top: 8px" data-theme="graphite">
+<section class="pb-sec" style="margin-top: 24px"><div class="pb-cap">Keys</div><ul class="pb-lim">
+<li><b>Enter</b> in the message: a new line. <b>Ctrl+Enter</b> (⌘+Enter on a Mac) anywhere in the dialog: Send, when it is on. <b>Esc</b>: Cancel; with text typed it closes anyway and the text waits for the next open (until Orrery closes).</li>
+<li>Tab order: Kind, Message, Your email, Cancel, Send. The dialog opens with the focus on Kind; the arrows move between the three kinds.</li>
+<li>Also reachable without the mouse: Send feedback… in Commands (Ctrl+K) and Settings › About open this same dialog.</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">What is sent</div><ul class="pb-lim">
+<li>The kind, the message, the email if given, and one line: Orrery’s version and the system’s name (Windows 11, macOS 15, Ubuntu 24.04). Nothing else: no file, no path, no session or folder name, no log, no machine name.</li>
+<li>For now it goes to <b>najih.driss73@gmail.com</b>; the address is not shown in the dialog (the old ADE did not show it either), only To the Orrery team.</li>
+<li>The subject is [Orrery] and the kind, as the old ADE wrote it: [Orrery] Bug report.</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">From the old ADE</div><ul class="pb-lim">
+<li>Taken: the trigger in the bottom strip, an icon then Feedback’s words, on the right; the title Send feedback; the three kinds and their words (Bug report, Feature request, Other), one required; the message’s placeholder (links welcome, no images); the version and system line; Cancel and the primary button.</li>
+<li>Changed: Send sends from Orrery (the old ADE’s button was Open in email app); the kind is a segmented control, not a select (three words fit); the message is plain text, not the rich editor; the entry reads Send feedback, not Feedback, so it is not confused with the top bar’s review comments; the email field and the what-is-sent line are new.</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">Limits</div><ul class="pb-lim">
+<li><b>The mail app is the default</b> (decision 0174): Orrery ships no key and no service, so Send feedback opens your mail app; with no mail app set up, nothing opens and Orrery cannot tell. The rest of this list is for a service of your own.</li>
+<li><b>Needs the network and a form-to-mail service</b> (Web3Forms, <code>[feedback] url</code> and <code>key</code>, decisions 0170 and 0171): a third party carries the text; 06 and 07 give the mail app as the way out; <code>url = ""</code>, or the default service with no key (no key is shipped yet), opens the mail app instead of this dialog. Web3Forms may refuse a desktop app on its free plan, and rate-limits; the key is readable in the config and, once shipped, in the app.</li>
+<li>Plain text only, up to 5,000 characters (a counter shows from 4,500); no attachment, no screenshot, no log.</li>
+<li>The email is checked only for its shape (something@something); a wrong address means no answer, and nothing says so.</li>
+<li>A cancelled send may still arrive if the service had it already.</li>
+<li>The text typed survives closing the dialog, not closing Orrery.</li>
+<li>Narrow window: the footer entry keeps only its icon (tooltip Send feedback); the dialog keeps 480 px and caps to the window with 16 px each side.</li>
+<li>No colour: the states read by their words and icons (✓, the warning, the spinner), never by colour alone.</li>
+<li>Not drawn: the light theme (the board draws graphite only).</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">Open choices</div><ul class="pb-lim">
+<li><b>The footer’s place:</b> after the app’s items and before the footer views (as drawn), or the strip’s very end, as in the old ADE (after Performance).</li>
+<li><b>Kind:</b> required with none picked (as the old ADE), or Other picked by default.</li>
+<li><b>Icon:</b> the send arrow (as drawn, so the top bar’s speech bubble keeps its meaning) or the speech bubble the old ADE used.</li>
+<li><b>How it is sent:</b> see the reply; the dialog is the same for any route that answers sent or not sent.</li>
+</ul></section>
+</div>
+</section>
+<section id="open-questions" data-title="Open questions">
+<div class="pb" data-theme="graphite">
+<div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">The desktop app, redesigned around sessions</h1>
+<p class="pb-lede">The redesign of the desktop app (the old ADE, for the desktop). A session is a terminal that opens your shell; an agent (Claude Code, Codex, pi…) is only a program that may run in it. This design is IDE mode: Agent mode and Orrery’s own agent (a chat session, chosen when a session is made: terminal session or chat session) are to be designed later; the mode switch stays drawn, and Agent mode is not drawn here. Folders only group sessions. Sessions open in tabs (one session or a group of panes); closing a view never stops a session. It is drawn at one compact density (see Density); the app still draws the earlier, roomier version until this is validated. The other screens (settings, add-ons, the palette, the terminal’s look) stay on <code>ade/ade.dc.html</code>.</p>
+<div class="pb-marks"><span class="pb-built">designed · not built</span><span class="pb-marks-note">proposal · no decision yet · no plan</span></div></div>
+<section class="pb-sec"><div class="pb-cap">01 · Open questions</div><ul class="pb-lim">
+<li><b>When is an agent running?</b> In a session started as a shell, what counts: a launcher’s process seen in the shell, a known command, or the agent saying so.</li>
+<li><b>Which directory a view follows:</b> the one the session started in, or the shell’s current one after a <code>cd</code>.</li>
+<li><b>Sessions in no folder:</b> allowed, as drawn, or every session in a folder.</li>
+<li><b>Another machine:</b> a session there, and what its default path is.</li>
+<li><b>Which features show when:</b> only with Orrery’s own agent, with any agent, or with a plain shell too (Files, the diff, Changes, review).</li>
+<li><b>New session:</b> the dialog every time, as drawn, with one-press Shell in ~ only in the caret’s menu; or the reverse.</li>
+<li><b>Edit session and a restart:</b> whether a changed directory or program restarts the session by default, and what happens to an agent mid-turn.</li>
+<li><b>Order:</b> whether the order you drag is kept, or the rail sorts by activity.</li>
+<li><b>Plugins per session:</b> which plugins show for which session is the plugin’s rule, as drawn, or the person’s setting.</li>
+<li><b>A group’s size:</b> is it limited to three panes, as drawn, and to one row or one column.</li>
+<li><b>Saving a file tab:</b> Ctrl+S only, as drawn, or also when the tab loses the focus.</li>
+<li><b>Single and double press:</b> which other plugins follow the rule (single: show the change, double: open the file): Search results, Review.</li>
+<li><b>Ports and notifications:</b> read for every session, or only for the ones that ask.</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">02 · Settled</div><ul class="pb-lim">
+<li><b>Agent mode and IDE mode:</b> this design is IDE mode; Agent mode is designed later, the switch stays drawn.</li>
+<li><b>Orrery’s own agent:</b> a chat session, chosen when a session is made (terminal session or chat session); designed later.</li>
+<li><b>Start and stop:</b> about the session, its terminal, whatever runs in it, independent of detecting an agent; stopped means nothing streams.</li>
+<li><b>A stopped session’s screen:</b> gone: the pane shows a placeholder with Start, and Continue for an agent session.</li>
+<li><b>Continue:</b> a session set to run an agent whose launcher can resume starts again on its last conversation; Start starts it fresh; a shell has no Continue.</li>
+<li><b>Where states show:</b> in the sidebar only, by the session’s icon; tabs carry none. Open is the row’s own reading, apart from the state.</li>
+<li><b>Ctrl+W:</b> closes the focused pane only; the tab closes with its last pane; closing never stops a session.</li>
+<li><b>Saving tabs:</b> tabs and groups are saved in the configuration and restored exactly; the configuration is the app’s database, both ways, live.</li>
+<li><b>Files in a group:</b> each pane has its own plugin panels; a file tab does not join a group.</li>
+<li><b>Changes’ list:</b> Tree by default; Settings has Changes list: Tree / Flat, written to the configuration.</li>
+<li><b>A deleted session:</b> it can be deleted, as drawn (it asks; it stops what runs first).</li>
+<li><b>Today’s projects and saved agents:</b> imported on the first start: a project becomes a folder, each worktree a session in it set to Continue its agent.</li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">03 · Later (not drawn)</div><ul class="pb-lim">
+<li><b>Agent mode</b> and <b>chat sessions</b> (Orrery’s own agent).</li>
+<li><b>Pinned sessions.</b></li>
+<li><b>A top section of the sidebar for running sessions.</b></li>
+</ul></section>
+<section class="pb-sec"><div class="pb-cap">04 · Session states</div><ul class="pb-legend"><li><span class="lg-dot lg-open"></span><b>Running</b> a small steady dot by the session’s icon.</li><li><span class="lg-spin"></span><b>Working</b> a small sync glyph that keeps turning (1.2 s): an agent busy, or something running in it. Reduced motion: a still ring.</li><li><span class="lg-badge">needs you</span><b>Needs you</b> the badge (an agent waiting on a question).</li><li><span class="lg-none"></span><b>Stopped</b> no indicator, the name dimmed; ▶ Start (and Continue for an agent session) on hover.</li><li><span class="lg-bar"></span><b>Open in a tab</b> not a state: the row’s brighter name and an accent bar at its left edge, stronger for the focused pane’s session. Running and open show at once.</li></ul></section>
+<section class="pb-sec"><div class="pb-cap">05 · Limits</div><ul class="pb-lim">
+<li>The prototype’s terminals are drawn text: nothing runs, and typing in a pane does nothing.</li>
+<li>Browse lists recent directories; the app would open the system’s folder picker.</li>
+<li>IDE mode draws the same rail and panes; its tool windows stay below, unchanged.</li>
+<li>Dragging works with a mouse and a pen; there is no keyboard way to move a session other than its menu, and a long rail does not scroll while dragging.</li>
+<li>A single press on a changed file waits a quarter second to tell it from a double press.</li>
+<li>The editor is a plain text area over the highlighted text: no completion, no folding, no multi-cursor; files over 5 MB and binaries are not opened.</li>
+<li>The working glyph is the only motion in the sidebar; under reduced motion it is a still ring, told from the dot by its shape.</li>
+<li>A group is one row or one column of at most three panes; no free docking and no mixed layouts. Dragging works with a mouse and a pen; the keyboard way is the pane’s menu.</li>
+<li>Narrow windows, light theme and no colour are not drawn for this model.</li>
+<li>One compact density (see Density): a row is one line, so the directory and a notification’s text are only in the tooltip and the pane’s header.</li>
+</ul></section>
+</div>
+</section>
+</ds-screens></x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

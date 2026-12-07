@@ -683,6 +683,21 @@ fn a_view_parses_apart_from_json_surfaces() {
 }
 
 #[test]
+fn a_view_says_which_sessions_it_shows_on() {
+    use orrery_ext_api::manifest::ViewShows;
+    let m = ExtensionManifest::from_toml_str(VIEW, "changes/orrery.toml").unwrap();
+    assert_eq!(m.views["panel"].shows, ViewShows::Always, "the default");
+    for w in ViewShows::ALL {
+        let src = VIEW.replacen("title = \"Changes\"", &format!("title = \"Changes\"\nshows = \"{w}\""), 1);
+        let m = ExtensionManifest::from_toml_str(&src, "changes/orrery.toml").unwrap();
+        assert_eq!(m.views["panel"].shows.as_str(), *w);
+    }
+    let wrong = VIEW.replacen("title = \"Changes\"", "title = \"Changes\"\nshows = \"git\"", 1);
+    let err = declared_err(&wrong);
+    assert!(err.contains("shows = \"git\"") && err.contains("always, repository, agent"), "{err}");
+}
+
+#[test]
 fn a_surface_takes_exactly_one_of_path_and_entry() {
     let both = VIEW.replacen(
         "entry = \"./board.jsx\"",
@@ -887,6 +902,72 @@ fn a_launcher_says_how_it_resumes() {
         .join("../../../extensions/crates/orrery-ext-provider-claude-code/orrery.toml");
     let m = ExtensionManifest::from_path(&shipped).unwrap();
     assert_eq!(m.launchers()[0].resume, ["--resume", "{session}"]);
+}
+
+/// Decision 0167: a launcher says how its CLI picks up its last conversation.
+#[test]
+fn a_launcher_says_how_it_continues() {
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    assert!(m.launchers()[0].continue_args.is_empty(), "unset: no Continue");
+    let with = LAUNCHER.replacen("[requires]", "continue = [\"resume\", \"--last\"]\n\n[requires]", 1);
+    let m = ExtensionManifest::from_toml_str(&with, "codex/orrery.toml").unwrap();
+    assert_eq!(m.launchers()[0].continue_args, ["resume", "--last"]);
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/crates/orrery-ext-provider-claude-code/orrery.toml");
+    let m = ExtensionManifest::from_path(&shipped).unwrap();
+    assert_eq!(m.launchers()[0].continue_args, ["--continue"]);
+}
+
+/// Decision 0173: a launcher names the keys that answer its CLI's permission prompt.
+#[test]
+fn a_launcher_names_the_keys_that_answer_a_permission() {
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    assert!(m.launchers()[0].answers.is_none(), "unset: answered in the conversation");
+    let with = |line: &str| LAUNCHER.replacen("[requires]", &format!("{line}\n\n[requires]"), 1);
+    let m = ExtensionManifest::from_toml_str(
+        &with(r#"answers = { permission = { allow = "1", deny = "\u001b" } }"#),
+        "claude-code/orrery.toml",
+    )
+    .unwrap();
+    let keys = m.launchers()[0].answers.as_ref().unwrap().permission.as_ref().unwrap();
+    assert_eq!((keys.allow.as_str(), keys.deny.as_str()), ("1", "\u{1b}"));
+    for (line, says) in [
+        (r#"answers = { permission = { allow = "1" } }"#, "`answers.permission.deny` of 0 bytes"),
+        (r#"answers = { permission = { allow = "", deny = "n" } }"#, "`answers.permission.allow` of 0 bytes"),
+        (r#"answers = { permission = { allow = "12345678901234567", deny = "n" } }"#, "1 to 16 keys"),
+        ("answers = {}", "`answers` with nothing in it"),
+        (r#"answers = { question = { allow = "1", deny = "2" } }"#, "permission"),
+    ] {
+        let err = ExtensionManifest::from_toml_str(&with(line), "claude-code/orrery.toml").unwrap_err();
+        assert!(err.to_string().contains(says), "{line}: {err}");
+    }
+    // Claude Code's launcher answers its permission dialog.
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/crates/orrery-ext-provider-claude-code/orrery.toml");
+    let m = ExtensionManifest::from_path(&shipped).unwrap();
+    let l = &m.launchers()[0];
+    let keys = l.answers.as_ref().unwrap().permission.as_ref().unwrap();
+    assert_eq!((keys.allow.as_str(), keys.deny.as_str()), ("1", "\u{1b}"));
+    assert!(l.args[1].contains("--ask permission --stdin"), "the permission hook says what it asks");
+}
+
+/// `[settings]`: the keys an extension keeps in `[extensions.<id>]`, with their values.
+#[test]
+fn settings_name_each_key_and_its_values() {
+    let m = ExtensionManifest::from_toml_str(LAUNCHER, "x/orrery.toml").unwrap();
+    assert!(m.settings.is_empty(), "unset: none");
+    let with = format!("{LAUNCHER}\n[settings]\nlist = [\"tree\", \"flat\"]\n");
+    let m = ExtensionManifest::from_toml_str(&with, "x/orrery.toml").unwrap();
+    assert_eq!(m.settings["list"], ["tree", "flat"]);
+    assert!(m.warnings.is_empty(), "known, not ignored: {:?}", m.warnings);
+    for (bad, why) in [("list = \"tree\"", "is not a list"), ("list = []", "lists no value"), ("list = [\"\"]", "not a non-empty string"), ("list = [1]", "not a non-empty string")] {
+        let e = declared_err(&format!("{LAUNCHER}\n[settings]\n{bad}\n"));
+        assert!(e.contains(why) && e.contains("list = [\"tree\", \"flat\"]"), "{bad}: {e}");
+    }
+    // The shipped Changes declares its list.
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples/changes/orrery.toml");
+    let m = ExtensionManifest::from_path(&shipped).unwrap();
+    assert_eq!(m.settings["list"], ["tree", "flat"]);
 }
 
 /// A launcher names its icon: one character and its brand's colour.

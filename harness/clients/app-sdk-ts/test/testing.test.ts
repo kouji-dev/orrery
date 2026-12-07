@@ -8,6 +8,7 @@ import {
   listDir,
   notify,
   openTab,
+  openUrl,
   processes,
   readTextFile,
   run,
@@ -140,5 +141,16 @@ describe("processes()", () => {
     const r = await processes();
     expect(r.ok).toBe(false);
     expect(app.calls).toContainEqual({ fn: "run", args: ["processes", []] });
+  });
+});
+
+describe("openUrl()", () => {
+  it("answers ok by default, records the address, and passes a refusal on", async () => {
+    app = createDouble().install();
+    expect(await openUrl("https://getorrery.dev")).toEqual({ ok: true, value: undefined });
+    expect(app.calls).toContainEqual({ fn: "openUrl", args: ["https://getorrery.dev"] });
+    app.answers["openUrl file:///x"] = refuse("only http, https and mailto links open", "pass an address that starts with https://");
+    const r = await openUrl("file:///x");
+    expect(r.ok === false && "refused" in r && r.refused?.why).toBe("only http, https and mailto links open");
   });
 });

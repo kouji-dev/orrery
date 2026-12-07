@@ -17,6 +17,9 @@
 //!   stderr together are kept up to 4 MiB, the rest read and dropped
 //!   (`truncated: true`). Its standard input is empty.
 //! - `read` answers UTF-8 text up to 4 MiB; anything else is refused.
+//! - `image` answers a png, jpeg, gif, webp or svg up to 5 MiB, in base64: its
+//!   name and its first bytes must agree; anything else is refused. An svg is
+//!   sent as it is: the app draws it (no script runs).
 //! - `mkdir`, `rename` and `remove` check their paths, then act: a link made
 //!   in between is not caught. A folder deleted half-way (a file held open)
 //!   stays half-deleted, with the error.
@@ -39,7 +42,7 @@ use std::sync::{Arc, Mutex};
 
 use orrery_ext_api::ExtensionManifest;
 use orrery_policy::{ViewAccess, ViewCall, check_view_call};
-use orrery_proto::view::{Refused, VIEW_CAP_BYTES, ViewFrame, ViewRequest};
+use orrery_proto::view::{Refused, VIEW_CAP_BYTES, VIEW_IMAGE_CAP_BYTES, ViewFrame, ViewRequest};
 use serde_json::{Value, json};
 
 use crate::node::Push;
@@ -204,11 +207,19 @@ impl Views {
                 check(ViewAccess::Read(&path))?;
                 read(&path).await
             }
+            ViewRequest::Image { path, cwd, .. } => {
+                let path = resolve(path, cwd.as_deref())?;
+                check(ViewAccess::Read(&path))?;
+                image(&path).await
+            }
             ViewRequest::Write {
                 path, text, cwd, ..
             } => {
                 let path = resolve(path, cwd.as_deref())?;
                 check(ViewAccess::Write(&path))?;
+                if let Some(why) = not_utf8(&path).await {
+                    return Err(why.into());
+                }
                 tokio::fs::write(&path, text).await.map_err(|e| {
                     format!(
                         "could not write `{}`: {e}; check its folder exists",
@@ -605,9 +616,73 @@ async fn read(path: &Path) -> Result<Value, ViewFailure> {
     let bytes = tokio::fs::read(path)
         .await
         .map_err(|e| format!("could not read `{shown}`: {e}"))?;
-    let text = String::from_utf8(bytes)
-        .map_err(|_| format!("`{shown}` is not UTF-8 text: a view reads text files only"))?;
-    Ok(json!({ "text": text }))
+    // Another encoding is still shown (bad bytes as U+FFFD), marked `lossy` so the view keeps it read-only.
+    Ok(match String::from_utf8(bytes) {
+        Ok(text) => json!({ "text": text }),
+        Err(e) => json!({ "text": String::from_utf8_lossy(e.as_bytes()), "lossy": true }),
+    })
+}
+
+/// `view.image`: `{ mime, base64 }` of an image whose name and first bytes agree, up to 5 MiB.
+async fn image(path: &Path) -> Result<Value, ViewFailure> {
+    let shown = path.display();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let named = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        _ => {
+            return Err(format!("`{shown}` is not an image the preview shows: png, jpg, jpeg, gif, webp or svg").into());
+        }
+    };
+    let meta = tokio::fs::metadata(path)
+        .await
+        .map_err(|e| format!("could not read `{shown}`: {e}; check it exists"))?;
+    if meta.len() > VIEW_IMAGE_CAP_BYTES as u64 {
+        return Err(format!(
+            "`{shown}` is {} bytes, more than the preview shows (5 MiB): open it outside Orrery",
+            meta.len()
+        )
+        .into());
+    }
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|e| format!("could not read `{shown}`: {e}"))?;
+    if image_type(&bytes) != Some(named) {
+        return Err(format!("`{shown}` is named .{ext} but does not hold a {ext} image: check the file").into());
+    }
+    use base64::Engine as _;
+    Ok(json!({ "mime": named, "base64": base64::engine::general_purpose::STANDARD.encode(&bytes) }))
+}
+
+/// The image type `bytes` start as, if one `view.image` answers.
+fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    // An svg is text: an XML declaration, a comment or a doctype may come before its `<svg`.
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+    let head = head.trim_start_matches('\u{FEFF}').trim_start();
+    (head.starts_with('<') && head.contains("<svg")).then_some("image/svg+xml")
+}
+
+/// Why a write over `path` is refused: the file there is not UTF-8, and text from a view would re-encode it.
+async fn not_utf8(path: &Path) -> Option<String> {
+    let bytes = tokio::fs::read(path).await.ok()?;
+    std::str::from_utf8(&bytes).is_err().then(|| {
+        format!("Not UTF-8: `{}` is shown read-only so saving does not damage it; edit it in a program that keeps its encoding", path.display())
+    })
 }
 
 async fn list(path: &Path) -> Result<Value, ViewFailure> {
@@ -621,7 +696,12 @@ async fn list(path: &Path) -> Result<Value, ViewFailure> {
         .await
         .map_err(|e| format!("could not list `{shown}`: {e}"))?
     {
-        let is_dir = entry.file_type().await.is_ok_and(|t| t.is_dir());
+        // A link (a junction, a symlinked folder) is what it points to; a broken one stays a file.
+        let is_dir = match entry.file_type().await {
+            Ok(t) if t.is_symlink() => tokio::fs::metadata(entry.path()).await.is_ok_and(|m| m.is_dir()),
+            Ok(t) => t.is_dir(),
+            Err(_) => false,
+        };
         entries.push((entry.file_name().to_string_lossy().into_owned(), is_dir));
     }
     entries.sort();
@@ -728,5 +808,77 @@ mod tests {
         assert_eq!(r.origin(), ("files", "tree"));
         let missing = serde_json::from_value::<ViewRequest>(json!({ "t": "view.mkdir", "ext": "files", "surface": "tree", "path": "a" }));
         assert!(missing.is_err(), "the agent's folder is required");
+    }
+
+    /// `view.image` for an extension with `[requires] read = ["workspace"]`, `ws` the node's workspaces.
+    fn image_answer(path: &Path, ws: &Path) -> Result<Value, ViewFailure> {
+        let manifest = ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"files\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[requires]\nread = [\"workspace\"]\n\n[surface.file]\nentry = \"views/file.tsx\"\n",
+            "orrery.toml",
+        )
+        .unwrap();
+        let views = Arc::new(Views::new(Arc::new(move |_: &str| Ok(manifest.clone()))));
+        let request = json!({ "t": "view.image", "ext": "files", "surface": "file", "path": path.to_string_lossy() });
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(views.answer(&request, &[ws.to_path_buf()], None))
+    }
+
+    fn error(r: Result<Value, ViewFailure>) -> String {
+        match r {
+            Err(ViewFailure::Error(e)) => e,
+            other => panic!("not an error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_image_is_known_by_its_first_bytes() {
+        assert_eq!(image_type(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(image_type(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(image_type(b"GIF89a.."), Some("image/gif"));
+        assert_eq!(image_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_type("\u{FEFF}<?xml version=\"1.0\"?>\n<svg xmlns=\"x\"/>".as_bytes()), Some("image/svg+xml"));
+        assert_eq!(image_type(b"# not an image"), None);
+        assert_eq!(image_type(b"<html><body/></html>"), None);
+        assert_eq!(image_type(b""), None);
+    }
+
+    #[test]
+    fn view_image_answers_base64_for_a_true_image_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let png = tmp.path().join("a.PNG");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nxy").unwrap();
+        let v = image_answer(&png, tmp.path()).unwrap();
+        assert_eq!(v, json!({ "mime": "image/png", "base64": "iVBORw0KGgp4eQ==" }));
+        // Named png, holding a gif: refused, as is a text file named as an image.
+        let fake = tmp.path().join("b.png");
+        std::fs::write(&fake, b"GIF89a..").unwrap();
+        assert!(error(image_answer(&fake, tmp.path())).contains("does not hold a png image"));
+        let text = tmp.path().join("c.jpg");
+        std::fs::write(&text, "just text").unwrap();
+        assert!(error(image_answer(&text, tmp.path())).contains("does not hold a jpg image"));
+        // A text file by its name: refused before it is read.
+        let md = tmp.path().join("readme.md");
+        std::fs::write(&md, "# hi").unwrap();
+        assert!(error(image_answer(&md, tmp.path())).contains("png, jpg, jpeg, gif, webp or svg"));
+        assert!(error(image_answer(&tmp.path().join("gone.png"), tmp.path())).contains("check it exists"));
+    }
+
+    #[test]
+    fn view_image_refuses_over_the_cap_with_the_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let big = tmp.path().join("big.png");
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        bytes.resize(VIEW_IMAGE_CAP_BYTES + 1, 0);
+        std::fs::write(&big, &bytes).unwrap();
+        let why = error(image_answer(&big, tmp.path()));
+        assert!(why.contains(&format!("{} bytes", VIEW_IMAGE_CAP_BYTES + 1)) && why.contains("5 MiB"), "{why}");
+    }
+
+    #[test]
+    fn view_image_outside_the_grant_is_refused() {
+        let (ws, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let png = elsewhere.path().join("a.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
+        assert!(matches!(image_answer(&png, ws.path()), Err(ViewFailure::Refused(_))));
     }
 }

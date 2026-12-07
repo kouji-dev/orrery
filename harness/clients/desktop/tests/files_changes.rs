@@ -1,0 +1,457 @@
+//! Files and Changes on the desktop, as the person reported them (2026-12-05): each `#[ignore]`d test reproduces one
+//! bug and passes once it is fixed (the reason names the cause). Two halves: the desktop shell over the fake node
+//! (`common`), and the Files extension's own views (`harness/extensions/views/files`) run headless with the
+//! desktop's params, their `view.*` calls answered here as a node would.
+
+mod common;
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use common::*;
+use nsh_core::{Points, Size};
+use nsh_engine::{EngineConfig, HostChannel};
+use nsh_testing::Headless;
+use serde_json::{Value, json};
+
+// ── The shell: which Changes a changed file opens in ──────────────────────────────────────────────────────────────
+
+fn term(id: &str, name: &str, cwd: &str, command: &str) -> Value {
+    json!({ "terminal": id, "name": name, "command": command, "cwd": cwd, "state": "running" })
+}
+
+/// An agent session in a repository, with Files and both Changes installed in the dev home's order
+/// (`[layout] right = ["changes-rs:panel", "changes:panel", …]`, which the host's list follows).
+fn both_changes() -> (Node, Headless) {
+    let node = Node::new();
+    node.channel.handle("orrery.sessions", |call| {
+        call.resolve(json!({ "folders": [], "sessions": [{ "name": "api", "dir": "C:/p/pay", "run": "claude" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    node.on("git", |d: &Value| {
+        let folder = d["folder"].as_str().unwrap_or_default();
+        Ok(json!({ "code": 0, "out": format!("{folder}\nmain\n"), "err": "" }))
+    });
+    let with = |key: &str, title: &str, place: &str, shows: &str| {
+        let mut v = view(key, title, place);
+        v["shows"] = json!(shows);
+        v
+    };
+    node.answer(
+        "views",
+        json!([
+            with("changes-rs:panel", "Changes (Rust)", "pane.right", "repository"),
+            with("changes:panel", "Changes", "pane.right", "repository"),
+            with("files:tree", "Files", "pane.left", "agent"),
+            view("files:file", "File", "tab"),
+        ]),
+    );
+    node.terminals(json!([term("t-01", "api", "C:/p/pay", "claude")]));
+    let app = start(&node);
+    (node, app)
+}
+
+/// Files hands a changed file to the shell (`setShared("changes", { path })`): it must open in the Changes view that
+/// shows a file's diff and honours `props.path` (`examples/changes`, `views/desktop.tsx`). The Rust twin reads no
+/// props and has no diff: opened there, the file the person double-clicked is never shown.
+#[test]
+fn a_changed_file_from_files_opens_in_the_changes_view_that_shows_it() {
+    let (node, mut app) = both_changes();
+    // A session runs whether or not a tab shows it: a press on it in the sidebar opens it (decision 0167).
+    app.wait_for("text:api").unwrap();
+    app.press("id:rail >> text:api").unwrap();
+    app.wait_for("label:Changes (Rust)").unwrap();
+    app.send_host_event("view.shared", json!({ "ext": "files", "key": "changes", "value": { "path": "C:/p/pay/notes.md", "at": 1 } })).unwrap();
+    let asked = node.wait_call(&mut app, "viewProps", |d| d["props"]["path"] == "C:/p/pay/notes.md");
+    assert_eq!(asked["key"], "changes:panel", "the file went to {}", asked["key"]);
+}
+
+// ── The Files extension's views, headless with the desktop's params ───────────────────────────────────────────────
+
+/// The agent's folder as the dev home's sessions write it (`dir = 'C:\…'`): backslashes.
+const ROOT: &str = r"C:\p\shop";
+
+fn files_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files")
+}
+
+/// A folder's entries as `view.list` answers them.
+fn entries(list: &[(&str, bool)]) -> Value {
+    json!({ "entries": list.iter().map(|(n, d)| json!({ "name": n, "dir": d })).collect::<Vec<_>>() })
+}
+
+/// What the fake node holds: folders (path -> entries), files (path -> text), images (path -> png base64), git's
+/// status and file list (`-z`), the extension's settings, and every call.
+#[derive(Default)]
+struct Disk {
+    dirs: Vec<(String, Value)>,
+    files: Vec<(String, String)>,
+    images: Vec<(String, String)>,
+    status: String,
+    all: String,
+    settings: Value,
+    calls: Vec<Value>,
+}
+
+/// The view `entry` of Files, as the desktop window loads it (`window.rs`: `window` and `desktop` set), its host
+/// answered from `disk`; `shared` is what `@getorrery/app`'s `shared()` reads first.
+fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, shared: Value) -> Headless {
+    let channel = HostChannel::new();
+    let mut params = serde_json::Map::new();
+    params.insert("window".into(), json!(true));
+    params.insert("desktop".into(), json!(true));
+    channel.set_params(params);
+    let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": ROOT, "machine": "this computer", "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
+    let calls = Arc::clone(&disk);
+    channel.handle("orrery.app", move |call| {
+        let d = call.data().clone();
+        let settings = {
+            let mut disk = calls.lock().unwrap();
+            disk.calls.push(json!({ "app": d }));
+            disk.settings.clone()
+        };
+        match d["op"].as_str().unwrap_or_default() {
+            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": settings, "shared": shared })),
+            "props" => call.resolve(json!({})),
+            _ => call.resolve(Value::Null),
+        }
+    });
+    let d2 = Arc::clone(&disk);
+    channel.handle("orrery.view", move |call| {
+        let r = call.data().clone();
+        let mut disk = d2.lock().unwrap();
+        disk.calls.push(r.clone());
+        let path = r["path"].as_str().unwrap_or_default().to_owned();
+        let answer = match r["t"].as_str().unwrap_or_default() {
+            "view.list" => disk.dirs.iter().find(|(p, _)| *p == path).map(|(_, e)| e.clone()).ok_or(format!("could not list `{path}`")),
+            "view.read" => disk.files.iter().find(|(p, _)| *p == path).map(|(_, t)| json!({ "text": t })).ok_or(format!("could not read `{path}`")),
+            "view.image" => disk.images.iter().find(|(p, _)| *p == path).map(|(_, b)| json!({ "mime": "image/png", "base64": b })).ok_or(format!("could not read `{path}`")),
+            "view.watch" => Ok(json!({ "watch": "w-1" })),
+            "view.exec" => {
+                let args: Vec<&str> = r["args"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                Ok(match args.as_slice() {
+                    ["rev-parse", "--show-prefix"] => json!({ "code": 0, "stdout": "\n", "stderr": "", "truncated": false }),
+                    [.., "status", "--ignored", "--porcelain=v1", "-z"] => json!({ "code": 0, "stdout": disk.status, "stderr": "", "truncated": false }),
+                    [_, "ls-files", ..] => json!({ "code": 0, "stdout": disk.all, "stderr": "", "truncated": false }),
+                    _ => json!({ "code": 1, "stdout": "", "stderr": "", "truncated": false }),
+                })
+            }
+            _ => Ok(Value::Null),
+        };
+        drop(disk);
+        match answer {
+            Ok(v) => call.resolve(v),
+            Err(e) => call.reply(Err(json!({ "error": e }).to_string())),
+        }
+    });
+    let bundle = orrery_app::bundles::view(&files_dir(), entry).expect("the Files view compiles");
+    let mut config = EngineConfig::new(bundle);
+    config.host = channel;
+    config.ui_sets = vec![nsh_base::registry()];
+    config.viewport = Size::new(Points(320.0), Points(600.0));
+    Headless::start(config).expect("the Files view starts")
+}
+
+/// `C:\p\shop` holding `src\` (`a.ts` changed), `docs\` (nothing changed) and `b.ts`.
+fn shop() -> Arc<Mutex<Disk>> {
+    let src = format!(r"{ROOT}\src");
+    let docs = format!(r"{ROOT}\docs");
+    Arc::new(Mutex::new(Disk {
+        dirs: vec![
+            (ROOT.to_owned(), entries(&[("b.ts", false), ("docs", true), ("src", true)])),
+            (src, entries(&[("a.ts", false)])),
+            (docs, entries(&[("readme.md", false)])),
+        ],
+        status: " M src/a.ts\0".to_owned(),
+        ..Disk::default()
+    }))
+}
+
+fn colour(app: &Headless, selector: &str) -> String {
+    format!("{:?}", app.screen().span_style(selector).unwrap_or_else(|e| panic!("{selector}: {e}")).color)
+}
+
+/// A folder opened shows what it holds (read when it opens).
+#[test]
+fn a_folder_opened_in_the_tree_shows_its_files() {
+    let disk = shop();
+    let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
+    app.wait_for("text:b.ts").unwrap();
+    app.press("text:src").unwrap();
+    app.wait_for("text:a.ts").unwrap();
+}
+
+/// The node's watch names what changed with `/` (`orrery-transport/src/view.rs`, `ViewFrame::Changed`); the tree
+/// keys an open folder by the path it listed, which on Windows has `\`: a file the agent writes must still appear.
+#[test]
+fn a_file_written_into_an_open_folder_appears() {
+    let disk = shop();
+    let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
+    app.wait_for("text:b.ts").unwrap();
+    app.press("text:src").unwrap();
+    app.wait_for("text:a.ts").unwrap();
+    disk.lock().unwrap().dirs[1].1 = entries(&[("a.ts", false), ("new.ts", false)]);
+    app.send_host_event("view.changed", json!({ "watch": "w-1", "path": "C:/p/shop/src/new.ts" })).unwrap();
+    app.wait_for("text:new.ts").unwrap();
+}
+
+/// The board (`design/ade`, the file tree): a changed file's name takes its status colour, and so does every folder
+/// above it; an unchanged one keeps the plain colour.
+#[test]
+fn a_changed_file_and_the_folders_above_it_are_coloured() {
+    let disk = shop();
+    let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
+    app.wait_for("text:b.ts").unwrap();
+    app.press("text:src").unwrap();
+    app.wait_for("text:a.ts").unwrap();
+    app.wait_for("text:M").unwrap();
+    assert_ne!(colour(&app, "text:a.ts"), colour(&app, "text:b.ts"), "a changed file is drawn as an unchanged one");
+    assert_ne!(colour(&app, "text:src"), colour(&app, "text:docs"), "a folder holding a change is drawn as one that holds none");
+    // Folded too: the folder's colour comes from git, not from what the tree has listed.
+    app.press("text:src").unwrap();
+    app.wait_for_gone("text:a.ts", Duration::from_secs(2)).unwrap();
+    assert_ne!(colour(&app, "text:src"), colour(&app, "text:docs"), "a folded folder holding a change is drawn as one that holds none");
+}
+
+/// What the view asked the shell (`orrery.app` calls) with `op`.
+fn asked(disk: &Arc<Mutex<Disk>>, op: &str) -> Vec<Value> {
+    disk.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == op).map(|c| c["app"].clone()).collect()
+}
+
+/// `src` opened, so `a.ts` (changed) and `b.ts` (unchanged) are rows.
+fn tree_with_src_open() -> (Arc<Mutex<Disk>>, Headless) {
+    let disk = shop();
+    let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
+    app.wait_for("text:b.ts").unwrap();
+    app.press("text:src").unwrap();
+    app.wait_for("text:a.ts").unwrap();
+    app.wait_for("text:M").unwrap();
+    (disk, app)
+}
+
+/// One press on a changed file opens Changes on it, once no second press came (no flash on a double press).
+#[test]
+fn a_single_press_on_a_changed_file_opens_changes_on_it() {
+    let (disk, mut app) = tree_with_src_open();
+    app.press("text:a.ts").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(asked(&disk, "setShared").iter().all(|c| c["key"] != "changes"), "Changes opened before a second press could come");
+    app.wait(Duration::from_millis(500)).unwrap();
+    let path = format!(r"{ROOT}\src\a.ts");
+    assert!(
+        asked(&disk, "setShared").iter().any(|c| c["key"] == "changes" && c["value"]["path"] == path.as_str()),
+        "{:?}",
+        asked(&disk, "setShared")
+    );
+}
+
+/// One press on an unchanged file only selects it: nothing opens.
+#[test]
+fn a_single_press_on_an_unchanged_file_opens_nothing() {
+    let (disk, mut app) = tree_with_src_open();
+    app.press("text:b.ts").unwrap();
+    app.wait(Duration::from_millis(800)).unwrap();
+    let shared = asked(&disk, "setShared");
+    assert!(shared.iter().all(|c| c["key"] != "changes" && c["key"] != "open"), "{shared:?}");
+    assert!(asked(&disk, "openTab").is_empty());
+}
+
+/// A double press on a file (changed or not) asks for a file tab, and never opens Changes.
+#[test]
+fn a_double_press_asks_for_a_file_tab() {
+    let (disk, mut app) = tree_with_src_open();
+    app.press("text:a.ts").unwrap();
+    app.press("text:a.ts").unwrap();
+    app.wait(Duration::from_millis(800)).unwrap();
+    let path = format!(r"{ROOT}\src\a.ts");
+    let shared = asked(&disk, "setShared");
+    assert!(shared.iter().any(|c| c["key"] == "open" && c["value"]["path"] == path.as_str()), "{shared:?}");
+    assert!(shared.iter().all(|c| c["key"] != "changes"), "the first press flashed Changes: {shared:?}");
+}
+
+/// The panel's foot says what a press does.
+#[test]
+fn the_foot_says_what_a_press_does() {
+    let (_disk, app) = tree_with_src_open();
+    assert!(app.shows("click: changes · double-click: open"), "{}", app.screen().texts().join(" | "));
+}
+
+/// A file opened in the File tab: its text in the Editor, with its language's colours (Rust here).
+#[test]
+fn a_file_opened_in_the_file_tab_shows_its_text() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\src\main.rs");
+    disk.lock().unwrap().files.push((path.clone(), "fn main() {\n    let x = 1;\n}\n".to_owned()));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+    app.wait_for("text:/main\\.rs/").unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let reads: Vec<Value> = disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.read").cloned().collect();
+    assert!(reads.iter().any(|c| c["path"] == path.as_str()), "the file was never read: {reads:?}");
+    let shown = app.screen().texts().join(" | ");
+    // shortcut: headless gives the Editor's lines as whole spans, one colour each, so the syntax colours cannot be
+    // checked here; the window's (nsh-platform-windows) drawing of `language` is what to check.
+    assert!(shown.contains("fn main() {"), "{shown}");
+    assert!(!shown.contains("could not read"), "{shown}");
+}
+
+/// A Markdown file opens as a file (unchanged, so Files opens it here, not in Changes).
+#[test]
+fn a_markdown_file_opens_in_the_file_tab() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\docs\readme.md");
+    disk.lock().unwrap().files.push((path.clone(), "# Title\n\nSome *text*, a [link](https://x.y) and ![a picture](p.png).\n".to_owned()));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+    app.wait_for("text:/readme\\.md/").unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let shown = app.screen().texts().join(" | ");
+    assert!(!shown.contains("could not read") && !shown.contains("✗"), "{shown}");
+}
+
+/// A tab restored after a restart is opened with its path only (`[[tabs]] file`): it takes the folder of the running
+/// session that holds it (decision 0168). Seen through a comment, which needs a session running in the file's
+/// folder: with the file's own folder taken instead, alt+m would only say that no session runs there.
+#[test]
+fn a_restored_file_tab_takes_its_sessions_folder() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\docs\readme.md");
+    disk.lock().unwrap().files.push((path.clone(), "# Title\n".to_owned()));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "at": 1 } }));
+    app.wait_for("text:Source").unwrap();
+    app.press("text:Source").unwrap();
+    app.wait_for("text:/Title/").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.press_key("alt+m").unwrap();
+    app.wait_for("text:Comment on readme.md · line 1").unwrap();
+}
+
+/// The File tab colours each common language (nsh's Editor picks it from the file's name, `language="retry.ts"`):
+/// in each sample two words of different kinds take different colours. A language left plain would draw both alike.
+#[test]
+fn common_languages_are_highlighted() {
+    let samples: &[(&str, &str, &str, &str)] = &[
+        ("a.ts", "export const alpha = 'beta';\n", "export", "'beta'"),
+        ("a.tsx", "export const alpha = <div>beta</div>;\n", "export", "alpha"),
+        ("a.js", "function gamma() { return 42; }\n", "function", "42"),
+        ("a.json", "{ \"key\": 12 }\n", "\"key\"", "12"),
+        ("a.rs", "fn main() {}\n", "fn", "main"),
+        ("a.toml", "name = \"orrery\"\n", "name", "\"orrery\""),
+        ("a.md", "# Heading\n\nplain words\n", "Heading", "plain words"),
+        ("a.py", "def delta():\n    return 7\n", "def", "delta"),
+        ("a.html", "<div class=\"x\">hi</div>\n", "class", "\"x\""),
+        ("a.css", ".box { color: red; }\n", "color", "red"),
+        ("a.sh", "echo \"hello\"\n", "echo", "\"hello\""),
+        ("a.yaml", "name: orrery\n", "name", "orrery"),
+    ];
+    let mut plain = Vec::new();
+    for (name, text, a, b) in samples {
+        let disk = shop();
+        let path = format!(r"{ROOT}\src\{name}");
+        disk.lock().unwrap().files.push((path.clone(), (*text).to_owned()));
+        let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+        // A Markdown file opens on its preview (decision 0168): its source is one press away.
+        if name.ends_with(".md") {
+            app.wait_for("text:Source").unwrap();
+            app.press("text:Source").unwrap();
+        }
+        app.wait_for("text:/1/").unwrap();
+        // The highlighter parses off the engine thread: give it a moment.
+        let mut differ = false;
+        for _ in 0..20 {
+            app.wait(Duration::from_millis(100)).unwrap();
+            if colour(&app, &format!("text:{a}")) != colour(&app, &format!("text:{b}")) {
+                differ = true;
+                break;
+            }
+        }
+        if !differ {
+            plain.push(format!("{name}: {a} {:?} / {b} {:?}", app.screen().span_style(&format!("text:{a}")).map(|s| s.color), app.screen().span_style(&format!("text:{b}")).map(|s| s.color)));
+        }
+    }
+    assert!(plain.is_empty(), "drawn without syntax colours: {plain:?}");
+}
+
+// ── The tree's filter, drag to move, images and autosave ──────────────────────────────────────────────────────────
+
+/// The filter searches the whole folder as git lists it, not only the folders opened: a file in a folder never
+/// opened shows, with its folder; the others go.
+#[test]
+fn the_filter_narrows_the_tree_to_the_matching_files() {
+    let disk = shop();
+    disk.lock().unwrap().all = "b.ts\0docs/readme.md\0src/a.ts\0".to_owned();
+    let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
+    app.wait_for("text:b.ts").unwrap();
+    app.type_text("label:Filter files", "rdme").unwrap();
+    app.wait_for_gone("text:b.ts", Duration::from_secs(2)).unwrap();
+    let shown = app.screen().texts().join("");
+    assert!(shown.contains("readme.md") && shown.contains("docs"), "{shown}");
+    assert!(!shown.contains("a.ts"), "{shown}");
+    // Nothing matches: the empty state, and Clear filter brings the tree back.
+    app.clear("label:Filter files").unwrap();
+    app.type_text("label:Filter files", "zzz").unwrap();
+    app.wait_for("text:No file matches").unwrap();
+    app.press("text:Clear filter").unwrap();
+    app.wait_for("text:b.ts").unwrap();
+}
+
+/// A file dragged onto a folder moves there through the app's rename, and the move can be undone.
+#[test]
+fn a_file_dragged_onto_a_folder_moves_into_it() {
+    let disk = shop();
+    let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
+    app.wait_for("text:b.ts").unwrap();
+    let (f, t) = (rect(&app, "text:b.ts"), rect(&app, "text:docs"));
+    app.drag("text:b.ts", nsh_core::geometry::point(Points(t.x - f.x + 4.0), Points(t.y - f.y + t.h / 2.0 - f.h / 2.0))).unwrap();
+    let from = format!(r"{ROOT}\b.ts");
+    let to = format!(r"{ROOT}\docs\b.ts");
+    let mut runs = Vec::new();
+    for _ in 0..20 {
+        runs = asked(&disk, "run");
+        if !runs.is_empty() {
+            break;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    assert_eq!(runs.first().map(|r| r["args"].clone()), Some(json!([from, to])), "{runs:?}");
+    assert_eq!(runs[0]["name"], "fs.rename");
+    app.wait_for("text:Undo").unwrap();
+}
+
+/// A tiny png: one pixel.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/// An image opened in a file tab shows as an Image, with its file size, and no editor reads it as text.
+#[test]
+fn an_image_opens_as_a_picture() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\logo.png");
+    disk.lock().unwrap().images.push((path.clone(), PNG.to_owned()));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+    app.wait_for("id:file-image").unwrap();
+    app.wait_for("text:/ B/").unwrap();
+    let reads: Vec<Value> = disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.read").cloned().collect();
+    assert!(reads.is_empty(), "an image was read as text: {reads:?}");
+}
+
+/// `autosave = "delay"`: a second after the last edit the file is written, once.
+#[test]
+fn autosave_delay_writes_once() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\src\main.rs");
+    {
+        let mut d = disk.lock().unwrap();
+        d.files.push((path.clone(), "fn main() {}\n".to_owned()));
+        d.settings = json!({ "autosave": "delay" });
+    }
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+    app.wait_for("label:Text of main.rs").unwrap();
+    app.type_text("label:Text of main.rs", "x").unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+    let writes = |disk: &Arc<Mutex<Disk>>| disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.write" && c["path"] == path.as_str()).count();
+    assert_eq!(writes(&disk), 0, "saved before the delay");
+    app.wait(Duration::from_millis(1500)).unwrap();
+    assert_eq!(writes(&disk), 1);
+    app.wait(Duration::from_millis(1500)).unwrap();
+    assert_eq!(writes(&disk), 1, "saved again with no edit");
+}

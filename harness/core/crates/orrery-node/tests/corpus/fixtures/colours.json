@@ -1,0 +1,17 @@
+{
+  "args": [
+    "--noprofile",
+    "--norc",
+    "-i"
+  ],
+  "cols": 100,
+  "note": "Every colour form: the 16, bright, 256, truecolour (semicolons and colons), faint, italic, reverse, underline (and curly, coloured), hidden, strike, blink, overline; the pen left set at the end.",
+  "program": "C:\\Program Files\\Git\\bin\\bash.exe",
+  "recorded": "2026-12-05",
+  "resizes": [],
+  "rows": 30,
+  "seconds": 4,
+  "versions": {
+    "cmd /d /c ver": "Microsoft Windows [Version 10.0.26300.10075]"
+  }
+}

@@ -1,0 +1,869 @@
+//! The desktop's folders, sessions and shells (decision 0164, plan 59): `orrery.sessions` and the calls that change
+//! them, each writing the person's `config-ade.toml` (comments and other keys kept; the file's order is the rail's)
+//! and answering the whole list again: `{ folders, sessions, shells, shell, home, found, defaults }`, `defaults` being
+//! `[new-session]` (`newSessionDefaults { run?, branch?, worktrees?, model?, effort? }` writes it: a key left out stays, null or blank
+//! clears it, the table goes when empty).
+//!
+//! The first call imports the terminal ADE's `[[projects]]` as folders and `[[agents]]` as sessions, once, when the
+//! file has neither `[[folders]]` nor `[[sessions]]`; `[welcome] sessions = true` records it (and every change here
+//! sets it), so an empty rail later never imports again.
+//!
+//! Limits: only the person's file is written; a session, folder or shell only in a workspace's file is refused with
+//! where to edit it. The answer is both layers, the workspace's list replacing the person's when it has one.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use orrery_config::ade;
+use serde_json::{Value, json};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
+
+use crate::host::Core;
+
+/// Every call the shell makes (`orrery.<name>`).
+const CALLS: &[&str] = &[
+    "sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove",
+    "shellSave", "shellRemove", "shellDefault", "newSessionDefaults",
+];
+/// What the desktop has open (decision 0167): `tabs` reads `[[tabs]]`, `tabsSave { tabs }` writes the whole list.
+const TAB_CALLS: &[&str] = &["tabs", "tabsSave"];
+
+/// The shell's `orrery.sessions` and its calls.
+pub fn serve(core: &Core) {
+    for name in TAB_CALLS {
+        let workspace = core.workspace.clone();
+        core.shell.handle(format!("orrery.{name}"), move |call| {
+            let r = match ade::user_path() {
+                Some(file) => tabs(&file, &workspace, name, call.data()),
+                None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
+            };
+            call.reply(r);
+        });
+    }
+    // Coming from the old ADE (the board's `migration`): the harness reads its database; the answer is planned here.
+    for name in ["migrationPreview", "migrationImport"] {
+        let c = core.clone();
+        core.shell.handle(format!("orrery.{name}"), move |call| {
+            let core = c.clone();
+            std::thread::spawn(move || {
+                let run = || -> Result<Value, String> {
+                    let file = ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+                    let found = crate::saved::import(&["--check"])?;
+                    let launchers: HashSet<String> =
+                        crate::extensions::launcher_icons(&crate::extensions::scan(&core.workspace).0, &crate::extensions::shipped())
+                            .into_keys()
+                            .collect();
+                    if name == "migrationPreview" {
+                        preview(&file, &found, &launchers)
+                    } else {
+                        let r = migrate(&file, &core.workspace, &found, &launchers, call.data());
+                        // `[migration] old-ade` changed: the next check asks the harness again.
+                        core.shared.lock().expect("shared").migration = None;
+                        r
+                    }
+                };
+                let r = run();
+                call.reply(r);
+            });
+        });
+    }
+    for name in CALLS {
+        let workspace = core.workspace.clone();
+        core.shell.handle(format!("orrery.{name}"), move |call| {
+            let r = match ade::user_path() {
+                Some(file) => answer(&file, &workspace, name, call.data()),
+                None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
+            };
+            call.reply(r);
+        });
+    }
+}
+
+/// Carries out `op` on the person's file `file`, then answers the list as both layers have it.
+///
+/// # Errors
+///
+/// What stops it, with what to do; nothing is written then.
+pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+    import_once(file)?;
+    if op != "sessions" {
+        let s = |k: &str| data[k].as_str().map(str::to_owned);
+        ade::edit(file, |doc| {
+            change(doc, op, data, &s)?;
+            mark(doc);
+            Ok(())
+        })
+        .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    }
+    list(file, workspace)
+}
+
+/// `tabs`: `{ tabs, dropped }`, a pane whose session is gone left out and said in `dropped` (never a refusal).
+/// `tabsSave { tabs }`: the person's `[[tabs]]` replaced by the list, checked as the file checks it, then answered.
+///
+/// # Errors
+///
+/// A list the file refuses (more than three panes, two shown...), with what to do; nothing is written then.
+pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+    if op == "tabsSave" {
+        let list = data["tabs"].as_array().ok_or("`tabsSave` needs `tabs`: the whole list, [] for none")?;
+        let mut rows = ArrayOfTables::new();
+        for t in list {
+            let mut row = Table::new();
+            for k in ["name", "split", "file", "from"] {
+                if let Some(v) = t[k].as_str().filter(|v| !v.trim().is_empty()) {
+                    row.insert(k, toml_edit::value(v));
+                }
+            }
+            let panes: toml_edit::Array = t["panes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            if !panes.is_empty() {
+                row.insert("panes", toml_edit::value(panes));
+            }
+            if t["shown"].as_bool() == Some(true) {
+                row.insert("shown", toml_edit::value(true));
+            }
+            rows.push(row);
+        }
+        ade::edit(file, |doc| {
+            doc.remove("tabs");
+            if !rows.is_empty() {
+                doc.insert("tabs", Item::ArrayOfTables(rows));
+            }
+            Ok(())
+        })
+        .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    } else if op != "tabs" {
+        return Err(format!("`{op}` is not a tabs call: use one of {}", TAB_CALLS.join(", ")));
+    }
+    let c = ade::AdeConfig::layered(&[file.to_path_buf(), ade::workspace_path(workspace)])
+        .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    let (open, dropped) = c.open_tabs();
+    Ok(json!({ "tabs": serde_json::to_value(&open).unwrap_or_default(), "dropped": dropped }))
+}
+
+fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    let need = |k: &str| s(k).filter(|v| !v.trim().is_empty()).ok_or_else(|| format!("`{op}` needs `{k}`"));
+    match op {
+        "sessionSave" => {
+            let row = &data["session"];
+            let name = row["name"].as_str().unwrap_or_default().trim().to_owned();
+            if name.is_empty() {
+                return Err("a session needs a name: type one".to_owned());
+            }
+            let mut t = Table::new();
+            for k in ["name", "folder", "dir", "branch", "run", "shell", "session", "machine"] {
+                if let Some(v) = row[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+                    t.insert(k, toml_edit::value(if k == "name" { name.as_str() } else { v }));
+                }
+            }
+            save(doc, "sessions", "session", s("was").as_deref(), &name, t)?;
+        }
+        "sessionRemove" => {
+            take(doc, "sessions", "session", &need("name")?)?;
+        }
+        "sessionMove" => {
+            let name = need("name")?;
+            let mut t = take(doc, "sessions", "session", &name)?;
+            match s("folder") {
+                Some(f) => t.insert("folder", toml_edit::value(f)),
+                None => t.remove("folder"),
+            };
+            place(doc, "sessions", "session", t, s("before").as_deref())?;
+        }
+        "folderSave" => {
+            let name = need("name")?.trim().to_owned();
+            let was = s("was");
+            let mut t = Table::new();
+            t.insert("name", toml_edit::value(name.as_str()));
+            save(doc, "folders", "folder", was.as_deref(), &name, t)?;
+            if let Some(was) = was.filter(|w| *w != name) {
+                refs(doc, "sessions", "folder", &was, Some(&name));
+            }
+        }
+        "folderRemove" => {
+            let name = need("name")?;
+            take(doc, "folders", "folder", &name)?;
+            refs(doc, "sessions", "folder", &name, None);
+        }
+        "folderMove" => {
+            let name = need("name")?;
+            let t = take(doc, "folders", "folder", &name)?;
+            place(doc, "folders", "folder", t, s("before").as_deref())?;
+        }
+        "shellSave" => {
+            let row = &data["shell"];
+            let name = row["name"].as_str().unwrap_or_default().trim().to_owned();
+            let command = row["command"].as_str().unwrap_or_default().trim().to_owned();
+            if name.is_empty() || command.is_empty() {
+                return Err("a shell needs a name and a command, like pwsh and pwsh.exe".to_owned());
+            }
+            let mut t = Table::new();
+            t.insert("name", toml_edit::value(name.as_str()));
+            t.insert("command", toml_edit::value(command));
+            let args: toml_edit::Array = row["args"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            if !args.is_empty() {
+                t.insert("args", toml_edit::value(args));
+            }
+            let was = s("was");
+            save(doc, "shells", "shell", was.as_deref(), &name, t)?;
+            if let Some(was) = was.filter(|w| *w != name) {
+                refs(doc, "sessions", "shell", &was, Some(&name));
+                if default_shell(doc).as_deref() == Some(was.as_str()) {
+                    set_default(doc, Some(&name));
+                }
+            }
+        }
+        "shellRemove" => {
+            let name = need("name")?;
+            take(doc, "shells", "shell", &name)?;
+            // Its sessions and the default fall back: the default shell, the system's.
+            refs(doc, "sessions", "shell", &name, None);
+            if default_shell(doc).as_deref() == Some(name.as_str()) {
+                set_default(doc, None);
+            }
+        }
+        "shellDefault" => set_default(doc, s("name").as_deref()),
+        "newSessionDefaults" => {
+            let t = doc
+                .entry("new-session")
+                .or_insert(toml_edit::table())
+                .as_table_mut()
+                .ok_or("`new-session` is not a table: fix the file, then try again")?;
+            for k in ["run", "branch", "worktrees", "model", "effort"] {
+                if data.get(k).is_none() {
+                    continue;
+                }
+                match data[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+                    Some(v) => t.insert(k, toml_edit::value(v)),
+                    None => t.remove(k),
+                };
+            }
+            if t.is_empty() {
+                doc.remove("new-session");
+            }
+        }
+        other => return Err(format!("`{other}` is not a sessions call: use one of {}", CALLS.join(", "))),
+    }
+    Ok(())
+}
+
+/// `[[<array>]]`, made when missing.
+fn rows<'a>(doc: &'a mut DocumentMut, array: &str) -> Result<&'a mut ArrayOfTables, String> {
+    doc.entry(array)
+        .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
+        .as_array_of_tables_mut()
+        .ok_or_else(|| format!("`{array}` is not a list of [[{array}]]: fix the file, then try again"))
+}
+
+fn index(list: &ArrayOfTables, name: &str) -> Option<usize> {
+    list.iter().position(|t| t.get("name").and_then(Item::as_str) == Some(name))
+}
+
+/// Adds `row`, or puts it in the place of the one named `was` (an edit or a rename keeps its place).
+fn save(doc: &mut DocumentMut, array: &str, what: &str, was: Option<&str>, name: &str, row: Table) -> Result<(), String> {
+    let list = rows(doc, array)?;
+    let at = was.map(|w| index(list, w).ok_or_else(|| gone(what, w))).transpose()?;
+    if index(list, name).is_some_and(|i| Some(i) != at) {
+        return Err(format!("a {what} named `{name}` exists already: pick another name"));
+    }
+    match at.and_then(|i| list.get_mut(i)) {
+        Some(t) => {
+            t.clear();
+            t.extend(row.iter().map(|(k, v)| (k.to_owned(), v.clone())));
+        }
+        None => list.push(row),
+    }
+    Ok(())
+}
+
+/// Takes the row named `name` out of `[[<array>]]` (the array too when it was the last).
+fn take(doc: &mut DocumentMut, array: &str, what: &str, name: &str) -> Result<Table, String> {
+    let list = rows(doc, array)?;
+    let i = index(list, name).ok_or_else(|| gone(what, name))?;
+    let t = list.get(i).cloned().unwrap_or_default();
+    list.remove(i);
+    if list.is_empty() {
+        doc.remove(array);
+    }
+    Ok(t)
+}
+
+/// Puts `row` above the row named `before`, or last.
+fn place(doc: &mut DocumentMut, array: &str, what: &str, row: Table, before: Option<&str>) -> Result<(), String> {
+    let list = rows(doc, array)?;
+    let mut all: Vec<Table> = list.iter().cloned().collect();
+    let at = match before {
+        Some(b) => index(list, b).ok_or_else(|| gone(what, b))?,
+        None => all.len(),
+    };
+    all.insert(at, row);
+    // The file is written in each table's position: one position for all keeps the list's own order, where it was.
+    let pos = all.iter().filter_map(Table::position).min();
+    list.clear();
+    for mut t in all {
+        if let Some(p) = pos {
+            t.set_position(p);
+        }
+        list.push(t);
+    }
+    Ok(())
+}
+
+/// Every row of `[[<array>]]` whose `key` is `was` gets `now` (none: the key goes).
+fn refs(doc: &mut DocumentMut, array: &str, key: &str, was: &str, now: Option<&str>) {
+    let Some(list) = doc.get_mut(array).and_then(Item::as_array_of_tables_mut) else {
+        return;
+    };
+    for t in list.iter_mut().filter(|t| t.get(key).and_then(Item::as_str) == Some(was)) {
+        match now {
+            Some(n) => t.insert(key, toml_edit::value(n)),
+            None => t.remove(key),
+        };
+    }
+}
+
+fn default_shell(doc: &DocumentMut) -> Option<String> {
+    doc.get("terminal")?.get("shell")?.as_str().map(str::to_owned)
+}
+
+/// `[terminal] shell`; none takes the key (and an empty `[terminal]`) out.
+fn set_default(doc: &mut DocumentMut, name: Option<&str>) {
+    match name {
+        Some(n) => {
+            if let Some(t) = doc.entry("terminal").or_insert(toml_edit::table()).as_table_mut() {
+                t.insert("shell", toml_edit::value(n));
+            }
+        }
+        None => {
+            if let Some(t) = doc.get_mut("terminal").and_then(Item::as_table_like_mut) {
+                t.remove("shell");
+                if t.is_empty() {
+                    doc.remove("terminal");
+                }
+            }
+        }
+    }
+}
+
+/// `[welcome] sessions = true`: the import never runs again.
+fn mark(doc: &mut DocumentMut) {
+    if let Some(t) = doc.entry("welcome").or_insert(toml_edit::table()).as_table_mut() {
+        t.insert("sessions", toml_edit::value(true));
+    }
+}
+
+fn gone(what: &str, name: &str) -> String {
+    format!("no {what} `{name}` in your config-ade.toml: it is gone already, or set in a workspace's file (edit that one)")
+}
+
+/// The terminal ADE's projects and saved agents, as folders and sessions, once.
+fn import_once(file: &Path) -> Result<(), String> {
+    let c = ade::AdeConfig::read(file).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    if c.welcome.sessions == Some(true) || !c.folders.is_empty() || !c.sessions.is_empty() {
+        return Ok(());
+    }
+    if c.projects.is_empty() && c.agents.is_empty() {
+        return Ok(());
+    }
+    ade::edit(file, |doc| {
+        for p in &c.projects {
+            let mut t = Table::new();
+            t.insert("name", toml_edit::value(p.name.as_str()));
+            rows(doc, "folders")?.push(t);
+        }
+        for a in &c.agents {
+            let mut t = Table::new();
+            t.insert("name", toml_edit::value(a.name.as_str()));
+            // An agent's project need not be a saved one: then it is in no folder.
+            if let Some(p) = a.project.as_deref().filter(|p| c.projects.iter().any(|x| x.name == *p)) {
+                t.insert("folder", toml_edit::value(p));
+            }
+            t.insert("dir", toml_edit::value(a.folder.as_str()));
+            if let Some(b) = &a.branch {
+                t.insert("branch", toml_edit::value(b.as_str()));
+            }
+            t.insert("run", toml_edit::value(a.launcher.as_str()));
+            if let Some(s) = &a.session {
+                t.insert("session", toml_edit::value(s.as_str()));
+            }
+            rows(doc, "sessions")?.push(t);
+        }
+        mark(doc);
+        Ok(())
+    })
+    .map_err(|e| format!("{}: {}", e.file, e.message))
+}
+
+/// What the old ADE's rows become in the person's `config`: `found` is `orrery ade import --check --json`'s answer, its
+/// `old` the rows. Each project a folder (a name there already is reused), each agent a session in it under a unique
+/// name, unless a session with its `dir` and `run` is there already; an agent no launcher in `launchers` opens runs a
+/// shell. Answers `{ found, file, projects, worktrees, agents, folders: [{ name, exists, sessions }], skipped }`.
+fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> Result<Value, String> {
+    let old = found.get("old").filter(|o| o.is_object());
+    if found["found"] == true && old.is_none() {
+        return Err("this orrery does not list the old ADE's rows: update Orrery, then try again".to_owned());
+    }
+    let rows = |k: &str| old.and_then(|o| o[k].as_array()).cloned().unwrap_or_default();
+    let text = |v: &Value, k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let same = |a: &str, b: &str| Path::new(a).components().eq(Path::new(b).components());
+    let mut names: Vec<String> = config.sessions.iter().map(|s| s.name.clone()).collect();
+    let mut there: Vec<(String, Option<String>)> =
+        config.sessions.iter().filter_map(|s| Some((s.dir.clone()?, s.run.clone()))).collect();
+    let mut folders: Vec<Value> = rows("projects")
+        .iter()
+        .filter_map(|p| text(p, "name"))
+        .map(|name| json!({ "exists": config.folders.iter().any(|f| f.name == name), "name": name, "sessions": [] }))
+        .collect();
+    let mut loose: Vec<Value> = Vec::new();
+    let mut skipped = rows("skipped");
+    let mut agents: Vec<String> = Vec::new();
+    for a in rows("agents") {
+        let (Some(name), Some(dir), Some(tool)) = (text(&a, "name"), text(&a, "folder"), text(&a, "launcher")) else {
+            continue;
+        };
+        let run = launchers.contains(&tool).then(|| tool.clone());
+        if there.iter().any(|(d, r)| same(d, &dir) && *r == run) {
+            skipped.push(json!({ "name": name, "why": "it is a session already" }));
+            continue;
+        }
+        there.push((dir.clone(), run.clone()));
+        let unique = ade::unique_name(&name, |n| names.iter().any(|t| t == n));
+        names.push(unique.clone());
+        if !agents.contains(&tool) {
+            agents.push(tool.clone());
+        }
+        let mut s = json!({ "id": format!("{tool}@{dir}"), "name": unique, "dir": dir, "tool": tool });
+        for k in ["branch", "session"] {
+            if let (Some(v), true) = (text(&a, k), k != "session" || run.is_some()) {
+                s[k] = json!(v);
+            }
+        }
+        match &run {
+            Some(r) => s["run"] = json!(r),
+            None => s["note"] = json!(format!("no {tool} launcher here: opens a shell")),
+        }
+        let home = text(&a, "project").and_then(|p| folders.iter_mut().find(|f| f["name"] == p.as_str()));
+        match home {
+            Some(f) => {
+                s["folder"] = f["name"].clone();
+                f["sessions"].as_array_mut().expect("sessions").push(s);
+            }
+            None => loose.push(s),
+        }
+    }
+    // A folder there already with nothing new under it has nothing to bring.
+    folders.retain(|f| f["exists"] == false || f["sessions"].as_array().is_some_and(|s| !s.is_empty()));
+    if !loose.is_empty() {
+        folders.push(json!({ "name": null, "exists": true, "sessions": loose }));
+    }
+    Ok(json!({
+        "found": found["found"] == true,
+        "file": found["file"],
+        "projects": rows("projects").len(),
+        "worktrees": rows("agents").len() + rows("skipped").len(),
+        "agents": agents,
+        "folders": folders,
+        "skipped": skipped,
+    }))
+}
+
+/// `migrationPreview`: [`plan`] against the person's file as it is.
+fn preview(file: &Path, found: &Value, launchers: &HashSet<String>) -> Result<Value, String> {
+    let c = ade::AdeConfig::read(file).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    plan(&c, found, launchers)
+}
+
+/// `migrationImport { pick: [id], folders: [name] }`: the picked sessions of [`plan`], and the folders they go in or
+/// that were picked, written under the file's lock; `[migration] old-ade = "imported"`. Nothing starts. Answers the
+/// list, with `imported: { folders, sessions }`.
+fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<String>, data: &Value) -> Result<Value, String> {
+    import_once(file)?;
+    let strings = |k: &str| -> Vec<String> { data[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
+    let (pick, keep) = (strings("pick"), strings("folders"));
+    let mut n = (0, 0);
+    ade::edit(file, |doc| {
+        let c = ade::AdeConfig::parse(&doc.to_string(), "").map_err(|e| format!("{}: fix the file, then try again", e.message))?;
+        let p = plan(&c, found, launchers)?;
+        for f in p["folders"].as_array().into_iter().flatten() {
+            let picked: Vec<&Value> = f["sessions"].as_array().into_iter().flatten().filter(|s| pick.iter().any(|id| s["id"] == id.as_str())).collect();
+            if let Some(name) = f["name"].as_str()
+                && f["exists"] == false
+                && (!picked.is_empty() || keep.iter().any(|k| k == name))
+            {
+                let mut t = Table::new();
+                t.insert("name", toml_edit::value(name));
+                rows(doc, "folders")?.push(t);
+                n.0 += 1;
+            }
+            for s in picked {
+                let mut t = Table::new();
+                for k in ["name", "folder", "dir", "branch", "run", "session"] {
+                    if let Some(v) = s[k].as_str() {
+                        t.insert(k, toml_edit::value(v));
+                    }
+                }
+                rows(doc, "sessions")?.push(t);
+                n.1 += 1;
+            }
+        }
+        mark(doc);
+        doc.entry("migration")
+            .or_insert(toml_edit::table())
+            .as_table_mut()
+            .ok_or("`migration` is not a table: fix the file, then try again")?
+            .insert("old-ade", toml_edit::value(ade::OldAde::Imported.as_str()));
+        Ok(())
+    })
+    .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    let mut v = list(file, workspace)?;
+    v["imported"] = json!({ "folders": n.0, "sessions": n.1 });
+    Ok(v)
+}
+
+/// The whole list, as both layers have it.
+fn list(file: &Path, workspace: &Path) -> Result<Value, String> {
+    let c = ade::AdeConfig::layered(&[file.to_path_buf(), ade::workspace_path(workspace)])
+        .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    let shells: Vec<Value> = c.shells.iter().map(|s| json!({ "name": s.name, "command": s.command, "args": s.args })).collect();
+    let found: Vec<Value> = found()
+        .into_iter()
+        .filter(|(name, command, _)| !c.shells.iter().any(|s| s.name == *name || same_program(&s.command, command)))
+        .map(|(name, command, args)| json!({ "name": name, "command": command, "args": args }))
+        .collect();
+    Ok(json!({
+        "folders": c.folders.iter().map(|f| json!({ "name": f.name })).collect::<Vec<_>>(),
+        "sessions": serde_json::to_value(&c.sessions).unwrap_or_default(),
+        "shells": shells,
+        "shell": c.terminal.shell,
+        "home": home().map(|h| h.display().to_string()).unwrap_or_default(),
+        "found": found,
+        "defaults": serde_json::to_value(&c.new_session).unwrap_or_default(),
+    }))
+}
+
+/// The person's home folder: a session's directory when it sets none.
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// `pwsh.exe` configured is the `pwsh` found, wherever it was found.
+fn same_program(a: &str, b: &str) -> bool {
+    let stem = |p: &str| Path::new(p).file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    stem(a) == stem(b)
+}
+
+/// A program on PATH.
+fn which(program: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|d| d.join(program))
+        .find(|p| p.is_file())
+}
+
+/// Shells on this computer, as `(name, command, args)`: on PATH or at their usual place.
+fn found() -> Vec<(String, String, Vec<String>)> {
+    let at = |p: PathBuf| p.is_file().then(|| p.display().to_string());
+    let mut out: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut add = |name: &str, command: Option<String>, args: &[&str]| {
+        if let Some(c) = command
+            && !out.iter().any(|(n, _, _)| n == name)
+        {
+            out.push((name.to_owned(), c, args.iter().map(|a| (*a).to_owned()).collect()));
+        }
+    };
+    if cfg!(windows) {
+        let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()));
+        let programs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into()));
+        let path = |p: &str| which(p).map(|p| p.display().to_string());
+        add("pwsh", path("pwsh.exe").or_else(|| at(programs.join("PowerShell\\7\\pwsh.exe"))), &["-NoLogo"]);
+        add(
+            "powershell",
+            path("powershell.exe").or_else(|| at(root.join("System32\\WindowsPowerShell\\v1.0\\powershell.exe"))),
+            &["-NoLogo"],
+        );
+        add("cmd", path("cmd.exe").or_else(|| at(root.join("System32\\cmd.exe"))), &[]);
+        // Git's bash, never System32's `bash.exe` (that one is WSL's): beside git.exe, or at Git's usual place.
+        let git_bash = which("git.exe")
+            .and_then(|g| g.parent()?.parent().map(|d| d.join("bin\\bash.exe")))
+            .and_then(at)
+            .or_else(|| at(programs.join("Git\\bin\\bash.exe")));
+        add("Git Bash", git_bash, &["--login", "-i"]);
+        add("wsl", path("wsl.exe").or_else(|| at(root.join("System32\\wsl.exe"))), &[]);
+    } else {
+        if let Some(sh) = std::env::var("SHELL").ok().filter(|s| Path::new(s).is_file()) {
+            let name = Path::new(&sh).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            add(&name, Some(sh), &[]);
+        }
+        for sh in ["zsh", "bash", "fish"] {
+            let usual = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(|d| PathBuf::from(d).join(sh));
+            let command = which(sh).or_else(|| usual.into_iter().find(|p| p.is_file()));
+            add(sh, command.map(|p| p.display().to_string()), &[]);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(file: &Path, ws: &Path, op: &str, data: Value) -> Result<Value, String> {
+        answer(file, ws, op, &data)
+    }
+    fn names(v: &Value, key: &str) -> Vec<String> {
+        v[key].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn tabs_are_saved_whole_read_back_and_a_gone_session_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "a" } })).unwrap();
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "b" } })).unwrap();
+        let list = json!([
+            { "name": "g", "split": "column", "panes": ["a", "b"], "shown": true },
+            { "file": "C:/x/r.ts", "from": "a" },
+        ]);
+        let v = tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap();
+        assert_eq!(v["tabs"], list);
+        assert!(std::fs::read_to_string(&file).unwrap().contains("[[tabs]]"));
+        call(&file, &ws, "sessionRemove", json!({ "name": "b" })).unwrap();
+        let v = tabs(&file, &ws, "tabs", &Value::Null).unwrap();
+        assert_eq!(v["tabs"][0]["panes"], json!(["a"]));
+        assert!(v["dropped"][0].as_str().unwrap().contains("`b`"));
+        let four = json!({ "tabs": [{ "panes": ["a", "b", "c", "d"] }] });
+        assert!(tabs(&file, &ws, "tabsSave", &four).unwrap_err().contains("3 at most"), "refused, nothing written");
+        assert_eq!(tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"][0]["name"], "g");
+        tabs(&file, &ws, "tabsSave", &json!({ "tabs": [] })).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("[[tabs]]"));
+    }
+
+    #[test]
+    fn sessions_are_added_edited_renamed_moved_and_removed_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::write(&file, "# mine\n[keys]\nleader = \"ctrl+b\"\n").unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert!(v["sessions"].as_array().unwrap().is_empty() && v["folders"].as_array().unwrap().is_empty());
+        assert!(v["home"].is_string() && v["found"].is_array() && v["shell"].is_null());
+        call(&file, &ws, "folderSave", json!({ "name": "payments" })).unwrap();
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "a", "folder": "payments", "dir": "C:/p", "run": "claude" } })).unwrap();
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "b" } })).unwrap();
+        let v = call(&file, &ws, "sessionSave", json!({ "session": { "name": "c" } })).unwrap();
+        assert_eq!(names(&v, "sessions"), ["a", "b", "c"]);
+        assert_eq!(v["sessions"][0], json!({ "name": "a", "folder": "payments", "dir": "C:/p", "run": "claude" }));
+        // A taken name is refused, nothing written.
+        let err = call(&file, &ws, "sessionSave", json!({ "session": { "name": "b" } })).unwrap_err();
+        assert!(err.contains("pick another name"), "{err}");
+        assert!(call(&file, &ws, "sessionSave", json!({ "session": { "name": " " } })).unwrap_err().contains("needs a name"));
+        // A rename keeps its place; an edit replaces what it holds.
+        let v = call(&file, &ws, "sessionSave", json!({ "was": "a", "session": { "name": "a2", "folder": "payments" } })).unwrap();
+        assert_eq!(names(&v, "sessions"), ["a2", "b", "c"]);
+        assert!(v["sessions"][0].get("run").is_none());
+        assert!(call(&file, &ws, "sessionSave", json!({ "was": "zz", "session": { "name": "q" } })).unwrap_err().contains("gone already"));
+        // Move: above `before`, into or out of a folder.
+        let v = call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": "payments", "before": "a2" })).unwrap();
+        assert_eq!(names(&v, "sessions"), ["c", "a2", "b"]);
+        assert_eq!(v["sessions"][0]["folder"], "payments");
+        let v = call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": null, "before": null })).unwrap();
+        assert_eq!(names(&v, "sessions"), ["a2", "b", "c"]);
+        assert!(v["sessions"][2].get("folder").is_none());
+        assert!(call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": "nope", "before": null })).unwrap_err().contains("no [[folders]]"));
+        let v = call(&file, &ws, "sessionRemove", json!({ "name": "b" })).unwrap();
+        assert_eq!(names(&v, "sessions"), ["a2", "c"]);
+        assert!(call(&file, &ws, "sessionRemove", json!({ "name": "b" })).unwrap_err().contains("gone already"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("# mine\n[keys]\nleader = \"ctrl+b\"\n"), "{text}");
+        assert!(text.contains("[welcome]\nsessions = true"), "{text}");
+        // The file's order is the list's order after a reload too.
+        let c = ade::AdeConfig::read(&file).unwrap();
+        assert_eq!(c.sessions.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["a2", "c"]);
+    }
+
+    #[test]
+    fn folders_rename_into_their_sessions_and_leave_them_when_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        for f in ["x", "y", "z"] {
+            call(&file, &ws, "folderSave", json!({ "name": f })).unwrap();
+        }
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "s", "folder": "x" } })).unwrap();
+        assert!(call(&file, &ws, "folderSave", json!({ "name": "y" })).unwrap_err().contains("exists already"));
+        let v = call(&file, &ws, "folderSave", json!({ "was": "x", "name": "x2" })).unwrap();
+        assert_eq!(names(&v, "folders"), ["x2", "y", "z"]);
+        assert_eq!(v["sessions"][0]["folder"], "x2");
+        let v = call(&file, &ws, "folderMove", json!({ "name": "z", "before": "x2" })).unwrap();
+        assert_eq!(names(&v, "folders"), ["z", "x2", "y"]);
+        let v = call(&file, &ws, "folderMove", json!({ "name": "z", "before": null })).unwrap();
+        assert_eq!(names(&v, "folders"), ["x2", "y", "z"]);
+        let v = call(&file, &ws, "folderRemove", json!({ "name": "x2" })).unwrap();
+        assert_eq!(names(&v, "folders"), ["y", "z"]);
+        assert_eq!(names(&v, "sessions"), ["s"], "its sessions stay");
+        assert!(v["sessions"][0].get("folder").is_none());
+    }
+
+    #[test]
+    fn shells_are_saved_made_default_renamed_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let v = call(&file, &ws, "shellSave", json!({ "shell": { "name": "pwsh", "command": "pwsh.exe", "args": ["-NoLogo"] } })).unwrap();
+        assert_eq!(v["shells"], json!([{ "name": "pwsh", "command": "pwsh.exe", "args": ["-NoLogo"] }]));
+        assert!(v["found"].as_array().unwrap().iter().all(|f| f["name"] != "pwsh"), "configured: not found again");
+        assert!(call(&file, &ws, "shellSave", json!({ "shell": { "name": "x", "command": "" } })).unwrap_err().contains("needs a name and a command"));
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "s", "shell": "pwsh" } })).unwrap();
+        let v = call(&file, &ws, "shellDefault", json!({ "name": "pwsh" })).unwrap();
+        assert_eq!(v["shell"], "pwsh");
+        assert!(call(&file, &ws, "shellDefault", json!({ "name": "nope" })).unwrap_err().contains("names no [[shells]]"));
+        let v = call(&file, &ws, "shellSave", json!({ "was": "pwsh", "shell": { "name": "ps7", "command": "pwsh.exe" } })).unwrap();
+        assert_eq!((v["shell"].as_str(), v["sessions"][0]["shell"].as_str()), (Some("ps7"), Some("ps7")));
+        assert_eq!(v["shells"][0]["args"], json!([]));
+        let v = call(&file, &ws, "shellRemove", json!({ "name": "ps7" })).unwrap();
+        assert!(v["shell"].is_null() && v["shells"].as_array().unwrap().is_empty());
+        assert!(v["sessions"][0].get("shell").is_none(), "its sessions take the default");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("[terminal]"), "{text}");
+        call(&file, &ws, "shellSave", json!({ "shell": { "name": "a", "command": "a" } })).unwrap();
+        call(&file, &ws, "shellDefault", json!({ "name": "a" })).unwrap();
+        assert!(call(&file, &ws, "shellDefault", json!({ "name": null })).unwrap()["shell"].is_null());
+        assert!(call(&file, &ws, "fly", json!({})).unwrap_err().contains("not a sessions call"));
+    }
+
+    #[test]
+    fn new_session_defaults_are_answered_written_cleared_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        assert_eq!(call(&file, &ws, "sessions", Value::Null).unwrap()["defaults"], json!({}), "unset: nothing");
+        let v = call(&file, &ws, "newSessionDefaults", json!({ "run": "claude", "branch": "agent/{name}" })).unwrap();
+        assert_eq!(v["defaults"], json!({ "run": "claude", "branch": "agent/{name}" }));
+        let v = call(&file, &ws, "newSessionDefaults", json!({ "worktrees": "~/wt", "run": null })).unwrap();
+        assert_eq!(v["defaults"], json!({ "branch": "agent/{name}", "worktrees": "~/wt" }), "left out stays, null clears");
+        let err = call(&file, &ws, "newSessionDefaults", json!({ "worktrees": "wt" })).unwrap_err();
+        assert!(err.contains("not a whole path"), "{err}");
+        let err = call(&file, &ws, "newSessionDefaults", json!({ "branch": "a b" })).unwrap_err();
+        assert!(err.contains("[new-session] branch"), "{err}");
+        assert_eq!(ade::AdeConfig::read(&file).unwrap().new_session.worktrees.as_deref(), Some("~/wt"), "refused: nothing written");
+        // The file alone gives the same answer: what the call wrote is what a hand-written file holds.
+        let by_hand = dir.path().join("hand.toml");
+        std::fs::write(&by_hand, "[new-session]
+branch = \"agent/{name}\"
+worktrees = \"~/wt\"
+").unwrap();
+        assert_eq!(call(&by_hand, &ws, "sessions", Value::Null).unwrap()["defaults"], v["defaults"]);
+        let v = call(&file, &ws, "newSessionDefaults", json!({ "branch": "", "worktrees": null })).unwrap();
+        assert_eq!(v["defaults"], json!({}));
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("new-session"), "the empty table goes");
+    }
+
+    #[test]
+    fn projects_and_agents_are_imported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::write(
+            &file,
+            "# mine\n[[projects]]\nname = \"shop\"\npath = \"/p/shop\"\n\n\
+             [[agents]]\nname = \"fix\"\nproject = \"shop\"\nlauncher = \"claude\"\nfolder = \"/w/fix\"\nbranch = \"feat/x\"\nsession = \"s1\"\n\n\
+             [[agents]]\nname = \"loose\"\nproject = \"gone\"\nlauncher = \"codex\"\nfolder = \"/w/l\"\n",
+        )
+        .unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(names(&v, "folders"), ["shop"]);
+        assert_eq!(
+            v["sessions"],
+            json!([
+                { "name": "fix", "folder": "shop", "dir": "/w/fix", "branch": "feat/x", "run": "claude", "session": "s1" },
+                { "name": "loose", "dir": "/w/l", "run": "codex" },
+            ])
+        );
+        let c = ade::AdeConfig::read(&file).unwrap();
+        assert_eq!((c.projects.len(), c.agents.len(), c.welcome.sessions), (1, 2, Some(true)), "the terminal ADE's lists stay");
+        // Everything removed: never imported again.
+        for s in ["fix", "loose"] {
+            call(&file, &ws, "sessionRemove", json!({ "name": s })).unwrap();
+        }
+        call(&file, &ws, "folderRemove", json!({ "name": "shop" })).unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert!(v["sessions"].as_array().unwrap().is_empty() && v["folders"].as_array().unwrap().is_empty());
+        // A file with nothing to import is not written.
+        let empty = dir.path().join("empty.toml");
+        call(&empty, &ws, "sessions", Value::Null).unwrap();
+        assert!(!empty.exists());
+    }
+
+    /// `orrery ade import --check --json` over an old database of 2 projects and 3 worktrees, one whose folder is gone
+    /// (the harness leaves it in `skipped`), one run by an agent no launcher here opens.
+    fn old_ade(live: &Path) -> Value {
+        let d = |s: &str| live.join(s).display().to_string();
+        json!({
+            "found": true, "file": "C:/old/orrery.db", "projects": 2, "agents": 4, "imported": { "projects": 2, "agents": 3 },
+            "skipped": [{ "name": "lost", "why": "its folder C:/gone is gone" }],
+            "old": {
+                "projects": [{ "name": "shop", "path": d("shop") }, { "name": "infra", "path": d("infra") }],
+                "agents": [
+                    { "name": "fix", "project": "shop", "launcher": "claude", "folder": d("wt1"), "branch": "agent/fix", "session": "s-1" },
+                    { "name": "fix", "project": "shop", "launcher": "codex", "folder": d("wt2") },
+                    { "name": "odd", "project": "infra", "launcher": "aider", "folder": d("wt3"), "session": "s-3" },
+                ],
+                "skipped": [{ "name": "lost", "why": "its folder C:/gone is gone" }],
+            },
+        })
+    }
+
+    #[test]
+    fn the_old_ade_becomes_folders_and_sessions_and_a_second_run_adds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let found = old_ade(dir.path());
+        let launchers: HashSet<String> = ["claude".to_owned(), "codex".to_owned()].into();
+        // A folder of that name, and a session named `fix`, are there already.
+        call(&file, &ws, "folderSave", json!({ "name": "shop" })).unwrap();
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "fix" } })).unwrap();
+        let p = preview(&file, &found, &launchers).unwrap();
+        assert_eq!((p["projects"].as_u64(), p["worktrees"].as_u64()), (Some(2), Some(4)));
+        assert_eq!(p["agents"], json!(["claude", "codex", "aider"]));
+        assert_eq!(p["folders"][0]["exists"], true, "`shop` is reused");
+        let shop = &p["folders"][0]["sessions"];
+        assert_eq!((shop[0]["name"].as_str(), shop[1]["name"].as_str()), (Some("fix-2"), Some("fix-3")), "names made unique");
+        assert_eq!(shop[0]["session"], "s-1");
+        let odd = &p["folders"][1]["sessions"][0];
+        assert!(odd.get("run").is_none() && odd.get("session").is_none() && odd["note"].as_str().unwrap().contains("aider"));
+        assert_eq!(p["skipped"][0]["name"], "lost");
+
+        // Everything but codex's: `infra` comes with its session, `shop` is not written twice.
+        let pick = json!({ "pick": [shop[0]["id"], odd["id"]], "folders": ["shop", "infra"] });
+        let v = migrate(&file, &ws, &found, &launchers, &pick).unwrap();
+        assert_eq!(v["imported"], json!({ "folders": 1, "sessions": 2 }));
+        assert_eq!(names(&v, "folders"), ["shop", "infra"]);
+        assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd"]);
+        let wt1 = dir.path().join("wt1").display().to_string();
+        assert_eq!(v["sessions"][1], json!({ "name": "fix-2", "folder": "shop", "dir": wt1, "branch": "agent/fix", "run": "claude", "session": "s-1" }));
+        assert_eq!(v["sessions"][2]["folder"], "infra");
+        let c = ade::AdeConfig::read(&file).unwrap();
+        assert_eq!(c.migration.old_ade, Some(ade::OldAde::Imported));
+        assert!(c.projects.is_empty() && c.agents.is_empty(), "the terminal ADE's lists are not written");
+
+        // A second run: only codex's is new; taking everything adds it alone.
+        let p = preview(&file, &found, &launchers).unwrap();
+        let ids: Vec<Value> = p["folders"].as_array().unwrap().iter().flat_map(|f| f["sessions"].as_array().unwrap().clone()).map(|s| s["id"].clone()).collect();
+        assert_eq!(ids.len(), 1);
+        assert_eq!(p["skipped"].as_array().unwrap().len(), 3, "lost, and the two there already");
+        let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": ids, "folders": ["shop", "infra"] })).unwrap();
+        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 1 }));
+        assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd", "fix-3"]);
+        let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": [], "folders": ["shop", "infra"] })).unwrap();
+        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 0 }), "never twice");
+        // A harness too old to list the rows says what to do.
+        assert!(preview(&file, &json!({ "found": true }), &launchers).unwrap_err().contains("update Orrery"));
+    }
+
+    #[test]
+    fn the_workspace_list_wins_and_its_rows_are_refused_with_where_to_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+        std::fs::write(ade::workspace_path(&ws), "[[sessions]]\nname = \"w\"\n").unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(names(&v, "sessions"), ["w"]);
+        assert!(call(&file, &ws, "sessionRemove", json!({ "name": "w" })).unwrap_err().contains("workspace"));
+    }
+}

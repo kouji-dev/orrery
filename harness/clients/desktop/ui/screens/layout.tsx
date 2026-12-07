@@ -1,20 +1,20 @@
 // Layout (the `layout` command): every pane view with its place and order, as a draft; Save writes `[layout]` as
-// the terminal's layout mode does, Cancel leaves it. The keyboard's way to what a pane's menu and a drag do.
+// the terminal's layout mode does, Cancel leaves it. The desktop offers Right (a button on each session, in this
+// order) and Bottom: it has no left column, so `[layout] left` is listed under Right and moves there when changed.
 import { signal, Text, View } from "nsh";
 import { Button, IconButton, Modal, Muted, Pick, ds, palette } from "@getorrery/app/ui";
 import { screen } from "app/state.js";
-import { narrow } from "../shell.js";
 import { commit, loadFileLayout, rowsNow } from "../panes.js";
 import { place, shift, spot, type Row, type Spot } from "../arrange.js";
 
 const GROUPS: [Spot, string, string?][] = [
-  ["right", "Right"],
-  ["left", "Left", "In IDE mode, under the agents."],
+  ["right", "Right", "A button on each session it applies to, in this order; it opens beside the terminal."],
   ["below", "Bottom"],
   ["hidden", "Hidden"],
 ];
+/** Where a row is listed: a view placed left is a session's button too, after the right ones. */
+const shownAt = (r: Row): Spot => (spot(r) === "left" ? "right" : spot(r));
 const OPTIONS = [
-  { value: "left", label: "Left" },
   { value: "right", label: "Right" },
   { value: "below", label: "Bottom" },
   { value: "hidden", label: "Hidden" },
@@ -32,7 +32,7 @@ function Line(p: { row: Row; set: (to: Spot) => void; move: (by: -1 | 1) => void
       </View>
       {r.installed ? (
         <>
-          <Pick options={OPTIONS} value={spot(r)} width={15} onChange={(v) => p.set(v as Spot)} />
+          <Pick options={OPTIONS} value={shownAt(r)} width={15} onChange={(v) => p.set(v as Spot)} />
           <IconButton icon="arrow-up" size={24} title="Earlier in its pane" onPress={() => p.move(-1)} />
           <IconButton icon="arrow-down" size={24} title="Later in its pane" onPress={() => p.move(1)} />
         </>
@@ -61,7 +61,7 @@ export function LayoutDialog() {
     <Modal title="Layout" width={560} onClose={shut} footer={[<Button text="Cancel" onPress={shut} />, <Button text="Save" kind="primary" onPress={save} />]}>
       {rows().length === 0 ? <Muted>No view goes in a pane yet: add one on the Add-ons screen.</Muted> : null}
       {GROUPS.map(([g, label, hint]) => {
-        const list = rows().filter((r) => spot(r) === g);
+        const list = rows().filter((r) => shownAt(r) === g);
         return list.length ? (
           <View style={{ gap: 2 }}>
             <Text style={{ fontSize: 12, fontWeight: "600", color: palette.d, letterSpacing: 0.5 }}>{label.toUpperCase()}</Text>
@@ -72,7 +72,6 @@ export function LayoutDialog() {
           </View>
         ) : null;
       })}
-      {narrow() ? <Muted style={{ fontSize: 12 }}>The window is narrow: the left rail and its views are folded until it is wider. What you save here applies then.</Muted> : null}
     </Modal>
   );
 }

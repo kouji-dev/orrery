@@ -12,7 +12,7 @@ views moved between panes (menu, drag, the Layout dialog); rename an agent (its 
 model and effort in New agent (from the launcher); Review's feedback queue across agents, with the top bar's
 Feedback count; direct chords caught by the window whichever view or terminal has the keys; code intelligence in
 the `lsp` extension's Editor (hover, definition, references, outline, project symbols, diagnostics, the server's
-state). Not built: nsh's `DockArea` (free docking), the boards' title bar, fonts, macOS (never compiled), the nsh
+state). Not built: nsh's `DockArea` (free docking), macOS (never compiled), the nsh
 bump, Wave 7's library sources, per-language extensions and idle reaping.
 Tests run 2026-12-03, all passing: the terminal's 19 headless frames, the catalog (8, desktop cases included),
 `orrery-desktop` (53), the host's and the node's new groups, every view's specs, the shell's `node --test` files.
@@ -71,7 +71,7 @@ the node, every extension and launcher, each view's logic file, `@getorrery/app`
 `orrery-app` as a library. Nothing is copied. A feature is one extension, written once, shown in both clients.
 **Boards.** `design/ade/ade.dc.html` and `design/ade/ade-components.dc.html`: the old ADE's screens (Agent and IDE
 mode, Needs you, Placements, Add-ons, Worktrees, Feedback, Dev console, the macOS bars). They are the target look.
-**Not built** in this client: IDE mode's docks, the Dev console, the macOS bars, the boards' own title bar.
+**Not built** in this client: IDE mode's docks, the Dev console, the macOS bars.
 
 **Goal.** A desktop app for Windows and macOS, installed and updated on its own as `orrery-ade` is today, that does
 what the old ADE (`kouji-dev/orrery-ade`, Tauri and Angular) does. It runs on Native Shell, on the same node, the
@@ -225,7 +225,8 @@ Each wave ends with its docs pages, its board marked built, and its tests. One r
       `SearchField`, `Splitter`, `AgentIcon` and `clamp` (`app/ui/sdk/ui.tsx`, `app-sdk-ts/src/ui.ts`).
 - [ ] `Dock` (nsh `DockArea`): with IDE mode, Wave 4.
 - [x] Real icons in place of glyphs: the kit's vector `Icon`.
-- [ ] Inter and JetBrains Mono shipped with the client (the system's fonts draw today).
+- [x] Inter, JetBrains Mono and Space Grotesk built into the client (`desktop/src/fonts.rs`, about 0.8 MB; Space Grotesk fixed at 600),
+      registered for the process before any window; the kit's `ds.ui`, `ds.mono`, `ds.brand` name them first.
 - [x] The shipped views and both Changes examples draw their own desktop form (a `desktop.tsx` beside each
       logic module; Files, Performance and `changes-rs` branch on `desktop` in place).
 - [x] A way to test the shell: nsh's headless driver over a fake node (`desktop/tests/shell.rs`). The window
@@ -237,7 +238,7 @@ Each wave ends with its docs pages, its board marked built, and its tests. One r
       rail rows and in Files, Projects' Add project.
 - [x] Projects' clone and new; New agent's project, branch, new worktree and first prompt (`orrery.git`: four git
       commands and no other, this computer only); context menus on the rail, the tabs and the panes' tabs.
-- [ ] The boards' title bar (waits for nsh: the system's draws).
+- [x] The boards' title bar (plan 59's Status: nsh 0.6.1's `frame: "none"`, `windowDrag` and `windowControl`).
 - [x] New agent's model and effort, offered when the launcher lists them; nothing picked adds nothing; not kept
       with a saved agent.
 - [x] Rename in the agent's menu and by a double press on its tab (`terminal.rename`): the node holds the name
@@ -278,6 +279,11 @@ Each wave ends with its docs pages, its board marked built, and its tests. One r
 - [x] Windows installer (`desktop/packaging/windows/installer.nsi`, `scripts/release/desktop-*.mjs`, the
       `desktop-release` workflow): built once, with the harness inside.
 - [x] The Windows installer run in files-only mode: install, the binaries run, uninstall, nothing else touched.
+- [x] A release from the owner's PC and Mac, without the workflow: `pnpm release:desktop:local build` on each
+      (package, sign, upload into the draft `vX.Y.Z` on `orrery-releases`), `status`, then `publish` (latest.json,
+      the latest release, `ade-mac-latest.json`); `build --dry-run` packages the working tree only
+      (`scripts/release/local-desktop.mjs`). The Mac may join a published release later. The dry run was run on
+      Windows; `build`, `publish` and anything on a Mac were never run.
 - [ ] A full install on a clean machine, and an update from an installed old ADE.
 - [x] Updates: Tauri's `latest.json` on `orrery-releases` checked with the old ADE's minisign key, `[updates] mode`
       and `channel`, the update chip (`desktop/src/update.rs`, `desktop/ui/update.tsx`).
@@ -335,8 +341,9 @@ Each wave ends with its docs pages, its board marked built, and its tests. One r
 
 ## Limits
 
-- The title bar is the system's. nsh 0.6.1 draws no frame only for a see-through window, which loses the resize
-  borders and the shadow: the boards' own title bar waits for nsh.
+- Corrected 2026-12-05: nsh 0.6.1 offers a frameless window that keeps its resize borders, shadow and snapping
+  (`currentWindow().set({ frame: "none" })`, `desktop={{ windowDrag }}`, `desktop={{ windowControl }}`); the
+  desktop's title bar is built on it (plan 59's Status).
 - A screen with no desktop drawing yet shows the terminal's panel on cells (`desktop/ui/screens/cells.tsx`).
 - A link in the File tab's Markdown preview does not open: views have no `openUrl`.
 - Plain terminals run on this computer only, never on another machine.

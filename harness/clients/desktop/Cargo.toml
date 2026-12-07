@@ -20,6 +20,8 @@ path = "src/main.rs"
 orrery-app = { path = "../app" }
 nsh-base = { workspace = true }
 nsh-engine = { workspace = true }
+# `font_data` and `TextEngine`: the built-in fonts are registered with the platform's text engine (`src/fonts.rs`).
+nsh-core = { workspace = true }
 clap = { workspace = true, features = ["env"] }
 # The updater (`src/update.rs`): the old ADE's feed and minisign key, on the workspace's rustls + ring.
 orrery-config = { workspace = true }

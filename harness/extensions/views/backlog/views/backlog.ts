@@ -1,8 +1,9 @@
 // What the Backlog view knows, apart from drawing: the tickets of a workspace, kept in `.orrery/backlog.json`
 // there (the folder made when missing), each todo, doing or done; add, edit, move and delete one; start an agent on
-// one (New agent opened in the folder, the ticket's text on the clipboard to paste once it runs).
+// one (the ticket's text sent to the view's session through `agent.send`, the person asked first; or New agent
+// opened in the folder, the text on the clipboard to paste once it runs).
 
-import { readTextFile, run, writeTextFile } from "@getorrery/app";
+import { readTextFile, run, writeTextFile, type Agent } from "@getorrery/app";
 
 /** The view's icon: the one the board's Backlog draws in its header and empty state (the design set has no flag). */
 export const ICON = "check-circle";
@@ -19,6 +20,8 @@ export interface Ticket {
   title: string;
   notes: string;
   state: State;
+  /** Lowercase, trimmed, unique; at most `MAX_TAGS`, each at most `MAX_TAG` characters. */
+  tags: string[];
   /** Milliseconds since 1970. */
   created: number;
   updated: number;
@@ -34,15 +37,66 @@ export const fileOf = (folder: string) => `${dirOf(folder)}${sep(folder)}backlog
 
 const missing = (e: string) => /os error 2\b|cannot find|no such file|not found/i.test(e);
 
-/** The file's tickets; a ticket missing a field gets its default, one without a title is dropped. */
+export const MAX_TAGS = 8;
+export const MAX_TAG = 24;
+
+/** A tag as kept: trimmed and lowercase; undefined when empty or too long. */
+export const tagOf = (s: string): string | undefined => {
+  const t = s.trim().toLowerCase().replace(/^#/, "");
+  return t && t.length <= MAX_TAG ? t : undefined;
+};
+
+/** `tags` plus each of `more` that passes the rules, in order, without repeats, at most `MAX_TAGS`. */
+export function withTags(tags: string[], more: string[]): string[] {
+  const out = [...tags];
+  for (const m of more) {
+    const t = tagOf(m);
+    if (t && !out.includes(t) && out.length < MAX_TAGS) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * Typing in a tag field: each part before a comma is added; the text after the last comma stays typed, unless
+ * `all` (enter) adds it too. `problem` says why a part was not added.
+ */
+export function takeTags(tags: string[], typed: string, all = false): { tags: string[]; rest: string; problem?: string } {
+  const parts = typed.split(",");
+  const rest = all ? "" : parts.pop()!;
+  const next = withTags(tags, parts);
+  const tried = parts.map((p) => p.trim()).filter(Boolean);
+  const long = tried.find((p) => p.replace(/^#/, "").length > MAX_TAG);
+  const problem = long
+    ? `"${long}" is longer than ${MAX_TAG} characters: shorten it.`
+    : tried.some((p) => !next.includes(tagOf(p)!))
+      ? `A ticket holds at most ${MAX_TAGS} tags: remove one first.`
+      : undefined;
+  return { tags: next, rest, problem };
+}
+
+/** Every tag on `tickets`, sorted, with how many tickets hold it. */
+export function tagCounts(tickets: Ticket[]): { tag: string; count: number }[] {
+  const n = new Map<string, number>();
+  for (const t of tickets) for (const g of t.tags) n.set(g, (n.get(g) ?? 0) + 1);
+  return [...n].sort(([a], [b]) => a.localeCompare(b)).map(([tag, count]) => ({ tag, count }));
+}
+
+/** The tickets holding any of `tags`; all of them when `tags` is empty. */
+export const byTags = (tickets: Ticket[], tags: string[]) => (tags.length ? tickets.filter((t) => t.tags.some((g) => tags.includes(g))) : tickets);
+
+/**
+ * The file's tickets; a ticket missing a field gets its default (an old file has no tags: none), one without a
+ * title is dropped; fields this version does not know are kept, so saving does not lose them.
+ */
 export function parseBacklog(text: string): Ticket[] {
   const raw = JSON.parse(text);
   const list: unknown[] = Array.isArray(raw?.tickets) ? raw.tickets : [];
   return list.flatMap((t: any) => {
-    if (!t || typeof t.title !== "string" || !t.title.trim()) return [];
+    if (!t || typeof t !== "object" || typeof t.title !== "string" || !t.title.trim()) return [];
     const state: State = t.state === "doing" || t.state === "done" ? t.state : "todo";
     const created = typeof t.created === "number" ? t.created : 0;
-    return [{ id: typeof t.id === "string" && t.id ? t.id : newId(), title: t.title, notes: typeof t.notes === "string" ? t.notes : "", state, created, updated: typeof t.updated === "number" ? t.updated : created }];
+    const tags = Array.isArray(t.tags) ? withTags([], t.tags.filter((g: unknown) => typeof g === "string")) : [];
+    return [{ ...t, id: typeof t.id === "string" && t.id ? t.id : newId(), title: t.title, notes: typeof t.notes === "string" ? t.notes : "", state, tags, created, updated: typeof t.updated === "number" ? t.updated : created }];
   });
 }
 
@@ -96,14 +150,29 @@ export function titleProblem(title: string): string | undefined {
   return title.trim() ? undefined : "Give the ticket a title.";
 }
 
-export const addTicket = (folder: string, title: string, notes: string, now = Date.now()) =>
-  change(folder, (ts) => [...ts, { id: newId(), title: title.trim(), notes: notes.trim(), state: "todo", created: now, updated: now }]);
+export const addTicket = (folder: string, title: string, notes: string, tags: string[] = [], now = Date.now()) =>
+  change(folder, (ts) => [...ts, { id: newId(), title: title.trim(), notes: notes.trim(), state: "todo", tags: withTags([], tags), created: now, updated: now }]);
 
-export const editTicket = (folder: string, id: string, title: string, notes: string, now = Date.now()) =>
-  change(folder, (ts) => ts.map((t) => (t.id === id ? { ...t, title: title.trim(), notes: notes.trim(), updated: now } : t)));
+export type Edit = Partial<Pick<Ticket, "title" | "notes" | "tags" | "state">>;
 
-export const moveTicket = (folder: string, id: string, state: State, now = Date.now()) =>
-  change(folder, (ts) => ts.map((t) => (t.id === id ? { ...t, state, updated: now } : t)));
+/** Change some of a ticket's fields (title and notes trimmed, tags by the rules). */
+export const editTicket = (folder: string, id: string, edit: Edit, now = Date.now()) =>
+  change(folder, (ts) =>
+    ts.map((t) =>
+      t.id === id
+        ? {
+            ...t,
+            ...edit,
+            ...(edit.title !== undefined && { title: edit.title.trim() }),
+            ...(edit.notes !== undefined && { notes: edit.notes.trim() }),
+            ...(edit.tags && { tags: withTags([], edit.tags) }),
+            updated: now,
+          }
+        : t,
+    ),
+  );
+
+export const moveTicket = (folder: string, id: string, state: State, now = Date.now()) => editTicket(folder, id, { state }, now);
 
 export const deleteTicket = (folder: string, id: string) => change(folder, (ts) => ts.filter((t) => t.id !== id));
 
@@ -115,11 +184,34 @@ export function step(s: State, by: -1 | 1): State | undefined {
 /** The ticket as an agent's first prompt: its title, then its notes. */
 export const promptOf = (t: Pick<Ticket, "title" | "notes">) => (t.notes ? `${t.title}\n\n${t.notes}` : t.title);
 
+const COPY = "or press Start in a new session (o), or Copy prompt (c) and paste it yourself";
+
 /**
- * Start an agent on a ticket: the ticket's text to the clipboard, New agent opened in the folder (starting it, and
- * pasting the text, stay the person's), and the ticket moved to doing.
+ * Start a session on a ticket: its text typed into `agent`'s terminal through `agent.send` (the app asks the person
+ * first), and the ticket moved to doing only once the send was accepted. No session, a plain shell or a stopped one
+ * send nothing.
  */
-export async function startAgent(folder: string, t: Ticket): Promise<Done<{ copied: boolean }>> {
+export async function startAgent(folder: string, t: Ticket, agent: Agent | undefined): Promise<Done<{ to: string }>> {
+  if (!agent) return { ok: false, why: "No session to send the ticket to.", fix: `Open a session in ${folder}, then press Start again, ${COPY}.` };
+  if (agent.state === "exited") return { ok: false, why: `${agent.name} has stopped.`, fix: `Restart it, then press Start again, ${COPY}.` };
+  if (agent.run === null) return { ok: false, why: `${agent.name} is a plain shell: the ticket would run as a command.`, fix: `Start an agent there, then press Start again, ${COPY}.` };
+  const r = await run("agent.send", [agent.id, promptOf(t)]);
+  if (!r.ok) {
+    if ("refused" in r) return { ok: false, ...r.refused };
+    return { ok: false, why: `The ticket was not sent: ${r.error}`, fix: `Try again, ${COPY}.` };
+  }
+  if (t.state === "todo") {
+    const m = await moveTicket(folder, t.id, "doing");
+    if (!m.ok) return m;
+  }
+  return { ok: true, to: agent.name };
+}
+
+/**
+ * Start an agent on a ticket in a new session: the ticket's text to the clipboard, New agent opened in the folder
+ * (starting it, and pasting the text, stay the person's), and the ticket moved to doing.
+ */
+export async function startNew(folder: string, t: Ticket): Promise<Done<{ copied: boolean }>> {
   const c = await run("clipboard", [promptOf(t)]);
   const a = await run("agent.new", [folder]);
   if (!a.ok) {
@@ -132,3 +224,6 @@ export async function startAgent(folder: string, t: Ticket): Promise<Done<{ copi
   }
   return { ok: true, copied: c.ok };
 }
+
+/** The ticket's text on the clipboard; false when the copy failed. */
+export const copyPrompt = async (t: Ticket) => (await run("clipboard", [promptOf(t)])).ok;

@@ -1,7 +1,7 @@
 // What the Review view knows, apart from drawing: read the agent's diff, split it into files and hunks, keep a
 // comment per hunk, and write the comments as one message for the agent.
 
-import { exec, run, setShared, shared, type ExecResult, type Result, command } from "@getorrery/app";
+import { agents, exec, notify, run, setShared, shared, type ExecResult, type Result, command } from "@getorrery/app";
 
 export interface Hunk {
   /** `@@ -12,6 +12,8 @@ fn main`. */
@@ -144,7 +144,8 @@ export function formatReview(comments: Comment[], note = "", stale: (c: Comment)
   for (const [path, list] of byFile) {
     out.push("", path);
     for (const c of list) {
-      out.push(`- ${c.where}${stale(c) ? " (the line moved or changed since)" : ""}: ${c.text.replace(/\s*\n\s*/g, " ")}`);
+      const at = `${c.where}${stale(c) ? " (the line moved or changed since)" : ""}`;
+      out.push(`- ${at ? `${at}: ` : ""}${c.text.replace(/\s*\n\s*/g, " ")}`);
       if (c.quote) out.push(`  > ${cut(c.quote)}`);
     }
   }
@@ -207,12 +208,108 @@ export function filePatch(file: FilePatch): string {
   return [...file.head, ...file.hunks.flatMap((h) => [h.header, ...h.lines])].join("\n") + "\n";
 }
 
-/** Lines added and deleted in a file. */
-export function counts(file: FilePatch): { added: number; deleted: number } {
-  let added = 0;
-  let deleted = 0;
-  for (const h of file.hunks) for (const l of h.lines) l[0] === "+" ? added++ : l[0] === "-" && deleted++;
-  return { added, deleted };
+// ── The file list without patch text (the desktop's review) ─────────────────
+
+/** A changed file as `git diff --numstat` says it: no hunk read yet. */
+export interface ListFile {
+  path: string;
+  /** The path before a rename. */
+  from?: string;
+  added: number;
+  deleted: number;
+  binary: boolean;
+}
+
+export type Listing = { ok: true; files: ListFile[]; untracked: string[] } | { ok: false; why: string; fix: string };
+export type Patches = { ok: true; files: FilePatch[] } | { ok: false; why: string; fix: string };
+
+/** The same range as `DIFF_ARGS`; `-M` so the list and a file's patch agree on renames whatever the git config. */
+export const LIST_ARGS = [...DIFF_ARGS, "-M", "--numstat", "-z"];
+export const patchArgs = (paths: string[]) => [...DIFF_ARGS, "-M", "--", ...paths];
+
+/**
+ * `--numstat -z`: `added\tdeleted\tpath\0` per file, `-\t-` for a binary, and for a rename an empty path then
+ * `from\0to\0`.
+ */
+export function parseNumstat(text: string): ListFile[] {
+  const parts = text.split("\0");
+  const out: ListFile[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const m = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(parts[i]);
+    if (!m) continue;
+    const binary = m[1] === "-";
+    const f: ListFile = { path: m[3], added: binary ? 0 : Number(m[1]), deleted: binary ? 0 : Number(m[2]), binary };
+    if (!m[3]) {
+      f.from = parts[++i];
+      f.path = parts[++i] ?? "";
+    }
+    out.push(f);
+  }
+  return out;
+}
+
+/** Comments per path, counted once for every row to read. */
+export function commentCounts(comments: Comment[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const c of comments) m.set(c.path, (m.get(c.path) ?? 0) + 1);
+  return m;
+}
+
+/** The changed files with their counts, and the untracked ones: no patch text. */
+export async function loadList(cwd: string): Promise<Listing> {
+  const d = await exec("git", LIST_ARGS, { cwd });
+  if (!d.ok || d.value.code !== 0) return { ok: false, ...failure(d) };
+  const u = await exec("git", UNTRACKED_ARGS, { cwd });
+  const untracked = u.ok && u.value.code === 0 ? u.value.stdout.split("\n").filter(Boolean) : [];
+  return { ok: true, files: parseNumstat(d.value.stdout), untracked };
+}
+
+/** The patches of `paths` only (a rename needs both its paths); none asked, no git call. */
+export async function loadPatches(cwd: string, paths: string[]): Promise<Patches> {
+  if (!paths.length) return { ok: true, files: [] };
+  const d = await exec("git", patchArgs(paths), { cwd });
+  if (!d.ok || d.value.code !== 0) return { ok: false, ...failure(d) };
+  return { ok: true, files: parsePatch(d.value.stdout) };
+}
+
+/**
+ * One file's patch, cached per path for one listing: `drop()` when the range is read again. A read whose listing
+ * was dropped meanwhile is not kept. `onChange` runs when an entry changes (to redraw).
+ */
+export type PatchState = { state: "loading" } | { state: "ok"; file: FilePatch } | { state: "failed"; why: string; fix: string };
+export function patchCache(onChange: () => void) {
+  let cwd = "";
+  let gen = 0;
+  const m = new Map<string, PatchState>();
+  const put = (path: string, s: PatchState) => {
+    m.set(path, s);
+    onChange();
+  };
+  return {
+    get: (path: string) => m.get(path),
+    drop(nextCwd: string) {
+      cwd = nextCwd;
+      gen++;
+      m.clear();
+      onChange();
+    },
+    async want(f: ListFile, again = false): Promise<void> {
+      if (f.binary || (m.has(f.path) && !again)) return;
+      const g = gen;
+      put(f.path, { state: "loading" });
+      const r = await loadPatches(cwd, f.from ? [f.from, f.path] : [f.path]);
+      if (g !== gen) return;
+      const file = r.ok ? r.files.find((x) => x.path === f.path) : undefined;
+      put(
+        f.path,
+        !r.ok
+          ? { state: "failed", why: r.why, fix: r.fix }
+          : file
+            ? { state: "ok", file }
+            : { state: "failed", why: `${f.path} has no changes now.`, fix: "Press r to read the diff again." },
+      );
+    },
+  };
 }
 
 function failure(r: Result<ExecResult>): { why: string; fix: string } {
@@ -302,6 +399,41 @@ export function serveDiscard(): () => void {
   return command("review.discard", ([agent]) => {
     const q = readQueue();
     if (agent && q[agent]) saveQueue(putAgent(q, { id: agent, name: q[agent].name, cwd: q[agent].cwd, machine: q[agent].machine }, [], ""));
+  });
+}
+
+/** A comment's key when it comes from another view (`review.comment`): never `@@` (a hunk) nor `L:` (a line). */
+export const placeKey = (where: string) => `P:${where}`;
+
+/** A comment on a file's place from another view; the same path, place and text twice is kept once. */
+export function addPlaceComment(comments: Comment[], path: string, where: string, text: string): Comment[] {
+  const c: Comment = { path, header: placeKey(where.trim()), where: where.trim(), text: text.trim() };
+  return comments.some((x) => x.path === c.path && x.header === c.header && x.text === c.text) ? comments : [...comments, c];
+}
+
+/** What is wrong with a `review.comment` call, with the fix; nothing when it can be queued. */
+export function commentProblem(args: string[], known: boolean): Problem | undefined {
+  const [agent, path, , text] = args;
+  if (!agent || !known) return { why: `Review knows no agent "${agent ?? ""}".`, fix: "Open the session again, then comment again." };
+  if (!path?.trim()) return { why: "The comment names no file.", fix: "Comment from a file that is open." };
+  if (!text?.trim()) return { why: "The comment is empty.", fix: "Write the comment, then add it again." };
+  return undefined;
+}
+
+/**
+ * `review.comment <agent id> <path> <where> <text>`: another view's comment (Files' Markdown preview) joins that agent's
+ * queue. A command's handler cannot answer its caller (the shell answers `run` before the view hears it), so a failure
+ * is a notification.
+ */
+export function serveComment(): () => void {
+  return command("review.comment", (args) => {
+    const [agent, raw = "", where = "", text] = args;
+    const path = raw.replace(/\\/g, "/");
+    const q = readQueue();
+    const a = q[agent] ? { id: agent, name: q[agent].name, cwd: q[agent].cwd, machine: q[agent].machine } : agents().find((x) => x.id === agent);
+    const p = commentProblem(args, !!a);
+    if (p || !a) return notify(`${p?.why} ${p?.fix}`);
+    saveQueue(putAgent(q, a, addPlaceComment(q[agent]?.comments ?? [], path.trim(), where, text), q[agent]?.note ?? ""));
   });
 }
 

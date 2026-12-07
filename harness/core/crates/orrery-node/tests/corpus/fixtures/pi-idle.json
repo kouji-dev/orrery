@@ -1,0 +1,18 @@
+{
+  "args": [
+    "/d",
+    "/c",
+    "pi"
+  ],
+  "cols": 100,
+  "note": "pi at its start screen, nothing sent (no model call).",
+  "program": "cmd",
+  "recorded": "2026-12-05",
+  "resizes": [],
+  "rows": 30,
+  "seconds": 9,
+  "versions": {
+    "cmd /d /c pi --version": "0.85.1",
+    "cmd /d /c ver": "Microsoft Windows [Version 10.0.26300.10075]"
+  }
+}

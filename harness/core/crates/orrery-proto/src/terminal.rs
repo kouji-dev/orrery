@@ -13,6 +13,28 @@
 //! {"t":"terminal.renamed","terminal":"t-01","name":"review · shop"}
 //! ```
 //!
+//! A needs-you that asks a permission (decision 0173), and its answer:
+//!
+//! ```json
+//! {"t":"terminal.notify","id":"r7","terminal":"t-01","state":"needs-you","ask":"permission","text":"Claude needs your permission to use Bash"}
+//! {"t":"terminal.state","terminal":"t-01","state":"needs-you","ask":{"id":1,"kind":"permission","text":"Claude needs your permission to use Bash"}}
+//! {"t":"terminal.answer","id":"r8","terminal":"t-01","ask":1,"input":"MQ=="}
+//! ```
+//!
+//! Version 2 of `terminal.attach` (decision 0166) answers a snapshot of the
+//! screen instead of replaying output, and opens a subscription (`sub`) the
+//! client acknowledges what it has taken on:
+//!
+//! ```json
+//! {"t":"terminal.attach","id":"r5","terminal":"t-01","v":2}
+//! {"t":"reply","reqId":"r5","ok":true,"value":{"terminal":"t-01","sub":7,"seq":41,"state":"running","size":{"cols":120,"rows":30},"snapshot":"G2M..."}}
+//! {"t":"terminal.output","terminal":"t-01","sub":7,"seq":42,"data":"aGk="}
+//! {"t":"terminal.ack","sub":7,"seq":42}
+//! {"t":"terminal.resync","terminal":"t-01","sub":7,"seq":97,"size":{"cols":120,"rows":30},"snapshot":"G2M..."}
+//! {"t":"terminal.size","terminal":"t-01","sub":7,"cols":100,"rows":30}
+//! {"t":"terminal.detach","id":"r6","sub":7}
+//! ```
+//!
 //! A terminal's state is read the way its launcher says (decision 0151):
 //! `bell` (a bell is `needs-you`), `osc` (the default: the bell, and OSC 9;4
 //! progress and OSC 9 / 777 notifications), or `hooks` (the bell, and what
@@ -88,6 +110,26 @@ pub enum TerminalRequest {
         terminal: String,
         /// What it is doing.
         state: TerminalState,
+        /// With `needs-you` only: what it asks (decision 0173). The terminal
+        /// keeps a [`TerminalAsk`] while that needs-you holds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<AskKind>,
+        /// The question's words, cut to [`TERMINAL_ASK_TEXT_MAX`] characters,
+        /// control characters dropped.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// Type `input` (base64, at most [`TERMINAL_ANSWER_MAX`] bytes) only if the
+    /// terminal still asks the question `ask` names (decision 0173); then it is
+    /// an input. Answers `{}`; else the code [`NOT_ASKING`].
+    #[serde(rename = "terminal.answer")]
+    Answer {
+        /// Which terminal.
+        terminal: String,
+        /// The [`TerminalAsk::id`] answered.
+        ask: u64,
+        /// The keys, base64: the launcher's `answers`.
+        input: String,
     },
     /// Keys to the terminal, base64. Answers `{}`.
     #[serde(rename = "terminal.input")]
@@ -127,13 +169,99 @@ pub enum TerminalRequest {
         /// What to call it now.
         name: String,
     },
-    /// The kept output, then live frames on the same connection. Answers
-    /// `{ terminal, seq }`, `seq` being the last one the replay covers.
+    /// Without `v` (or `v: 1`): the kept output, then live frames on the same
+    /// connection; answers `{ terminal, seq, state }`, `seq` being the last one
+    /// the replay covers. With `v: 2`: answers an [`AttachReply`] and nothing
+    /// is replayed; attaching again on the same connection replaces the
+    /// subscription.
     #[serde(rename = "terminal.attach")]
     Attach {
         /// Which terminal.
         terminal: String,
+        /// The attach's version: absent or 1, or 2.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        v: Option<u8>,
     },
+    /// A v2 client has taken every chunk up to `seq`. A post: no reply.
+    #[serde(rename = "terminal.ack")]
+    Ack {
+        /// The subscription.
+        sub: u64,
+        /// The last chunk taken.
+        seq: u64,
+    },
+    /// End a v2 subscription. Answers `{}`, also for one already ended.
+    #[serde(rename = "terminal.detach")]
+    Detach {
+        /// The subscription.
+        sub: u64,
+    },
+}
+
+/// The tag of [`TerminalRequest::Ack`]: a post, never answered.
+pub const TERMINAL_ACK: &str = "terminal.ack";
+
+/// The longest question text a terminal keeps, in characters.
+pub const TERMINAL_ASK_TEXT_MAX: usize = 300;
+
+/// The most bytes `terminal.answer` types.
+pub const TERMINAL_ANSWER_MAX: usize = 64;
+
+/// The code of a `terminal.answer` whose question is no longer asked.
+pub const NOT_ASKING: &str = "not_asking";
+
+/// What a `terminal.answer` whose question is no longer asked says.
+pub const NOT_ASKING_MESSAGE: &str = "the question is gone: it was answered or the agent moved on";
+
+/// What a needs-you asks (decision 0173).
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AskKind {
+    /// A permission prompt: the launcher's `answers.permission` answers it.
+    Permission,
+}
+
+/// The question a terminal's needs-you stands for, while it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalAsk {
+    /// New for every `terminal.notify` that carries `ask`, per terminal.
+    pub id: u64,
+    /// What it asks.
+    pub kind: AskKind,
+    /// Its words, when the hook gave them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// Columns and rows of a terminal, on the wire.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSize {
+    /// Columns.
+    pub cols: u16,
+    /// Rows.
+    pub rows: u16,
+}
+
+/// The answer to a v2 `terminal.attach`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachReply {
+    /// Which terminal.
+    pub terminal: String,
+    /// The subscription: every frame to it carries it.
+    pub sub: u64,
+    /// The last chunk the snapshot holds; output goes on from `seq + 1`.
+    pub seq: u64,
+    /// What it is doing.
+    pub state: TerminalState,
+    /// What its needs-you asks, while it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<TerminalAsk>,
+    /// Its size, which the snapshot is drawn at.
+    pub size: TerminalSize,
+    /// Base64 bytes that redraw the screen, with its scrollback's tail, on a
+    /// terminal of `size`; they start with a reset.
+    pub snapshot: String,
 }
 
 /// How a terminal's state is read (decision 0151), as a launcher's `state`
@@ -189,6 +317,9 @@ pub struct TerminalInfo {
     pub started: u64,
     /// What it is doing.
     pub state: TerminalState,
+    /// What its needs-you asks, while it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<TerminalAsk>,
     /// Its exit code, once exited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<i64>,
@@ -225,6 +356,9 @@ pub enum TerminalFrame {
         terminal: String,
         /// What it is doing now.
         state: TerminalState,
+        /// What its needs-you asks, while it holds; absent otherwise.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<TerminalAsk>,
     },
     /// It was renamed (`terminal.rename`), by this connection or another.
     #[serde(rename = "terminal.renamed")]
@@ -233,6 +367,33 @@ pub enum TerminalFrame {
         terminal: String,
         /// Its name now.
         name: String,
+    },
+    /// To a v2 subscription that fell 1 MiB behind: what waited was dropped;
+    /// clear, draw `snapshot`, go on from `seq + 1`.
+    #[serde(rename = "terminal.resync")]
+    Resync {
+        /// Which terminal.
+        terminal: String,
+        /// The subscription.
+        sub: u64,
+        /// The last chunk the snapshot holds.
+        seq: u64,
+        /// The size it is drawn at.
+        size: TerminalSize,
+        /// Base64 bytes that redraw the screen, as in [`AttachReply`].
+        snapshot: String,
+    },
+    /// To every v2 subscription: the terminal's size changed.
+    #[serde(rename = "terminal.size")]
+    Size {
+        /// Which terminal.
+        terminal: String,
+        /// The subscription.
+        sub: u64,
+        /// Columns.
+        cols: u16,
+        /// Rows.
+        rows: u16,
     },
 }
 
@@ -292,10 +453,102 @@ mod tests {
         let frame = TerminalFrame::State {
             terminal: "t-01".into(),
             state: TerminalState::Working,
+            ask: None,
         };
         assert_eq!(
             serde_json::to_string(&frame).unwrap(),
             r#"{"t":"terminal.state","terminal":"t-01","state":"working"}"#
+        );
+    }
+
+    /// Decision 0173: a needs-you that asks, and its answer.
+    #[test]
+    fn an_ask_and_its_answer_read_as_the_decision_writes_them() {
+        let notify: TerminalRequest = serde_json::from_str(
+            r#"{"t":"terminal.notify","terminal":"t-01","state":"needs-you","ask":"permission","text":"Allow Bash?"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            notify,
+            TerminalRequest::Notify { ask: Some(AskKind::Permission), text: Some(ref t), .. } if t == "Allow Bash?"
+        ));
+        let unknown = serde_json::from_str::<TerminalRequest>(
+            r#"{"t":"terminal.notify","terminal":"t-01","state":"needs-you","ask":"question"}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(unknown.contains("permission"), "names what exists: {unknown}");
+        let answer: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.answer","id":"r1","terminal":"t-01","ask":3,"input":"MQ=="}"#)
+                .unwrap();
+        assert_eq!(
+            answer,
+            TerminalRequest::Answer { terminal: "t-01".into(), ask: 3, input: "MQ==".into() }
+        );
+        let frame = TerminalFrame::State {
+            terminal: "t-01".into(),
+            state: TerminalState::NeedsYou,
+            ask: Some(TerminalAsk { id: 3, kind: AskKind::Permission, text: Some("Allow Bash?".into()) }),
+        };
+        assert_eq!(
+            serde_json::to_string(&frame).unwrap(),
+            r#"{"t":"terminal.state","terminal":"t-01","state":"needs-you","ask":{"id":3,"kind":"permission","text":"Allow Bash?"}}"#
+        );
+        // A v1 client's row: no `ask` key when nothing is asked.
+        let row = TerminalInfo {
+            terminal: "t-01".into(),
+            name: "n".into(),
+            command: "c".into(),
+            cwd: "/".into(),
+            started: 0,
+            state: TerminalState::Running,
+            ask: None,
+            exit: None,
+        };
+        assert!(serde_json::to_value(&row).unwrap().get("ask").is_none());
+    }
+
+    #[test]
+    fn the_v2_messages_read_as_the_plan_writes_them() {
+        let attach: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.attach","id":"r1","terminal":"t-01","v":2}"#)
+                .unwrap();
+        assert_eq!(
+            attach,
+            TerminalRequest::Attach {
+                terminal: "t-01".into(),
+                v: Some(2)
+            }
+        );
+        let v1: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.attach","terminal":"t-01"}"#).unwrap();
+        assert_eq!(serde_json::to_string(&v1).unwrap(), r#"{"t":"terminal.attach","terminal":"t-01"}"#);
+        let ack: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.ack","sub":7,"seq":42}"#).unwrap();
+        assert_eq!(ack, TerminalRequest::Ack { sub: 7, seq: 42 });
+        let detach: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.detach","id":"r2","sub":7}"#).unwrap();
+        assert_eq!(detach, TerminalRequest::Detach { sub: 7 });
+        let resync = TerminalFrame::Resync {
+            terminal: "t-01".into(),
+            sub: 7,
+            seq: 97,
+            size: TerminalSize { cols: 120, rows: 30 },
+            snapshot: "G2M=".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&resync).unwrap(),
+            r#"{"t":"terminal.resync","terminal":"t-01","sub":7,"seq":97,"size":{"cols":120,"rows":30},"snapshot":"G2M="}"#
+        );
+        let size = TerminalFrame::Size {
+            terminal: "t-01".into(),
+            sub: 7,
+            cols: 100,
+            rows: 30,
+        };
+        assert_eq!(
+            serde_json::to_string(&size).unwrap(),
+            r#"{"t":"terminal.size","terminal":"t-01","sub":7,"cols":100,"rows":30}"#
         );
     }
 

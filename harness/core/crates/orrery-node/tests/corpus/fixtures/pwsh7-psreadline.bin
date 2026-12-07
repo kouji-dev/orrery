@@ -1,0 +1,75 @@
+[?9001h[?1004h[?25l[2J[m[HPS demo>[1C]0;C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.0.0_x64__8wekyb3d8bbwe\pwsh.exe[?25h[?25l[93mWr[?25h[m[?25l[93m[1;10HWri[?25h[?25l[m[93m[1;10HWrit[?25h[?25l[m[93m[1;10HWrite[?25h[m[?25l[93m[1;10HWrite-[?25h[?25l[m[93m[1;10HWrite-H[?25h[?25l[m[93m[1;10HWrite-Ho[?25h[m[?25l[93m[1;10HWrite-Hos[?25h[m[?25l[93m[1;10HWrite-Host[?25h[?25l[m[93m[1;10HWrite-Host [?25h[m[?25l[91m[1;8H> [93mWrite-Host [36m'[?25h[?25l[m[93m[1;10HWrite-Host [36m'h[?25h[?25l[m[93m[1;10HWrite-Host [36m'he[?25h[m[?25l[93m[1;10HWrite-Host [36m'hel[?25h[?25l[m[93m[1;10HWrite-Host [36m'hell[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello[?25h[?25l[m[1;8H> [93mWrite-Host [36m'hello'[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [37m-[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-F[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-Fo[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-For[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-Fore[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-Foreg[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-Foregr[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-Foregro[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-Foregrou[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-Foregroun[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-Foreground[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundC[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundCo[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundCol[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColo[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColor[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColor [?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColor [37mG[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColor [37mGr[?25h[m[?25l[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColor [37mGre[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColor [37mGree[?25h[?25l[m[93m[1;10HWrite-Host [36m'hello' [90m-ForegroundColor [37mGreen[?25h[m
+[38;5;10mhello
+[mPS demo> [?25l[93mG[97m[2m[3met-Date -Format yyyy[3;11H[?25h[?25l[m[93mGe[97m[2m[3mt-Date -Format yyyy[3;12H[?25h[m[?25l[93m[3;10HGet[97m[2m[3m-Date -Format yyyy[3;13H[?25h[?25l[m[93m[3;10HGet-[97m[2m[3mDate -Format yyyy[3;14H[?25h[m[?25l[93m[3;10HGet-D[97m[2m[3mate -Format yyyy[3;15H[?25h[m[?25l[93m[3;10HGet-D[16X[33m[3m
+<-/1>[m[83X[97m[2m[3m[83C<History(1)>[33m[22m[23m
+> [96mGet-D[mate -Format yyyy                                                                    [[33mHistory[m][3;15H[?25h[?25l[93m[3;10HGet-D[97m[2m[3mate -Format yyyy[m
+[K
+                                                                                                    [3;15H[?25h[?25l[3;10H[21X[?25h[?25l[93mn[?25h[m[93mno[m[?25l[93m[3;10Hnos[?25h[?25l[m[93m[3;10Hnosu[?25h[m[?25l[93m[3;10Hnosuc[?25h[?25l[m[93m[3;10Hnosuch[?25h[m[?25l[93m[3;10Hnosuchc[?25h[?25l[m[93m[3;10Hnosuchco[?25h[?25l[m[93m[3;10Hnosuchcom[?25h[m[?25l[93m[3;10Hnosuchcomm[?25h[m[?25l[93m[3;10Hnosuchcomma[?25h[?25l[m[93m[3;10Hnosuchcomman[?25h[m[?25l[93m[3;10Hnosuchcommand[?25h[?25l[m[93m[3;10Hnosuchcommand [?25h[m[?25l[93m[3;10Hnosuchcommand [37m-[?25h[m[?25l[93m[3;10Hnosuchcommand [90m-x[?25h[?25l[m[93m[3;10Hnosuchcommand [90m-x [?25h[m[?25l[93m[3;10Hnosuchcommand [90m-x [97m1[?25h[m
+[31m[1mnosuchcommand: The term 'nosuchcommand' is not recognized as a name of a cmdlet, function, script file, or executable program.
+[m[31m[1mCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.
+[mPS demo> [?25l[97m1[?25h[m[97m1.[m[?25l[91m[8;8H> [97m1[90m..[?25h[m[?25l[8;8H> [97m1[90m..[97m3[?25h[?25l[m[97m[8;10H1[90m..[97m3 [?25h[m[?25l[91m[8;8H> [97m1[90m..[97m3 [37m|[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [?25h[m[?25l[8;8H> [97m1[90m..[97m3 [37m| [93mF[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mFo[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mFor[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForE[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEa[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEac[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-O[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Ob[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Obj[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Obje[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Objec[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [?25h[?25l[m[91m[8;8H> [97m1[90m..[97m3 [37m| [93mForEach-Object [37m{[m[?25h[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [93m$[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [92m$_[?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [92m$_ [?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [92m$_ [90m*[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [92m$_ [90m* [?25h[m[?25l[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [92m$_ [90m* [97m2[?25h[?25l[m[97m[8;10H1[90m..[97m3 [37m| [93mForEach-Object [37m{ [92m$_ [90m* [97m2 [m[?25h[?25l[8;8H> [97m1[90m..[97m3 [37m| [93mForEach-Object [37m{ [92m$_ [90m* [97m2 [37m}[?25h[m
+2
+4
+6
+PS demo> [?25l[93mc[?25h[m[93mcl[?25l[m[93m[12;10Hcls[?25h[m
+[?25l[H[?25h[?25l[K[38;5;10m
+[K[m
+[K[31m[1m
+                                                                                                    
+                          [m[K[31m[1m
+                                                                                                    
+     [m[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[?25h[3J[?25lPS demo>[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[1;10H[?25h[?25l[91m[1;8H> [36m"[?25h[m[?25l[36m"a[?25h[m[?25l[36m[1;10H"af[?25h[m[?25l[36m[1;10H"aft[?25h[m[?25l[36m[1;10H"afte[?25h[m[?25l[36m[1;10H"after[?25h[m[?25l[36m[1;10H"after [?25h[m[?25l[36m[1;10H"after c[?25h[m[?25l[36m[1;10H"after cl[?25h[m[?25l[36m[1;10H"after cls[?25h[m[?25l[1;8H> [36m"after cls"[?25h[m
+after cls
+PS demo> [?9001l[?1004l

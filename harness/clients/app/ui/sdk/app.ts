@@ -13,7 +13,7 @@ type Result<T> =
   | { ok: false; error: string; code?: string };
 
 /** A tab as the shell posts it. */
-type ShellTab = { terminal: string; name: string; command?: string; cwd: string; machine: string; state: string; kind?: string; view?: string };
+type ShellTab = { terminal: string; name: string; command?: string; cwd: string; machine: string; state: string; kind?: string; view?: string; run?: string | null; branch?: string | null };
 type Project = { name: string; path: string };
 /** `icon`: its CLI's, from its launcher (one character, and its brand's colour); none when the launcher is not installed. */
 type SavedAgent = { name: string; project?: string; launcher: string; folder: string; branch?: string; session: boolean; missing: boolean; icon?: { glyph: string; color?: string } };
@@ -70,6 +70,8 @@ function agent(t: ShellTab) {
     cwd: t.cwd,
     machine: t.machine === "this computer" ? "local" : t.machine,
     state: s as "running" | "exited" | "needs-you",
+    run: t.run ?? null,
+    branch: t.branch ?? null,
   };
 }
 
@@ -110,6 +112,10 @@ export type Processes = {
 export function processes(): Promise<Result<Processes>> {
   return run("processes") as Promise<Result<Processes>>;
 }
+/** Open an http, https or mailto link in the person's browser or mail app; refused without `[requires] ui = ["links"]`. */
+export function openUrl(url: string): Promise<Result<void>> {
+  return app<void>("openUrl", { url });
+}
 /** The props the tab that shows this view was opened with (`openTab`). */
 export const props = (): Readonly<Record<string, unknown>> => given();
 const handlers = new Map<string, (args: string[]) => void | Promise<void>>();
@@ -130,7 +136,13 @@ export function exec(cmd: string, args: string[] = [], options: { cwd?: string }
   return view<{ code: number; stdout: string; stderr: string; truncated: boolean }>({ t: "view.exec", cmd, args, ...options });
 }
 export function readTextFile(path: string): Promise<Result<string>> {
-  return view({ t: "view.read", path }, (v) => v.text);
+  // `lossy`: the file is not UTF-8 and its bad bytes read as U+FFFD (a view keeps it read-only).
+  let lossy = false;
+  return view({ t: "view.read", path }, (v) => ((lossy = !!v.lossy), v.text)).then((r) => (r.ok && lossy ? { ...r, lossy } : r));
+}
+/** An image file as a `data:` URL (png, jpg, jpeg, gif, webp, svg; up to 5 MiB), under the same grant as `readTextFile`. */
+export function readImage(path: string): Promise<Result<string>> {
+  return view({ t: "view.image", path }, (v) => `data:${v.mime};base64,${v.base64}`);
 }
 export function writeTextFile(path: string, text: string): Promise<Result<null>> {
   return view({ t: "view.write", path, text }, () => null);

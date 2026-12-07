@@ -15,6 +15,7 @@ description = "See the worktrees of the agent's repository, and make one for a n
 spawn = ["git"]
 
 [surface.worktrees]
+shows = "repository"
 entry = "views/panel.tsx"
 place = "tab"
 title = "Worktrees"

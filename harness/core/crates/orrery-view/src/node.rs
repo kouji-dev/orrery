@@ -41,6 +41,13 @@ impl Node {
         self
     }
 
+    /// Hand this child to its parent as the prop `name` instead of as a child: `Modal`'s `footer`, `Empty`'s
+    /// `action`, `Row`'s `trailing`. Several children with one slot arrive together, in order.
+    #[must_use]
+    pub fn slot(self, name: &str) -> Self {
+        self.prop("slot", name)
+    }
+
     /// Its text.
     #[must_use]
     pub fn text(mut self, text: impl Into<String>) -> Self {
@@ -102,6 +109,14 @@ components! {
     diff_view => "DiffView";
     /// `Progress`.
     progress => "Progress";
+}
+
+/// A colour or font token for a style value, as the TypeScript kit names them (`"ok"`, `"er"`, `"d"`, `"panel"`,
+/// `"hair"`, `"mono"`, …): `.style(json!({ "color": token("ok") }))`. The ADE resolves it as it draws, so it
+/// follows light and dark; a colour token is no colour with `NO_COLOR`. An unknown name draws nothing and is logged
+/// with the names there are.
+pub fn token(name: &str) -> String {
+    format!("${name}")
 }
 
 /// `Text`.
@@ -189,5 +204,14 @@ mod tests {
         assert_eq!(a[0].props, r#"{"value":"x","placeholder":"find"}"#);
         assert_eq!(a[0].children, vec![1, 2]);
         assert_eq!(flatten(&el("Sparkline"))[0].kind, "Sparkline");
+    }
+
+    #[test]
+    fn a_slot_is_a_prop_and_a_token_a_dollar_name() {
+        let a = flatten(&el("Modal").child(button("Done").slot("footer")));
+        assert_eq!(a[1].props, r#"{"slot":"footer"}"#);
+        assert_eq!(token("ok"), "$ok");
+        let s = flatten(&text("x").style(json!({ "color": token("er") })));
+        assert_eq!(s[0].props, r#"{"style":{"color":"$er"}}"#);
     }
 }

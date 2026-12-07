@@ -1,13 +1,13 @@
 // Small pieces the shell's parts share: a state's dot, a launcher's icon, a splitter, and what the rail and the
-// bars read from the node (saved agents, projects, launchers). Logic stays the app's; this only draws and groups.
-import { cleanup, signal, Text, View } from "nsh";
-import { Menu } from "nsh/desktop";
-import { Button, ICON_PATHS, Input, Modal, ds, keymap, palette } from "@getorrery/app/ui";
-import { call, explain } from "app/orrery.js";
-import { say, statusColor, type SavedAgent, type Status, type Tab } from "app/state.js";
+// bars read from the host (the sessions, launchers). Logic stays the app's and the store's; this draws and groups.
+import { cleanup, effect, signal, Text, View } from "nsh";
+import { Button, Input, Modal, closeInnermost, closeMenu, ds, keymap, menuKey, menuOpen, menuRects, openMenu, palette, type MenuAt } from "@getorrery/app/ui";
+import { call, explain, on, post } from "app/orrery.js";
+import { active, refocus, say, screen, statusColor, tabs, type Status, type Tab } from "app/state.js";
+import { act, load } from "./sessions.js";
 import { renaming, type Launcher } from "app/panels.js";
 import { type Wired } from "app/wiring.js";
-import { H, W, overlay } from "./shell.js";
+import { H, TOP, W, overlay } from "./shell.js";
 import { type Entry } from "./menus.js";
 
 /** A view's `run(name, args)` as the shell answers it (`app/wiring.js`), for the menus' copy and reveal. */
@@ -17,20 +17,49 @@ export type Asked = Wired["runAsked"];
  *  and the top bar (`close`, which asks before it stops a working agent). */
 export const shellActs: { ask?: Asked; close?: (index: number) => void } = {};
 
-/** A kit icon as an image the system's menu takes: an SVG drawn as a template, in the menu's text colour. */
-const menuIcon = (name: string) =>
-  ICON_PATHS[name]
-    ? "data:image/svg+xml," +
-      encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON_PATHS[name]}"/></svg>`)
-    : undefined;
+type Pressed = { pagePosition?: { x: number; y: number }; position?: { x: number; y: number } };
+/** Where a menu opens: under the pressed control (`under`: its size), else at the pointer, else under the top bar. */
+export function menuAt(e?: Pressed, under?: { w: number; h: number }): MenuAt {
+  const pp = e?.pagePosition;
+  const pos = e?.position;
+  if (pp && pos && under) return { x: pp.x - pos.x, y: pp.y - pos.y, w: under.w, h: under.h };
+  if (pp) return { x: pp.x, y: pp.y };
+  return { x: Math.max(0, W() / 2 - 90), y: TOP };
+}
 
 /**
- * A right-click menu (`menus.ts`'s items) drawn by the system, so it shows over the views' windows; `act` gets the
- * id chosen. At the pointer, or under the row when the keyboard asked (Shift+F10, the Menu key).
+ * A menu (`menus.ts`'s items) drawn by the app in the board's look (the kit's `openMenu`), over the views' windows
+ * (`watchMenus`); `act` gets the id chosen. At the pointer, or under the pressed control when `under` gives its size.
  */
-export function popup(entries: Entry[], act: (id: string) => void, e?: { pagePosition?: { x: number; y: number } }) {
-  const items = entries.map((x) => (x === "sep" ? { type: "separator" as const } : { label: x.label, icon: menuIcon(x.icon), disabled: x.disabled, onSelect: () => act(x.id) }));
-  void Menu.popup(items, e?.pagePosition);
+export function popup(entries: Entry[], act: (id: string) => void, e?: Pressed, under?: { w: number; h: number }) {
+  // The keys go back to the shown terminal as it closes; a pick that opens a field takes them after it.
+  openMenu(entries, act, menuAt(e, under), () => refocus.update((n) => n + 1));
+}
+
+/** The shell's other menu-like layers that must show over the views (the icons rail's folder flyout), by name. */
+export const flyouts = signal<Record<string, { x: number; y: number; w: number; h: number }>>({});
+/** A flyout's place (null: gone), for `watchMenus`. */
+export const flyoutAt = (name: string, r: { x: number; y: number; w: number; h: number } | null) =>
+  flyouts.update((f) => {
+    const { [name]: _, ...rest } = f;
+    return r ? { ...rest, [name]: r } : rest;
+  });
+
+/**
+ * Keeps the host told where the open menu is (`orrery.menus`): it cuts that part out of the views' windows over
+ * it, so the menu shows over them and they stay on screen. A press on a view or the window losing the focus closes
+ * it (`menu.close`). Called once, by the part that mounts `MenuHost`.
+ */
+export function watchMenus() {
+  let sent = "";
+  effect(() => {
+    const rects = [...menuRects(), ...Object.values(flyouts())].map((r) => ({ key: "menu", x: Math.max(0, r.x), y: Math.max(0, r.y), w: r.w, h: r.h }));
+    const json = JSON.stringify(rects);
+    if (json === sent) return;
+    sent = json;
+    post("menus", { rects });
+  });
+  cleanup(on("menu.close", closeMenu));
 }
 
 /** A question the menus ask before they remove or stop something: drawn by `Confirm` (the top bar mounts it). */
@@ -63,7 +92,27 @@ export function Confirm() {
   );
 }
 
-/** Copy and reveal through the shell's own routes; a refusal is said with its fix. */
+/** A terminal's bytes for the keys a menu takes (normal and application cursor modes). */
+const TYPED: Record<string, string> = {
+  "\x1b[A": "up", "\x1bOA": "up", "\x1b[B": "down", "\x1bOB": "down", "\x1b[C": "right", "\x1bOC": "right", "\x1b[D": "left", "\x1bOD": "left",
+  "\x1b[H": "home", "\x1bOH": "home", "\x1b[1~": "home", "\x1b[F": "end", "\x1bOF": "end", "\x1b[4~": "end",
+  "\r": "enter", "\n": "enter", " ": "space", "\x1b": "escape",
+};
+
+/**
+ * A dialog open over a terminal that kept the keys (nsh drops the catcher's focus outside a dialog's own scope):
+ * nothing typed reaches the program behind it, and Esc closes the innermost dialog (a question inside a screen
+ * first). Answers true when it took the keys.
+ */
+export function keptBehind(data: string): boolean {
+  // A menu open: what was typed walks it (the terminal kept the keys), and none of it reaches the program.
+  if (menuOpen()) return menuKey(TYPED[data] ?? (data.length === 1 && data >= " " ? data : "")), true;
+  if (!screen() && !question()) return false;
+  if (data === "" && !closeInnermost()) screen.set(null);
+  return true;
+}
+
+/** Copy through the shell's own route; a refusal is said with its fix. */
 function asked(ask: Asked | undefined, name: string, path: string, done: string) {
   const tell = (r: Parameters<Parameters<Asked>[3]>[0]) => say(r.ok ? done : `✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
   // The rail hands the route over when it is first shown.
@@ -72,27 +121,8 @@ function asked(ask: Asked | undefined, name: string, path: string, done: string)
   if (now) tell(now);
 }
 export const copyPath = (ask: Asked | undefined, path: string) => asked(ask, "clipboard", path, `✓ Copied ${path}`);
-export const reveal = (ask: Asked | undefined, path: string) => asked(ask, "reveal", path, `✓ Shown in the file manager: ${path}`);
 
-/** `[[projects]]` of config-ade.toml. */
-export interface Project {
-  name: string;
-  path: string;
-}
-export const projects = signal<Project[]>([]);
-export const saved = signal<SavedAgent[]>([]);
 export const launchers = signal<Launcher[]>([]);
-
-/** Reads the saved projects and agents again (after a change the shell made, or a new tab). */
-export function loadSaved() {
-  call<{ projects?: Project[]; savedAgents?: SavedAgent[] }>("saved").then(
-    (r) => {
-      projects.set(r?.projects ?? []);
-      saved.set(r?.savedAgents ?? []);
-    },
-    (e) => say(`✗ The saved agents could not be read: ${explain(e)}. Reopen the window to try again.`),
-  );
-}
 let launchersAsked = false;
 export function loadLaunchers() {
   if (launchersAsked) return;
@@ -100,24 +130,31 @@ export function loadLaunchers() {
   call<Launcher[]>("launchers").then((l) => launchers.set(l ?? []), () => (launchersAsked = false));
 }
 
-const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-/** The project whose folder holds `cwd` (the deepest one), if any. */
-export function projectOf(cwd: string, list = projects()): Project | undefined {
-  const c = norm(cwd);
-  let best: Project | undefined;
-  for (const p of list) {
-    const f = norm(p.path);
-    if (f && (c === f || c.startsWith(f + "/")) && (!best || f.length > norm(best.path).length)) best = p;
-  }
-  return best;
+/** Why the folders and sessions could not be read; null once read. */
+export const sessionsFailed = signal<string | null>(null);
+let sessionsAsked = false;
+/** Reads the folders and sessions once (the rail, the status bar and Go to share them); a failure is said with its fix. */
+export function loadSessions() {
+  if (sessionsAsked) return;
+  sessionsAsked = true;
+  load().then(
+    () => sessionsFailed.set(null),
+    (e) => {
+      sessionsAsked = false;
+      const why = `The sessions could not be read: ${explain(e)}. Reopen the window to try again.`;
+      sessionsFailed.set(why);
+      say(`✗ ${why}`);
+    },
+  );
 }
-/** The same folder, whatever its slashes and case (Windows). */
-export const sameFolder = (a: string, b: string) => norm(a) === norm(b);
-
-/** A tab's launcher icon: the launcher whose command started it. */
-export function iconOf(t: Tab): { glyph: string; color?: string } | undefined {
-  const l = launchers().find((x) => x.command === t.command || x.id === t.command);
-  return l?.glyph ? { glyph: l.glyph, color: l.color ?? undefined } : undefined;
+/** A session's terminal: the tab whose name is the session's. */
+export const tabOf = (name: string) => tabs().find((t) => t.kind !== "view" && t.name === name);
+/** Shows a session, starting its terminal when it is not running (`act.open`, set by the part that starts them). */
+export function openSession(name: string) {
+  if (act.open) return act.open(name);
+  const i = tabs().findIndex((t) => t.kind !== "view" && t.name === name);
+  if (i >= 0) active.set(i);
+  else say(`✗ ${name} is not running, and this window cannot start it: reopen the window, then open it again.`);
 }
 
 /** A state's dot, on its halo (`.o-dot`): 8 points in 14. */
@@ -200,6 +237,8 @@ export function NameField(p: { name: string; label: string; save: (name: string)
     <Input
       value={draft()}
       autoFocus
+      // Again once a menu that opened it has closed and given the focus back (a terminal would keep the keys).
+      ref={(r: any) => [0, 50, 200].forEach((ms) => setTimeout(() => r?.focus?.(), ms))}
       onChange={({ value }: any) => draft.set(value)}
       onSubmit={() => void p.save(draft()).then((why) => why === null && p.done())}
       accessibilityLabel={p.label}

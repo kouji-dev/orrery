@@ -26,6 +26,9 @@ pub const VIEW_PREFIX: &str = "view.";
 /// reads: 4 MiB.
 pub const VIEW_CAP_BYTES: usize = 4 * 1024 * 1024;
 
+/// The largest image `view.image` reads: 5 MiB.
+pub const VIEW_IMAGE_CAP_BYTES: usize = 5 * 1024 * 1024;
+
 /// A call refused by policy: why, and what to do about it. Sent as
 /// `refused` beside `error` in a reply.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -73,6 +76,21 @@ pub enum ViewRequest {
     /// Read a text file. Answers `{ text }`.
     #[serde(rename = "view.read")]
     Read {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// The file: absolute, or relative to `cwd`.
+        path: String,
+        /// What a relative `path` is relative to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    /// Read an image file (png, jpg, jpeg, gif, webp, svg: by its name and
+    /// its first bytes) up to [`VIEW_IMAGE_CAP_BYTES`], under the same grant
+    /// as `view.read`. Answers `{ mime, base64 }`.
+    #[serde(rename = "view.image")]
+    Image {
         /// The extension's id.
         ext: String,
         /// The surface's id.
@@ -213,6 +231,7 @@ impl ViewRequest {
         match self {
             Self::Exec { ext, surface, .. }
             | Self::Read { ext, surface, .. }
+            | Self::Image { ext, surface, .. }
             | Self::Write { ext, surface, .. }
             | Self::Mkdir { ext, surface, .. }
             | Self::Rename { ext, surface, .. }

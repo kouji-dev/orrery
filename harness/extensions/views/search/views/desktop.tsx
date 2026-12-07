@@ -194,7 +194,7 @@ export default function DesktopSearch() {
   }
 
   function body() {
-    if (!cwd()) return quiet("Open an agent to search its folder.");
+    if (!cwd()) return quiet("Open a session to search its folder.");
     const f = found();
     if (!f) return quiet("Type a text and press enter. Click a line to open it.");
     if (f === "searching") return null;

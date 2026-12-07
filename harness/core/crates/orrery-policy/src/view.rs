@@ -17,6 +17,9 @@
 //!   a glob over the absolute path, or over the path inside a workspace.
 //! - `read = ["processes"]`: `processes()`, checked by [`check_processes`];
 //!   never a path.
+//! - `ui = ["links"]`: `openUrl(url)`, checked by [`check_links`].
+//! - `ui = ["run:<name>"]`: `run(name, args)` of another extension's command,
+//!   checked by [`check_run`].
 //! - `true`: everything; `false` or absent: nothing.
 //!
 //! A path naming `..` is refused outright: it is checked as written.
@@ -68,6 +71,76 @@ pub fn check_processes(manifest: &ExtensionManifest) -> Result<(), Refused> {
         format!("`{ext}` may not {PROCESSES_SENTENCE}: {lists}"),
         format!(
             "add read = [\"{PROCESSES}\"] under [requires] in its orrery.toml (or \"{PROCESSES}\" to the read list it has), then accept the consent again"
+        ),
+    ))
+}
+
+/// The `ui` entry that lets a view call `openUrl(url)`: an `http`, `https` or
+/// `mailto` link, opened by the person's browser or mail app.
+pub const LINKS: &str = "links";
+
+/// How install and consent say [`LINKS`].
+pub const LINKS_SENTENCE: &str = "open web and mail links in your browser or mail app";
+
+/// Whether `manifest`'s views may call `openUrl(url)`: `[requires] ui` holds
+/// `"links"` (or is `true`). The scheme is the host's to check, not this.
+///
+/// # Errors
+///
+/// [`Refused`], with the line to add.
+pub fn check_links(manifest: &ExtensionManifest) -> Result<(), Refused> {
+    if granted(manifest, Aspect::Ui, |entry| entry == LINKS) {
+        return Ok(());
+    }
+    let ext = manifest.name.as_str();
+    let lists = match manifest.requires.get(&Aspect::Ui) {
+        Some(Requirement::Scoped(entries)) if !entries.is_empty() => {
+            format!("its [requires] ui lists {} only", entries.join(", "))
+        }
+        _ => "it asks for no [requires] ui".to_owned(),
+    };
+    Err(Refused::new(
+        format!("`{ext}` may not {LINKS_SENTENCE}: {lists}"),
+        format!(
+            "add ui = [\"{LINKS}\"] under [requires] in its orrery.toml (or \"{LINKS}\" to the ui list it has), then accept the consent again"
+        ),
+    ))
+}
+
+/// The `ui` entry's prefix that lets a view `run(name, args)` a command another
+/// extension's view declared: `ui = ["run:review.comment"]`.
+pub const RUN_PREFIX: &str = "run:";
+
+/// How install and consent say `ui = ["run:<name>"]`.
+#[must_use]
+pub fn run_sentence(name: &str) -> String {
+    format!("run {name}, a command of another extension")
+}
+
+/// Whether `manifest`'s views may `run(name, …)`, a command another extension's
+/// view declared: `[requires] ui` holds `"run:<name>"` (or is `true`). The
+/// caller's own commands, the app's and `open-file` need nothing: the host asks
+/// this only for another extension's command.
+///
+/// # Errors
+///
+/// [`Refused`], with the line to add.
+pub fn check_run(manifest: &ExtensionManifest, name: &str) -> Result<(), Refused> {
+    let entry = format!("{RUN_PREFIX}{name}");
+    if granted(manifest, Aspect::Ui, |e| e == entry) {
+        return Ok(());
+    }
+    let ext = manifest.name.as_str();
+    let lists = match manifest.requires.get(&Aspect::Ui) {
+        Some(Requirement::Scoped(entries)) if !entries.is_empty() => {
+            format!("its [requires] ui lists {} only", entries.join(", "))
+        }
+        _ => "it asks for no [requires] ui".to_owned(),
+    };
+    Err(Refused::new(
+        format!("`{ext}` may not {}: {lists}", run_sentence(name)),
+        format!(
+            "add ui = [\"{entry}\"] under [requires] in its orrery.toml (or \"{entry}\" to the ui list it has), then accept the consent again"
         ),
     ))
 }
@@ -566,6 +639,42 @@ net = [\"api.github.com\"]
             workspaces: &ws,
         };
         assert!(check_view_call(&m, &call).is_err(), "not a file read");
+    }
+
+    #[test]
+    fn links_need_their_ui_entry() {
+        check_links(&manifest("ui = [\"links\"]")).expect("declared");
+        check_links(&manifest("ui = true")).expect("every ui");
+        let why = check_links(&manifest("ui = [\"band\"]")).unwrap_err();
+        assert_eq!(
+            why.why,
+            "`changes` may not open web and mail links in your browser or mail app: its [requires] ui lists band only"
+        );
+        assert_eq!(
+            why.fix,
+            "add ui = [\"links\"] under [requires] in its orrery.toml (or \"links\" to the ui list it has), then accept the consent again"
+        );
+        let why = check_links(&manifest("read = [\"links\"]")).unwrap_err();
+        assert!(why.why.contains("asks for no [requires] ui"), "{why}");
+    }
+
+    #[test]
+    fn another_extensions_command_needs_its_run_entry() {
+        check_run(&manifest("ui = [\"links\", \"run:review.comment\"]"), "review.comment").expect("declared");
+        check_run(&manifest("ui = true"), "review.comment").expect("every ui");
+        let why = check_run(&manifest("ui = [\"run:review.comment\"]"), "review.clear").unwrap_err();
+        assert_eq!(
+            why.why,
+            "`changes` may not run review.clear, a command of another extension: its [requires] ui lists run:review.comment only"
+        );
+        assert_eq!(
+            why.fix,
+            "add ui = [\"run:review.clear\"] under [requires] in its orrery.toml (or \"run:review.clear\" to the ui list it has), then accept the consent again"
+        );
+        let why = check_run(&manifest(""), "review.comment").unwrap_err();
+        assert!(why.why.contains("asks for no [requires] ui"), "{why}");
+        // `links` is no command, and a bare name is no `run:` entry.
+        assert!(check_run(&manifest("ui = [\"review.comment\"]"), "review.comment").is_err());
     }
 
     #[test]

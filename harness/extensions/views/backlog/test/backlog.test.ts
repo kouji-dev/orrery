@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, fail, refuse, type Double } from "@getorrery/app/testing";
-import { addTicket, deleteTicket, editTicket, fileOf, ICON, loadBacklog, moveTicket, parseBacklog, promptOf, serialize, startAgent, step, titleProblem, type Ticket } from "../views/backlog";
+import { addTicket, byTags, copyPrompt, deleteTicket, editTicket, fileOf, ICON, loadBacklog, moveTicket, parseBacklog, promptOf, serialize, startAgent, startNew, step, tagCounts, takeTags, titleProblem, withTags, type Ticket } from "../views/backlog";
+import type { Agent } from "@getorrery/app";
 
 const F = "C:/p/shop";
 const FILE = "C:/p/shop/.orrery/backlog.json";
-const T = (o: Partial<Ticket>): Ticket => ({ id: "a", title: "Fix login", notes: "", state: "todo", created: 1, updated: 1, ...o });
+const T = (o: Partial<Ticket>): Ticket => ({ id: "a", title: "Fix login", notes: "", state: "todo", tags: [], created: 1, updated: 1, ...o });
 
 describe("the icon", () => {
   it("is the board's Backlog icon, one the design set draws", () => {
@@ -33,6 +34,39 @@ describe("the file", () => {
   });
 });
 
+describe("tags", () => {
+  it("reads an old file without tags as none, cleans bad ones, keeps fields it does not know", () => {
+    const [old, tagged] = parseBacklog(JSON.stringify({ tickets: [{ id: "o", title: "Old" }, { id: "n", title: "New", tags: [" UI ", "ui", 3, "", "x".repeat(25), "Bug"], due: "friday" }] }));
+    expect(old.tags).toEqual([]);
+    expect(tagged.tags).toEqual(["ui", "bug"]);
+    expect((tagged as Ticket & { due: string }).due).toBe("friday");
+    expect(JSON.parse(serialize([tagged])).tickets[0].due).toBe("friday");
+  });
+
+  it("keeps at most 8, each at most 24 characters, lowercase, unique", () => {
+    expect(withTags([], ["A", " a ", "#b", "", " "])).toEqual(["a", "b"]);
+    expect(withTags([], Array.from({ length: 10 }, (_, i) => `t${i}`))).toHaveLength(8);
+    expect(withTags([], ["x".repeat(24), "y".repeat(25)])).toEqual(["x".repeat(24)]);
+  });
+
+  it("adds what is before a comma while typing, everything on enter, and says why one was not added", () => {
+    expect(takeTags(["ui"], "Bug, api")).toEqual({ tags: ["ui", "bug"], rest: " api" });
+    expect(takeTags(["ui"], "api", true)).toEqual({ tags: ["ui", "api"], rest: "" });
+    expect(takeTags([], "no comma yet")).toEqual({ tags: [], rest: "no comma yet" });
+    expect(takeTags([], `${"z".repeat(30)},`).problem).toContain("longer than 24");
+    expect(takeTags(Array.from({ length: 8 }, (_, i) => `t${i}`), "more", true).problem).toContain("at most 8");
+    expect(takeTags(["ui"], "ui,").problem).toBeUndefined();
+  });
+
+  it("counts tags and filters by any of the pressed ones; none pressed shows all", () => {
+    const ts = [T({ id: "1", tags: ["ui", "bug"] }), T({ id: "2", tags: ["api"] }), T({ id: "3" })];
+    expect(tagCounts(ts)).toEqual([{ tag: "api", count: 1 }, { tag: "bug", count: 1 }, { tag: "ui", count: 1 }]);
+    expect(byTags(ts, []).map((t) => t.id)).toEqual(["1", "2", "3"]);
+    expect(byTags(ts, ["bug", "api"]).map((t) => t.id)).toEqual(["1", "2"]);
+    expect(byTags(ts, ["nope"])).toEqual([]);
+  });
+});
+
 describe("with the double", () => {
   let app: Double | undefined;
   afterEach(() => app?.uninstall());
@@ -51,15 +85,15 @@ describe("with the double", () => {
     let n = 0;
     const realWrite = app.bridge.writeTextFile;
     app.bridge.writeTextFile = async (p, t) => (n++ === 0 ? realWrite(p, t) : { ok: true, value: null });
-    const r = await addTicket(F, " Add search ", "", 5);
-    expect(r.ok && r.tickets.map((t) => [t.title, t.state, t.created])).toEqual([["Fix login", "todo", 1], ["Add search", "todo", 5]]);
+    const r = await addTicket(F, " Add search ", "", [" UI ", "ui"], 5);
+    expect(r.ok && r.tickets.map((t) => [t.title, t.state, t.tags, t.created])).toEqual([["Fix login", "todo", [], 1], ["Add search", "todo", ["ui"], 5]]);
     expect(app.calls.filter((c) => c.fn === "run").map((c) => c.args)).toEqual([["fs.mkdir", ["C:/p/shop/.orrery"]]]);
   });
 
   it("edits, moves and deletes by id, keeping the others", async () => {
     app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({}), T({ id: "b", title: "Other" })]) } }).install();
-    const e = await editTicket(F, "a", "Fix login page", "notes", 9);
-    expect(e.ok && e.tickets[0]).toMatchObject({ title: "Fix login page", notes: "notes", updated: 9 });
+    const e = await editTicket(F, "a", { title: " Fix login page ", notes: "notes", tags: ["Bug", "bug"] }, 9);
+    expect(e.ok && e.tickets[0]).toMatchObject({ title: "Fix login page", notes: "notes", tags: ["bug"], state: "todo", updated: 9 });
     const m = await moveTicket(F, "a", "done", 10);
     expect(m.ok && m.tickets.map((t) => t.state)).toEqual(["done", "todo"]);
     const d = await deleteTicket(F, "a");
@@ -67,19 +101,55 @@ describe("with the double", () => {
     expect(JSON.parse(app.writes.at(-1)!.text).tickets.map((t: Ticket) => t.id)).toEqual(["b"]);
   });
 
-  it("starts an agent: the text to the clipboard, New agent in the folder, the ticket to doing", async () => {
+  const A = (o: Partial<Agent> = {}): Agent => ({ id: "t-01", name: "claude · shop", command: "claude", args: [], cwd: F, machine: "local", state: "running", ...o });
+  const runs = () => app!.calls.filter((c) => c.fn === "run").map((c) => c.args);
+
+  it("sends the ticket to the session and moves it to doing once accepted", async () => {
     app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({ notes: "500" })]) } }).install();
-    expect(await startAgent(F, T({ notes: "500" }))).toEqual({ ok: true, copied: true });
-    expect(app.calls.filter((c) => c.fn === "run").map((c) => c.args)).toEqual([
-      ["clipboard", ["Fix login\n\n500"]],
-      ["agent.new", [F]],
-    ]);
+    expect(await startAgent(F, T({ notes: "500" }), A())).toEqual({ ok: true, to: "claude · shop" });
+    expect(runs()).toEqual([["agent.send", ["t-01", "Fix login\n\n500"]]]);
     expect(JSON.parse(app.writes[0].text).tickets[0].state).toBe("doing");
   });
 
-  it("says how to start by hand when New agent does not open", async () => {
-    app = createDouble({ answers: { "run agent.new": fail("no such command") } }).install();
-    expect(await startAgent(F, T({}))).toMatchObject({ ok: false, fix: expect.stringContaining(F) });
+  it("keeps the ticket in to do when the person declines or the send fails", async () => {
+    app = createDouble({ answers: { "run agent.send": refuse("The person declined.", "Ask again.") } }).install();
+    expect(await startAgent(F, T({}), A())).toEqual({ ok: false, why: "The person declined.", fix: "Ask again." });
     expect(app.writes).toEqual([]);
+    app.uninstall();
+    app = createDouble({ answers: { "run agent.send": fail("pipe closed") } }).install();
+    expect(await startAgent(F, T({}), A())).toMatchObject({ ok: false, why: expect.stringContaining("pipe closed"), fix: expect.stringContaining("Copy prompt") });
+    expect(app.writes).toEqual([]);
+  });
+
+  it("sends nothing with no session, a stopped one or a plain shell, and says what to do", async () => {
+    app = createDouble().install();
+    expect(await startAgent(F, T({}), undefined)).toMatchObject({ ok: false, why: "No session to send the ticket to.", fix: expect.stringContaining(F) });
+    expect(await startAgent(F, T({}), A({ state: "exited" }))).toMatchObject({ ok: false, why: expect.stringContaining("stopped") });
+    expect(await startAgent(F, T({}), A({ run: null }))).toMatchObject({ ok: false, why: expect.stringContaining("plain shell") });
+    expect(runs()).toEqual([]);
+    expect(app.writes).toEqual([]);
+  });
+
+  it("starts in a new session: the text to the clipboard, then New agent in the folder, the ticket to doing", async () => {
+    app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({ notes: "500" })]) } }).install();
+    expect(await startNew(F, T({ notes: "500" }))).toEqual({ ok: true, copied: true });
+    expect(runs()).toEqual([["clipboard", ["Fix login\n\n500"]], ["agent.new", [F]]]);
+    expect(JSON.parse(app.writes[0].text).tickets[0].state).toBe("doing");
+  });
+
+  it("opens New agent even when the copy fails, and says how to start by hand when New agent does not open", async () => {
+    app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({})]), "run clipboard": fail("no clipboard") } }).install();
+    expect(await startNew(F, T({}))).toEqual({ ok: true, copied: false });
+    expect(runs().map(([n]) => n)).toEqual(["clipboard", "agent.new"]);
+    app.uninstall();
+    app = createDouble({ answers: { "run agent.new": fail("no such command") } }).install();
+    expect(await startNew(F, T({}))).toMatchObject({ ok: false, fix: expect.stringContaining(F) });
+    expect(app.writes).toEqual([]);
+  });
+
+  it("copies the prompt on request", async () => {
+    app = createDouble().install();
+    expect(await copyPrompt(T({ notes: "500" }))).toBe(true);
+    expect(runs()).toEqual([["clipboard", ["Fix login\n\n500"]]]);
   });
 });

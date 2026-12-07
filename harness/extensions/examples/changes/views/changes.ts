@@ -3,7 +3,7 @@
 // `@getorrery/app/ui`'s Row: the Rust view (`../../changes-rs`) sends the same props, so both draw alike.
 
 import { exec, listDir, readTextFile, run, writeTextFile, type ExecResult, type Result } from "@getorrery/app";
-import type { Span, Token } from "@getorrery/app/ui";
+import type { CheckState, GitState, Span, Token } from "@getorrery/app/ui";
 
 export type Kind = "modified" | "added" | "deleted" | "renamed" | "copied" | "type" | "untracked" | "conflict";
 
@@ -12,7 +12,11 @@ export interface StatusEntry {
   /** The path before a rename or copy. */
   from?: string;
   kind: Kind;
+  /** A conflict's two sides, from git's `XY`: `both-modified` (UU), `deleted-by-us` (DU)… */
+  conflict?: ConflictKind;
 }
+
+export type ConflictKind = "both-modified" | "added-by-both" | "deleted-by-us" | "deleted-by-them" | "added-by-us" | "added-by-them" | "both-deleted";
 
 export interface Counts {
   /** `null` for a binary file. */
@@ -48,7 +52,7 @@ const KINDS: Record<string, Kind> = {
   C: "copied",
   T: "type",
 };
-const CONFLICTS = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
+const CONFLICTS: Record<string, ConflictKind> = { UU: "both-modified", AA: "added-by-both", DU: "deleted-by-us", UD: "deleted-by-them", AU: "added-by-us", UA: "added-by-them", DD: "both-deleted" };
 
 /** `git status --porcelain=v1 -z`: `XY path\0`, and for a rename or copy `XY to\0from\0`. */
 export function parseStatus(z: string): { staged: StatusEntry[]; unstaged: StatusEntry[] } {
@@ -66,8 +70,8 @@ export function parseStatus(z: string): { staged: StatusEntry[]; unstaged: Statu
       continue;
     }
     if (xy === "!!") continue;
-    if (CONFLICTS.has(xy)) {
-      unstaged.push({ path, kind: "conflict" });
+    if (CONFLICTS[xy]) {
+      unstaged.push({ path, kind: "conflict", conflict: CONFLICTS[xy] });
       continue;
     }
     let from: string | undefined;
@@ -155,7 +159,7 @@ export function failure(r: Result<ExecResult>): { why: string; fix: string } {
 }
 
 /** git reads that leave `.git/index` as it is: a rewrite would wake the panel's own watch of the folder, without end. */
-const QUIET = "--no-optional-locks";
+export const QUIET = "--no-optional-locks";
 
 /** Run the three git reads in the folder and put them together. */
 export async function loadChanges(cwd: string): Promise<Load> {
@@ -238,7 +242,7 @@ export function syncText(s: Sync | undefined, detached = false): string {
 export type Done = { ok: true } | { ok: false; why: string; fix: string };
 
 /** Run git at the repository's root; ok on exit 0, else git's words and the fix. */
-async function act(cwd: string, args: string[]): Promise<Done> {
+export async function act(cwd: string, args: string[]): Promise<Done> {
   const r = await exec("git", args, { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true };
@@ -301,15 +305,6 @@ export async function push(cwd: string, branch: string, opts: { setUpstream?: bo
 export const pull = (cwd: string) => act(cwd, ["pull", "--ff-only"]);
 export const fetch = (cwd: string) => act(cwd, ["fetch"]);
 
-/** The forge's new pull request page for the branch, in the browser (GitHub's `gh`). */
-export async function openPr(cwd: string): Promise<Done> {
-  const r = await exec("gh", ["pr", "create", "--web"], { cwd: await repoRoot(cwd) });
-  if (r.ok && r.value.code === 0) return { ok: true };
-  if (!r.ok && !("refused" in r)) return { ok: false, why: r.error, fix: "Install the GitHub CLI (gh) and run gh auth login, then try again." };
-  const f = failure(r);
-  return { ok: false, why: f.why, fix: /already exists/i.test(f.why) ? "It is open already: the link above goes to it." : /auth|log ?in/i.test(f.why) ? "Run gh auth login in a terminal, then try again." : f.fix };
-}
-
 // ── Branches ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface Branch {
@@ -317,19 +312,27 @@ export interface Branch {
   current: boolean;
   /** Only on this remote: switching creates the local branch, tracking it. */
   remote?: string;
+  /** A local branch's upstream (`origin/main`), when it tracks one. */
+  upstream?: string;
+  /** A local branch that has a namesake on this remote. */
+  onRemote?: string;
 }
 
-/** `%(refname)\0%(HEAD)` per line: local branches first, then remote ones no local branch has. */
+/** `%(refname)\0%(HEAD)\0%(upstream:short)` per line: local branches first, then remote ones no local branch has. */
 export function parseBranches(out: string): Branch[] {
   const local: Branch[] = [];
   const remote: Branch[] = [];
   for (const line of out.split("\n")) {
-    const [ref = "", head = ""] = line.split("\0");
-    if (ref.startsWith("refs/heads/")) local.push({ name: ref.slice(11), current: head === "*" });
+    const [ref = "", head = "", up = ""] = line.split("\0");
+    if (ref.startsWith("refs/heads/")) local.push({ name: ref.slice(11), current: head === "*", ...(up ? { upstream: up } : {}) });
     else if (ref.startsWith("refs/remotes/") && !ref.endsWith("/HEAD")) {
       const [r, ...rest] = ref.slice(13).split("/");
       remote.push({ name: rest.join("/"), current: false, remote: r });
     }
+  }
+  for (const b of local) {
+    const twin = remote.find((r) => r.name === b.name);
+    if (twin) b.onRemote = twin.remote;
   }
   const have = new Set(local.map((b) => b.name));
   const seen = new Set<string>();
@@ -337,7 +340,7 @@ export function parseBranches(out: string): Branch[] {
 }
 
 export async function loadBranches(cwd: string): Promise<{ ok: true; branches: Branch[] } | { ok: false; why: string; fix: string }> {
-  const r = await exec("git", [QUIET, "for-each-ref", "--format=%(refname)%00%(HEAD)", "refs/heads", "refs/remotes"], { cwd: await repoRoot(cwd) });
+  const r = await exec("git", [QUIET, "for-each-ref", "--format=%(refname)%00%(HEAD)%00%(upstream:short)", "refs/heads", "refs/remotes"], { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true, branches: parseBranches(r.value.stdout) };
 }
@@ -355,6 +358,31 @@ export function branchProblem(name: string, branches: Branch[]): { why: string; 
 export const switchTo = (cwd: string, name: string) => act(cwd, ["switch", name]);
 /** A new branch from HEAD, switched to; the changes come along. */
 export const createBranch = (cwd: string, name: string) => act(cwd, ["switch", "-c", name.trim()]);
+/** `git branch -m`: the name checked by `branchProblem` first. */
+export const renameBranch = (cwd: string, from: string, to: string) => act(cwd, ["branch", "-m", from, to.trim()]);
+
+/**
+ * `git branch -d`; `force`: `-D`, after the person said yes a second time. The checked-out branch is refused, and
+ * a branch with commits no other branch has answers `unmerged` (git's -d refuses it) so the second ask can follow.
+ */
+export async function deleteBranch(cwd: string, b: Branch, force = false): Promise<Done & { unmerged?: boolean }> {
+  if (b.current) return { ok: false, why: `${b.name} is checked out here.`, fix: "Switch to another branch first, then delete it." };
+  const r = await act(cwd, ["branch", force ? "-D" : "-d", b.name]);
+  if (!r.ok && /not fully merged/i.test(r.why)) return { ok: false, unmerged: true, why: `${b.name} has commits no other branch has.`, fix: "Delete anyway to lose them, or merge it first." };
+  return r;
+}
+
+/**
+ * Upstream, as the old ADE's toggle: one tracked stops being (`--unset-upstream`); one not tracked tracks its
+ * namesake on the remote (`--set-upstream-to`), or, with none there, is published (`push --set-upstream`).
+ */
+export function toggleUpstream(cwd: string, b: Branch): Promise<Done> {
+  if (b.upstream) return act(cwd, ["branch", "--unset-upstream", b.name]);
+  if (b.onRemote) return act(cwd, ["branch", `--set-upstream-to=${b.onRemote}/${b.name}`, b.name]);
+  return push(cwd, b.name, { setUpstream: true });
+}
+/** The upstream button's words for a branch. */
+export const upstreamText = (b: Branch) => (b.upstream ? `Stop tracking ${b.upstream}` : b.onRemote ? `Track ${b.onRemote}/${b.name}` : "Publish");
 
 // ── Stash ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -492,16 +520,16 @@ export async function repoRoot(cwd: string): Promise<string> {
   return root;
 }
 
-/** `git add -- <path>` at the repository's root: `--` so a path that starts with `-` is never read as a flag. */
-export async function stage(cwd: string, path: string): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
-  const r = await exec("git", ["add", "--", path], { cwd: await repoRoot(cwd) });
+/** `git add -- <paths>` at the repository's root: `--` so a path that starts with `-` is never read as a flag. */
+export async function stage(cwd: string, path: string | string[]): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
+  const r = await exec("git", ["add", "--", ...[path].flat()], { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true };
 }
 
-/** `git reset -q -- <path>`: out of the index, the edit kept; it works before the first commit too. */
-export async function unstage(cwd: string, path: string): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
-  const r = await exec("git", ["reset", "-q", "--", path], { cwd: await repoRoot(cwd) });
+/** `git reset -q -- <paths>`: out of the index, the edits kept; it works before the first commit too. */
+export async function unstage(cwd: string, path: string | string[]): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
+  const r = await exec("git", ["reset", "-q", "--", ...[path].flat()], { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true };
 }
@@ -646,6 +674,56 @@ export const MARK: Record<Kind, string> = {
   untracked: "?",
   conflict: "U",
 };
+
+// ── The desktop dialog's list: git colours, checkboxes, Tree or Flat ─────────────────────────────────────────────
+
+/** Each kind as the kit's tree row colours it: a copy reads as added, a type change as modified. */
+export const GIT: Record<Kind, GitState> = {
+  modified: "modified",
+  type: "modified",
+  added: "added",
+  copied: "added",
+  untracked: "untracked",
+  deleted: "deleted",
+  renamed: "renamed",
+  conflict: "conflicted",
+};
+
+/** `[extensions.changes] list`: how the list draws, Tree unless the setting says flat. */
+export type ListForm = "tree" | "flat";
+export const listOf = (settings: Readonly<Record<string, unknown>>): ListForm => (settings.list === "flat" ? "flat" : "tree");
+
+/** The rows a group shows: the tree (`rows`), or flat, each file its name with its folder (or where it came from) after. */
+export function deskRows(files: FileChange[], form: ListForm, folded: ReadonlySet<string>): (Row & { hint?: string })[] {
+  if (form === "tree") return rows(files, true, folded);
+  return files.map((change) => {
+    const path = change.path.replace(/\/$/, "");
+    const at = path.lastIndexOf("/");
+    const dir = at < 0 ? "" : path.slice(0, at);
+    return { dir: false, change, name: path.slice(at + 1) + (change.path.endsWith("/") ? "/" : ""), depth: 0, hint: change.from ? `from ${change.from}` : dir || undefined };
+  });
+}
+
+/** The files a folder row holds (`src/`): every file whose path starts with it. */
+export const under = (files: FileChange[], key: string) => files.filter((c) => c.path.startsWith(key));
+
+/** Lines added and removed over `files` (a binary file counts none). */
+export const sums = (files: FileChange[]) => files.reduce((t, c) => ({ add: t.add + (c.added ?? 0), del: t.del + (c.deleted ?? 0) }), { add: 0, del: 0 });
+
+/** A file's box: a staged one is on; an unstaged one is `some` when part of it is staged too (in both groups), else off. */
+export const fileBox = (staged: boolean, c: FileChange, stagedPaths: ReadonlySet<string>): CheckState => (staged ? "on" : stagedPaths.has(c.path) ? "some" : "off");
+
+/** A folder's or a group's box from its files' boxes: on when all are, off when none is, else some. */
+export function boxOf(boxes: CheckState[]): CheckState {
+  if (boxes.length && boxes.every((b) => b === "on")) return "on";
+  return boxes.every((b) => b === "off") ? "off" : "some";
+}
+
+/** Over this many lines changed, a file's diff is folded until the person asks for it (it stays readable). */
+export const LARGE = 2000;
+export const tooLarge = (c: FileChange) => (c.added ?? 0) + (c.deleted ?? 0) > LARGE;
+/** `8197` as `8,197`. */
+export const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 /** The key lines under the list, the diff and the branch and stash lists. */
 export const HINTS = ["s stage/unstage · S all · U unstage all · x discard · X all", "c commit · a amend · C commit+push · p push · P pull · f fetch", "b branches · z stashes · d diff · t tree · enter open · r refresh"];

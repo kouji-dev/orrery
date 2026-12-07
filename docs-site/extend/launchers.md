@@ -63,8 +63,16 @@ spawn = ["aider"]
 | `install` | An `https://` page that says how to install it, shown when `detect` fails. Any other address is refused at load. |
 | `state` | How the ADE learns what the agent is doing: `bell`, `osc` (the default) or `hooks`. See [State](#state). Any other word is refused at load. |
 | `resume` | How the CLI reopens a saved session: arguments added after `args`, `{session}` replaced by the session's id (`["--resume", "{session}"]`). See [Resume](#resume). Without `{session}` in it, it is refused at load. |
+| `continue` | The arguments, added after `args`, that pick up the CLI's last conversation in the directory (`["--continue"]`). Left out, the session has no Continue. See [Continue](#continue). |
 | `glyph` | Its icon where a list has no room for its title (the Projects panel): one character, the nearest to its logo, like `"✻"`. Left out, the first letter of `title`. More than one character is refused at load. |
 | `color` | The glyph's colour, its brand's, as `#rrggbb` (`"#d97757"`). Left out, the text's colour. Any other form is refused at load. |
+
+**Real marks in the desktop app.** The desktop app (`orrery-desktop`) draws the agent's own logo instead of its
+`glyph` for these launcher ids: `claude` (Claude Code, in its orange), `codex`, `cursor`, `copilot`, `gemini`, `pi`,
+`opencode` (in the text's colour, dimmed when the session is not running or the CLI is not installed), and `orrery`
+(Orrery's Monogram). It does so in the sidebar's session rows, the pane's agent chip, the New session dialog's Run
+cards, the Welcome screen and the Projects panel. Any other id, a launcher you write included, keeps its `glyph` on
+its `color`'s tint. The terminal ADE always draws the `glyph`.
 | `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
 | `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
 
@@ -106,6 +114,38 @@ state   = "hooks"
 (Trimmed to one hook here; the shipped one has four.) A client of the node sees the state in `terminal.list` and in
 `{"t":"terminal.state","terminal":"t-01","state":"working"}` frames on an attached connection.
 
+## Answers
+
+A launcher whose CLI asks permission in its own dialog can let the desktop's **Needs you** list answer it: **Allow**
+and **Deny** type the keys `answers` names into the terminal, as if the person pressed them. The CLI's dialog stays
+on screen; nothing else changes.
+
+```toml
+[[provides.launchers]]
+id      = "claude"
+title   = "Claude Code"
+command = "claude"
+state   = "hooks"
+answers = { permission = { allow = "1", deny = "\u001b" } }
+```
+
+The keys are TOML strings, typed as written: `"\u001b"` is Esc, `"\r"` is Enter. Each is 1 to 16 bytes, and both are
+required; a missing or longer one is refused at load, naming the field.
+
+The list offers Allow and Deny only when the CLI said the needs-you is a permission, with its hook:
+
+```sh
+orrery node notify --state needs-you --ask permission --stdin
+```
+
+`--stdin` reads the hook's JSON and takes its `message` as the question the list shows (`--text "<words>"` gives it
+instead). Claude Code's launcher runs this on its `permission_prompt` notification; its `elicitation_dialog` (a
+question) stays a plain needs you, answered in the conversation. Every other launcher has no `answers`: its needs you
+is answered in the conversation.
+
+Answered keys are typed only while that question is still the one asked: if the person typed in the tab, the CLI
+asked something else, or the agent moved on, nothing is typed and the list says the question is gone.
+
 ## Resume
 
 A saved agent (`[[agents]]` in `config-ade.toml`, brought over from the old ADE by `orrery ade import`) can carry
@@ -122,6 +162,30 @@ resume  = ["--resume", "{session}"]
 runs `claude --resume 0b6c1f2e` in the agent's folder. A launcher without `resume`, or an agent without a
 `session`, opens the CLI fresh in its folder, and New agent says so. The launchers of Claude Code, Cursor and
 GitHub Copilot have it; Copilot's takes the id after `=` (`resume = ["--resume={session}"]`).
+
+## Continue
+
+A desktop session that runs an agent can be started two ways: **Start** runs `command` and `args`, a fresh
+conversation; **Continue** (the history icon on the sidebar's row and the pane, and Continue last conversation in its
+menu) adds `continue`, so the CLI picks up its last conversation in the session's directory:
+
+```toml
+[[provides.launchers]]
+id       = "claude"
+title    = "Claude Code"
+command  = "claude"
+continue = ["--continue"]
+```
+
+runs `claude --continue` in the session's directory. A session that carries its CLI's own `session` (imported from the
+old ADE) continues with `resume` and that id instead, when the launcher has `resume`. A shell session, and a session
+whose launcher has neither, shows no Continue.
+
+| Launcher | `continue` |
+|---|---|
+| Claude Code · Cursor · GitHub Copilot · pi · Orrery | `["--continue"]` |
+| Codex | `["resume", "--last"]` |
+| Gemini CLI | `["--resume", "latest"]` |
 
 ## Model and effort
 
@@ -176,6 +240,10 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   key. The icon is a character in the terminal and in the window; a terminal without colour shows it in the text's
   colour, and one with 256 colours or fewer in the theme's nearest accent (orange as amber). Pick a character
   most fonts have, and not one the ADE draws as a status (`●` `◆` `✓` `■` `◌`): that mark would take your colour.
+- **The real marks are fixed in the app**, keyed by launcher id. A launcher cannot ship its own logo: an id that is
+  not in the list keeps its `glyph`, and a third-party launcher that reuses one of the ids (`pi`, say) gets that
+  agent's logo. The marks are single-colour (only Claude Code keeps its brand colour) and are drawn as vectors, so
+  they stay sharp at every size; with no colour the mark is still drawn, in the text's colour.
 - **`models`, `model`, `efforts` and `effort` need the Orrery release that has them**: an older one refuses the
   manifest for an unknown key, as for `glyph`.
 - **The lists are fixed when the launcher is written.** A model the CLI gains later is not offered until the
@@ -193,6 +261,12 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   `claude.cmd` is found as `claude`.
 - **States are what the CLI says.** A CLI that never rings, prints no OSC and has no hooks shows running; one that
   never clears its OSC progress stays working.
+- **`continue` needs the Orrery release that has it**: an older one refuses the manifest for an unknown key.
+- **Continue is the CLI's own "last conversation"**: the most recent one in that directory, whoever started it. Two
+  sessions in the same directory running the same CLI continue the same conversation; a CLI that keeps none there
+  starts fresh. Claude Code's, Cursor's and pi's flags were read from their `--help`; Codex's, Copilot's and Gemini
+  CLI's from their documentation (they were not installed where this was written).
+- **Orrery's own agent on this computer** is drawn natively and takes no arguments: its Continue opens as Start does.
 - **A session resumes only while the CLI still has it.** Claude Code keeps its own sessions; one it has lost opens
   as the CLI decides, usually fresh. `{session}` is replaced as a whole argument's text, never split, so an id
   holds no shell quoting.
@@ -207,3 +281,13 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
 - **On Windows**, `claude.cmd` passes the settings through `cmd.exe`, so a launcher's JSON must hold no `|`, `&`,
   `<`, `>` or `^`.
 - **On another machine** `detect` is not run: New agent offers every launcher there, found or not.
+- **`answers` keys are the CLI's own**, and can change with its version. Claude Code's (`1` for Yes, Esc to decline)
+  were seen in its dialog, not read in its docs: a version that renumbers the dialog makes Allow pick another
+  option. Update the launcher when the CLI changes.
+- **Only `permission` can be answered.** A question, a choice or free text is answered in the conversation.
+- **Typed only while the question stands.** Any key typed in the tab, a later hook or the process's exit
+  ends it; an answer after that types nothing.
+- **A CLI with no hook for its prompt cannot say what it asks**: its needs you comes from the bell or OSC and offers
+  no Allow or Deny. A bell after the hook keeps the question standing.
+- **`answers` and `--ask` need the Orrery release that has them**: an older one refuses the manifest for an unknown
+  key, and an older `orrery node notify` refuses `--ask` (its hook fails; Claude Code shows the error and goes on).

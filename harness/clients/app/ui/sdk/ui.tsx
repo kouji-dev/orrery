@@ -12,8 +12,8 @@
 // Imports nothing but nsh: the same source runs in the shell, a view and a
 // Rust view's block, which share no other module.
 import * as nshAll from "nsh";
-import { Canvas, cleanup, host, keymap, Scroll, signal, Text, View } from "nsh";
-import { Input, Popover, Tree as NshTree } from "nsh/base";
+import { Canvas, cleanup, host, Image, keymap, Scroll, signal, Text, View } from "nsh";
+import { ContextMenu as NshContextMenu, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
 
 export * from "nsh";
 export * from "nsh/base";
@@ -41,9 +41,10 @@ export const desktop = ((host as any).params ?? {}).desktop === true;
 export const clamp = (n?: number) => (desktop && n ? { numberOfLines: n } : {});
 /** The desktop form's tokens (design/ds/orrery, theme graphite) that the cell form has no use for. */
 export const ds = {
-  // shortcut: Inter and JetBrains Mono are not shipped, so the system's fonts draw; bundle them with the installer.
+  // The desktop app registers the three at start (`harness/clients/desktop/src/fonts.rs`); the rest draw a glyph they lack.
   ui: 'Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif', // --font-ui
   mono: '"JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace', // --font-mono
+  brand: '"Space Grotesk", Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif', // --font-brand
   bg: "#121315", // --bg
   tabHover: "#1b1c1e", // a top-bar tab under the pointer: a step over --bg
   priHover: "#bd94fa", // a primary fill under the pointer
@@ -65,6 +66,9 @@ export const ds = {
   ind: "#a855f7", // --accent: the selected tab's line, a focused field's border
   ring: "#a855f729", // --ui-ring: the accent at 16%
   onSolid: "#ffffff", // --on-solid: text on a danger fill
+  checkLine: "#77787a", // --check-line: a checkbox's border, 4.0:1 on --panel
+  checkFill: "#9d7fd8", // --check-fill: a checked box, a muted accent
+  checkOn: "#0d0d0f", // --check-on: the mark on the fill, 6.0:1
 };
 /** A row's box on the desktop: centred on its line, a fixed height. */
 const line = (height: number) => ({ height, flexDirection: "row" as const, alignItems: "center" as const, flexShrink: 0 });
@@ -136,6 +140,9 @@ const LIGHT_DS: typeof ds = {
   elevHover: "#e9e9e9",
   ind: "#8d4dcc",
   ring: "#8d4dcc29",
+  checkLine: "#767676",
+  checkFill: "#7d47b5",
+  checkOn: "#ffffff",
 };
 const LIGHT: typeof palette = {
   term: "#f2f2f2",
@@ -321,17 +328,21 @@ const tipBody = (text: string) => (
  * A one-icon button (`.o-btn--icon`): `icon` is a name in `ICONS` (drawn as a vector on the desktop) or any one
  * glyph (`⋯`). `title` is its tooltip on the desktop; `active` draws it pressed (a toggle that is on). `Close` is its ✕.
  */
-export function IconButton(p: { icon: string; tone?: Token; title?: string; active?: boolean; size?: number; onPress?: () => void }) {
+export function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: number; kind?: "primary" | "danger"; onPress?: () => void }) {
   if (desktop) {
     const h = hovering();
     const box = () => p.size ?? 28;
-    const ink = () => (p.active ? palette.ac : h.on() ? palette.ink : (tone(p.tone ?? "d") ?? palette.d));
+    // `.o-btn--icon` filled: primary (Start) and danger (Stop), as `Button`'s fills.
+    const fill = () => (p.kind === "primary" ? (h.on() ? ds.priHover : palette.pri) : p.kind === "danger" ? (h.on() ? ds.erHover : palette.er) : null);
+    const ink = () => (p.kind === "primary" ? palette.onPri : p.kind === "danger" ? ds.onSolid : p.active ? palette.ac : h.on() ? palette.ink : (tone(p.tone ?? "d") ?? palette.d));
     return (
       <View
         onPress={p.onPress}
         onMouseEnter={h.enter}
         onMouseLeave={h.leave}
         tooltip={p.title ? tipBody(p.title) : undefined}
+        // What a screen reader says (and a test finds): an icon has no words.
+        accessibilityLabel={p.label}
         focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
         style={{
           ...line(box()),
@@ -340,11 +351,11 @@ export function IconButton(p: { icon: string; tone?: Token; title?: string; acti
           borderRadius: 5,
           borderWidth: 1,
           borderColor: p.active ? ds.hair2 : "transparent",
-          backgroundColor: p.active || h.on() ? palette.chip : "transparent",
+          backgroundColor: fill() ?? (p.active || h.on() ? palette.chip : "transparent"),
           cursor: "pointer",
         }}
       >
-        <Icon name={p.icon} size={14} color={ink()} />
+        <Icon name={p.icon} size={p.kind ? 13 : 14} color={ink()} />
       </View>
     );
   }
@@ -495,11 +506,92 @@ export const ICON_PATHS: Record<string, string> = { ...KIT, ...Object.fromEntrie
 // nsh's Path2D (parsed natively once per name; the loose nsh types do not declare it).
 const Path2D = (nshAll as any).Path2D as new (d: string) => unknown;
 const parsed = new Map<string, unknown>();
-const path2d = (name: string) => {
+const path2d = (name: string, d = ICON_PATHS[name]) => {
   let p = parsed.get(name);
-  if (!p) parsed.set(name, (p = new Path2D(ICON_PATHS[name])));
+  if (!p) parsed.set(name, (p = new Path2D(d)));
   return p;
 };
+
+/**
+ * The agents' own marks, by launcher id (what `launchers` answers): the @lobehub/icons set the landing uses
+ * (`landing/brand/agent-*.svg`, MIT), mono, a 24-unit grid, filled even-odd. Orrery's is the `Logo`.
+ */
+export const BRAND_PATHS: Record<string, string> = {
+  claude: "M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z",
+  codex: "M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z",
+  cursor: "M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z",
+  copilot: "M19.245 5.364c1.322 1.36 1.877 3.216 2.11 5.817.622 0 1.2.135 1.592.654l.73.964c.21.278.323.61.323.955v2.62c0 .339-.173.669-.453.868C20.239 19.602 16.157 21.5 12 21.5c-4.6 0-9.205-2.583-11.547-4.258-.28-.2-.452-.53-.453-.868v-2.62c0-.345.113-.679.321-.956l.73-.963c.392-.517.974-.654 1.593-.654l.029-.297c.25-2.446.81-4.213 2.082-5.52 2.461-2.54 5.71-2.851 7.146-2.864h.198c1.436.013 4.685.323 7.146 2.864zm-7.244 4.328c-.284 0-.613.016-.962.05-.123.447-.305.85-.57 1.108-1.05 1.023-2.316 1.18-2.994 1.18-.638 0-1.306-.13-1.851-.464-.516.165-1.012.403-1.044.996a65.882 65.882 0 00-.063 2.884l-.002.48c-.002.563-.005 1.126-.013 1.69.002.326.204.63.51.765 2.482 1.102 4.83 1.657 6.99 1.657 2.156 0 4.504-.555 6.985-1.657a.854.854 0 00.51-.766c.03-1.682.006-3.372-.076-5.053-.031-.596-.528-.83-1.046-.996-.546.333-1.212.464-1.85.464-.677 0-1.942-.157-2.993-1.18-.266-.258-.447-.661-.57-1.108-.32-.032-.64-.049-.96-.05zm-2.525 4.013c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zm5 0c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zM7.635 5.087c-1.05.102-1.935.438-2.385.906-.975 1.037-.765 3.668-.21 4.224.405.394 1.17.657 1.995.657h.09c.649-.013 1.785-.176 2.73-1.11.435-.41.705-1.433.675-2.47-.03-.834-.27-1.52-.63-1.813-.39-.336-1.275-.482-2.265-.394zm6.465.394c-.36.292-.6.98-.63 1.813-.03 1.037.24 2.06.675 2.47.968.957 2.136 1.104 2.776 1.11h.044c.825 0 1.59-.263 1.995-.657.555-.556.765-3.187-.21-4.224-.45-.468-1.335-.804-2.385-.906-.99-.088-1.875.058-2.265.394zM12 7.615c-.24 0-.525.015-.84.044.03.16.045.336.06.526l-.001.159a2.94 2.94 0 01-.014.25c.225-.022.425-.027.612-.028h.366c.187 0 .387.006.612.028-.015-.146-.015-.277-.015-.409.015-.19.03-.365.06-.526a9.29 9.29 0 00-.84-.044z",
+  gemini: "M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z",
+  pi: "M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5zM17.5 12H23v11h-5.5V12z",
+  opencode: "M16 6H8v12h8V6zm4 16H4V2h16v20z",
+};
+/** A mark drawn in its brand's own colour (Claude Code's, as `landing/brand/agent-claude-code.svg`); the others take the ink. */
+const BRAND_INK: Record<string, string> = { claude: "#D97757" };
+
+/**
+ * The Monogram (`<ds-logo>`, static, `design/design-system/components/bundle.js` `OrrLogo.monogram`) on its 200-unit
+ * grid: the band (a ring r 56, 32 wide) less the gap around the planet (r 26 at 56, -45°) as one outline, the planet
+ * (r 16) white on dark and ink on light, the band in the brand gradient (its axis turned -45° with the band).
+ */
+const MONOGRAM = {
+  band: "M164.476 67.956A72 72 0 1 1 132.044 35.524A26 26 0 0 0 113.676 62.41A40 40 0 1 0 137.59 86.324A26 26 0 0 0 164.476 67.956Z",
+  planet: "M155.598 60.402A16 16 0 1 1 123.598 60.402A16 16 0 1 1 155.598 60.402Z",
+  stops: [[0, "#ff5d9e"], [0.55, "#a855f7"], [1, "#6d6af8"]] as [number, string][],
+};
+
+/** Orrery's mark, the Monogram, exactly as the design draws it, `size` points square (24). A terminal draws `◉`. */
+export function Logo(p: { size?: number; wordmark?: number }) {
+  if (!desktop) return <Text style={{ color: tone("ac") }}>◉</Text>;
+  // The wordmark (`<ds-logo wordmark>`): the mark stands in for the O of "orrery", 0.6 em square on the baseline,
+  // then "rrery" at `wordmark` points.
+  if (p.wordmark) {
+    const f = p.wordmark;
+    return (
+      <View accessibilityLabel="Orrery" style={{ flexDirection: "row", alignItems: "flex-end", flexShrink: 0 }}>
+        {/* The ring (0.72 of the Logo's box) is 0.584 em, as the design's 0.6 em box drawn from (26,26) to (174,174);
+            its bottom 0.027 em under the baseline, which sits Space Grotesk's descent (0.292 em) over the line's foot. */}
+        <View style={{ marginLeft: f * -0.0755, marginRight: f * -0.0705, marginBottom: f * 0.1515 }}>
+          <Logo size={f * 0.811} />
+        </View>
+        <Text style={{ fontFamily: ds.brand, fontSize: f, fontWeight: "600", letterSpacing: -0.3, color: palette.ink }}>rrery</Text>
+      </View>
+    );
+  }
+  const s = () => p.size ?? 24;
+  return (
+    <View accessibilityLabel="Orrery" style={{ width: s(), height: s(), flexShrink: 0 }}>
+      <Canvas
+        style={{ width: s(), height: s() }}
+        draw={(cx: any, size: { width: number; height: number }) => {
+          const k = Math.min(size.width, size.height) / 200;
+          cx.scale(k, k);
+          // The design's (30,30)→(170,170), drawn inside the band's rotate(-45): left to right across the centre.
+          const g = cx.createLinearGradient(1.005, 100, 198.995, 100);
+          for (const [at, c] of MONOGRAM.stops) g.addColorStop(at, c);
+          cx.fillStyle = g;
+          cx.fill(path2d("logo:band", MONOGRAM.band));
+          cx.fillStyle = lookName() === "light" ? "#18181b" : "#ffffff";
+          cx.fill(path2d("logo:planet", MONOGRAM.planet));
+        }}
+      />
+    </View>
+  );
+}
+
+/** An agent's own mark (`BRAND_PATHS`), filled, `size` points square, in `color`. */
+function BrandMark(p: { brand: string; size: number; color: string }) {
+  return (
+    <Canvas
+      style={{ width: p.size, height: p.size, flexShrink: 0 }}
+      draw={(cx: any, size: { width: number; height: number }) => {
+        const k = Math.min(size.width, size.height) / 24;
+        cx.scale(k, k);
+        cx.fillStyle = p.color;
+        cx.fill(path2d(`brand:${p.brand}`, BRAND_PATHS[p.brand]), "evenodd");
+      }}
+    />
+  );
+}
 
 /**
  * An icon by name (`ICONS`), or any one character. A terminal draws its one character; the desktop draws the
@@ -536,32 +628,55 @@ export function Icon(p: { name: IconName | string; size?: number; tone?: Token; 
   return <Text style={{ color: p.color ?? tone(p.tone ?? "d") }}>{glyph}</Text>;
 }
 
+/** The desktop's open Modals' closes, innermost last. */
+const modals: (() => void)[] = [];
+/**
+ * Esc that a terminal kept (its own Esc binding wins while it has the keys): closes the innermost open Modal, as
+ * its own Esc would. False when none is open. The shells' only, not an extension's.
+ */
+export function closeInnermost(): boolean {
+  const top = modals[modals.length - 1];
+  top?.();
+  return !!top;
+}
+
 /** A Modal is being drawn: the first Field in it takes the focus. */
 let focusFirstField = false;
 /**
  * A modal over the screen (nsh keeps the name `Dialog` for its own): a title, its content, and a row of buttons (`footer`). `esc` and a press outside
  * call `onClose`. On the desktop it is centred over a dimmed window; in a terminal it is a bordered panel.
  */
-export function Modal(p: Kids & { title: string; width?: number; onClose?: () => void; footer?: any }) {
+export function Modal(p: Kids & { title: string; width?: number; height?: number; bare?: boolean; onClose?: () => void; footer?: any }) {
   if (desktop) {
     // `when: "always"`: esc closes it while one of its fields is being edited, too.
-    cleanup(keymap.bind({ escape: () => p.onClose?.() }, { when: "always" }));
+    const close = () => p.onClose?.();
+    cleanup(keymap.bind({ escape: close }, { when: "always" }));
+    modals.push(close);
+    cleanup(() => modals.splice(modals.lastIndexOf(close), 1));
+    const box = { width: p.width ?? 520, height: p.height, maxWidth: "100%", maxHeight: p.height ? "100%" : "90%", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, flexDirection: "column", overflow: "hidden", boxShadow: ds.shadow };
+    // `bare`: the kit's backdrop and box only; the children draw the whole inside (a dialog with its own columns).
+    if (p.bare)
+      return (
+        <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", padding: 16, backgroundColor: ds.scrim }} onPress={p.onClose}>
+          <View onPress={() => {}} style={box}>
+            {p.children}
+          </View>
+        </View>
+      );
     focusFirstField = true;
     const out = (
       <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", padding: 16, backgroundColor: ds.scrim }} onPress={p.onClose}>
-        <View
-          onPress={() => {}}
-          style={{ width: p.width ?? 520, maxWidth: "100%", maxHeight: "90%", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, flexDirection: "column", overflow: "hidden", boxShadow: ds.shadow }}
-        >
-          <View style={{ ...line(48), gap: 9, paddingHorizontal: 18, borderBottomWidth: 1, borderColor: ds.hair }}>
-            <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontWeight: "600", fontSize: 16, color: palette.ink }}>{p.title}</Text>
-            <Close onPress={p.onClose} />
+        <View onPress={() => {}} style={box}>
+          {/* The compact dialog (`.ss-dhdr`/`.ss-dbody`/`.ss-dfoot`): header 40, body 14 with 12 between, footer 44. */}
+          <View style={{ ...line(40), gap: 8, paddingLeft: 14, paddingRight: 8, borderBottomWidth: 1, borderColor: ds.hair }}>
+            <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontWeight: "600", fontSize: 14, color: palette.ink }}>{p.title}</Text>
+            <IconButton icon="close" size={24} title="Close" onPress={p.onClose} />
           </View>
           {/* A long body scrolls inside the dialog; the title and the buttons stay. */}
           <Scroll style={{ flexShrink: 1, minHeight: 0 }}>
-            <View style={{ paddingVertical: 14, paddingHorizontal: 18, gap: 14 }}>{p.children}</View>
+            <View style={{ padding: 14, gap: 12 }}>{p.children}</View>
           </Scroll>
-          {p.footer ? <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, justifyContent: "flex-end", gap: 8, paddingTop: 12, paddingBottom: 18, paddingHorizontal: 18, borderTopWidth: 1, borderColor: ds.hair }}>{p.footer}</View> : null}
+          {p.footer ? <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, justifyContent: "flex-end", gap: 8, minHeight: 44, paddingVertical: 8, paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair }}>{p.footer}</View> : null}
         </View>
       </View>
     );
@@ -648,7 +763,7 @@ export function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?
   if (desktop) {
     const h = hovering();
     return (
-      <View onPress={p.onPress} onMouseEnter={h.enter} onMouseLeave={h.leave} style={{ ...line(34), gap: 6, paddingHorizontal: 10, cursor: "pointer" }}>
+      <View onPress={p.onPress} onMouseEnter={h.enter} onMouseLeave={h.leave} style={{ ...line(27), gap: 6, paddingHorizontal: 10, cursor: "pointer" }}>
         {p.glyph ? <Icon name={p.glyph} size={14} color={tone(p.glyphTone ?? "d")} /> : null}
         <Text style={{ ...clamp(1), fontSize: 14, color: p.on || h.on() ? palette.ink : palette.d, fontWeight: p.on ? "500" : "400" }}>{p.title}</Text>
         {p.onClose ? (
@@ -703,6 +818,45 @@ export function Toggle(p: { options: string[]; value: string; onChange?: (value:
   );
 }
 
+/** One choice of a `Seg`: its icon, and the word a tooltip and a screen reader say (drawn too with `text`). */
+export interface SegOption {
+  value: string;
+  icon: IconName | string;
+  label: string;
+}
+/**
+ * A segmented switch of icons (`.o-seg--xs` with `.ss-segi`): 24 × 24 each, the chosen one raised; `text` draws each
+ * label after its icon. A terminal draws it as a `Toggle` of the labels.
+ */
+export function Seg(p: { options: SegOption[]; value: string; onChange?: (value: string) => void; label?: string; text?: boolean }) {
+  if (!desktop) {
+    const opts = p.options ?? [];
+    return <Toggle options={opts.map((o) => o.label)} value={opts.find((o) => o.value === p.value)?.label ?? ""} onChange={(l) => p.onChange?.(opts.find((o) => o.label === l)?.value ?? l)} />;
+  }
+  return (
+    <View role="radiogroup" accessibilityLabel={p.label} style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 1, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
+      {(p.options ?? []).map((o) => {
+        const on = () => o.value === p.value;
+        return (
+          <View
+            role="radio"
+            accessibilityLabel={o.label}
+            accessibilityState={{ checked: on() }}
+            tooltip={p.text ? undefined : tipBody(o.label)}
+            onPress={() => p.onChange?.(o.value)}
+            hoverStyle={{ backgroundColor: palette.chip }}
+            focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
+            style={{ ...line(24), minWidth: 24, justifyContent: "center", gap: 6, paddingHorizontal: p.text ? 9 : 0, borderRadius: 4, borderWidth: 1, borderColor: on() ? ds.hair2 : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
+          >
+            <Icon name={o.icon} size={14} color={on() ? palette.ink : palette.d} />
+            {p.text ? <Text style={{ fontSize: 13, color: on() ? palette.ink : palette.d }}>{o.label}</Text> : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 /** Text at a row's end with its colour: `["+8", "ok"]`. A Rust view sends them as JSON. */
 export type Span = [text: string, tone?: Token];
 
@@ -730,6 +884,8 @@ export function Row(
     selected?: boolean;
     dim?: boolean;
     panel?: boolean;
+    /** The desktop's compact row (24 points, `--desk-rail-row-h`: its 24-point icon buttons still fit); a terminal row is one cell. */
+    dense?: boolean;
     onPress?: () => void;
   },
 ) {
@@ -744,7 +900,7 @@ export function Row(
         onPress={p.onPress}
         hoverStyle={{ backgroundColor: p.selected ? sel() : palette.chip }}
         style={{
-          ...line(28),
+          ...line(p.dense ? 24 : 28),
           gap: 6,
           paddingLeft: 8 + CW * Math.max(0, Number(p.indent) || 0),
           paddingRight: 10,
@@ -870,7 +1026,7 @@ export function Field(p: { label?: string; [k: string]: any }) {
     focusFirstField = false;
     // .o-field / .o-label / .o-input: an uppercase label, the field on --panel-2; focus turns its border the accent.
     return (
-      <View style={{ flexDirection: "column", gap: 6 }}>
+      <View style={{ flexDirection: "column", gap: 4 }}>
         {p.label ? <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{String(p.label).toUpperCase()}</Text> : null}
         <Input
           autoFocus={first || undefined}
@@ -903,6 +1059,120 @@ export function Divider(p: { width?: number; tone?: Token }) {
 }
 export const Rule = Divider;
 
+/** A file's git state, as a tree row draws it (the board's `--vcs-*`). */
+export type GitState = "modified" | "added" | "untracked" | "deleted" | "renamed" | "conflicted" | "ignored";
+/** Each state's colour (`--vcs-*`): conflicted the attention colour, deleted and untracked muted, ignored dim. */
+export const VCS: Record<GitState, Token> = { conflicted: "at", modified: "ch", renamed: "ch", added: "ok", deleted: "d", untracked: "d", ignored: "dd" };
+/** Each state's letter at a file row's end. */
+export const VCS_LETTER: Record<GitState, string> = { conflicted: "U", modified: "M", renamed: "R", added: "A", deleted: "D", untracked: "?", ignored: "!" };
+const MARK_STATE: Record<Exclude<Mark, "">, GitState> = { M: "modified", A: "added", D: "deleted", R: "renamed", "?": "untracked", U: "conflicted", "●": "modified" };
+/**
+ * The state a folder takes from what it holds: the strongest, in `VCS`'s order (a conflict over a change over an
+ * addition over a deletion over a new file over an ignored one); none when nothing it holds changed.
+ */
+export function strongest(states: (GitState | undefined)[]): GitState | undefined {
+  const order = Object.keys(VCS) as GitState[];
+  let best = order.length;
+  for (const s of states) if (s) best = Math.min(best, order.indexOf(s));
+  return order[best];
+}
+/** What a tree row shows of git: its state, the lines added and removed, and (a folder) how many changed under it. */
+export interface GitInfo {
+  state?: GitState;
+  add?: number;
+  del?: number;
+  count?: number;
+}
+/** A checkbox's three states: `some` is a group or a folder with part of what it holds checked. */
+export type CheckState = "on" | "off" | "some";
+
+/**
+ * A tree's row on the desktop (`.o-tree__row`, the board's file tree): 22 high, 14 a level; the chevron, a folder or
+ * file icon, the name in its git state's colour (struck through when deleted, the row dimmed when ignored), `hint`
+ * muted after it, then `+a −d`, a file's letter or a folder's count. `check` puts a checkbox first, indented with the
+ * row (the first level's at the left edge). A terminal draws the indent, ▸/▾, the name and the letter.
+ */
+export function TreeRow(p: {
+  label: string;
+  depth: number;
+  folder?: boolean;
+  open?: boolean;
+  git?: GitInfo;
+  hint?: string;
+  selected?: boolean;
+  disabled?: boolean;
+  check?: CheckState;
+  /** What a screen reader says for the checkbox. */
+  checkName?: string;
+  onCheck?: () => void;
+  onPress?: () => void;
+}) {
+  const st = () => p.git?.state;
+  const ink = () => (st() ? tone(VCS[st()!]) : p.disabled ? tone("dd") : undefined);
+  if (!desktop)
+    return (
+      <View style={{ flexDirection: "row" }}>
+        <Text onPress={p.onPress}>{"  ".repeat(p.depth) + (p.folder ? (p.open ? "▾ " : "▸ ") : "  ")}</Text>
+        <Text onPress={p.onPress} style={{ ...clamp(1), flexGrow: 1, color: ink(), fontWeight: p.selected ? "700" : "400" }}>{p.label}</Text>
+        {st() && !p.folder ? <Text style={{ color: ink() }}>{` ${VCS_LETTER[st()!]}`}</Text> : null}
+      </View>
+    );
+  const n = (v?: number) => (v && v > 0 ? v : 0);
+  return (
+    <View
+      onPress={p.onPress}
+      accessibilityState={{ selected: !!p.selected, expanded: p.folder ? !!p.open : undefined }}
+      hoverStyle={{ backgroundColor: p.selected ? palette.sel : palette.chip }}
+      style={{
+        ...line(22),
+        gap: 6,
+        paddingLeft: p.check ? 6 : 10 + 14 * p.depth,
+        paddingRight: 8,
+        borderLeftWidth: 2,
+        borderLeftColor: p.selected ? ds.ind : "transparent",
+        backgroundColor: p.selected ? palette.sel : "transparent",
+        opacity: st() === "ignored" ? 0.62 : 1,
+        cursor: p.disabled ? "default" : "pointer",
+      }}
+    >
+      {p.check ? (
+        <View style={{ marginLeft: 14 * p.depth, marginRight: -4, flexShrink: 0 }}>
+          <Check state={p.check} name={p.checkName ?? p.label} onChange={() => p.onCheck?.()} disabled={p.disabled} />
+        </View>
+      ) : null}
+      {p.folder ? <Icon name={p.open ? "chevron-down" : "chevron-right"} size={12} color={palette.dd} /> : <View style={{ width: 12, flexShrink: 0 }} />}
+      <Icon name={p.folder ? (p.open ? "folder-open" : "folder") : "file"} size={14} color={p.folder && !st() ? palette.dd : palette.d} />
+      <Text
+        style={{
+          ...clamp(1),
+          flexGrow: p.hint ? 0 : 1,
+          flexShrink: 1,
+          minWidth: 0,
+          fontSize: 13,
+          fontWeight: p.folder ? "500" : "400",
+          color: ink() ?? (p.selected ? palette.ink : palette.d2),
+          textDecorationLine: st() === "deleted" ? "line-through" : "none",
+        }}
+      >
+        {p.label}
+      </Text>
+      {p.hint ? <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1000, minWidth: 0, fontSize: 12, color: palette.d }}>{p.hint}</Text> : null}
+      {n(p.git?.add) ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.ok }}>{`+${p.git!.add}`}</Text> : null}
+      {n(p.git?.del) ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.er }}>{`−${p.git!.del}`}</Text> : null}
+      {p.folder ? (
+        p.git?.count ? (
+          // `.ss-ftn`: a pill; deleted and new keep the ink, the rest their state's colour.
+          <View style={{ ...line(16), minWidth: 16, justifyContent: "center", paddingHorizontal: 5, borderRadius: 8, backgroundColor: palette.chip }}>
+            <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "500", color: st() === "deleted" || st() === "untracked" || !st() ? palette.d2 : ink() }}>{`${p.git.count}`}</Text>
+          </View>
+        ) : null
+      ) : st() ? (
+        <Text style={{ width: 14, flexShrink: 0, textAlign: "center", fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: ink() }}>{VCS_LETTER[st()!]}</Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** What a Tree's `renderItem` is given (nsh's TreeEntry): the item, never its state. */
 export interface TreeEntry {
   id: string;
@@ -916,26 +1186,34 @@ export interface TreeEntry {
  * Tree draws none), the label, then `mark(entry)` as a StatusMark. A
  * `renderItem` of the view's own replaces the row; every other prop passes through.
  */
-export function Tree(p: { items: unknown[]; expanded?: string[]; mark?: (e: TreeEntry) => Mark; renderItem?: (e: TreeEntry) => any; [k: string]: any }) {
+export function Tree(p: {
+  items: unknown[];
+  expanded?: string[];
+  mark?: (e: TreeEntry) => Mark;
+  /** The desktop row's git state, counts and a folder's count (`strongest` of what it holds); else `mark`'s. */
+  git?: (e: TreeEntry) => GitInfo | undefined;
+  /** A checkbox before the row, indented with it; `onCheck` hears its press. */
+  check?: (e: TreeEntry) => CheckState | undefined;
+  onCheck?: (e: TreeEntry) => void;
+  renderItem?: (e: TreeEntry) => any;
+  [k: string]: any;
+}) {
   if (p.renderItem) return <NshTree {...p} />;
   const open = (id: string) => (p.expanded ?? []).includes(id);
-  const DeskRow = (r: { e: TreeEntry }) => (
-    // .o-tree__row: 21 high (--tree-row-h), 14 a level, a 12-point chevron in --ink-4.
-    <View hoverStyle={{ backgroundColor: palette.chip }} style={{ ...line(21), gap: 6, paddingLeft: 10 + 14 * r.e.depth, paddingRight: 10, cursor: "pointer" }}>
-      {r.e.folder ? <Icon name={open(r.e.id) ? "chevron-down" : "chevron-right"} size={12} color={palette.dd} /> : <View style={{ width: 12, flexShrink: 0 }} />}
-      <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontSize: 14, color: r.e.disabled ? palette.dd : palette.d2 }}>{r.e.label}</Text>
-      <StatusMark mark={p.mark?.(r.e) ?? ""} />
-    </View>
-  );
+  const DeskRow = (r: { e: TreeEntry }) => {
+    const m = p.mark?.(r.e) ?? "";
+    const git = () => p.git?.(r.e) ?? (m ? { state: MARK_STATE[m] } : undefined);
+    return <TreeRow label={r.e.label} depth={r.e.depth} folder={r.e.folder} open={open(r.e.id)} disabled={r.e.disabled} git={git()} check={p.check?.(r.e)} onCheck={p.onCheck ? () => p.onCheck!(r.e) : undefined} />;
+  };
   if (desktop) return <NshTree {...p} renderItem={(e: TreeEntry) => <DeskRow e={e} />} />;
-  const TreeRow = (r: { e: TreeEntry }) => (
+  const CellRow = (r: { e: TreeEntry }) => (
     <View style={{ flexDirection: "row" }}>
       <Text>{"  ".repeat(r.e.depth) + (r.e.folder ? ((p.expanded ?? []).includes(r.e.id) ? "▾ " : "▸ ") : "  ")}</Text>
       <Text style={{ flexGrow: 1, color: r.e.disabled ? tone("dd") : undefined }}>{r.e.label}</Text>
       <StatusMark mark={p.mark?.(r.e) ?? ""} />
     </View>
   );
-  return <NshTree {...p} renderItem={(e: TreeEntry) => <TreeRow e={e} />} />;
+  return <NshTree {...p} renderItem={(e: TreeEntry) => <CellRow e={e} />} />;
 }
 
 // ── Layout ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -961,22 +1239,37 @@ export function Spacer(p: { size?: number }) {
 // ── Menus ───────────────────────────────────────────────────────────────────────────────────────────────────
 // nsh/base keeps `Menu` and `MenuItem`: these are `MenuList`, `MenuRow`, `MenuRule`.
 
+/** The menu's raised surface (`.o-menu`): `--elev`, a hairline, radius 8, the shadow, 4 inside. */
+const menuSurface = () => ({ padding: 4, backgroundColor: ds.elev, borderWidth: 1, borderColor: ds.hair2, borderRadius: 8, boxShadow: ds.shadow });
+/** An item under the pointer or the keys (`.o-menu__item:hover`, `[data-active]`). */
+const menuLit = () => ({ backgroundColor: ds.elevHover });
+
 /**
- * A menu's box (`.o-menu`): the raised surface of a context menu or a dropdown. It only draws: put it in nsh's
- * `Popover` or `ContextMenu`, or place it with `style` (`position: "absolute"`). `width` is points on the
- * desktop (200 at least), cells in a terminal.
+ * A menu's box (`.o-menu`): the raised surface of a context menu or a dropdown. It only draws: place it with
+ * `style` (`position: "absolute"`); `openMenu` draws one with the keys and the placing done. `width` is points on
+ * the desktop (180 at least), cells in a terminal.
  */
 export function MenuList(p: Kids & { width?: number; style?: any }) {
   if (desktop)
-    return (
-      <View
-        style={{ flexDirection: "column", minWidth: p.width ?? 200, padding: 4, backgroundColor: ds.elev, borderWidth: 1, borderColor: ds.hair2, borderRadius: 8, boxShadow: ds.shadow, ...(p.style ?? {}) }}
-      >
-        {p.children}
-      </View>
-    );
+    return <View style={{ flexDirection: "column", minWidth: p.width ?? 180, maxWidth: Math.max(320, p.width ?? 0), ...menuSurface(), ...(p.style ?? {}) }}>{p.children}</View>;
   return <View style={{ flexDirection: "column", borderWidth: 1, borderColor: tone("dd"), backgroundColor: tone("bar"), width: p.width ? p.width * CW : undefined, ...(p.style ?? {}) }}>{p.children}</View>;
 }
+
+/** An item's line (desktop): icon 14, text 13 cut with an ellipsis, keys, ✓, a submenu's chevron; 24 high. */
+function ItemLine(p: { text: string; icon?: IconName | string; keys?: string; checked?: boolean; danger?: boolean; disabled?: boolean; sub?: boolean; lit?: () => boolean }) {
+  const ink = () => (p.danger ? palette.er : p.lit?.() ? palette.ink : palette.d);
+  return (
+    // A long label ends in an ellipsis; its tooltip says it whole.
+    <View tooltip={p.text.length > 36 ? tipBody(p.text) : undefined} style={{ ...line(24), gap: 8, paddingHorizontal: 8, opacity: p.disabled ? 0.45 : 1 }}>
+      {p.icon ? <Icon name={p.icon} size={14} color={ink()} /> : <View style={{ width: 14, flexShrink: 0 }} />}
+      <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 13, color: p.danger ? palette.er : palette.ink }}>{p.text}</Text>
+      {p.keys ? <Text style={{ flexShrink: 0, paddingLeft: 16, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{p.keys}</Text> : null}
+      {p.checked ? <Icon name="check" size={14} color={palette.ac} /> : null}
+      {p.sub ? <Icon name="chevron-right" size={12} color={palette.dd} /> : null}
+    </View>
+  );
+}
+
 /**
  * One choice of a menu (`.o-menu__item`): an icon then the text (the house rule), `keys` dim at the right, ✓
  * when `checked`; `danger` in the delete colour; `disabled` dims it and takes no press.
@@ -990,12 +1283,9 @@ export function MenuRow(p: { text: string; icon?: IconName | string; keys?: stri
         onPress={press}
         onMouseEnter={h.enter}
         onMouseLeave={h.leave}
-        style={{ ...line(28), gap: 8, paddingHorizontal: 8, borderRadius: 5, backgroundColor: h.on() && !p.disabled ? ds.elevHover : "transparent", opacity: p.disabled ? 0.45 : 1, cursor: p.disabled ? "default" : "pointer" }}
+        style={{ borderRadius: 5, flexShrink: 0, backgroundColor: h.on() && !p.disabled ? ds.elevHover : "transparent", cursor: p.disabled ? "default" : "pointer" }}
       >
-        {p.icon ? <Icon name={p.icon} size={14} color={p.danger ? palette.er : h.on() ? palette.ink : palette.d} /> : <View style={{ width: 14, flexShrink: 0 }} />}
-        <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontSize: 14, color: p.danger ? palette.er : palette.ink }}>{p.text}</Text>
-        {p.keys ? <Text style={{ paddingLeft: 16, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{p.keys}</Text> : null}
-        {p.checked ? <Icon name="check" size={14} color={palette.ac} /> : null}
+        <ItemLine text={p.text} icon={p.icon} keys={p.keys} checked={p.checked} danger={p.danger} disabled={p.disabled} lit={h.on} />
       </View>
     );
   }
@@ -1019,6 +1309,264 @@ export function MenuRule() {
     </Text>
   );
 }
+/** A group's title in a menu (`.o-menu__label`): small capitals, dim. */
+export function MenuLabel(p: { text: string }) {
+  if (desktop) return <Text style={{ ...clamp(1), height: 22, paddingTop: 6, paddingHorizontal: 8, fontSize: 11, letterSpacing: 1.2, color: palette.dd, flexShrink: 0 }}>{p.text.toUpperCase()}</Text>;
+  return <Text style={{ ...clamp(1), color: tone("dd") }}>{` ${p.text}`}</Text>;
+}
+
+// ── The menu a press opens (desktop) ───────────────────────────────────────────────────────────────────────────
+// One drawn menu for every context menu and "…" menu: nsh's ContextMenu gives the keys (Up, Down, Home, End,
+// Enter, Space, Right into a submenu, Left out, Esc, a letter), the placing (it flips at the window's edges) and
+// the press outside; this draws the board's items and says where it is (`menuRects`), so a host can cut that
+// part out of the child windows over the shell (the desktop's views).
+
+/** A menu's entries: an item (a submenu when it has `sub`), a rule, or a group's title. */
+export type MenuEntry = MenuItemEntry | "sep" | { section: string };
+export interface MenuItemEntry {
+  id: string;
+  label: string;
+  /** A kit icon: every item leads with one (the house rule). */
+  icon?: IconName | string;
+  /** Its shortcut, as the keys are written (`F2`, `ctrl+w`). */
+  keys?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  /** ✓ at its end: the choice that holds now. */
+  checked?: boolean;
+  sub?: MenuEntry[];
+}
+/** Where a menu opens: under this box, in the window's points (a pointer is a box of 1). */
+export type MenuAt = { x: number; y: number; w?: number; h?: number };
+type Box = { x: number; y: number; w: number; h: number };
+const isItem = (e: MenuEntry): e is MenuItemEntry => typeof e === "object" && "id" in e;
+const entryH = (e: MenuEntry) => (e === "sep" ? 9 : isItem(e) ? 24 : 22);
+/** A list's height: its entries, the padding (4) and the hairline (1) on both sides. */
+const listH = (l: MenuEntry[]) => l.reduce((n, e) => n + entryH(e), 10);
+/** One width for a menu and its submenus, from their longest line: 180 to 320 points (a longer label is cut). */
+export function menuWidth(list: MenuEntry[]): number {
+  let w = 0;
+  const walk = (l: MenuEntry[]) =>
+    l.forEach((e) => {
+      if (e === "sep") return;
+      if (!isItem(e)) return void (w = Math.max(w, 16 + e.section.length * 8.5));
+      w = Math.max(w, 30 + e.label.length * 7 + (e.keys ? 16 + e.keys.length * 7 : 0) + (e.checked || e.sub ? 22 : 0) + 8);
+      if (e.sub) walk(e.sub);
+    });
+  walk(list);
+  return Math.round(Math.max(180, Math.min(320, w + 10)));
+}
+
+interface Opened {
+  id: number;
+  entries: MenuEntry[];
+  pick: (id: string) => void;
+  at: MenuAt;
+  onClose?: (picked: string | null) => void;
+}
+const opened = signal<Opened | null>(null);
+let serial = 0;
+/** Where the open menu and its open submenu are drawn, in the window's points; empty while none is open. */
+export const menuRects = signal<Box[]>([]);
+/** The window's size: a submenu's side is chosen against it. */
+const room = () => {
+  const s = nshAll.windowSize();
+  return { w: s.width, h: s.height };
+};
+
+/**
+ * Opens a menu under `at` (one at a time: one open closes); `pick` gets the id chosen, after the menu has gone.
+ * `onClose` hears it go, with the id chosen or null. Desktop only, with `MenuHost` mounted once.
+ */
+export function openMenu(entries: MenuEntry[], pick: (id: string) => void, at: MenuAt, onClose?: (picked: string | null) => void) {
+  const was = nshAll.untracked(opened);
+  opened.set({ id: ++serial, entries, pick, at, onClose });
+  was?.onClose?.(null);
+}
+/** Closes the open menu, nothing chosen (a press on another window, the window losing the focus). */
+export function closeMenu() {
+  const was = nshAll.untracked(opened);
+  if (!was) return;
+  opened.set(null);
+  menuRects.set([]);
+  was.onClose?.(null);
+}
+/** A menu is open. */
+export const menuOpen = () => opened() !== null;
+/** The open menu's keys, for a host whose focus stays in a control that keeps them (an agent's terminal). */
+let keyed: ((key: string) => void) | null = null;
+/**
+ * A key for the open menu, named as the keymap names it (`up`, `down`, `home`, `end`, `enter`, `space`, `left`,
+ * `right`, `escape`, or one character): what a terminal that kept the focus was typed while the menu is open.
+ * False when no menu is open.
+ */
+export function menuKey(key: string): boolean {
+  if (!keyed || !nshAll.untracked(opened)) return false;
+  keyed(key);
+  return true;
+}
+
+/** Where `openMenu`'s menus are drawn: mount it once in the window. */
+export function MenuHost() {
+  // No size: the window's corner, where a menu's anchor is placed from.
+  return (
+    <View style={{ position: "fixed", left: 0, top: 0, width: 0, height: 0, pointerEvents: "box-none" }}>
+      <Each of={opened() ? [opened()!] : []} key={(m: Opened) => String(m.id)}>
+        {(m: () => Opened) => <OpenMenu m={m()} />}
+      </Each>
+    </View>
+  );
+}
+
+function OpenMenu(p: { m: Opened }) {
+  const m = p.m;
+  // Its anchor takes the keys first, then the app opens it, so nsh puts them on its first item; closed, they go
+  // back to the anchor, and `onClose` moves them on. A control that keeps them anyway (an agent's terminal) hands
+  // them over through `menuKey`, which walks the same items.
+  const live = signal(false);
+  let closing = false;
+  let anchored = false;
+  const anchor = (r: any) => {
+    if (!r || anchored) return;
+    anchored = true;
+    setTimeout(() => {
+      r.focus?.();
+      setTimeout(() => !closing && live.set(true), 0);
+    }, 0);
+  };
+  let picked: string | null = null;
+  const width = menuWidth(m.entries);
+  const main = signal<Box | null>(null);
+  // The open submenu: its entry's place in the menu (one level of submenus).
+  const sub = signal<number | null>(null);
+  // Where `menuKey` is: an entry's place in the menu, and in the open submenu (-1: none yet).
+  const at = signal(-1);
+  const subAt = signal(-1);
+  // nsh says where the menu went, not its submenu: that one is worked out as nsh places it (level with its item, on
+  // the side with room).
+  nshAll.effect(() => {
+    const b = main();
+    if (!b) return;
+    const k = sub();
+    const e = k === null ? null : m.entries[k];
+    if (!e || !isItem(e) || !e.sub) return menuRects.set([b]);
+    const h = listH(e.sub);
+    // Its first item level with the one that opened it: its top is the item's, less its own padding and hairline.
+    const top = b.y + m.entries.slice(0, k!).reduce((n, x) => n + entryH(x), 0);
+    const y = Math.max(0, Math.min(top, room().h - h));
+    const x = b.x + b.w + width <= room().w ? b.x + b.w : Math.max(0, b.x - width);
+    menuRects.set([b, { x, y, w: width, h }]);
+  });
+  const finish = () => {
+    if (nshAll.untracked(opened)?.id !== m.id) return;
+    keyed = null;
+    opened.set(null);
+    menuRects.set([]);
+    m.onClose?.(picked);
+    if (picked !== null) m.pick(picked);
+  };
+  // Closed by nsh (a pick, Esc, a press outside) or by a key: gone on the next turn, not inside nsh's own handler.
+  const done = () => {
+    if (closing) return;
+    closing = true;
+    live.set(false);
+    setTimeout(finish, 0);
+  };
+  const isOpen = (e: any) => (typeof e === "boolean" ? e : !!e?.open);
+
+  // The keys a terminal handed over: up and down skip rules, titles and dimmed items; a letter goes to the next item
+  // it starts; right opens a submenu, left and escape close it; enter and space choose.
+  const usable = (l: MenuEntry[]) => l.map((e, i) => (isItem(e) && !e.disabled ? i : -1)).filter((i) => i >= 0);
+  const step = (l: MenuEntry[], from: number, by: number) => {
+    const u = usable(l);
+    if (!u.length) return -1;
+    const i = u.indexOf(from);
+    return i < 0 ? (by > 0 ? u[0] : u[u.length - 1]) : u[(i + by + u.length) % u.length];
+  };
+  const typed = (l: MenuEntry[], from: number, ch: string) => {
+    const u = usable(l);
+    const start = Math.max(0, u.indexOf(from) + 1);
+    return [...u.slice(start), ...u.slice(0, start)].find((i) => (l[i] as MenuItemEntry).label.toLowerCase().startsWith(ch)) ?? from;
+  };
+  const choose = (e: MenuEntry | undefined, open: (k: number) => void, k: number) => {
+    if (!e || !isItem(e) || e.disabled) return;
+    if (e.sub) return open(k);
+    picked = e.id;
+    done();
+  };
+  keyed = (key: string) => {
+    const k = nshAll.untracked(sub);
+    const inner = k !== null ? (m.entries[k] as MenuItemEntry).sub! : null;
+    const l = inner ?? m.entries;
+    const cur = inner ? subAt : at;
+    const openSub = (i: number) => (sub.set(i), at.set(i), subAt.set(step((m.entries[i] as MenuItemEntry).sub!, -1, 1)));
+    const now = nshAll.untracked(cur);
+    if (key === "escape" || (key === "left" && inner)) return inner ? (sub.set(null), subAt.set(-1)) : done();
+    if (key === "down") return cur.set(step(l, now, 1));
+    if (key === "up") return cur.set(step(l, now, -1));
+    if (key === "home") return cur.set(step(l, -1, 1));
+    if (key === "end") return cur.set(step(l, -1, -1));
+    if (key === "right" && !inner && now >= 0 && (l[now] as MenuItemEntry).sub) return openSub(now);
+    if (key === "enter" || key === "space") return choose(l[now], openSub, now);
+    if (key.length === 1) cur.set(typed(l, now, key.toLowerCase()));
+  };
+  nshAll.cleanup(() => {
+    if (keyed && nshAll.untracked(opened)?.id !== m.id) return;
+    keyed = null;
+  });
+
+  const items = (l: MenuEntry[], level: number) =>
+    l.map((e, k) => {
+      if (e === "sep") return <NshMenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, flexShrink: 0, backgroundColor: ds.hair }} />;
+      if (!isItem(e)) return <MenuLabel text={e.section} />;
+      const keyedHere = () => (level === 0 ? at() : subAt()) === k;
+      const look = () => ({ borderRadius: 5, flexShrink: 0, ...(keyedHere() ? menuLit() : {}) });
+      const line = <ItemLine text={e.label} icon={e.icon} keys={e.keys} checked={e.checked} danger={e.danger} disabled={e.disabled} sub={!!e.sub} />;
+      if (e.sub)
+        return (
+          <NshSubmenu
+            disabled={!!e.disabled}
+            open={sub() === k}
+            onOpenChange={(o: any) => (isOpen(o) ? sub.set(k) : nshAll.untracked(sub) === k && (sub.set(null), subAt.set(-1)))}
+            trigger={
+              <View accessibilityLabel={e.label} hoverStyle={menuLit()} focusStyle={menuLit()} style={look()}>
+                {line}
+              </View>
+            }
+          >
+            <View testID="submenu">{items(e.sub, level + 1)}</View>
+          </NshSubmenu>
+        );
+      return (
+        <NshMenuItem
+          disabled={!!e.disabled}
+          checked={e.checked}
+          accessibilityLabel={e.label}
+          onSelect={() => (picked = e.id)}
+          hoverStyle={e.disabled ? undefined : menuLit()}
+          focusStyle={e.disabled ? undefined : menuLit()}
+          style={look()}
+        >
+          {line}
+        </NshMenuItem>
+      );
+    });
+  const a = m.at;
+  return (
+    <NshContextMenu
+      open={live()}
+      onOpenChange={(o: any) => (isOpen(o) ? undefined : done())}
+      onPosition={(e: any) => {
+        const b = e?.bounds;
+        if (b) main.set({ x: Math.round(b.origin.x), y: Math.round(b.origin.y), w: Math.round(b.size.width), h: Math.round(b.size.height) });
+      }}
+      popupStyle={{ width, ...menuSurface() }}
+      trigger={<View focusable ref={anchor} style={{ position: "absolute", left: a.x, top: a.y, width: Math.max(1, a.w ?? 1), height: Math.max(1, a.h ?? 1), pointerEvents: "none" }} />}
+    >
+      <View testID="menu">{items(m.entries, 0)}</View>
+    </NshContextMenu>
+  );
+}
 
 /** A hint shown while the pointer rests on `children` (`.o-tip`), on the desktop; a terminal shows the children only. */
 export function Tip(p: Kids & { text: string }) {
@@ -1032,17 +1580,18 @@ export type PickOption = string | { value: string; label?: string; icon?: IconNa
 const optValue = (o: PickOption) => (typeof o === "string" ? o : o.value);
 const optLabel = (o: PickOption) => (typeof o === "string" ? o : (o.label ?? o.value));
 /**
- * A dropdown (`.o-select`; nsh keeps `Select`): the chosen option and a chevron; a press lists the options under
- * it. A terminal draws ` value ▾ ` and a press moves to the next option. `width` is in cells (`CW` points each).
- * `onOpenChange` hears the list open and close (the desktop shell hides its views' windows while it is open).
+ * A dropdown (`.o-select`; nsh keeps `Select`): the chosen option and a chevron; a press (or Enter, Space, Down)
+ * lists the options under it as a menu, the chosen one checked, a filter field over them past ten. A terminal draws
+ * ` value ▾ ` and a press moves to the next option. `width` is in cells (`CW` points each); `label` is what a screen
+ * reader says for it. `onOpenChange` hears the list open and close.
  */
-export function Pick(p: { options: PickOption[]; value: string; onChange?: (value: string) => void; placeholder?: string; width?: number; disabled?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function Pick(p: { options: PickOption[]; value: string; onChange?: (value: string) => void; placeholder?: string; width?: number; disabled?: boolean; onOpenChange?: (open: boolean) => void; label?: string }) {
   const current = () => (p.options ?? []).find((o) => optValue(o) === p.value);
   const shown = () => (current() ? optLabel(current()!) : (p.placeholder ?? ""));
   if (desktop) {
     const open = signal(false);
     const set = (o: boolean) => {
-      if (p.disabled && o) return;
+      if ((p.disabled && o) || nshAll.untracked(open) === o) return;
       open.set(o);
       p.onOpenChange?.(o);
     };
@@ -1050,16 +1599,34 @@ export function Pick(p: { options: PickOption[]; value: string; onChange?: (valu
       set(false);
       if (v !== p.value) p.onChange?.(v);
     };
+    // More than ten: a field over the list keeps the ones whose label holds what is typed.
+    const query = signal("");
+    const many = () => (p.options ?? []).length > 10;
+    const listed = () => {
+      const q = query().trim().toLowerCase();
+      return q ? (p.options ?? []).filter((o) => optLabel(o).toLowerCase().includes(q)) : (p.options ?? []);
+    };
     return (
-      <Popover
+      <NshMenu
         open={open()}
-        onOpenChange={(o: any) => set(typeof o === "boolean" ? o : !!o?.open)}
+        onOpenChange={(o: any) => {
+          const on = typeof o === "boolean" ? o : !!o?.open;
+          if (!on) (query.set(""), menuRects.set([]));
+          set(on);
+        }}
+        onPosition={(e: any) => {
+          const b = e?.bounds;
+          if (b) menuRects.set([{ x: Math.round(b.origin.x), y: Math.round(b.origin.y), w: Math.round(b.size.width), h: Math.round(b.size.height) }]);
+        }}
         placement="bottom"
         align="start"
         offset={4}
+        popupStyle={{ minWidth: Math.max(180, p.width ? p.width * CW : 0), maxWidth: Math.max(320, p.width ? p.width * CW : 0), maxHeight: 320, ...menuSurface() }}
         trigger={
           <View
+            accessibilityLabel={p.label}
             hoverStyle={{ borderColor: ds.hair2 }}
+            focusVisibleStyle={{ borderColor: ds.ind, boxShadow: `0 0 0 3px ${ds.ring}` }}
             style={{
               ...line(28),
               gap: 8,
@@ -1079,12 +1646,32 @@ export function Pick(p: { options: PickOption[]; value: string; onChange?: (valu
           </View>
         }
       >
-        <MenuList width={p.width ? p.width * CW : 160}>
-          {(p.options ?? []).map((o) => (
-            <MenuRow text={optLabel(o)} icon={typeof o === "string" ? undefined : o.icon} checked={optValue(o) === p.value} onPress={() => choose(optValue(o))} />
+        <View testID="menu">
+          {many() ? (
+            <Input
+              value={query()}
+              autoFocus
+              placeholder="Filter"
+              accessibilityLabel="Filter the choices"
+              onChange={({ value }: any) => query.set(value)}
+              style={{ height: 24, marginBottom: 4, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: 13, placeholderColor: palette.dd }}
+            />
+          ) : null}
+          {listed().map((o) => (
+            <NshMenuItem
+              checked={optValue(o) === p.value}
+              accessibilityLabel={optLabel(o)}
+              onSelect={() => choose(optValue(o))}
+              hoverStyle={menuLit()}
+              focusStyle={menuLit()}
+              style={{ borderRadius: 5, flexShrink: 0 }}
+            >
+              <ItemLine text={optLabel(o)} icon={typeof o === "string" ? undefined : o.icon} checked={optValue(o) === p.value} />
+            </NshMenuItem>
           ))}
-        </MenuList>
-      </Popover>
+          {many() && !listed().length ? <Text style={{ height: 24, paddingHorizontal: 8, paddingTop: 4, fontSize: 13, color: palette.d }}>No match</Text> : null}
+        </View>
+      </NshMenu>
     );
   }
   const next = () => {
@@ -1110,7 +1697,7 @@ export function OnOff(p: { on: boolean; label?: string; onChange?: (on: boolean)
         <View style={{ width: 34, height: 19, flexShrink: 0, borderRadius: 10, borderWidth: 1, borderColor: p.on ? palette.pri : ds.hair2, backgroundColor: p.on ? palette.pri : palette.chip }}>
           <View style={{ position: "absolute", top: 1, left: p.on ? 16 : 1, width: 15, height: 15, borderRadius: 8, backgroundColor: p.on ? palette.onPri : palette.d, boxShadow: ds.knob }} />
         </View>
-        {p.label ? <Text style={{ fontSize: 14, color: palette.ink }}>{p.label}</Text> : null}
+        {p.label ? <Text style={{ fontSize: 13, color: palette.ink }}>{p.label}</Text> : null}
       </View>
     );
   return (
@@ -1121,18 +1708,63 @@ export function OnOff(p: { on: boolean; label?: string; onChange?: (on: boolean)
   );
 }
 
-/** A checkbox (`.o-check`; nsh keeps `Checkbox`), its label after it; `mixed` is some of a group. A terminal draws `[✓]`. */
-export function Check(p: { checked: boolean; mixed?: boolean; label?: string; onChange?: (checked: boolean) => void; disabled?: boolean }) {
-  const flip = () => (p.disabled ? undefined : p.onChange?.(!p.checked));
+/**
+ * A view writes one of its own settings (`[extensions.<its id>] <key>` in config.toml): the host checks the key and
+ * the value against its manifest's `[settings]`. A refusal comes back as words, never a throw.
+ */
+export function saveSetting(key: string, value: string): Promise<{ ok: true } | { ok: false; why: string }> {
+  return (host.call("orrery.app", { op: "setSetting", key, value }) as Promise<unknown>).then(
+    () => ({ ok: true as const }),
+    (e: unknown) => {
+      const m = e instanceof Error ? e.message : String(e);
+      try {
+        const r = JSON.parse(m)?.refused;
+        if (r) return { ok: false as const, why: `${r.why}. ${r.fix}` };
+      } catch {
+        // the host's own words
+      }
+      return { ok: false as const, why: m };
+    },
+  );
+}
+
+/**
+ * A checkbox (`ds-checkbox`; nsh keeps `Checkbox`), its label after it. `state` is on, off or `some` (a group with
+ * part of it checked: a dash); `checked` and `mixed` say the same. A press asks for on (off when it is on). `name` is
+ * what a screen reader says when no label is drawn. A terminal draws `[✓]`, `[-]`, `[ ]`.
+ */
+export function Check(p: { checked?: boolean; mixed?: boolean; state?: CheckState; label?: string; name?: string; onChange?: (checked: boolean) => void; disabled?: boolean }) {
+  const st = (): CheckState => p.state ?? (p.checked ? "on" : p.mixed ? "some" : "off");
+  const flip = () => (p.disabled ? undefined : p.onChange?.(st() !== "on"));
   if (desktop) {
-    const filled = () => p.checked || !!p.mixed;
+    const h = hovering();
+    const filled = () => st() !== "off";
+    // The quieter box: a 15-point hairline on the panel, the muted accent when checked; a 24-point press area.
     return (
-      <View onPress={flip} focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }} style={{ ...line(22), gap: 8, opacity: p.disabled ? 0.45 : 1, cursor: p.disabled ? "default" : "pointer" }}>
+      <View
+        onPress={flip}
+        onMouseEnter={h.enter}
+        onMouseLeave={h.leave}
+        role="checkbox"
+        accessibilityLabel={p.label ?? p.name}
+        accessibilityState={{ checked: st() === "on" ? true : st() === "some" ? "mixed" : false, disabled: !!p.disabled }}
+        focusVisibleStyle={{ boxShadow: `0 0 0 2px ${ds.ind}` }}
+        style={{ ...line(24), minWidth: 24, justifyContent: p.label ? "flex-start" : "center", gap: 8, borderRadius: 4, opacity: p.disabled ? 0.45 : 1, cursor: p.disabled ? "default" : "pointer" }}
+      >
         <View
-          hoverStyle={{ borderColor: filled() ? palette.pri : palette.dd }}
-          style={{ width: 16, height: 16, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 4, borderWidth: 1, borderColor: filled() ? palette.pri : ds.hair2, backgroundColor: filled() ? palette.pri : palette.bar }}
+          style={{
+            width: 15,
+            height: 15,
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 4,
+            borderWidth: 1,
+            borderColor: filled() ? ds.checkFill : h.on() && !p.disabled ? palette.d : ds.checkLine,
+            backgroundColor: filled() ? ds.checkFill : ds.panel,
+          }}
         >
-          {filled() ? <Icon name={p.checked ? "check" : "minus"} size={12} color={palette.onPri} /> : null}
+          {filled() ? <Icon name={st() === "on" ? "check" : "minus"} size={11} color={ds.checkOn} /> : null}
         </View>
         {p.label ? <Text style={{ fontSize: 14, color: palette.ink }}>{p.label}</Text> : null}
       </View>
@@ -1140,7 +1772,7 @@ export function Check(p: { checked: boolean; mixed?: boolean; label?: string; on
   }
   return (
     <Text onPress={flip} style={{ ...clamp(1) }}>
-      <Text style={{ color: p.disabled ? tone("dd") : p.checked || p.mixed ? tone("ac") : tone("d") }}>{p.checked ? "[✓]" : p.mixed ? "[-]" : "[ ]"}</Text>
+      <Text style={{ color: p.disabled ? tone("dd") : st() !== "off" ? tone("ac") : tone("d") }}>{st() === "on" ? "[✓]" : st() === "some" ? "[-]" : "[ ]"}</Text>
       {p.label ? <Text style={{ color: p.disabled ? tone("dd") : undefined }}>{` ${p.label}`}</Text> : null}
     </Text>
   );
@@ -1257,6 +1889,124 @@ export function Empty(p: { text: string; icon?: IconName | string; body?: string
   );
 }
 
+/** The old ADE's reading look (`.rte-view` and `.md-box` at density 1) as nsh TextView's part styles. */
+function mdParts() {
+  look();
+  const cell = { paddingVertical: 8, paddingHorizontal: 12, fontSize: 13, lineHeight: 19, color: palette.d2, borderLeftWidth: 1, borderColor: ds.hair };
+  const head = (fontSize: number, lineHeight: number, color = palette.ink) => ({ fontSize, lineHeight, fontWeight: "500", color, letterSpacing: -0.01 * fontSize });
+  const small = (color: string) => ({ ...head(16, 22, color), textTransform: "uppercase", letterSpacing: 0.96 });
+  return {
+    root: { fontFamily: ds.ui, fontSize: 14, lineHeight: 22, color: palette.d2 },
+    paragraph: { fontSize: 14, lineHeight: 22 },
+    heading1: head(28, 34),
+    heading2: head(20, 26),
+    heading3: head(18, 24),
+    heading4: head(14, 22),
+    heading5: small(palette.d2),
+    heading6: small(palette.d),
+    strong: { color: palette.ink, fontWeight: "600" },
+    link: { color: palette.ac },
+    code: { fontFamily: ds.mono, fontSize: 13, backgroundColor: palette.chip, color: palette.ac },
+    blockquote: { borderLeftWidth: 2, borderColor: ds.onRing, paddingVertical: 4, paddingLeft: 12, color: palette.d },
+    listMarker: { color: palette.d2 },
+    taskMarker: { borderColor: ds.checkLine },
+    taskMarkerChecked: { backgroundColor: ds.checkFill, borderColor: ds.checkFill, color: ds.checkOn },
+    codeBlock: { backgroundColor: palette.bar, borderWidth: 1, borderColor: ds.hair, borderRadius: 8 },
+    codeBlockCode: { fontFamily: ds.mono, fontSize: 12, lineHeight: 19, color: palette.d2, paddingHorizontal: 12, paddingVertical: 10 },
+    table: { borderWidth: 1, borderLeftWidth: 0, borderColor: ds.hair, borderRadius: 8, backgroundColor: palette.bar, overflow: "hidden" },
+    tableRow: { borderTopWidth: 1, borderColor: ds.hair },
+    tableHead: { borderTopWidth: 0, backgroundColor: palette.chip },
+    tableCell: cell,
+    tableHeaderCell: { ...cell, fontWeight: "500", color: palette.ink },
+    rule: { borderColor: ds.hair },
+  };
+}
+
+/** A fence longer than any run of backticks in `code`, so the code cannot close it. */
+const fenceFor = (code: string) => "`".repeat(Math.max(3, ...(code.match(/`+/g) ?? []).map((r) => r.length + 1)));
+
+/** `.md-box.fence`: the card, its language in a header strip, the code highlighted by nsh's TextView. */
+function CodeCard(p: { language?: string; code: string; scrollbar?: boolean }) {
+  const f = fenceFor(p.code);
+  return (
+    <View style={{ flexDirection: "column", borderWidth: 1, borderColor: ds.hair, borderRadius: 8, backgroundColor: palette.bar, overflow: "hidden" }}>
+      {p.language ? (
+        <Text style={{ ...clamp(1), paddingHorizontal: 10, paddingVertical: 6, fontSize: 12, color: palette.d, backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair }}>{p.language}</Text>
+      ) : null}
+      <TextView markdown={`${f}${p.language ?? ""}\n${p.code}\n${f}`} selectable codeBlockScrollbar={p.scrollbar ?? true} styles={{ ...mdParts(), codeBlock: { borderWidth: 0, backgroundColor: palette.bar } }} />
+    </View>
+  );
+}
+
+/**
+ * A Markdown image on the desktop: `load` gives what nsh's Image shows (a `data:` URL, an https URL) or nothing.
+ * At its natural size, held to the column, never upscaled; its alt text in the muted colour when it cannot be shown
+ * (nothing while it loads), never a broken box.
+ */
+function MdImage(p: { image: { src: string; alt?: string }; load: (src: string) => Promise<string | undefined> }) {
+  const src = signal<string | null | undefined>(undefined);
+  const size = signal<{ width: number; height: number } | null>(null);
+  p.load(p.image.src).then((s) => src.set(s ?? null), () => src.set(null));
+  const alt = p.image.alt?.trim() || "image";
+  return (
+    <View style={{ flexDirection: "column", alignItems: "flex-start" }}>
+      {src() ? (
+        <View style={{ width: size()?.width ?? 1, maxWidth: "100%" }}>
+          <Image
+            src={src()}
+            testID="md-image"
+            accessibilityLabel={alt}
+            onLoad={(e: { size?: { width: number; height: number } }) => (e?.size?.width && e.size.height ? size.set(e.size) : src.set(null))}
+            onError={() => src.set(null)}
+            style={size() ? { width: "100%", aspectRatio: size()!.width / size()!.height, objectFit: "contain", borderRadius: 8 } : { width: 1, height: 1, opacity: 0 }}
+          />
+        </View>
+      ) : src() === null ? (
+        <Text style={{ fontSize: 14, lineHeight: 22, color: palette.d }}>{alt}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * A Markdown document (GitHub's: tables, task lists, alerts). On the desktop in the old ADE's reading look: headings
+ * in its sizes, code in cards with their language, tables in a bordered box; raw HTML shows as text; YAML front
+ * matter shows as a small yaml card. A terminal draws nsh's own form. Links open outside the app (`links="open"`).
+ * `loadImage`: what an image's `src` shows as (see `MdImage`); without it the desktop draws nsh's own image.
+ * `links="report"`: a link only calls `onLinkPress` (the caller opens it). `scrollbars={false}`: tables and code
+ * blocks draw no sideways bar of their own (the caller scrolls them in its own view).
+ */
+export function Markdown(p: {
+  markdown: string;
+  selectable?: boolean;
+  onLinkPress?: (e: { url?: string }) => void;
+  loadImage?: (src: string) => Promise<string | undefined>;
+  links?: "open" | "report";
+  scrollbars?: boolean;
+  onSelectionChange?: (e: { text?: string; start?: number; bounds?: unknown; pageBounds?: unknown }) => void;
+}) {
+  const links = p.links === "report" ? undefined : "open";
+  const bars = p.scrollbars ?? true;
+  if (!desktop) return <TextView markdown={p.markdown} links={links} selectable={p.selectable} onLinkPress={p.onLinkPress} onSelectionChange={p.onSelectionChange} tableScrollbar={bars} codeBlockScrollbar={bars} />;
+  const load = p.loadImage;
+  return (
+    <TextView
+      markdown={p.markdown}
+      links={links}
+      selectable={p.selectable}
+      onLinkPress={p.onLinkPress}
+      onSelectionChange={p.onSelectionChange}
+      tableScrollbar={bars}
+      codeBlockScrollbar={bars}
+      options={{ html: false, frontmatter: true }}
+      styles={mdParts()}
+      renderCodeBlock={(b: { language?: string; code: string }) => <CodeCard language={b.language} code={b.code} scrollbar={bars} />}
+      renderCustom={(n: { name: string; text: string }) => (n.name === "frontmatter" ? <CodeCard language="yaml" code={n.text} /> : <Text>{n.text}</Text>)}
+      renderImage={load ? (img: { src: string; alt?: string }) => <MdImage image={img} load={load} /> : undefined}
+    />
+  );
+}
+
 /**
  * Loading (`.o-skel`): `rows` bars as tall as the rows that replace them (2 by default), so nothing jumps; `text`
  * says what is being fetched. A terminal draws ` … text` dim.
@@ -1364,14 +2114,26 @@ export function Splitter(p: { vertical?: boolean; onDrag?: (dx: number, dy: numb
 /**
  * A launcher's chip (the board's agent rows: `✳ Claude Code`): its glyph in its colour on a square of that colour
  * (16% fill, 36% ring); `size` in points (18). nsh/base keeps `Avatar`. A terminal draws the glyph in the colour.
+ * `brand` (the launcher's id) draws its real mark on the desktop instead (`BRAND_PATHS`; `orrery`: the `Logo`), in
+ * the brand's colour or the ink (`dim`: the dimmed ink, not installed or not running); `label` is what it is called.
  */
-export function AgentIcon(p: { glyph: string; color?: string; size?: number }) {
+export function AgentIcon(p: { glyph: string; color?: string; size?: number; brand?: string; dim?: boolean; label?: string }) {
   const c = () => (p.color && /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : palette.d);
   if (desktop) {
     const s = () => p.size ?? 18;
+    const mark = () =>
+      p.brand === "orrery" ? (
+        <Logo size={Math.round(s() * 0.78)} />
+      ) : p.brand && BRAND_PATHS[p.brand] ? (
+        <BrandMark brand={p.brand} size={Math.round(s() * 0.72)} color={BRAND_INK[p.brand] ?? (p.dim ? palette.d : palette.ink)} />
+      ) : ICON_PATHS[p.glyph] ? (
+        <Icon name={p.glyph} size={Math.round(s() * 0.62)} color={c()} />
+      ) : (
+        <Text style={{ fontSize: Math.round(s() * 0.62), color: c() }}>{p.glyph}</Text>
+      );
     return (
-      <View style={{ width: s(), height: s(), flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 4, borderWidth: 1, borderColor: `${c()}5c`, backgroundColor: `${c()}29` }}>
-        {ICON_PATHS[p.glyph] ? <Icon name={p.glyph} size={Math.round(s() * 0.62)} color={c()} /> : <Text style={{ fontSize: Math.round(s() * 0.62), color: c() }}>{p.glyph}</Text>}
+      <View accessibilityLabel={p.label} style={{ width: s(), height: s(), flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 4, borderWidth: 1, borderColor: `${c()}5c`, backgroundColor: `${c()}29` }}>
+        {mark()}
       </View>
     );
   }

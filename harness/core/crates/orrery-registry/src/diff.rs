@@ -33,6 +33,10 @@ use crate::index::render_requirement;
 // As `orrery_policy::view::{PROCESSES, PROCESSES_SENTENCE}`: neither crate depends on the other.
 const PROCESSES: &str = "processes";
 const PROCESSES_SENTENCE: &str = "read the list of Orrery's processes";
+// As `orrery_policy::view::{LINKS, LINKS_SENTENCE, RUN_PREFIX, run_sentence}`.
+const LINKS: &str = "links";
+const LINKS_SENTENCE: &str = "open web and mail links in your browser or mail app";
+const RUN_PREFIX: &str = "run:";
 
 /// What is being asked about one capability.
 #[non_exhaustive]
@@ -70,20 +74,33 @@ impl GrantRow {
         render_requirement(&self.capability)
     }
 
-    /// What a person reads: as [`Self::text`], but the one `read` scope that is not a path is said in words
-    /// (decision 0160 §9: `processes` names every command an agent runs).
+    /// What a person reads: as [`Self::text`], but the scopes that are no path or name are said in words
+    /// (decision 0160 §9: `read(processes)` names every command an agent runs; `ui(links)` opens the browser).
     #[must_use]
     pub fn shown(&self) -> String {
         let c = &self.capability;
-        if c.aspect != orrery_proto::Aspect::Read || !c.scope.iter().any(|s| s == PROCESSES) {
+        // A scope said in words, or `None` when it stays as written.
+        let words = |s: &str| -> Option<String> {
+            match c.aspect {
+                orrery_proto::Aspect::Read if s == PROCESSES => Some(PROCESSES_SENTENCE.to_owned()),
+                orrery_proto::Aspect::Ui if s == LINKS => Some(LINKS_SENTENCE.to_owned()),
+                orrery_proto::Aspect::Ui => s
+                    .strip_prefix(RUN_PREFIX)
+                    .map(|name| format!("run {name}, a command of another extension")),
+                _ => None,
+            }
+        };
+        let said: Vec<String> = c.scope.iter().filter_map(|s| words(s)).collect();
+        if said.is_empty() {
             return self.text();
         }
-        let rest: Vec<String> = c.scope.iter().filter(|s| *s != PROCESSES).cloned().collect();
+        let rest: Vec<String> = c.scope.iter().filter(|s| words(s).is_none()).cloned().collect();
+        let said = said.join(", and ");
         if rest.is_empty() {
-            return PROCESSES_SENTENCE.to_owned();
+            return said;
         }
         let rest = Capability { aspect: c.aspect, scope: rest };
-        format!("{}, and {PROCESSES_SENTENCE}", render_requirement(&rest))
+        format!("{}, and {said}", render_requirement(&rest))
     }
 
     /// The key an answer comes back under.
@@ -480,5 +497,22 @@ mod shown_tests {
         assert_eq!(row(Spawn, &["processes"]).shown(), "spawn(processes)");
         // The answer's key is unchanged.
         assert_eq!(row(Read, &["processes"]).field(), "read(processes)");
+    }
+
+    #[test]
+    fn opening_links_is_said_in_words() {
+        use orrery_proto::Aspect::{Read, Ui};
+        assert_eq!(row(Ui, &["links"]).shown(), "open web and mail links in your browser or mail app");
+        assert_eq!(
+            row(Ui, &["band", "links"]).shown(),
+            "ui(band), and open web and mail links in your browser or mail app"
+        );
+        assert_eq!(row(Read, &["links"]).shown(), "read(links)");
+        assert_eq!(row(Ui, &["links"]).field(), "ui(links)");
+        assert_eq!(
+            row(Ui, &["links", "run:review.comment"]).shown(),
+            "open web and mail links in your browser or mail app, and run review.comment, a command of another extension"
+        );
+        assert_eq!(row(Ui, &["run:review.comment"]).shown(), "run review.comment, a command of another extension");
     }
 }

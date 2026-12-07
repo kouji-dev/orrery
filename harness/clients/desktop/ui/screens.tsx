@@ -1,12 +1,12 @@
 // The shell's screens over the body: which one is open (`screen()`), each in its own file under `screens/`.
 import { effect, View } from "nsh";
-import { ds } from "@getorrery/app/ui";
 import { active, screen } from "app/state.js";
 import { type Wired } from "app/wiring.js";
-import { body, terminalSize } from "./shell.js";
+import { H, W, terminalSize } from "./shell.js";
 import { NewAgent } from "./screens/new-agent.js";
 import { Quit, Send, Stop } from "./screens/confirm.js";
 import { Palette } from "./screens/palette.js";
+import { runOwn } from "./keybind.js";
 import { Migrate } from "./screens/migrate.js";
 import { Addons } from "./screens/addons.js";
 import { AddMachine, Machines } from "./screens/machines.js";
@@ -24,8 +24,9 @@ export function watchScreens() {
   checkWelcome();
   checkNews();
   effect(() => {
-    // The first run's Start (after the old ADE's question) shows Welcome first, once.
-    if (screen() === "start" && welcomeDue()) screen.set("welcome");
+    // The app's first-run Start (after the old ADE's question): Welcome once, else nothing (the empty state offers
+    // New session). Null: not known yet, so it waits.
+    if (screen() === "start" && welcomeDue() !== null) screen.set(welcomeDue() ? "welcome" : null);
     // What's new waits until no other screen is open; with no notes it never opens.
     else if (screen() === null && news()) screen.set("whats-new");
     else if (screen() === "whats-new" && !hasNotes()) screen.set(null);
@@ -34,17 +35,23 @@ export function watchScreens() {
 
 export function Screens(p: { wired: Wired }) {
   const s = () => screen();
+  // The desktop's own commands (commit, push, the graph, Performance, split) are not the app's to run.
+  const run = (what: string) => {
+    screen.set(null);
+    if (!runOwn(what)) p.wired.runCommand(what);
+  };
+  // The boards draw every screen as a dialog over the whole window, its backdrop dimming the shell behind it.
   return (
-    <View style={{ position: "absolute", left: 0, top: body().y, width: body().w, height: body().h, backgroundColor: ds.bg }}>
+    <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H() }}>
       {s() === "migrate" ? (
         <Migrate />
       ) : s() === "welcome" ? (
         <Welcome />
       ) : s() === "whats-new" ? (
         <WhatsNew />
-      ) : s() === "start" && welcomeDue() === null ? null : s() === "start" || s() === "new-agent" ? (
+      ) : s() === "new-agent" ? (
         <NewAgent
-          first={s() === "start"}
+          first={false}
           size={terminalSize}
           opened={(i) => {
             active.set(i);
@@ -66,11 +73,11 @@ export function Screens(p: { wired: Wired }) {
       ) : s() === "settings" ? (
         <Settings />
       ) : s() === "goto" ? (
-        <GoTo run={p.wired.runCommand} open={p.wired.openView} />
+        <GoTo run={run} open={p.wired.openView} />
       ) : s() === "layout" ? (
         <LayoutDialog />
       ) : s() === "commands" || s() === "keys" ? (
-        <Palette kind={s() as "commands" | "keys"} run={p.wired.runCommand} />
+        <Palette kind={s() as "commands" | "keys"} run={run} />
       ) : null}
     </View>
   );

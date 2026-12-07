@@ -3,7 +3,9 @@
 // folder reads the folder of whatever changed, so files the agent writes appear by themselves. Each row ends with
 // its git status (M, A, ?, D, R, U), and a folder holding a change with ●; git is read again on every change and r.
 // Other views open a file the same way with `run("open-file", [path, root, line])` (root defaults to the focused
-// agent's folder); the command is served while this tree is shown.
+// agent's folder); the command is served while this tree is shown. On the desktop each name takes its git colour
+// (a folder the strongest of what it holds, with a count); one press on a changed file opens Changes on it
+// (`setShared("changes", { path })`, which the shell hears), a double press opens any file in a tab (press.ts).
 //
 // On the selected row (a right click on the desktop opens the same as a menu): n a new file, shift+n a new folder
 // (in the selected folder, or beside the selected file), f2 rename, delete (asks first), y copy its path, o show it
@@ -15,8 +17,22 @@
 // - Reveal opens this computer's file manager: refused for an agent on another machine.
 // - A delete is not undone: a folder goes with all it holds (no recycle bin).
 // - A name holds no / or \: one level at a time.
+//
+// The desktop also has, above the tree:
+// - A filter (`/` gives it the keys, esc clears it then gives the keys back): the files whose path holds the typed
+//   letters in order, with their folders opened and the letters marked, from the whole folder as git lists it (what
+//   .gitignore names is left out); at most 500 drawn, then how many more. Not a repository: the folders read so far.
+// - Drag to move: a file or a folder dragged onto a folder (or a file's row: its folder; below the rows: the root)
+//   moves there, the folder marked while it is aimed at; a closed folder opens after 600 ms under it; esc cancels.
+//   The move can be undone from the note it leaves for 10 s.
+// Their limits:
+// - The filter's list is git's, read when it is first typed and after each change the watch sees; a list over the
+//   node's 4 MiB output is cut, and the tree says so. No filter in a terminal.
+// - A drop never writes over an entry: a name the folder already holds is refused, with why.
+// - A drag stays inside the tree: it cannot leave the view's own window, nor drop on an agent's prompt.
+// - A file open in a tab keeps its old path after a move: the tab says it is gone; open it again from the tree.
 
-import { focused, machines, notify, watch, type Unwatch } from "@getorrery/app";
+import { focused, machines, notify, setShared, watch, type Unwatch } from "@getorrery/app";
 import {
   Button,
   cleanup,
@@ -36,10 +52,12 @@ import {
   Muted,
   Notice,
   palette,
+  SearchField,
   Section,
   signal,
   StatusMark,
   Text,
+  tone,
   Tree,
   untracked,
   View,
@@ -53,11 +71,13 @@ import {
   createFolder,
   isDir,
   join,
+  listedFolder,
   loadDir,
   loadStatus,
   markOf,
   namesIn,
   NO_STATUS,
+  gather,
   openInTab,
   parentOf,
   relative,
@@ -65,15 +85,33 @@ import {
   renamePath,
   revealPath,
   serialByKey,
+  dropFolder,
+  moveTarget,
+  movePath,
+  type Spot,
   serveOpenFile,
   targetDir,
+  gitPath,
+  rowGit,
   toItems,
   type GitStatus,
+  type Mark,
+  type RowGit,
   type Listing,
   type Problem,
 } from "./files";
+import { pressDo, pressGate } from "./press";
+import { filterPaths, listAll, listedPaths, matchTree, segments, type FileList } from "./filter";
 
 type Ask = { kind: "file" | "folder" | "rename"; dir: string; path?: string };
+/** git marks the file (changed, added, untracked…): the mark its row shows. */
+const changedFile = (path: string, cwd: string, s: GitStatus) => !!markOf({ id: path, folder: false }, cwd, s);
+
+/** A row's name in its git colour (the board's `--vcs-*`); none keeps the plain one. */
+export function gitColour(state: RowGit["state"]): string | undefined {
+  const t = ({ A: "ok", M: "ch", R: "ch", D: "d", U: "at", "?": "d", "!": "dd" } as const)[state as Exclude<RowGit["state"], "">];
+  return t ? tone(t) : undefined;
+}
 
 export default function Files() {
   const listings = signal(new Map<string, Listing>(), { equals: false });
@@ -95,12 +133,24 @@ export default function Files() {
   const menu = signal<{ x: number; y: number } | null>(null);
   /** Why the last change failed. */
   const failure = signal<Problem | null>(null);
+  /** The filter's text, and every file of the folder (git's list) it searches; null until it is first typed. */
+  const query = signal("");
+  const everything = signal<FileList | null>(null);
+  /** A move done a moment ago, which Undo takes back. */
+  const moved = signal<{ from: string; to: string } | null>(null);
 
   const read = serialByKey(async (dir) => {
     const l = await loadDir(dir);
-    listings.update((m) => m.set(dir, l));
+    // A file written, not added or removed: the same listing draws nothing again.
+    if (JSON.stringify(l) !== JSON.stringify(untracked(listings).get(dir))) listings.update((m) => m.set(dir, l));
   });
-  const readStatus = serialByKey(async (cwd) => status.set(await loadStatus(cwd)));
+  /** False once git said the folder is no repository: a change there reads no status (`r` asks again). */
+  let repo = true;
+  const readStatus = serialByKey(async (cwd) => {
+    const s = await loadStatus(cwd);
+    repo = s !== NO_STATUS;
+    status.set(s);
+  });
 
   effect(() => {
     const cwd = root();
@@ -108,32 +158,68 @@ export default function Files() {
     listings.set(new Map());
     expanded.set([]);
     status.set(NO_STATUS);
+    everything.set(null);
     void read(cwd);
     void readStatus(cwd);
     let unwatch: Unwatch | undefined;
     let gone = false;
-    void watch(cwd, (path) => {
-      const dir = parentOf(path);
-      if (listings().has(dir)) void read(dir);
-      void readStatus(cwd);
-    }).then((r) => {
+    repo = true;
+    // One read a window, not one an event: the tree runs while it is not shown, and follows any session's folder.
+    const changed = gather(300, (dirs) => {
+      for (const d of dirs) if (d) void read(d);
+      if (repo) void readStatus(cwd);
+      // The filter's list is read again when it is next looked at.
+      if (untracked(everything)) everything.set(null);
+    });
+    void watch(cwd, (path) => changed.add(listedFolder(path, untracked(listings)) ?? "")).then((r) => {
       if (!r.ok) return; // r still reads; a refusal shows on the read itself
       if (gone) r.value();
       else unwatch = r.value;
     });
     cleanup(() => {
       gone = true;
+      changed.stop();
       unwatch?.();
     });
   });
 
+  /** Return, a double press, or Open: the file in a tab of its own. */
   const open = (path: string) => {
-    const cwd = root();
-    if (!cwd || isDir(path, listings())) return;
+    const cwd = untracked(root);
+    if (!cwd || isDir(path, untracked(listings))) return;
     openInTab(path, cwd);
+  };
+  /** A changed file shown in Changes (the shell opens the Changes view that takes a path; none: nothing opens). */
+  const changes = (path: string) => {
+    const cwd = untracked(root);
+    if (cwd && changedFile(path, cwd, untracked(status))) setShared("changes", { path, at: Date.now() });
+  };
+
+  // The desktop's press: one on a changed file opens Changes once no second press came; two open the file.
+  const gate = pressGate();
+  cleanup(gate.cancel);
+  let tree: { focus?: () => void } | undefined;
+  const pressRow = (e: TreeEntry, clicks: number) => {
+    const cwd = untracked(root);
+    if (e.disabled || !cwd) return;
+    selected.set(e.id);
+    // The row takes the press from the Tree: the keys go on from here, as after the Tree's own press.
+    tree?.focus?.();
+    const did = pressDo(e.folder, changedFile(e.id, cwd, untracked(status)), clicks);
+    if (did === "toggle") {
+      gate.cancel();
+      // Filtered, every folder shown is open.
+      if (filtered()) return;
+      const was = untracked(expanded);
+      expanded.set(was.includes(e.id) ? was.filter((x) => x !== e.id) : [...was, e.id]);
+      if (!untracked(listings).has(e.id)) void read(e.id);
+      return;
+    }
+    gate.press(e.id, clicks, did === "changes" ? () => changes(e.id) : undefined, () => open(e.id));
   };
 
   const refresh = () => {
+    everything.set(null);
     for (const dir of listings().keys()) void read(dir);
     const cwd = root();
     if (cwd) void readStatus(cwd);
@@ -206,7 +292,7 @@ export default function Files() {
     menu.set(null);
     const p = picked() ?? untracked(root);
     if (!p) return;
-    if (untracked(machine) !== "local") return notify(`Show in the file manager works on this computer only: this agent runs on ${untracked(machine)}.`);
+    if (untracked(machine) !== "local") return notify(`Show in the file manager works on this computer only: this session runs on ${untracked(machine)}.`);
     const r = await revealPath(p);
     if (!r.ok) failure.set(r);
   };
@@ -214,6 +300,119 @@ export default function Files() {
   const collapse = () => {
     menu.set(null);
     expanded.set([]);
+  };
+
+  // ── The filter ────────────────────────────────────────────────────────────
+
+  let listing = false;
+  effect(() => {
+    const cwd = root();
+    if (!desktop || !cwd || !query().trim() || everything() || listing) return;
+    listing = true;
+    void listAll(cwd).then((r) => {
+      listing = false;
+      if (untracked(root) === cwd) everything.set(r);
+    });
+  });
+  const filtered = computed(() => {
+    const q = query().trim();
+    const cwd = root();
+    if (!desktop || !q || !cwd) return null;
+    const all = everything();
+    const { matches, more } = filterPaths(all?.ok ? all.paths : listedPaths(cwd, listings()), q);
+    return { ...matchTree(cwd, matches), more, capped: !!all?.ok && all.capped, note: all ? (all.ok ? "" : all.why) : "Searching the folder…" };
+  });
+  let filterField: { focus?: () => void; blur?: () => void } | undefined;
+  let filterFocused = false;
+
+  // ── Drag to move (pointer-based: HTML5 drag never fires here) ────────────
+
+  const dragged = signal<{ path: string; folder: boolean } | null>(null);
+  const pointer = signal({ x: 0, y: 0 });
+  /** The folder a drop lands in now. */
+  const aimed = signal<string | null>(null);
+  /** Each row drawn, measured when a drag starts and after a folder opens under it. */
+  const rows = new Map<string, { ref: any; folder: boolean }>();
+  let spots: Spot[] = [];
+  let measuring: Promise<void> = Promise.resolve();
+  const measure = () =>
+    (measuring = Promise.all(
+      [...rows.entries()].map(([id, r]) =>
+        Promise.resolve(r.ref?.measure?.()).then(
+          (m: any) => (m?.pagePosition ? { id, folder: r.folder, y: m.pagePosition.y, h: m.bounds?.size?.height ?? 0 } : null),
+          () => null,
+        ),
+      ),
+    ).then((l) => void (spots = l.filter((x): x is Spot => !!x && x.h > 0))));
+  const placeOf = (e: any) => ({ x: Number(e?.pageX ?? e?.nativeEvent?.pageX ?? 0), y: Number(e?.pageY ?? e?.nativeEvent?.pageY ?? 0) });
+  let hover: { id: string; timer: ReturnType<typeof setTimeout> } | undefined;
+  const stopHover = () => {
+    if (hover) clearTimeout(hover.timer);
+    hover = undefined;
+  };
+  cleanup(stopHover);
+  const aim = () => {
+    const cwd = untracked(root);
+    if (!cwd || !untracked(dragged)) return;
+    const y = untracked(pointer).y;
+    aimed.set(dropFolder(spots, y, cwd));
+    // A closed folder under the pointer opens after 600 ms, and the rows below it move: measured again.
+    const s = spots.find((r) => r.folder && y >= r.y && y < r.y + r.h);
+    if (s?.id === hover?.id) return;
+    stopHover();
+    if (!s || untracked(expanded).includes(s.id)) return;
+    hover = {
+      id: s.id,
+      timer: setTimeout(() => {
+        hover = undefined;
+        expanded.update((e) => (e.includes(s.id) ? e : [...e, s.id]));
+        if (!untracked(listings).has(s.id)) void read(s.id);
+        setTimeout(() => void measure().then(aim), 100);
+      }, 600),
+    };
+  };
+  const endDrag = (drop: boolean) => {
+    const d = untracked(dragged);
+    const at = untracked(pointer);
+    dragged.set(null);
+    aimed.set(null);
+    stopHover();
+    if (!drop || !d) return;
+    // Where it lands is read once the rows are measured (a short drag can end before).
+    void measuring.then(() => {
+      const cwd = untracked(root);
+      if (cwd) void moveInto(d.path, dropFolder(spots, at.y, cwd));
+    });
+  };
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => undoTimer && clearTimeout(undoTimer));
+  const moveInto = async (from: string, into: string) => {
+    const cwd = untracked(root);
+    if (!cwd) return;
+    const t = moveTarget(cwd, from, into, untracked(listings));
+    if (!t) return;
+    if ("why" in t) return failure.set({ why: t.why, fix: "" });
+    const r = await movePath(cwd, from, t.to);
+    if (!r.ok) return failure.set(r);
+    failure.set(null);
+    void read(parentOf(from));
+    void read(into);
+    if (into !== cwd) expanded.update((e) => (e.includes(into) ? e : [...e, into]));
+    selected.set(t.to);
+    moved.set({ from, to: t.to });
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => moved.set(null), 10_000);
+  };
+  const undo = async () => {
+    const m = untracked(moved);
+    const cwd = untracked(root);
+    moved.set(null);
+    if (!m || !cwd) return;
+    const r = await movePath(cwd, m.to, m.from);
+    if (!r.ok) return failure.set(r);
+    void read(parentOf(m.to));
+    void read(parentOf(m.from));
+    selected.set(m.from);
   };
 
   cleanup(serveOpenFile(root));
@@ -229,6 +428,8 @@ export default function Files() {
         y: () => void copy(),
         o: () => void reveal(),
         c: () => collapse(),
+        // The desktop: space shows the selected changed file in Changes (return opens it, the Tree's action).
+        ...(desktop ? { space: () => void (picked() && changes(picked()!)), "/": () => filterField?.focus?.() } : {}),
       },
       { when: "notEditing" },
     ),
@@ -237,9 +438,15 @@ export default function Files() {
     keymap.bind(
       "escape",
       () => {
-        if (untracked(menu)) menu.set(null);
+        if (untracked(dragged)) endDrag(false);
+        else if (untracked(menu)) menu.set(null);
         else if (untracked(deleting)) deleting.set(null);
-        else asking.set(null);
+        else if (filterFocused) {
+          // Esc clears the filter, then gives the keys back to the tree.
+          if (untracked(query)) query.set("");
+          else tree?.focus?.();
+        } else if (untracked(asking)) asking.set(null);
+        else if (untracked(query)) query.set("");
       },
       { when: "always" },
     ),
@@ -250,13 +457,70 @@ export default function Files() {
     cleanup(keymap.bind("enter", () => void remove(), { when: "always" }));
   });
 
+  const ready = computed(deskReady);
+  /** The agent's folder as read, as a word: "" not yet, "empty", "full", or "✗why\0fix". */
+  const topState = computed(() => {
+    const cwd = root();
+    const l = cwd ? listings().get(cwd) : undefined;
+    return !l ? "" : l.ok ? (l.entries.length ? "full" : "empty") : `✗${l.why}\0${l.fix}`;
+  });
+  const hasGit = computed(() => status() !== NO_STATUS);
+
+  // Made once, outside the expressions that redraw: typing in it never makes it again (it would lose the keys).
+  const filterRow = desktop ? (
+    <View style={{ display: ready() ? "flex" : "none", flexShrink: 0, paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: ds.hair }}>
+      <SearchField
+        ref={(r: any) => (filterField = r ?? undefined)}
+        value={query()}
+        onChange={({ value }: { value: string }) => query.set(value)}
+        onFocus={() => (filterFocused = true)}
+        onBlur={() => (filterFocused = false)}
+        placeholder="Filter files (/)"
+        accessibilityLabel="Filter files"
+      />
+    </View>
+  ) : null;
+  // Always there, off screen until a drag: made again, a drag's row would be made again too and the drag end.
+  const ghost = desktop ? (
+    <View
+      style={{
+        position: "absolute",
+        left: dragged() ? pointer().x + 12 : -8192,
+        top: pointer().y + 8,
+        height: 26,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 7,
+        paddingHorizontal: 9,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: ds.hair2,
+        backgroundColor: ds.elev,
+        boxShadow: ds.shadow,
+      }}
+    >
+      <Icon name={dragged()?.folder ? "folder" : "file"} size={12} tone="d" />
+      <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "500", color: palette.ink }}>{baseName(dragged()?.path ?? "")}</Text>
+      <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.ac }}>{aimed() ? `into ${baseName(aimed()!)}` : ""}</Text>
+    </View>
+  ) : null;
+
   return (
-    <View style={{ flexGrow: 1, flexDirection: "column" }}>
+    <View style={{ flexGrow: 1, flexDirection: "column", ...(desktop ? { backgroundColor: ds.panel } : {}) }}>
+      {desktop ? deskHead() : null}
+      {filterRow}
       {body()}
       {deleting() ? confirmDelete() : null}
       {menu() ? rowMenu() : null}
+      {ghost}
     </View>
   );
+
+  /** The desktop's tree is there to show (an agent's folder, connected and read): the header and the filter show. */
+  function deskReady() {
+    const cwd = root();
+    return !!cwd && !offline() && listings().get(cwd)?.ok === true;
+  }
 
   // ── Pieces both drawings share ────────────────────────────────────────────
 
@@ -308,10 +572,16 @@ export default function Files() {
     const m = menu()!;
     const s = picked();
     const local = machine() === "local";
+    const cwd = root() ?? "";
+    const file = !!s && !isDir(s, listings());
+    const changed = file && changedFile(s!, cwd, status());
     return (
       // A press anywhere else closes it.
       <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} onPress={() => menu.set(null)}>
         <MenuList width={200} style={{ position: "absolute", left: Math.max(0, m.x - 4), top: m.y }}>
+          {desktop ? <MenuRow text="Open" icon="file" keys="enter" disabled={!file} onPress={() => (menu.set(null), open(s!))} /> : null}
+          {desktop ? <MenuRow text="Open changes" icon="git" keys="space" disabled={!changed} onPress={() => (menu.set(null), changes(s!))} /> : null}
+          {desktop ? <MenuRule /> : null}
           <MenuRow text="New file" icon="file" keys="n" onPress={() => ask("file")} />
           <MenuRow text="New folder" icon="folder" keys="⇧n" onPress={() => ask("folder")} />
           <MenuRule />
@@ -337,7 +607,7 @@ export default function Files() {
   function body() {
     if (desktop) return deskBody();
     const cwd = root();
-    if (!cwd) return <Text>Open an agent to see its folder.</Text>;
+    if (!cwd) return <Text>Open a session to see its folder.</Text>;
     if (offline()) return <Text>{`${machine()} is not connected. Connect it in Machines, then press r.`}</Text>;
     const top = listings().get(cwd);
     if (!top) return <Text>Reading the folder…</Text>;
@@ -373,6 +643,33 @@ export default function Files() {
     );
   }
 
+  /** The desktop's header: the folder's name and its tools, once the folder is read. */
+  function deskHead() {
+    if (!ready()) return null;
+    const tools = (
+      <View style={{ flexDirection: "row", gap: 2 }}>
+        <IconButton icon="file" size={24} title="New file (n)" onPress={() => ask("file")} />
+        <IconButton icon="folder" size={24} title="New folder (shift+n)" onPress={() => ask("folder")} />
+        <IconButton icon="chevron-up" size={24} title="Collapse all (c)" onPress={collapse} />
+        <IconButton icon="refresh" size={24} title="Refresh (r)" onPress={refresh} />
+      </View>
+    );
+    return <Section title={baseName(root() ?? "")} right={tools} />;
+  }
+
+  /** The Move note: what moved where, and Undo for 10 s. */
+  function undoBar() {
+    const m = moved()!;
+    const cwd = root() ?? "";
+    const into = parentOf(m.to);
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderColor: ds.hair }}>
+        <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d2 }}>{`Moved ${baseName(m.to)} to ${into === cwd ? baseName(cwd) : relative(cwd, into)}`}</Text>
+        <Button text="Undo" size="sm" onPress={() => void undo()} />
+      </View>
+    );
+  }
+
   /** The desktop's tree (the board's file tree): rows in points, a folder or file icon, the git mark at the end. */
   function deskBody() {
     const cwd = root();
@@ -382,7 +679,7 @@ export default function Files() {
         {action ?? null}
       </View>
     );
-    if (!cwd) return quiet("Open an agent to see its folder.");
+    if (!cwd) return quiet("Open a session to see its folder.");
     if (offline())
       return (
         <View style={{ padding: 10, gap: 8, alignItems: "flex-start" }}>
@@ -391,68 +688,154 @@ export default function Files() {
           <Button text="Try again" onPress={refresh} />
         </View>
       );
-    const top = listings().get(cwd);
-    if (!top) return quiet("Reading the folder…");
-    if (!top.ok)
+    // The folder's state as a word: what it holds redraws the Tree's items alone, never this body (a drag's row stays).
+    const state = topState();
+    if (!state) return quiet("Reading the folder…");
+    if (state.startsWith("✗")) {
+      const [why, fix] = state.slice(1).split("\0");
       return (
         <View style={{ padding: 10, gap: 8, alignItems: "flex-start" }}>
-          <Notice kind="er" text={top.why} />
-          <Text style={{ color: palette.d2 }}>{top.fix}</Text>
+          <Notice kind="er" text={why} />
+          <Text style={{ color: palette.d2 }}>{fix}</Text>
           <Button text="Try again" onPress={refresh} />
         </View>
       );
-    const row = (e: TreeEntry) => {
-      const name = e.label.replace(/\/$/, "");
-      const open = expanded().includes(e.id);
-      const on = selected() === e.id;
-      const bad = e.disabled && name.startsWith("✗");
+    }
+    const f = filtered();
+    // shortcut: the row is drawn here until the kit's Tree row takes a per-entry git state (plan 61 T4); then
+    // `git={(e) => rowGit(...)}` replaces `row` and the colours below.
+    const pad = (depth: number) => 10 + 14 * depth;
+    /** A placeholder under a folder: the note and bars of one being read, the reason one failed, an empty one. */
+    const placeholder = (e: TreeEntry) => {
+      const [dir, kind] = e.id.split("\0");
+      const left = pad(e.depth) + 16;
+      if (kind.startsWith("skel"))
+        return (
+          <View style={{ height: 22, justifyContent: "center", paddingLeft: left + 18 }}>
+            <View style={{ height: 6, borderRadius: 3, width: [0, 96, 74, 112][Number(kind.slice(4))], backgroundColor: palette.chip }} />
+          </View>
+        );
+      if (kind === "✗")
+        return (
+          <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: left, paddingRight: 8 }}>
+            <Icon name="alert" size={13} color={palette.at} />
+            <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d2 }}>{`Could not read ${baseName(dir)}/: ${e.label.replace(/^✗ /, "")}`}</Text>
+            <Button text="Retry" size="sm" onPress={() => void read(dir)} />
+          </View>
+        );
       return (
-        <View
-          onContextMenu={(ev: any) => {
-            if (!e.disabled) selected.set(e.id);
-            menu.set({ x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0 });
-          }}
-          hoverStyle={{ backgroundColor: on ? palette.sel : palette.chip }}
-          style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 8 + 14 * e.depth, paddingRight: 10, backgroundColor: on ? palette.sel : "transparent", cursor: e.disabled ? "default" : "pointer" }}
-        >
-          <Text style={{ width: 10, fontSize: 10, color: palette.dd }}>{e.folder ? (open ? "▾" : "▸") : ""}</Text>
-          {e.disabled ? null : <Icon name={e.folder ? "folder" : "file"} size={14} tone={e.folder ? "d" : "dd"} />}
-          <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, color: bad ? palette.er : e.disabled ? palette.dd : on ? palette.ink : e.folder ? palette.ink : palette.d2 }}>{name}</Text>
-          <StatusMark mark={markOf(e, cwd, status())} />
+        <View style={{ height: 22, justifyContent: "center", paddingLeft: left }}>
+          <Text style={{ numberOfLines: 1, fontSize: 12, fontStyle: "italic", color: palette.dd }}>{kind === "empty" ? "Empty folder" : "Loading…"}</Text>
         </View>
       );
     };
-    const tools = (
-      <View style={{ flexDirection: "row", gap: 2 }}>
-        <IconButton icon="file" size={24} title="New file (n)" onPress={() => ask("file")} />
-        <IconButton icon="folder" size={24} title="New folder (shift+n)" onPress={() => ask("folder")} />
-        <IconButton icon="chevron-up" size={24} title="Collapse all (c)" onPress={collapse} />
-        <IconButton icon="refresh" size={24} title="Refresh (r)" onPress={refresh} />
-      </View>
-    );
+    const row = (e: TreeEntry) => {
+      if (e.disabled) return placeholder(e);
+      const name = e.label.replace(/\/$/, "");
+      const git = () => rowGit(gitPath(cwd, e.id), e.folder, status());
+      const on = () => selected() === e.id;
+      const target = () => e.folder && aimed() === e.id;
+      const marked = f?.marks.get(e.id);
+      return (
+        // A press stays a press; past 6 points the row is dragged (pointer-based: HTML5 drag never fires here).
+        <View
+          ref={(r: any) => (r ? rows.set(e.id, { ref: r, folder: e.folder }) : rows.delete(e.id))}
+          onMoveShouldSetResponder={(_ev: any, g: any) => Math.hypot(g?.dx ?? 0, g?.dy ?? 0) > 6}
+          onResponderTerminationRequest={() => false}
+          onResponderGrant={(ev: any) => {
+            gate.cancel();
+            pointer.set(placeOf(ev));
+            dragged.set({ path: e.id, folder: e.folder });
+            void measure().then(aim);
+            // True: the Tree's scroll keeps out of the drag.
+            return true;
+          }}
+          onResponderMove={(ev: any) => {
+            pointer.set(placeOf(ev));
+            aim();
+          }}
+          onResponderRelease={() => endDrag(true)}
+          onResponderTerminate={() => endDrag(false)}
+          style={{ flexShrink: 0, opacity: dragged()?.path === e.id ? 0.45 : 1 }}
+        >
+          <View
+            accessibilityLabel={name}
+            onPress={(ev: any) => pressRow(e, ev?.clicks ?? 1)}
+            onContextMenu={(ev: any) => {
+              selected.set(e.id);
+              menu.set({ x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0 });
+            }}
+            hoverStyle={{ backgroundColor: on() || target() ? palette.sel : palette.chip }}
+            style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: pad(e.depth), paddingRight: 10, borderRadius: 4, borderWidth: 1, borderColor: target() ? palette.pri : "transparent", backgroundColor: on() || target() ? palette.sel : "transparent", cursor: "pointer" }}
+          >
+            {e.folder ? <Icon name={f || expanded().includes(e.id) ? "chevron-down" : "chevron-right"} size={12} color={palette.dd} /> : <View style={{ width: 12, flexShrink: 0 }} />}
+            <Icon name={e.folder ? (f || expanded().includes(e.id) ? "folder-open" : "folder") : "file"} size={14} tone={e.folder ? "d" : "dd"} />
+            <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 13, color: gitColour(git().state) ?? (e.folder || on() ? palette.ink : palette.d2), textDecorationLine: git().state === "D" ? "line-through" : "none" }}>
+              {marked?.length ? segments(name, marked).map((s) => (s.on ? <Text style={{ color: palette.ac, fontWeight: "700" }}>{s.text}</Text> : <Text>{s.text}</Text>)) : name}
+            </Text>
+            {git().add ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.ok }}>{`+${git().add}`}</Text> : null}
+            {git().del ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.er }}>{`-${git().del}`}</Text> : null}
+            {git().count ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{`${git().count}`}</Text> : null}
+            {!e.folder && git().state && git().state !== "!" ? <StatusMark mark={git().state as Mark} /> : null}
+          </View>
+        </View>
+      );
+    };
+    const common = {
+      ref: (r: any) => (tree = r ?? undefined),
+      style: { flexGrow: 1, flexBasis: 0 },
+      accessibilityLabel: "Files",
+      onSelectedChange: ({ selected: s }: { selected: string }) => selected.set(s),
+      onAction: ({ id }: { id: string }) => open(id),
+      renderItem: row,
+    };
+    /** What the filter shows: the matches, or why none, and how many it left out. */
+    const found = () => {
+      const q = query().trim();
+      if (!f!.items.length)
+        return (
+          <Empty
+            text="No file matches"
+            icon="search"
+            body={`Nothing in ${baseName(cwd)} has the letters of "${q}" in order in its path.${f!.note ? ` ${f!.note}` : ""}`}
+            action={<Button text="Clear filter" onPress={() => query.set("")} />}
+          />
+        );
+      const said = [f!.more ? `${f!.more} more: type more to narrow` : "", f!.capped ? "The folder's list was cut: not every file was searched." : "", f!.note].filter(Boolean).join(" · ");
+      return (
+        <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+          <Tree {...common} items={f!.items} expanded={f!.folders} selected={selected()} />
+          {said ? <Text style={{ numberOfLines: 2, flexShrink: 0, paddingHorizontal: 10, paddingVertical: 6, fontSize: 12, color: palette.d }}>{said}</Text> : null}
+        </View>
+      );
+    };
     return (
-      <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.panel }}>
-        <Section title={baseName(cwd)} right={tools} />
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         {nameRow()}
         {failure() ? <View style={{ padding: 8 }}>{problems()}</View> : null}
-        {top.entries.length === 0 ? (
-          <Empty text="This folder is empty" icon="folder" body="Files the agent writes appear here." action={<Button text="New file" icon="plus" onPress={() => ask("file")} />} />
+        {moved() ? undoBar() : null}
+        {f ? (
+          found()
+        ) : state === "empty" ? (
+          <Empty text="This folder is empty" icon="folder" body="Files written in it appear here." action={<Button text="New file" icon="plus" onPress={() => ask("file")} />} />
         ) : (
-          <Tree
-            style={{ flexGrow: 1, flexBasis: 0 }}
-            accessibilityLabel="Files"
-            items={toItems(cwd, listings())}
-            expanded={expanded()}
-            selected={selected()}
-            onExpandedChange={({ expanded: e }: { expanded: string[] }) => expanded.set(e)}
-            onExpand={({ id }: { id: string }) => {
-              if (!listings().has(id)) void read(id);
-            }}
-            onSelectedChange={({ selected: s }: { selected: string }) => selected.set(s)}
-            onAction={({ id }: { id: string }) => open(id)}
-            renderItem={row}
-          />
+          // Outlined while a drag aims at the folder itself (below the rows).
+          <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, borderWidth: 1, borderColor: dragged() && aimed() === cwd ? palette.pri : "transparent" }}>
+            <Tree
+              {...common}
+              items={toItems(cwd, listings(), true)}
+              expanded={expanded()}
+              selected={selected()}
+              onExpandedChange={({ expanded: e }: { expanded: string[] }) => expanded.set(e)}
+              onExpand={({ id }: { id: string }) => {
+                if (!untracked(listings).has(id)) void read(id);
+              }}
+            />
+          </View>
         )}
+        <View style={{ height: 26, flexShrink: 0, alignItems: "center", justifyContent: "center", borderTopWidth: 1, borderColor: ds.hair }}>
+          <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.d2 }}>{hasGit() ? "click: changes · double-click: open" : "click: select · double-click: open"}</Text>
+        </View>
       </View>
     );
   }

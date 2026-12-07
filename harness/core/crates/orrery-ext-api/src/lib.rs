@@ -98,7 +98,7 @@ pub use intercept::{
 pub use ledger::Ledger;
 pub use manifest::{
     ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionListing,
-    ExtensionManifest, Grants, Kinds, LauncherDecl, ManifestError, OLDEST_API_MAJOR, PlacementDecl,
+    ExtensionManifest, Grants, Kinds, LauncherAnswers, AnswerKeys, LauncherDecl, ManifestError, OLDEST_API_MAJOR, PlacementDecl,
     ProcessSpec, Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot,
     SurfaceDecl, ViewDecl, ViewLang, ViewPlace, removed_ui_key,
 };

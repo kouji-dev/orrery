@@ -1,40 +1,73 @@
 # `changes-rs`
 
-The [`changes`](../changes) view written in Rust with the `orrery-view` crate (plan 54, step R1.2): the focused
-agent's folder in the right pane, staged and unstaged files with their `+8 -3` line counts, as a tree of folders (the
-default) or a flat list of paths: `t`, or a click on ` Tree  Flat `, switches. The header names the branch and the file
-count. `↑`/`↓` moves through the unstaged rows, `s` stages the selected file (`git add -- <path>`), `enter` opens the
-selected file or folds the selected folder, a click folds a folder or picks a file and a second click on it opens it,
-`r` reads again. It reads again by itself when the folder changes. It draws the same components with the same props
-as the JSX view (`Row`'s `indent`, `glyph`, `glyphTone`, `text`, `bold`, `quiet`, `selected`, `trailing`).
+The [`changes`](../changes) extension written in Rust with the `orrery-view` crate (plan 54, step R1.2): the same
+panel, the same words, keys and order. In the terminal ADE it is the panel in the right pane (the port of
+`views/panel.tsx`); in the desktop client, the Changes dialog (the port of `views/desktop.tsx`).
 
-- `src/lib.rs`: the view (`View`: `init`, `render`, `handle`), exported with `orrery_view::export_view!`.
-- `src/changes.rs`: parsing `git status --porcelain=v1 -z` and `git diff [--cached] --numstat -z`, the port of
-  `../changes/views/changes.ts`, and its tests.
-- `views/panel.wasm`: the built component, the surface's `entry`. Not checked in: `orrery ext dev` builds it (the
-  manifest's `rust = "."`) at link time and on every save.
+The panel shows the focused agent's folder: staged and unstaged files with their `+8 -3` line counts, as a tree of
+folders or a flat list of paths. The header holds the ` Tree  Flat ` switch, how far the branch is from its remote
+(`↑2 ↓1`, `no upstream`, `upstream gone`) and `branch · n files` (`detached <sha>` off a branch). It reads again by
+itself about a second after something in the folder changes, skipping what git ignores.
 
 ```bash
 orrery ext dev harness/extensions/examples/changes-rs     # build, link; save a file and the panel reloads
-cargo test                                                # the parser, natively
+cargo test                                                # the logic and the panel, natively, with a fake host
 cargo build --target wasm32-wasip2 --release              # by hand: then copy
-                                                          # target/wasm32-wasip2/release/changes_rs.wasm to views/panel.wasm
+                                                          # <target>/wasm32-wasip2/release/changes_rs.wasm to views/panel.wasm
 ```
+
+## Keys
+
+| Key | List | Diff (`d`) | Branches (`b`) | Stashes (`z`) |
+|---|---|---|---|---|
+| `↑` `↓` `[` `]` | move through staged, then unstaged | the hunk | the branch | the stash |
+| `enter` | open the file, or fold the folder | | switch to it | apply it |
+| `s` | stage or unstage the file | | | |
+| `S` / `U` | stage all / unstage all | | | |
+| `x` / `X` | discard the file / everything (asked) | discard the hunk (asked) | | |
+| `h` | | stage or unstage the hunk | | |
+| `c` / `a` / `C` | commit / amend / commit and push (a message field) | | | |
+| `p` / `P` / `f` | push (asks before `--set-upstream`) / pull `--ff-only` / fetch | | | |
+| `t` | tree or flat, saved | | | |
+| `n` | | | a new branch (a name field) | |
+| `z` | the stash list | | | stash every change (a message field) |
+| `D` | | | | drop it (asked) |
+| `r` | read again | read again | read again | read again |
+| `y` / `n` | yes / no on the confirm line | | | |
+| `esc` | closes the confirm line, the field, the problem, then the mode | | | |
+
+A click folds a folder or selects a file; a second click on the same file opens it. A click on a hunk's header
+selects it. Opening runs the shell's `open-file`, answered by the Files extension.
+
+Tree or flat is `[extensions.changes-rs] list = "tree" | "flat"` in `config.toml`; `t` writes it.
+
+- `src/lib.rs`: the entry, `Panel` in a terminal, `Desk` in the desktop client.
+- `src/panel.rs`: the terminal panel and its tests.
+- `src/desktop.rs`: the desktop dialog.
+- `src/controller.rs`: what both share (the folder, its watch, one action at a time); `src/changes.rs`,
+  `src/conflicts.rs`, `src/pr.rs`: git, the ports of `../changes/views/*.ts`, with their tests.
+- `views/panel.wasm`: the built component, the surface's `entry`. Not checked in: `orrery ext dev` builds it (the
+  manifest's `rust = "."`) at link time and on every save.
 
 ## Limits
 
-- Stages whole files only; no hunks, no unstage. `s` on a folder does nothing.
-- Tree or flat, and which folders are folded, last as long as the view: a new panel opens as a tree, every folder
-  open. There is no setting for it.
-- `enter` acts on the selected unstaged row only; staged rows have no selection: a staged folder folds by a click,
-  a staged file opens by a second click.
-- Opening runs the shell's `open-file`, which the Files extension answers: without it, the panel notifies why and the
-  fix. A deleted file opens too: Files shows what was removed.
-- An agent in a subfolder of its repository works: the root (`git rev-parse --show-toplevel`) is read once per
-  folder, files open from it and `git add` runs there. If that read fails, the agent's folder stands in for it.
-- The branch is one more git read per refresh (two on a detached HEAD).
-- Every watch event reads the folder again (four git runs). A call waits for its answer, so reads never overlap,
-  but a folder that changes constantly keeps the view busy.
+- Every host call blocks the view until the node answers, at most 30 s (then it fails with git's or the node's
+  words). An action shows its busy line first (`Pushing…`), but keys wait until the call ends; a slow `push` or
+  `pull` holds the panel.
+- Reading the branch list, the stash list and the folder after `r` shows no busy line: the view waits.
+- What differs from the TypeScript panel:
+  - Tree or flat is saved to `config.toml` (the TS panel keeps it per view). A refused write is said, and the pick
+    holds until Changes closes.
+  - A new folder (another agent focused) goes back to the list and the first row; the TS panel keeps its mode.
+  - A file handed over in the tab's props (`{ path, at }`, from Files) is selected once listed; the TS panel
+    ignores props.
+  - Folded folders last as long as the view.
+- A folder that is not a git repository is read once and not watched: after a `git init` there, press `r`.
+- Destructive actions (discard, stash, switch, pull) are off while a merge, rebase or cherry-pick is half done; the
+  reason and the way out show instead.
+- A file over 1 MB, a binary file or a new file shows no hunks; a new file is staged whole with `s`.
+- Changes the watch reports during a read wait for the next window; a folder that changes constantly is read once a
+  second.
 - The whole tree is sent after every event: thousands of changed files make a large tree.
-- `[requires] spawn = ["git"]`: git must be on the agent machine's `PATH`.
-- About 165 KiB built with the release profile here; `wasm-opt -Oz` takes more off.
+- `[requires] spawn = ["git", "gh"]`: git (and gh for the desktop's pull request) must be on the agent machine's
+  `PATH`.

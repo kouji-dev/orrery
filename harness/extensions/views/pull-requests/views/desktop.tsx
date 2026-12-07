@@ -200,7 +200,7 @@ export default function DesktopPullRequests() {
   }
 
   function body() {
-    if (!cwd()) return <Empty icon="git-pull-request" text="No agent open" body="Open an agent in a clone of a GitHub repository to see its pull requests." />;
+    if (!cwd()) return <Empty icon="git-pull-request" text="No session open" body="Open a session in a clone of a GitHub repository to see its pull requests." />;
     const d = detail();
     if (d === "loading") return <View style={{ padding: 12 }}><Loading text="Reading the pull request…" rows={4} /></View>;
     if (d && !d.ok) return problem(d.why, `${d.fix} Escape goes back.`, () => void open());
