@@ -1,6 +1,6 @@
 # Orrery landing site
 
-Zero-dependency static site implementing the Orrery site designs (Home, ADE, Compare, Docs, Changelog)
+Zero-dependency static site implementing the Orrery site designs (Home, Desktop, Compare, Docs, Changelog)
 designs from the Claude Design handoff. The only build step is
 copying the shared design system into `css/` (see "Design system").
 
@@ -10,9 +10,10 @@ copying the shared design system into `css/` (see "Design system").
 | `home.js` | Home interactions: install tabs, the isometric hero (the levels cycle, picks, tilt, the fit to the width), the levels picker. Level data is in `home.data.js`, generated from the mockup. |
 | `compare.html` · `compare.js` | **Landing-07** Compare. `compare.js` renders the table from `compare.data.js` (generated from the mockup): five columns wide, Orrery beside one rival when narrow. |
 | `extensions/` | **Landing-03/03b** gallery (`index.html`) and **Landing-04/04b** one extension (`extension/?id=<id>`); one responsive page each, breakpoint 820 px. `extensions.mjs` fetches [`extensions.json`](https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json) from `kouji-dev/orrery-releases` in the browser and draws every state (loading, empty, no match, fetch failed, unknown id); `extensions.css` holds the page chrome and both boards. On localhost only, `?index=<url>` reads another file instead; the fixtures live outside the deployed tree in `scripts/site/fixtures/extensions/` (`empty`, `one`, `several`, `many`, `extensions-stats`): `pnpm dlx serve --cors -l 4401 scripts/site/fixtures/extensions`, then `?index=http://localhost:4401/several.json`. The optional `extensions-stats.json` beside the list adds download counts; without it no numbers show. Check: `node --test scripts/site/extensions.test.mjs`. |
-| `ade.html` · `ade.js` | **Landing-08** ADE. The mockup embeds the live app; the site shows the two screenshots in `img/` behind the same IDE / Agent tabs. |
+| `desktop.html` | **Landing-08** Orrery Desktop (section `desktop` of `design/landing/landing.dc.html`). Its screenshots, `img/desktop-*.png`, are shot at 2x from `design/desktop/desktop.dc.html` (sections `agent-session`, `group`, `changes-dialog`, `needs-you-answer`); shoot them again when that board changes. |
+| `ade.html` | The old ADE page's address: redirects to `/desktop.html`, keeping the hash, so old links work. Not in the sitemap. |
 | `site.js` · `site.icons.js` | Shared: the phone menu, the copy buttons, the inline icons the scripts draw. Brand marks the pages use are in `brand/`, screenshots and the mark in `img/`. `brand/shader/streaks.jpg` is the overlay texture of the home hero's tags and layers, the Design canvas's own file (same as `design/brand/shader/`). |
-| `dl-button.js` · `platform.js` | `<orrery-download>`: the ADE's split download button. Its default is the visitor's platform (`platform.js`, tested by `scripts/site/platform.test.mjs`), the others are in its list. A Mac default appears by itself with the first `.dmg` in a release. |
+| `dl-button.js` · `platform.js` | `<orrery-download>`: Orrery Desktop's split download button. Its default is the visitor's platform (`platform.js`, tested by `scripts/site/platform.test.mjs`), the others are in its list. A Mac default appears by itself with the first `.dmg` in a release. |
 | `version.js` | Resolves the latest release via one GitHub API call, updates `.js-ver` labels and feeds every `<orrery-download>` its direct installer URLs (`-setup.exe` CTA, `.msi` in the dropdown; the `.dmg` is passed along but not offered while macOS is "coming soon"), falling back to the releases page when offline/rate-limited. |
 | `changelog.html` | Self-contained changelog page, populated from real Orrery releases (`git log` on `origin/main`). |
 | `404.html` | Branded not-found page listing every URL the site publishes, plus the same links as a markdown block for agents. Render static sites have no custom-404 hook, so this only takes effect if the host ever honours a root `404.html` — see "Agent readiness" below. |

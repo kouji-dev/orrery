@@ -10,7 +10,7 @@
 // build-docs.mjs imports siteNav() for the docs pages.
 //
 // The version badge is the harness's (`.js-harness-ver`, filled by version.js
-// from harness-latest.json); the ADE's version stays on its download buttons.
+// from harness-latest.json); the desktop app's version stays on its download buttons.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,7 +25,7 @@ export const HARNESS_VERSION = 'v0.2.2';
 
 const LINKS = [
   ['harness', 'Harness', '/#harness'],
-  ['ade', 'ADE', '/ade.html'],
+  ['desktop', 'Desktop', '/desktop.html'],
   ['docs', 'Docs', '/docs/'],
   ['extensions', 'Extensions', '/extensions/'],
   ['compare', 'Compare', '/compare.html'],
@@ -55,7 +55,7 @@ export const SITE_NAV_HEAD = '<style>a[aria-disabled="true"]{cursor:default}</st
 
 const PAGES = {
   'index.html': 'home',
-  'ade.html': 'ade',
+  'desktop.html': 'desktop',
   'compare.html': 'compare',
   'changelog.html': 'changelog',
   'extensions/index.html': 'extensions',
@@ -76,7 +76,7 @@ export function withSiteNav(html, page) {
   if (!s.includes('/site-nav.js')) s = s.replace('</head>', SITE_NAV_HEAD + '\n</head>');
   // Cloud is not open yet: its links go nowhere, and the cursor says so.
   if (!s.includes('a[aria-disabled')) s = s.replace('</head>', '<style>a[aria-disabled="true"]{cursor:default}</style>\n</head>');
-  // The footer's brand badge too: the harness's version, not the ADE's.
+  // The footer's brand badge too: the harness's version, not the desktop app's.
   s = s.replace(/o-badge o-badge--neutral js-ver" style="font-family:var\(--font-mono\)">v[0-9.]+/g,
     `o-badge o-badge--neutral js-harness-ver" style="font-family:var(--font-mono)">${HARNESS_VERSION}`);
   return s.replace(/\n/g, nl);

@@ -1,4 +1,4 @@
-/* Orrery landing — <orrery-download>: the ADE's download button, a split button and a list.
+/* Orrery landing — <orrery-download>: Orrery Desktop's download button, a split button and a list.
  *
  * Native custom element, light DOM, so the page's .lp-btn and .dl-* styles apply. Its
  * default is the visitor's platform and the others are in the list (landing/platform.js
@@ -7,7 +7,7 @@
  * default appears with the first .dmg.
  *
  * Limits: without JS the anchor inside the element stands, pointing at the releases page. It
- * offers Windows and macOS only, since those are what the ADE publishes. */
+ * offers Windows and macOS only, since those are what Orrery Desktop publishes. */
 (function () {
   "use strict";
 

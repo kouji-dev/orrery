@@ -1334,7 +1334,7 @@
                 "c": [
                   {
                     "m": "y",
-                    "t": "The ADE, free"
+                    "t": "Orrery Desktop, free"
                   },
                   {
                     "m": "n",
@@ -1365,7 +1365,7 @@
                 "c": [
                   {
                     "m": "n",
-                    "t": "No; the ADE is its own app"
+                    "t": "No; Orrery Desktop is its own app"
                   },
                   {
                     "m": "n",
@@ -1394,7 +1394,7 @@
                 "c": [
                   {
                     "m": "y",
-                    "t": "The ADE runs Claude Code, Codex, Gemini, Cursor and pi side by side"
+                    "t": "Orrery Desktop runs Claude Code, Codex, Cursor, pi or a shell in each session"
                   },
                   {
                     "m": "n",

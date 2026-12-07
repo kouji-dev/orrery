@@ -1,9 +1,9 @@
-/* Orrery landing: which desktop the visitor is on, and which ADE download that means.
+/* Orrery landing: which desktop the visitor is on, and which Orrery Desktop download that means.
  * No DOM, so scripts/site/platform.test.mjs runs it as it is. Limits:
  *  - A browser cannot reliably tell an Intel Mac from Apple silicon, so a Mac is
  *    offered the one build there is and the label names the chip.
  *  - An iPad reports itself as a Mac; touch points give it away.
- *  - Nothing is downloadable on a phone, and the ADE has no Linux build: both get the
+ *  - Nothing is downloadable on a phone, and Orrery Desktop has no Linux build: both get the
  *    list of downloads rather than a Windows installer. */
 (function (root) {
   "use strict";
@@ -45,7 +45,7 @@
     return { primary: primary, items: items };
   }
 
-  /** What the ADE runs on, in words. */
+  /** What Orrery Desktop runs on, in words. */
   function platformsLine(data) {
     return data && data.dmg ? "Windows 10/11 · macOS on Apple silicon" : "Windows 10/11 · macOS coming soon";
   }

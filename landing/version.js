@@ -22,7 +22,7 @@
   var API = "https://api.github.com/repos/kouji-dev/orrery-releases/releases/latest";
   var API_ALL = "https://api.github.com/repos/kouji-dev/orrery-releases/releases?per_page=100";
   var MAC_LATEST =
-    "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/ade-mac-latest.json";
+    "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/ade-mac-latest.json"; // the feed keeps its old name: installed apps read it
   var HARNESS_KEY = "orrery:harness-ver:1";
   var HARNESS =
     "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/harness-latest.json";
