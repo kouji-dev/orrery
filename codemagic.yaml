@@ -122,9 +122,15 @@ workflows:
           set -euo pipefail
           export RUSTFLAGS="--remap-path-prefix=$CM_BUILD_DIR=/build"
           if ! node scripts/release/desktop-package.mjs --out dist-desktop --sign; then
-            # What rustc saw: the macro crates built, and the failing step again, verbosely.
-            find target -maxdepth 4 -name 'librquickjs_macro*' -o -maxdepth 4 -name '*quickjs_jit_macro*' | head -20
-            cargo build --release -p quickjs-jit --features macro -v -j 6 2>&1 | tail -40 || true
+            # What rustc saw: the toolchain, the macro library's sections, and the failing rustc line.
+            set +e
+            ld -v 2>&1 | head -3; xcodebuild -version; rustc -vV
+            env | grep -E '^(CARGO|RUST|MACOSX|SDKROOT|LDFLAGS|CFLAGS)' | grep -v -i -E 'token|key|password'
+            for f in target/release/deps/librquickjs_macro-*.dylib; do
+              ls -l "$f"; otool -l "$f" | grep -E 'sectname|segname' | sort | uniq -c | head -40
+              nm -gU "$f" | grep -i rustc | head -5
+            done
+            cargo build --release -p orrery-desktop -j 1 -v 2>&1 | grep -E 'crate-name (rquickjs|quickjs_jit)|E0463|error' | tail -8
             exit 1
           fi
           ls -l dist-desktop
