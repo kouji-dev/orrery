@@ -520,6 +520,18 @@ export async function repoRoot(cwd: string): Promise<string> {
   return root;
 }
 
+/**
+ * `c` with `paths` moved to the staged list (`toStaged`) or back, drawn at once while git runs: the next read puts
+ * right what git did otherwise. An untracked file staged reads as added.
+ */
+export function moved(c: Changes, paths: string[], toStaged: boolean): Changes {
+  const [from, to] = toStaged ? [c.unstaged, c.staged] : [c.staged, c.unstaged];
+  const going = from.filter((f) => paths.includes(f.path)).map((f) => (toStaged && f.kind === "untracked" ? { ...f, kind: "added" as const } : f));
+  const kept = from.filter((f) => !paths.includes(f.path));
+  const landed = [...to.filter((t) => !paths.includes(t.path)), ...going].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return toStaged ? { ...c, unstaged: kept, staged: landed } : { ...c, staged: kept, unstaged: landed };
+}
+
 /** `git add -- <paths>` at the repository's root: `--` so a path that starts with `-` is never read as a flag. */
 export async function stage(cwd: string, path: string | string[]): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
   const r = await exec("git", ["add", "--", ...[path].flat()], { cwd: await repoRoot(cwd) });

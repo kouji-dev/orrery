@@ -11,7 +11,7 @@ use crate::changes::{
     Branch, CheckState, Done, FileChange, Kind, ListForm, Patch, Pending, Phase, Problem, Row, Sides, Stash,
     apply_hunk, box_of, branch_problem, commit, commit_problem, create_branch, delete_branch, desk_rows, discard,
     discard_all, fetch, file_box, grouped, hunk_place, list_of, load_branches, load_patch, load_sides, load_stashes,
-    open_file, pending_text, phase, pull, push, rename_branch, stage, stage_all, stash_apply, stash_drop, stash_save,
+    moved, open_file, pending_text, phase, pull, push, rename_branch, stage, stage_all, stash_apply, stash_drop, stash_save,
     sums, switch_to, toggle_upstream, too_large, under, unstage, unstage_all, upstream_text, HunkAction,
 };
 use crate::conflicts::{
@@ -520,8 +520,16 @@ impl<H: Host + 'static> Desk<H> {
         self.later(move |d| {
             let ok = d.g.run(&d.h, f, done.as_deref());
             d.busy.clear();
-            d.after_read();
+            // The list is drawn first; the operation and the picked file's sides are read after that render (each
+            // read is a git run: reading them here held the list back ~5 runs, as the TS view never did).
+            let pick = d.pick.clone();
             then(d, ok);
+            if d.pick == pick {
+                d.later(Self::after_read);
+            } else {
+                // `choose` already reads the new pick's sides.
+                d.later(Self::read_op);
+            }
         });
     }
 
@@ -690,6 +698,11 @@ impl<H: Host + 'static> Desk<H> {
     fn check(&mut self, staged: bool, paths: Vec<String>) {
         if paths.is_empty() {
             return;
+        }
+        // The files move at once; git's answer, read after the action, puts right anything it did otherwise.
+        if self.busy.is_empty() && self.g.cwd().is_some() {
+            let m = moved(self.g.changes(), &paths, !staged);
+            self.g.show(m);
         }
         let ps = paths.clone();
         let f = move |h: &H, d: &str| {

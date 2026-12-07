@@ -203,5 +203,12 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
     return run("Pushing…", (dir) => push(dir, branch, { setUpstream, detached }), `Pushed ${branch}.`);
   };
 
-  return { state, sync, busy, problem, cwd, changes, refresh, run, pending, needsUpstream, pushNow };
+  /** What to draw until the next read: an action's expected result (`moved`), shown before git answers. */
+  const show = (c: Changes) => {
+    state.set({ ok: true, changes: c });
+    // The next read is compared with this, not the last one git gave: a failed action is put right.
+    lastState = "";
+  };
+
+  return { state, sync, busy, problem, cwd, changes, refresh, run, pending, needsUpstream, pushNow, show };
 }

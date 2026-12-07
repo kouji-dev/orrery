@@ -64,6 +64,7 @@ import {
   phase,
   pull,
   renameBranch,
+  moved,
   stage,
   stageAll,
   stashApply,
@@ -173,7 +174,7 @@ export default function DesktopChanges() {
     await readOp(dir);
     await readSides(dir);
   });
-  const { state, sync, busy, problem, cwd, changes, refresh, run, pending } = g;
+  const { state, sync, busy, problem, cwd, changes, refresh, run, pending, show } = g;
   const list = listForm();
   const folded = { s: signal<ReadonlySet<string>>(new Set()), u: signal<ReadonlySet<string>>(new Set()) };
   const split = signal(false);
@@ -274,6 +275,8 @@ export default function DesktopChanges() {
   const check = (staged: boolean, files: FileChange[]) => {
     const paths = files.map((c) => c.path);
     if (!paths.length) return;
+    // The files move at once; git's answer, read after the action, puts right anything it did otherwise.
+    if (!busy() && cwd()) show(moved(changes(), paths, !staged));
     void run(staged ? "Unstaging…" : "Staging…", (d) => (staged ? unstage(d, paths) : stage(d, paths))).then((ok) => {
       const p = pick();
       if (ok && p && p.staged === staged && paths.includes(p.path)) choose({ staged: !staged, path: p.path });

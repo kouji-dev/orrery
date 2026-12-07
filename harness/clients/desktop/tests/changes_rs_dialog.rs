@@ -18,6 +18,9 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 const ROOT: &str = "C:/p/pay";
 
+/// How long the fake node takes over each `view.exec`, in ms: a real git run takes about 50 here.
+static EXEC_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The crate built for wasm32-wasip2 as `orrery ext dev` builds it, or `None` (said out loud) without the target.
 fn built() -> Option<PathBuf> {
     let libdir = std::process::Command::new("rustc")
@@ -97,6 +100,10 @@ async fn node(core: &Core, repo: Arc<Mutex<Repo>>) -> orrery_app::node::Node {
         while let Ok(Some(line)) = lines.next_line().await {
             let raw: Value = serde_json::from_str(&line).unwrap_or_default();
             let Some(id) = raw.get("id").cloned() else { continue };
+            let ms = EXEC_MS.load(std::sync::atomic::Ordering::Relaxed);
+            if ms > 0 && raw["t"] == "view.exec" {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+            }
             let value = {
                 let mut repo = repo.lock().unwrap();
                 if raw["t"].as_str().is_some_and(|t| t.starts_with("view.")) {
@@ -241,6 +248,43 @@ fn three_hundred_changed_files_draw_and_the_view_stays_alive() {
     assert!(reads < 60, "{reads} calls for one idle dialog");
     // The file pane is a windowed list: the rows in view, however many files changed (3,673 views before).
     assert!(nodes.len() < 1200, "{} views on screen for 300 files", nodes.len());
+    drop(app);
+    drop(view);
+    drop(rt);
+    let _ = std::fs::remove_dir_all(ws);
+}
+
+/// One file staged: how long from the press to the dialog showing it, each git run taking what a real one does.
+#[test]
+fn staging_one_file_is_quick_and_reads_once() {
+    let Some(wasm) = built() else { return };
+    let repo = Arc::new(Mutex::new(Repo {
+        status: "M  a.ts\0 M b.ts\0".to_owned(),
+        numstat: "1\t0\tb.ts\0".to_owned(),
+        cached: "1\t0\ta.ts\0".to_owned(),
+        calls: Vec::new(),
+    }));
+    let (rt, ws, view, mut app) = dialog(&wasm, &repo);
+    app.wait_for("text:Commit 1 staged").unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let before = repo.lock().unwrap().calls.len();
+    EXEC_MS.store(50, std::sync::atomic::Ordering::Relaxed);
+    let started = Instant::now();
+    app.press("label:Stage b.ts").unwrap();
+    app.wait_for("text:Commit 2 staged").unwrap();
+    let took = started.elapsed();
+    let calls: Vec<String> = repo.lock().unwrap().calls[before..]
+        .iter()
+        .map(|c| format!("{} {}", c["t"].as_str().unwrap_or_default(), c["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default()))
+        .collect();
+    EXEC_MS.store(0, std::sync::atomic::Ordering::Relaxed);
+    eprintln!("staged in {took:?} with {} calls:\n  {}", calls.len(), calls.join("\n  "));
+    // The file moves before git answers (each run takes 50 ms here): a click waited for 12 runs (~0.9 s in a real
+    // repository) before the list moved, then for 7.
+    assert!(took < Duration::from_millis(250), "staging one file took {took:?}");
+    // And git's own answer, read after the stage, keeps it there.
+    app.wait(Duration::from_millis(1000)).unwrap();
+    assert!(app.shows("Commit 2 staged"), "git's answer moved it back");
     drop(app);
     drop(view);
     drop(rt);

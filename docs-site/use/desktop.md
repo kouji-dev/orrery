@@ -229,7 +229,8 @@ Review), a shell or an agent. A plain shell in your home folder shows none.
   opens Changes on it; a double press on any file opens it in a tab of its own (highlighted, editable, `ctrl+s`
   saves, a dot on the tab while unsaved).
 - **Changes** lists files as a tree (**Settings › Views** or the switch in the dialog makes it a flat list:
-  `[extensions.changes] list`); a checkbox stages or unstages a file, or everything under a folder.
+  `[extensions.changes] list`); a checkbox stages or unstages a file, or everything under a folder. The file moves
+  at once, before git answers; if git refuses, it moves back and the dialog says why.
 - **Changes ⋯ → Create pull request…** drafts a pull request from the branch's commits (title, description, the
   branch to merge into, draft or not) and creates it with the GitHub CLI; then it shows the new number and opens it
   on GitHub. A branch not on GitHub is pushed first, after a yes; a branch that has an open pull request shows that

@@ -1200,6 +1200,24 @@ pub fn repo_root(h: &impl Host, cwd: &str) -> String {
     root
 }
 
+/// `c` with `paths` moved to the staged list (`to_staged`) or back, drawn at once while git runs: the next read puts
+/// right what git did otherwise. An untracked file staged reads as added.
+pub fn moved(c: &Changes, paths: &[String], to_staged: bool) -> Changes {
+    let mut c = c.clone();
+    let (from, to) = if to_staged { (&mut c.unstaged, &mut c.staged) } else { (&mut c.staged, &mut c.unstaged) };
+    let (going, kept): (Vec<_>, Vec<_>) = from.drain(..).partition(|f| paths.contains(&f.entry.path));
+    *from = kept;
+    for mut f in going {
+        if to_staged && f.entry.kind == Kind::Untracked {
+            f.entry.kind = Kind::Added;
+        }
+        to.retain(|t| t.entry.path != f.entry.path);
+        to.push(f);
+    }
+    to.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
+    c
+}
+
 /// `git add -- <paths>` at the repository's root: `--` so a path that starts with `-` is never read as a flag.
 pub fn stage(h: &impl Host, cwd: &str, paths: &[&str]) -> Done {
     let mut args = vec!["add", "--"];
@@ -1560,6 +1578,28 @@ pub const DIFF_HINTS: [&str; 2] = [
 ];
 pub const BRANCH_HINTS: [&str; 1] = ["enter switch · n new branch · esc back"];
 pub const STASH_HINTS: [&str; 1] = ["z stash all · enter apply · D drop · esc back"];
+
+#[cfg(test)]
+mod moved_tests {
+    use super::*;
+
+    fn f(path: &str, kind: Kind) -> FileChange {
+        FileChange { entry: Entry { path: path.into(), from: None, kind }, counts: None }
+    }
+
+    #[test]
+    fn a_file_moves_between_the_lists_at_once() {
+        let c = Changes { staged: vec![f("a.ts", Kind::Modified)], unstaged: vec![f("c.ts", Kind::Untracked), f("b.ts", Kind::Modified)], ..Changes::default() };
+        let m = moved(&c, &["c.ts".into()], true);
+        assert_eq!(m.staged.iter().map(|x| x.entry.path.as_str()).collect::<Vec<_>>(), ["a.ts", "c.ts"]);
+        assert_eq!(m.staged[1].entry.kind, Kind::Added);
+        assert_eq!(m.unstaged.len(), 1);
+        let back = moved(&m, &["a.ts".into()], false);
+        assert_eq!(back.unstaged.iter().map(|x| x.entry.path.as_str()).collect::<Vec<_>>(), ["a.ts", "b.ts"]);
+        // A path in neither list changes nothing.
+        assert_eq!(moved(&c, &["z.ts".into()], true), c);
+    }
+}
 
 #[cfg(test)]
 mod tests {

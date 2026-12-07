@@ -5,6 +5,7 @@ import {
   branchProblem,
   changeSize,
   combine,
+  moved,
   commit,
   commitProblem,
   createBranch,
@@ -584,5 +585,16 @@ describe("handedChange: a file the Files tree hands over", () => {
   it("a staged-only change, and none at all", () => {
     expect(handedChange({ ...c, unstaged: [] }, "/r/src/a.ts")).toEqual({ staged: true, path: "src/a.ts" });
     expect(handedChange(c, "/r/src/b.ts")).toBeUndefined();
+  });
+});
+
+describe("moved", () => {
+  it("moves a file between the lists at once, an untracked one staged as added", () => {
+    const c = { branch: "main", staged: [{ path: "a.ts", kind: "modified" as const }], unstaged: [{ path: "c.ts", kind: "untracked" as const }, { path: "b.ts", kind: "modified" as const }] };
+    const m = moved(c, ["c.ts"], true);
+    expect(m.staged).toEqual([{ path: "a.ts", kind: "modified" }, { path: "c.ts", kind: "added" }]);
+    expect(m.unstaged.map((f) => f.path)).toEqual(["b.ts"]);
+    expect(moved(m, ["a.ts"], false).unstaged.map((f) => f.path)).toEqual(["a.ts", "b.ts"]);
+    expect(moved(c, ["z.ts"], true)).toEqual(c);
   });
 });

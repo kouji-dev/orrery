@@ -241,6 +241,11 @@ impl Controller {
     }
 
     /// What was read; empty before the first read and after a failed one.
+    /// What to draw until the next read: an action's expected result (`moved`), shown before git answers.
+    pub fn show(&mut self, c: Changes) {
+        self.state = Some(Ok(c));
+    }
+
     pub fn changes(&self) -> &Changes {
         match &self.state {
             Some(Ok(c)) => c,
