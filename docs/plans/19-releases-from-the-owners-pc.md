@@ -69,6 +69,7 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 | Checksums, install test, `harness-latest.json`, extensions list, publishing, changelog | PC |
 | Harness Mac | Codemagic, started by the script before the push, from a private branch: the install scripts expect all four targets |
 | ADE Mac | Codemagic, only when asked for |
+| Desktop app Mac | Codemagic `desktop-mac` (codemagic.yaml), from the tag `vX.Y.Z`, into its draft; group `desktop_release` holds the updater key |
 | Site deploy | GitHub, under a minute a deploy |
 
 ### The harness flow

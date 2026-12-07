@@ -72,3 +72,67 @@ workflows:
           set -euo pipefail
           if [ -z "${RELEASE_TAG:-}" ]; then echo "no release: nothing to upload"; exit 0; fi
           gh release upload "$RELEASE_TAG" dist/* --repo kouji-dev/orrery-releases --clobber
+
+  # The desktop app for Mac (orrery-desktop with `orrery` beside it, decision 0163): Orrery_X.Y.Z_aarch64.dmg and the
+  # updater's Orrery.app.tar.gz(.sig). Started by hand or through the API from a tag vX.Y.Z whose commit sets
+  # harness/clients/desktop/Cargo.toml to X.Y.Z, it uploads into that version's draft on orrery-releases (opened
+  # first by `pnpm release:desktop:local build` on Windows, or by hand); from anything else it only builds. Either
+  # way the .dmg stays as this build's artifact. Publishing stays `pnpm release:desktop:local publish`.
+  #
+  # The group `desktop_release` holds TAURI_SIGNING_PRIVATE_KEY(_PASSWORD), the old ADE's updater key.
+  #
+  # Limits: Apple silicon only; ad-hoc signed (Gatekeeper asks to open it by hand); no `target/` cache, so every
+  # build compiles from scratch (about 25 of the 500 shared minutes).
+  desktop-mac:
+    name: Desktop app for Mac
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      groups:
+        - harness_release
+        - desktop_release
+      node: 22
+      vars:
+        CARGO_TERM_COLOR: never
+        CARGO_INCREMENTAL: "0"
+    cache:
+      cache_paths:
+        - ~/.cargo/registry
+        - ~/.cargo/git
+    scripts:
+      - name: The tag matches the desktop crate
+        script: |
+          set -euo pipefail
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/clients/desktop/Cargo.toml | head -n1)
+          tag="${CM_TAG:-}"
+          if [ -n "$tag" ] && [ "v$v" != "$tag" ]; then echo "$tag but harness/clients/desktop/Cargo.toml is $v"; exit 1; fi
+          echo "RELEASE_TAG=$tag" >> "$CM_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" >> "$CM_ENV"
+      - name: Rust and pnpm
+        script: |
+          set -euo pipefail
+          command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin
+          corepack enable
+          echo "PATH=$PATH" >> "$CM_ENV"
+      - name: Build, package and sign
+        script: |
+          set -euo pipefail
+          export RUSTFLAGS="--remap-path-prefix=$CM_BUILD_DIR=/build"
+          node scripts/release/desktop-package.mjs --out dist-desktop --sign
+          ls -l dist-desktop
+      - name: Upload into the draft
+        script: |
+          set -euo pipefail
+          if [ -z "${RELEASE_TAG:-}" ]; then echo "no tag: the .dmg is this build's artifact only"; exit 0; fi
+          command -v gh >/dev/null || brew install gh
+          if [ "$(gh release view "$RELEASE_TAG" --repo kouji-dev/orrery-releases --json isDraft --jq .isDraft 2>/dev/null)" != "true" ]; then
+            echo "no draft of $RELEASE_TAG in orrery-releases: the .dmg is this build's artifact only"; exit 0
+          fi
+          gh release upload "$RELEASE_TAG" dist-desktop/*.dmg dist-desktop/*.app.tar.gz dist-desktop/*.sig --repo kouji-dev/orrery-releases --clobber
+    artifacts:
+      - dist-desktop/*.dmg
+      - dist-desktop/*.app.tar.gz
+      - dist-desktop/*.sig
