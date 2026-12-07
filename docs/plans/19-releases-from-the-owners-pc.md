@@ -186,6 +186,27 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - Limits: no cross build (each system builds its own); it never bumps, commits, tags or pushes; no install test;
   a published Windows installer is never replaced.
 
+### 4c · View extensions, each its own release
+- [x] `pnpm release:views build [--only id,…] | status | publish [--only id,…] [--yes]`
+      (`scripts/release/local-views.mjs`). Every folder of `harness/extensions/views/` but the ones its `EXCLUDED`
+      names (`cost`: broken; `projects`, `performance`: built-ins of the harness release), plus
+      `harness/extensions/examples/changes`. Each one: its `orrery.toml`, `README.md` and `views/` zipped as
+      `<id>-<version>-none.zip` (with a `SHA256SUMS`) into `dist-views/<id>-v<version>/`; `publish` makes the release
+      `<id>-v<version>` on `kouji-dev/orrery-releases` (never the latest) and one commit to its `extensions.json`
+      (`builtin: false`, `kinds: ["ui"]`, source `github:kouji-dev/orrery-releases#<id>@<version>`), checked by the
+      list's own rules first. It prints the plan and asks for `publish` unless `--yes`.
+- [ ] Proven by a real publish. Only `build` and `status` were run.
+- Limits:
+  - JSX views only: a Rust view (`[surface.*] rust`) is refused; release it with the harness.
+  - A published zip is never replaced: the same bytes are skipped as up to date, other bytes are refused until
+    `[extension] version` is bumped. The zip is stored, not deflated, with LF line ends, so every machine packs the
+    same bytes; the cost is a larger download (30 to 220 KB a view).
+  - The manifest is read by a small TOML reader: `'literal'` strings, inline tables and `[[arrays of tables]]` are
+    refused, naming the line.
+  - An id the list already holds as a built-in or another author's is refused.
+  - The installer scans the first 100 releases of the repository (46 today); past that, a view's release is not found.
+  - It never bumps, commits, tags or pushes this repository; `gh` must be logged in.
+
 ### 5 · The ADE script
 - [x] `pnpm release:local <kind> [--dry-run] [--resume]`, following the flow above.
 - [x] `make-latest-json.mjs`: `--only windows|darwin`, and the Mac file written separately.

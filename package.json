@@ -6,6 +6,7 @@
     "release:harness": "node scripts/release/bump-harness.mjs",
     "release:harness:local": "node scripts/release/local-harness.mjs",
     "release:desktop:local": "node scripts/release/local-desktop.mjs",
+    "release:views": "node scripts/release/local-views.mjs",
     "design": "node scripts/design/serve.mjs",
     "orrery:build": "node scripts/dev/orrery-dev.mjs build",
     "orrery:build:release": "node scripts/dev/orrery-dev.mjs build:release",

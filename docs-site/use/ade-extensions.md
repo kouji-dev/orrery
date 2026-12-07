@@ -34,6 +34,18 @@ orrery install harness/extensions/views/files
 orrery ext dev harness/extensions/views/review     # reloads when you save
 ```
 
+Without a checkout, the views come from the extension list: `files`, `changes`, `review`, `git-graph`,
+`pull-requests`, `search`, `worktrees` and `backlog` are each released on their own, with their own version, and the
+desktop app's extensions panel installs them from there (as `orrery install <id>` does). A view updates when its
+own version moves, not with Orrery's.
+
+Limits:
+
+- `cost` is not in the list (it does not work yet); `projects` and `performance` come with Orrery, never from the list.
+- A view's version is its own: the list may hold a view older than the Orrery you run, and one built for a newer
+  Orrery may ask for what yours does not have.
+- Installing needs the network and GitHub (60 unauthenticated requests an hour; `gh auth login` raises it).
+
 A view placed as a tab opens from the command list (`ctrl+space :`); move any of them with `[layout]` in
 `config-ade.toml` ([The ADE](ade.md#config-adetoml)). A tab view works on the agent you looked at last, else the
 first one.

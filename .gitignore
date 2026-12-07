@@ -126,3 +126,4 @@ videos/out/
 
 # What `pnpm release:desktop:local build --dry-run` and desktop-package.mjs leave (an installer, a .dmg).
 /dist-desktop/
+/dist-views/
