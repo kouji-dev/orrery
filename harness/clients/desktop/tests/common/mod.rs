@@ -53,6 +53,7 @@ const CALLS: &[&str] = &[
     "migration",
     "migrationImport",
     "migrationPreview",
+    "migrationSources",
     "newSessionDefaults",
     "notifyPress",
     "openLog",
@@ -145,6 +146,29 @@ pub fn changelog() -> Value {
         release("v0.30.2", "2026-12-05", "Import as agents.", &[("fix", "The close button closes")]),
         release("v0.30.1", "2026-12-04", "The first patch.", &[("fix", "Typing reaches the terminal")]),
     ] })
+}
+
+/// `orrery.migrationSources` with the old ADE and cmux in these states (`found`, `none`, `imported`, `skipped`,
+/// `unreadable`, `format`, `os`), each worded as the host words it; a `found` one asks at the first start.
+pub fn sources(old_ade: &str, cmux: &str) -> Value {
+    let row = |id: &str, name: &str, state: &str| {
+        let (hint, why) = match (id, state) {
+            ("old-ade", "found") => ("2 projects, 4 worktrees found", None),
+            ("cmux", "found") => ("3 workspaces, 7 terminals found · last saved 2 h ago", None),
+            ("cmux", "format") => ("3 workspaces found · saved in a newer format (version 2)", None),
+            (_, "imported") => ("Imported Dec 8 · 2 new since", None),
+            (_, "skipped") => ("Not asked at start · Import… still works", None),
+            ("cmux", "unreadable") => (
+                "Could not read its file: permission denied. Give your user read access to ~/Library/Application Support/cmux, then open this page again.",
+                Some("Orrery could not read cmux’s file"),
+            ),
+            ("cmux", "os") => ("macOS only", Some("cmux runs on macOS only")),
+            ("cmux", _) => ("Not found on this computer", Some("cmux has saved nothing on this computer")),
+            _ => ("Not found on this computer", Some("Orrery ADE is not on this computer")),
+        };
+        json!({ "id": id, "name": name, "state": state, "hint": hint, "canImport": why.is_none(), "why": why, "ask": state == "found" })
+    };
+    json!([row("old-ade", "Orrery ADE", old_ade), row("cmux", "cmux", cmux)])
 }
 
 /// A view as `orrery.views` lists it.
@@ -286,6 +310,8 @@ impl Node {
             }
             // `sessions.rs`: no old ADE on this computer; an import adds nothing.
             "migrationPreview" => json!({ "found": false, "file": null, "projects": 0, "worktrees": 0, "agents": [], "folders": [], "skipped": [] }),
+            // `migrationSources`: neither app here, so the first start asks nothing; cmux is macOS only.
+            "migrationSources" => sources("none", "os"),
             "migrationImport" => {
                 json!({ "folders": [], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [], "imported": { "folders": 0, "sessions": 0 } })
             }

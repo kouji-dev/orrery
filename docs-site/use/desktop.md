@@ -597,10 +597,30 @@ question about what each may reach. **Skip** closes it. It opens once (`[welcome
 
 After an update, **What's new** shows the releases you crossed once (`[welcome] version`). Both are in Commands.
 
-### Coming from the old ADE
+### Coming from another app
 
-When the old Orrery ADE's data is on this computer and you have not answered yet, the first start asks to bring it
-over, before Welcome (which follows it). It reads the old ADE's `orrery.db` (in `%APPDATA%\com.kouji.orrery` on Windows,
+Orrery brings folders and sessions from two apps: the old **Orrery ADE** and **cmux**. When one of them is on this
+computer and you have not answered yet, the first start asks, before Welcome (which follows it). Both found: one
+dialog, **Coming from another app**, with the app picked above the list; import one, the other stays in Settings.
+
+Both use one dialog, **Coming from Orrery ADE** or **Coming from cmux**: what was found, a tick on each folder and
+each session (a folder's tick picks or drops all of its sessions), what each session runs, and **What stays behind**.
+**Import N sessions** writes the ticked ones to your `config-ade.toml` as `[[folders]]` and `[[sessions]]`, and a
+toast says how many came. **Not now** writes nothing and asks again at the next start; **Don't ask again** sets
+`[migration] <app> = "skipped"` (an import sets `"imported"`). Nothing starts: the sessions come in stopped, until
+you press one.
+
+#### Settings › Migrations
+
+One row per app: its name, its key (`[migration] old-ade`, `[migration] cmux`), what was found or why not (*Not found
+on this computer*, *macOS only*, a file it cannot read and how to fix it, *Imported Dec 8 · 2 new since*) and
+**Import…**, which opens the dialog on that app. Import… is off when there is nothing to read; its tooltip says why.
+Commands has **Import from the old Orrery ADE…** and **Import from cmux…** too. Each import lists only what is new
+since the last one, and **Don't ask again** stops only the question at start: Import… here still works.
+
+#### From the old Orrery ADE
+
+It reads the old ADE's `orrery.db` (in `%APPDATA%\com.kouji.orrery` on Windows,
 `~/Library/Application Support/com.kouji.orrery` on macOS), read-only: nothing in the old ADE changes.
 
 | In the old ADE | Becomes |
@@ -610,14 +630,7 @@ over, before Welcome (which follows it). It reads the old ADE's `orrery.db` (in 
 | The agent's conversation | The session's `session`: **Continue** picks it up. |
 | An agent whose launcher is not installed | The same agent all the same (`run = "claude"`), never a shell. Its row says to install the launcher; starting it before then says the same, with where to get it. |
 
-The dialog counts what it found, lists each project with its worktrees, a checkbox on each (a project's box picks
-or drops all of its sessions), and what stays behind and why. **Import** writes the ticked ones to your
-`config-ade.toml` as `[[folders]]` and `[[sessions]]` and says how many came. **Not now** writes nothing and asks
-again at the next start; **Don't ask again** sets `[migration] old-ade = "skipped"` (an import sets `"imported"`).
-Nothing starts: the sessions come in stopped, until you press one.
-
-Run it again any time from **Settings → About → Import from the old Orrery ADE…** or Commands. A second run lists
-only what is new: a worktree is known by its directory and its agent.
+A second run lists only what is new: a worktree is known by its directory and its agent.
 
 Limits:
 
@@ -640,6 +653,32 @@ Limits:
 - **Three smaller ones too:** a file opened in your system's app (copy its path from the row's menu), sessions
   started again by themselves after a restart (a stopped session is one press on its row), and the line of what an
   agent is doing under its name (its CLI shows it in its tab).
+
+#### From cmux
+
+It reads the file cmux saves its windows to, `~/Library/Application Support/cmux/session-com.cmuxterm.app.json`,
+read-only and without cmux running: nothing in cmux changes.
+
+| In cmux | Becomes |
+|---|---|
+| A workspace | A folder of the same name; its group (`work /`) shows before the name. A folder with that name already gets the new sessions (*adds to your folder*). |
+| A workspace's splits | *opens as a group of N panes*: its terminals open side by side, as in cmux. |
+| Each terminal | A session in that folder, in its directory and branch. |
+| The agent cmux recorded, and its conversation | The session's agent in **Run** and its `session`: *continues its conversation*. |
+| A terminal with no agent | A shell (*shell*). One that ran an agent cmux did not record says *shell · no agent recorded*. |
+
+Limits:
+
+- **macOS only.** cmux runs on macOS; on Windows and Linux the row says *macOS only* and Import… is off.
+- **cmux must have saved once.** Until it has written its file, the row says *Not found on this computer*.
+- **Only terminals come.** Browser tabs, markdown and file previews, running programs, scrollback, workspace colours
+  and pins, and cmux's own settings stay behind; the dialog lists them.
+- **An agent cmux did not record comes as a shell.** cmux records an agent and its conversation only after
+  `cmux hooks setup`: run it in cmux, use each agent once, then **Look again**.
+- **Format version 1 only.** A file saved in a newer format is refused with *update Orrery*; nothing is imported.
+- **Sessions arrive stopped**, like every import: press one to start it.
+- **A file Orrery cannot read** (its permissions) is named on the row with the fix: give your user read access to
+  `~/Library/Application Support/cmux`.
 
 ### Screens
 

@@ -1,0 +1,177 @@
+{
+  "createdAt": 818416800,
+  "unknownKey": {
+    "kept": false
+  },
+  "version": 1,
+  "windows": [
+    {
+      "frame": {
+        "height": 900,
+        "width": 1440,
+        "x": 0,
+        "y": 0
+      },
+      "tabManager": {
+        "selectedWorkspaceIndex": 0,
+        "workspaceGroups": [
+          {
+            "id": "g1",
+            "name": "work"
+          }
+        ],
+        "workspaces": [
+          {
+            "currentDirectory": "$DIR/shop/wt",
+            "customTitle": "payments",
+            "gitBranch": {
+              "branch": "feat/retry",
+              "isDirty": true
+            },
+            "groupId": "g1",
+            "isPinned": true,
+            "layout": {
+              "split": {
+                "dividerPosition": 0.6,
+                "first": {
+                  "pane": {
+                    "panelIds": [
+                      "p1"
+                    ],
+                    "selectedPanelId": "p1"
+                  },
+                  "type": "pane"
+                },
+                "orientation": "horizontal",
+                "second": {
+                  "pane": {
+                    "panelIds": [
+                      "p2"
+                    ]
+                  },
+                  "type": "pane"
+                }
+              },
+              "type": "split"
+            },
+            "panels": [
+              {
+                "customTitle": "api",
+                "id": "p1",
+                "terminal": {
+                  "agent": {
+                    "kind": "claude",
+                    "launchCommand": "claude",
+                    "sessionId": "c-1"
+                  },
+                  "workingDirectory": "$DIR/shop/wt"
+                },
+                "type": "terminal"
+              },
+              {
+                "id": "p2",
+                "terminal": {
+                  "agent": {
+                    "kind": "Codex"
+                  }
+                },
+                "type": "terminal"
+              }
+            ],
+            "processTitle": "zsh",
+            "workspaceId": "w1"
+          },
+          {
+            "currentDirectory": "$DIR/shop",
+            "isPinned": false,
+            "layout": {
+              "split": {
+                "dividerPosition": 0.5,
+                "first": {
+                  "pane": {
+                    "panelIds": [
+                      "p3",
+                      "p4"
+                    ],
+                    "selectedPanelId": "p3"
+                  },
+                  "type": "pane"
+                },
+                "orientation": "vertical",
+                "second": {
+                  "pane": {
+                    "panelIds": [
+                      "b1",
+                      "m1"
+                    ],
+                    "selectedPanelId": "b1"
+                  },
+                  "type": "pane"
+                }
+              },
+              "type": "split"
+            },
+            "panels": [
+              {
+                "id": "p3",
+                "terminal": {
+                  "workingDirectory": "$DIR/shop",
+                  "wasAgentRunning": true
+                },
+                "type": "terminal"
+              },
+              {
+                "id": "p4",
+                "title": "old",
+                "terminal": {
+                  "workingDirectory": "$DIR/gone"
+                },
+                "type": "terminal"
+              },
+              {
+                "browser": {
+                  "urlString": "https://github.com/acme/shop/pulls"
+                },
+                "id": "b1",
+                "title": "Pull requests",
+                "type": "browser"
+              },
+              {
+                "id": "m1",
+                "title": "README",
+                "type": "markdown"
+              }
+            ],
+            "processTitle": "shop"
+          },
+          {
+            "currentDirectory": "$DIR/infra",
+            "isPinned": false,
+            "layout": {
+              "pane": {
+                "panelIds": [
+                  "p5"
+                ]
+              },
+              "type": "pane"
+            },
+            "panels": [
+              {
+                "id": "p5",
+                "terminal": {
+                  "agent": {
+                    "kind": "claude",
+                    "sessionId": "c-5",
+                    "workingDirectory": "$DIR/infra"
+                  }
+                },
+                "type": "terminal"
+              }
+            ],
+            "processTitle": "shop"
+          }
+        ]
+      }
+    }
+  ]
+}

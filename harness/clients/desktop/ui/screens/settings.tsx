@@ -15,7 +15,8 @@ import { openFeedback } from "../feedback-dialog.js";
 import { PathField } from "../path-field.js";
 import { checkNow, installUpdate, updateState } from "../update.js";
 import { openChangelog } from "./changelog.js";
-import { defaultShell, defaults, foundShells, home, load as loadSessions, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type Shell } from "../sessions.js";
+import { openMigration } from "./migrate.js";
+import { defaultShell, defaults, foundShells, home, load as loadSessions, migrationSources, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type MigrationSource, type Shell } from "../sessions.js";
 
 /** What `orrery.about` replies: where this Orrery's setup is, and what the file says now. */
 interface AboutInfo {
@@ -46,7 +47,7 @@ function write(key: string[], value: string, failed: (why: string | null) => voi
 }
 import { Frame, NavItem } from "./addons.js";
 
-type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "machines" | "about";
+type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "machines" | "migrations" | "about";
 export const SECTIONS: { id: Section; label: string; icon: string; sub: string }[] = [
   { id: "keys", label: "Keys", icon: "terminal", sub: "The leader key, and the chords that run a command at once" },
   { id: "appearance", label: "Appearance", icon: "sun", sub: "Dark, light, or what the system uses" },
@@ -58,6 +59,7 @@ export const SECTIONS: { id: Section; label: string; icon: string; sub: string }
   { id: "updates", label: "Updates", icon: "refresh", sub: "When a new version of Orrery is installed" },
   { id: "notifications", label: "Notifications", icon: "bell", sub: "When Orrery tells you an agent needs you or is done" },
   { id: "machines", label: "Machines", icon: "server", sub: "Computers your agents run on" },
+  { id: "migrations", label: "Migrations", icon: "download", sub: "Folders and sessions from another app" },
   { id: "about", label: "About", icon: "info", sub: "This Orrery and where its setup lives" },
 ];
 
@@ -101,8 +103,16 @@ const Value = (p: { text: string }) => (
   </View>
 );
 
+/** The page Settings opens on next (`openSettings`); Keys otherwise. */
+let opening: Section = "keys";
+export function openSettings(section: Section) {
+  opening = section;
+  screen.set("settings");
+}
+
 export function Settings() {
-  const section = signal<Section>("keys");
+  const section = signal<Section>(opening);
+  opening = "keys";
   loadAbout();
   const stop = keymap.bind({ escape: () => screen.set(null) }, { when: "always" });
   cleanup(stop);
@@ -124,7 +134,7 @@ export function Settings() {
       headSub={cur().sub}
     >
       <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
-        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "machines" ? <MachinesLink /> : <About />}
+        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "machines" ? <MachinesLink /> : section() === "migrations" ? <Migrations /> : <About />}
       </Scroll>
     </Frame>
   );
@@ -664,6 +674,34 @@ function MachinesLink() {
   );
 }
 
+/** One row per app Orrery can bring folders and sessions from (`migrationSources`); Import… opens the one dialog on it. */
+function Migrations() {
+  const list = signal<MigrationSource[] | null>(null);
+  const failed = signal<string | null>(null);
+  migrationSources().then(
+    (l) => list.set(l ?? []),
+    (e) => failed.set(explain(e)),
+  );
+  return (
+    <View>
+      {failed() ? <Notice kind="er" text={`Could not list the apps to import from: ${failed()}`} /> : null}
+      {list() === null && !failed() ? <Muted style={{ paddingVertical: 10 }}>Looking for other apps…</Muted> : null}
+      {(list() ?? []).map((s, i) => (
+        <SetRow first={i === 0} label={s.name} config={`[migration] ${s.id}`} hint={s.hint}>
+          {s.canImport ? (
+            <Button text="Import…" size="sm" onPress={() => openMigration(s.id)} />
+          ) : (
+            <View tooltip={s.why} accessibilityLabel={s.why ? `Import… · ${s.why}` : "Import…"}>
+              <Button text="Import…" size="sm" disabled />
+            </View>
+          )}
+        </SetRow>
+      ))}
+      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Each import lists only what is new since the last one, and changes nothing in the other app. Sessions arrive stopped. Don't ask again stops only the question at start; Import… here still works.</Muted>
+    </View>
+  );
+}
+
 function About() {
   const running = () => about()?.node.running ?? !params.nodeError;
   const failed = signal<string | null>(null);
@@ -697,9 +735,6 @@ function About() {
         <Button text="Send feedback…" size="sm" onPress={openFeedback} />
       </SetRow>
       {os() === "windows" ? <DefenderRow /> : null}
-      <SetRow label="Orrery ADE" config="[migration] old-ade" hint="Its projects as folders, its worktrees as sessions; only what is new comes.">
-        <Button text="Import from the old Orrery ADE…" size="sm" onPress={() => screen.set("migrate")} />
-      </SetRow>
     </View>
   );
 }

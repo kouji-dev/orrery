@@ -274,20 +274,34 @@ pub enum MachineCommand {
 /// `orrery ade …`.
 #[derive(Debug, Subcommand)]
 pub enum AdeCommand {
-    /// Bring the old ADE's projects and agents into your `config-ade.toml`
-    /// (decision 0159). Reads its database only; running it again brings what
-    /// is new. `--json` for a script.
+    /// Bring the old ADE's (or cmux's) projects and agents into your
+    /// `config-ade.toml` (decisions 0159, 0176). Reads their files only;
+    /// running it again brings what is new. `--json` for a script.
     Import {
         /// Count what would come over, and change nothing.
         #[arg(long, conflicts_with = "skip")]
         check: bool,
-        /// The old ADE's `orrery.db`, when it is not in its usual place.
+        /// The old ADE's `orrery.db`, or cmux's `session-*.json`, when it is
+        /// not in its usual place.
         #[arg(long, value_name = "FILE")]
         from: Option<std::path::PathBuf>,
         /// Bring nothing, and record the no: the ADE stops asking.
         #[arg(long)]
         skip: bool,
+        /// The app to bring them from (decision 0176): the old ADE, or cmux
+        /// (macOS; `--from` reads its saved file on any system).
+        #[arg(long, value_enum, default_value_t = ImportSource::OldAde)]
+        source: ImportSource,
     },
+}
+
+/// What `orrery ade import --source` takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ImportSource {
+    /// The old ADE's `orrery.db`.
+    OldAde,
+    /// cmux's saved session file.
+    Cmux,
 }
 
 /// What `orrery node notify --state` takes.
@@ -1364,9 +1378,15 @@ mod tests {
                 command: super::AdeCommand::Import {
                     check: true,
                     skip: false,
-                    from: None
+                    from: None,
+                    source: super::ImportSource::OldAde
                 }
             })
+        ));
+        let cli = super::Cli::try_parse_from(["orrery", "ade", "import", "--source", "cmux", "--from", "s.json"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(super::Command::Ade { command: super::AdeCommand::Import { source: super::ImportSource::Cmux, .. } })
         ));
         assert!(super::Cli::try_parse_from(["orrery", "--ade"]).unwrap().ade);
         assert!(

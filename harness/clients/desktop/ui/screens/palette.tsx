@@ -8,12 +8,14 @@ import { say, screen } from "app/state.js";
 import { chordOf, chords } from "../keybind.js";
 import { COMMANDS } from "../keys.js";
 import { openFeedback } from "../feedback-dialog.js";
+import { openMigration } from "./migrate.js";
 
 const shut = () => screen.set(null);
 /** The app's entries in the desktop's words: its `new-agent` command opens New session (the id and its key stay). */
 const desk = (e: ListEntry): ListEntry => (e.what === "new-agent" ? { ...e, title: "New session" } : e);
-/** The desktop's own: the old Orrery ADE's import (`screens/migrate.tsx`), any time. */
+/** The desktop's own: the imports from the old Orrery ADE and from cmux (`screens/migrate.tsx`), any time. */
 const IMPORT: ListEntry = { key: "", title: "Import from the old Orrery ADE…", what: "migrate", leader: false };
+const IMPORT_CMUX: ListEntry = { key: "", title: "Import from cmux…", what: "migrate-cmux", leader: false };
 /** The Send feedback dialog (the footer and Settings › About open the same). */
 const FEEDBACK: ListEntry = { key: "", title: "Send feedback…", what: "feedback", leader: false };
 /** The desktop's log file (`<home>/logs/desktop.log`), in the system's app for it. */
@@ -56,12 +58,12 @@ function Hint(p: { e: ListEntry }) {
 }
 
 function Commands(props: { run: (what: string) => void }) {
-  const p = { run: (what: string) => (what === "migrate" ? screen.set("migrate") : what === "feedback" ? openFeedback() : what === "open-log" ? (shut(), openLog()) : props.run(what)) };
+  const p = { run: (what: string) => (what === "migrate" ? openMigration("old-ade") : what === "migrate-cmux" ? openMigration("cmux") : what === "feedback" ? openFeedback() : what === "open-log" ? (shut(), openLog()) : props.run(what)) };
   const q = signal("");
   const pick = signal(0);
   const shown = () => {
     const words = q().trim().toLowerCase();
-    return [...listEntries("commands").map(desk), ...HISTORY(), IMPORT, FEEDBACK, LOG].filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
+    return [...listEntries("commands").map(desk), ...HISTORY(), IMPORT, IMPORT_CMUX, FEEDBACK, LOG].filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
   };
   // Enter reaches this twice on some backends (the field's submit and the key binding): the first one runs.
   let ran = false;

@@ -51,6 +51,7 @@
 //!
 //! [migration]
 //! old-ade = "imported"          # or "skipped" (decision 0159)
+//! cmux = "imported"             # or "skipped": the import from cmux (decision 0176)
 //!
 //! [[projects]]
 //! name = "shop"
@@ -340,6 +341,9 @@ pub struct Migration {
     /// `old-ade`: unset until the person answers; then never asked again.
     #[serde(default, rename = "old-ade", skip_serializing_if = "Option::is_none")]
     pub old_ade: Option<OldAde>,
+    /// `cmux`: the same answer, for the import from cmux (decision 0176).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cmux: Option<OldAde>,
 }
 
 /// `[migration] old-ade`.
@@ -830,7 +834,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, rail, mode and motion, [layout.size] left, right and below, [keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode and channel, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, rail, mode and motion, [layout.size] left, right and below, [keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode and channel, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -893,6 +897,7 @@ impl AdeConfig {
         self.feedback.key = closer.feedback.key.or(self.feedback.key.take());
         self.machines.extend(closer.machines);
         self.migration.old_ade = closer.migration.old_ade.or(self.migration.old_ade);
+        self.migration.cmux = closer.migration.cmux.or(self.migration.cmux);
         if !closer.projects.is_empty() {
             self.projects = closer.projects;
         }
@@ -1418,11 +1423,16 @@ pub fn import(
 ///
 /// [`AdeError`] as [`set`] gives it.
 pub fn set_migration(path: &Path, answer: OldAde) -> Result<(), AdeError> {
-    set(
-        path,
-        &["migration", "old-ade"],
-        toml_edit::value(answer.as_str()),
-    )
+    set_migration_of(path, "old-ade", answer)
+}
+
+/// `[migration] <source> = "<answer>"` in the file at `path`: `old-ade` or `cmux` (decision 0176).
+///
+/// # Errors
+///
+/// [`AdeError`] as [`set`] gives it.
+pub fn set_migration_of(path: &Path, source: &str, answer: OldAde) -> Result<(), AdeError> {
+    set(path, &["migration", source], toml_edit::value(answer.as_str()))
 }
 
 /// `[machines.<name>] ssh = "<ssh>"` in the file at `path` (what `orrery

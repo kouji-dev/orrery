@@ -40,15 +40,26 @@ pub fn serve(core: &Core) {
             call.reply(r);
         });
     }
-    // Coming from the old ADE (the board's `migration`): the harness reads its database; the answer is planned here.
-    for name in ["migrationPreview", "migrationImport"] {
+    // Coming from the old ADE or cmux (the board's `migration`, decision 0176): the harness reads their files; the
+    // answer is planned here.
+    for name in ["migrationPreview", "migrationImport", "migrationSources"] {
         let c = core.clone();
         core.shell.handle(format!("orrery.{name}"), move |call| {
             let core = c.clone();
             std::thread::spawn(move || {
                 let run = || -> Result<Value, String> {
                     let file = ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
-                    let found = crate::saved::import(&["--check"])?;
+                    if name == "migrationSources" {
+                        let old = crate::saved::check(&core);
+                        return sources(&file, &old, &crate::saved::import(&["--source", "cmux", "--check"]), now());
+                    }
+                    let source = source_of(call.data())?;
+                    if call.data()["skip"] == true {
+                        ade::set_migration_of(&file, source, ade::OldAde::Skipped).map_err(|e| format!("{}: {}", e.file, e.message))?;
+                        core.shared.lock().expect("shared").migration = None;
+                        return list(&file, &core.workspace);
+                    }
+                    let found = crate::saved::import(&["--source", source, "--check"])?;
                     let launchers: HashSet<String> =
                         crate::extensions::launcher_icons(&crate::extensions::scan(&core.workspace).0, &crate::extensions::shipped())
                             .into_keys()
@@ -57,7 +68,7 @@ pub fn serve(core: &Core) {
                         preview(&file, &found, &launchers)
                     } else {
                         let r = migrate(&file, &core.workspace, &found, &launchers, call.data());
-                        // `[migration] old-ade` changed: the next check asks the harness again.
+                        // `[migration]` changed: the next check asks the harness again.
                         core.shared.lock().expect("shared").migration = None;
                         r
                     }
@@ -394,12 +405,27 @@ fn import_once(file: &Path) -> Result<(), String> {
     .map_err(|e| format!("{}: {}", e.file, e.message))
 }
 
-/// What the old ADE's rows become in the person's `config`: `found` is `orrery ade import --check --json`'s answer, its
-/// `old` the rows. Each project a folder (a name there already is reused), each agent a session in it under a unique
-/// name, unless a session with its `dir` and `run` is there already. An agent keeps its agent as `run` whether or not
-/// its launcher is in `launchers` (never a shell in its place): one not installed gets a `note`, and starting it says
-/// to install it. Answers `{ found, file, projects, worktrees, agents, folders: [{ name, exists, sessions }], skipped }`.
+/// The `source` a migration call names: `old-ade` (the default) or `cmux`.
+fn source_of(data: &Value) -> Result<&'static str, String> {
+    match data["source"].as_str() {
+        None | Some("old-ade") => Ok("old-ade"),
+        Some("cmux") => Ok("cmux"),
+        Some(other) => Err(format!("`{other}` is not a source to import from: old-ade or cmux")),
+    }
+}
+
+/// What the rows of `orrery ade import [--source cmux] --check --json` become in the person's `config`: `found` is
+/// that answer, its `old` the rows. Each project a folder (a name there already is reused), each agent a session in
+/// it under a unique name, unless it is a session already: for the old ADE, one with its `dir` and `run`; for cmux,
+/// one with its `dir`, `run` and name (or that name made unique), or its conversation. An agent keeps its agent as
+/// `run` whether or not its launcher is in `launchers` (never a shell in its place): one not installed gets a `note`,
+/// and starting it says to install it. A cmux terminal with no agent is a shell session (no `run`).
+///
+/// Answers `{ source, found, file, savedAt?, projects, worktrees, agents, folders: [{ name, exists, group?, panes?,
+/// tab?, sessions: [{ id, name, dir, tool?, run?, branch?, session?, resumes, note? }] }], skipped, behind }`; for cmux
+/// also `state` and `problem` (why nothing was found). `panes` (2 or 3): its sessions open as one tab of that many.
 fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> Result<Value, String> {
+    let cmux = found["source"] == "cmux";
     let old = found.get("old").filter(|o| o.is_object());
     if found["found"] == true && old.is_none() {
         return Err("this orrery does not list the old ADE's rows: update Orrery, then try again".to_owned());
@@ -410,38 +436,74 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
     let mut names: Vec<String> = config.sessions.iter().map(|s| s.name.clone()).collect();
     let mut there: Vec<(String, Option<String>)> =
         config.sessions.iter().filter_map(|s| Some((s.dir.clone()?, s.run.clone()))).collect();
+    // cmux's: each session there matches one terminal at most, so a third shell in a folder of two is new.
+    let mut mine: Vec<&ade::Session> = config.sessions.iter().collect();
     let mut folders: Vec<Value> = rows("projects")
         .iter()
-        .filter_map(|p| text(p, "name"))
-        .map(|name| json!({ "exists": config.folders.iter().any(|f| f.name == name), "name": name, "sessions": [] }))
+        .filter_map(|p| {
+            let name = text(p, "name")?;
+            let mut f = json!({ "exists": config.folders.iter().any(|f| f.name == name), "name": name, "sessions": [] });
+            for k in ["group", "tab"] {
+                if !p[k].is_null() {
+                    f[k] = p[k].clone();
+                }
+            }
+            Some(f)
+        })
         .collect();
     let mut loose: Vec<Value> = Vec::new();
     let mut skipped = rows("skipped");
     let mut agents: Vec<String> = Vec::new();
     for a in rows("agents") {
-        let (Some(name), Some(dir), Some(tool)) = (text(&a, "name"), text(&a, "folder"), text(&a, "launcher")) else {
+        let (Some(name), Some(dir)) = (text(&a, "name"), text(&a, "folder")) else {
             continue;
         };
-        let run = Some(tool.clone());
-        if there.iter().any(|(d, r)| same(d, &dir) && *r == run) {
+        let tool = text(&a, "launcher");
+        if tool.is_none() && !cmux {
+            continue;
+        }
+        let run = tool.clone();
+        let known = if cmux {
+            let session = text(&a, "session");
+            let made_unique = |n: &str| n.strip_prefix(name.as_str()).and_then(|r| r.strip_prefix('-')).is_some_and(|k| k.parse::<u32>().is_ok());
+            let at = mine.iter().position(|s| {
+                (session.is_some() && s.session == session)
+                    || (s.dir.as_deref().is_some_and(|d| same(d, &dir)) && s.run == run && (s.name == name || made_unique(&s.name)))
+            });
+            at.map(|i| mine.remove(i)).is_some()
+        } else {
+            there.iter().any(|(d, r)| same(d, &dir) && *r == run)
+        };
+        if known {
             skipped.push(json!({ "name": name, "why": "it is a session already" }));
             continue;
         }
         there.push((dir.clone(), run.clone()));
         let unique = ade::unique_name(&name, |n| names.iter().any(|t| t == n));
         names.push(unique.clone());
-        if !agents.contains(&tool) {
-            agents.push(tool.clone());
-        }
-        let mut s = json!({ "id": format!("{tool}@{dir}"), "name": unique, "dir": dir, "tool": tool });
+        let id = match (cmux, &tool) {
+            (true, _) => format!("cmux:{}", text(&a, "id").unwrap_or_else(|| unique.clone())),
+            (false, t) => format!("{}@{dir}", t.as_deref().unwrap_or_default()),
+        };
+        let mut s = json!({ "id": id, "name": unique, "dir": dir });
         for k in ["branch", "session"] {
             if let Some(v) = text(&a, k) {
                 s[k] = json!(v);
             }
         }
-        s["run"] = json!(tool);
-        if !launchers.contains(&tool) {
-            s["note"] = json!(format!("{tool} is not installed here: install its launcher (Extensions), then open it"));
+        s["resumes"] = json!(tool.is_some() && s.get("session").is_some());
+        if a.get("unrecorded").and_then(Value::as_bool) == Some(true) {
+            s["unrecorded"] = json!(true);
+        }
+        if let Some(tool) = &tool {
+            if !agents.contains(tool) {
+                agents.push(tool.clone());
+            }
+            s["tool"] = json!(tool);
+            s["run"] = json!(tool);
+            if !launchers.contains(tool) {
+                s["note"] = json!(format!("{tool} is not installed here: install its launcher (Extensions), then open it"));
+            }
         }
         let home = text(&a, "project").and_then(|p| folders.iter_mut().find(|f| f["name"] == p.as_str()));
         match home {
@@ -452,12 +514,31 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
             None => loose.push(s),
         }
     }
+    // A workspace's split: its panes' sessions, all new, open as one tab.
+    for f in &mut folders {
+        let ids: Vec<String> = f["sessions"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_str().map(str::to_owned)).collect();
+        let panes: Option<Vec<String>> = f["tab"]["panes"]
+            .as_array()
+            .map(|p| p.iter().filter_map(Value::as_str).map(|p| format!("cmux:{p}")).collect());
+        match panes.filter(|p| p.len() >= 2 && p.iter().all(|id| ids.contains(id))) {
+            Some(p) => {
+                f["panes"] = json!(p.len());
+                f["tab"]["panes"] = json!(p);
+            }
+            None => {
+                if let Some(o) = f.as_object_mut() {
+                    o.remove("tab");
+                }
+            }
+        }
+    }
     // A folder there already with nothing new under it has nothing to bring.
     folders.retain(|f| f["exists"] == false || f["sessions"].as_array().is_some_and(|s| !s.is_empty()));
     if !loose.is_empty() {
         folders.push(json!({ "name": null, "exists": true, "sessions": loose }));
     }
-    Ok(json!({
+    let mut v = json!({
+        "source": if cmux { "cmux" } else { "old-ade" },
         "found": found["found"] == true,
         "file": found["file"],
         "projects": rows("projects").len(),
@@ -465,7 +546,105 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
         "agents": agents,
         "folders": folders,
         "skipped": skipped,
-    }))
+        "behind": behind(found, cmux),
+    });
+    if cmux {
+        for k in ["savedAt", "state", "problem"] {
+            if !found[k].is_null() {
+                v[k] = found[k].clone();
+            }
+        }
+    }
+    Ok(v)
+}
+
+/// "What stays behind", a line each.
+fn behind(found: &Value, cmux: bool) -> Vec<String> {
+    if !cmux {
+        return ["Tickets and comments", "Models and efforts", "The old ADE's extensions"].map(str::to_owned).to_vec();
+    }
+    let b = &found["behind"];
+    let n = |k: &str| b[k].as_u64().unwrap_or(0);
+    let list = |k: &str| b[k].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+    let plural = |k: u64, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
+    let mut out = Vec::new();
+    for (k, one, names) in [("browsers", "browser tab", "hosts"), ("previews", "preview", "names")] {
+        if n(k) > 0 {
+            let l = list(names);
+            out.push(if l.is_empty() { plural(n(k), one) } else { format!("{} ({l})", plural(n(k), one)) });
+        }
+    }
+    out.push("Split sizes: a group's panes open at even sizes".to_owned());
+    out.push("Scrollback and running processes: sessions arrive stopped".to_owned());
+    out
+}
+
+/// Seconds since 1970, now.
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// `secs` ago, as a person says it.
+fn ago(secs: u64) -> String {
+    match secs {
+        0..60 => "just now".to_owned(),
+        60..3600 => format!("{} min ago", secs / 60),
+        3600..86_400 => format!("{} h ago", secs / 3600),
+        _ => format!("{} days ago", secs / 86_400),
+    }
+}
+
+/// `migrationSources`: one row per app Orrery imports from, for Settings › Migrations and the first start's question.
+/// `old` and `cmux` are each `orrery ade import [--source cmux] --check --json`'s answer (or why it failed).
+///
+/// # Errors
+///
+/// The person's file cannot be read.
+fn sources(file: &Path, old: &Result<Value, String>, cmux: &Result<Value, String>, now: u64) -> Result<Value, String> {
+    let c = ade::AdeConfig::read(file).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    let none = HashSet::new();
+    let row = |id: &str, name: &str, answer: Option<ade::OldAde>, found: &Result<Value, String>| -> Value {
+        let found = match found {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({ "id": id, "name": name, "state": "unreadable", "hint": e, "canImport": false, "why": e, "ask": false });
+            }
+        };
+        let cmux = id == "cmux";
+        let state = if cmux { found["state"].as_str().unwrap_or("none") } else if found["found"] == true { "found" } else { "none" };
+        let problem = found["problem"].as_str().map(|p| p.lines().next().unwrap_or(p).to_owned());
+        let plural = |k: u64, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
+        let (a, b) = (found["projects"].as_u64().unwrap_or(0), found["agents"].as_u64().unwrap_or(0));
+        let counts = if cmux { format!("{}, {}", plural(a, "workspace"), plural(b, "terminal")) } else { format!("{}, {}", plural(a, "project"), plural(b, "agent")) };
+        let saved = found["savedSecs"].as_u64().map(|s| format!(" · last saved {}", ago(now.saturating_sub(s)))).unwrap_or_default();
+        let (state, hint) = match (state, answer) {
+            ("found", Some(ade::OldAde::Imported)) => {
+                let new = plan(&c, found, &none)
+                    .map(|p| p["folders"].as_array().into_iter().flatten().map(|f| f["sessions"].as_array().map_or(0, Vec::len)).sum::<usize>())
+                    .unwrap_or(0);
+                ("imported", if new == 0 { "Imported · nothing new".to_owned() } else { format!("Imported · {new} new since") })
+            }
+            ("found", Some(ade::OldAde::Skipped)) => ("skipped", format!("Not imported · {counts} found")),
+            ("found", None) => ("found", format!("{counts} found{saved}")),
+            ("os", _) => ("os", "macOS only".to_owned()),
+            ("none", _) => ("none", "Not found on this computer".to_owned()),
+            (s, _) => (if s == "format" { "format" } else { "unreadable" }, problem.clone().unwrap_or_else(|| "Cannot read its file".to_owned())),
+        };
+        let can = matches!(state, "found" | "imported" | "skipped");
+        let mut r = json!({ "id": id, "name": name, "state": state, "hint": hint.clone(), "canImport": can, "ask": state == "found" && answer.is_none() });
+        if !can {
+            r["why"] = json!(match state {
+                "os" => "cmux runs on macOS only".to_owned(),
+                "none" => format!("{name} was not found on this computer"),
+                _ => problem.unwrap_or(hint.clone()),
+            });
+        }
+        r
+    };
+    Ok(json!([
+        row("old-ade", "Orrery ADE", c.migration.old_ade, old),
+        row("cmux", "cmux", c.migration.cmux, cmux),
+    ]))
 }
 
 /// `migrationPreview`: [`plan`] against the person's file as it is.
@@ -474,14 +653,21 @@ fn preview(file: &Path, found: &Value, launchers: &HashSet<String>) -> Result<Va
     plan(&c, found, launchers)
 }
 
-/// `migrationImport { pick: [id], folders: [name] }`: the picked sessions of [`plan`], and the folders they go in or
-/// that were picked, written under the file's lock; `[migration] old-ade = "imported"`. Nothing starts. Answers the
-/// list, with `imported: { folders, sessions }`.
+/// `migrationImport { source?, pick: [id], folders: [name] }`: the picked sessions of [`plan`], and the folders they go
+/// in or that were picked, written under the file's lock; a folder whose `tab` sessions are all picked gets that tab
+/// (`[[tabs]]`, a group of 2 or 3); `[migration] <source> = "imported"`. Nothing starts. Answers the list, with
+/// `imported: { folders, sessions, tabs }`. `{ source, skip: true }` records `"skipped"` instead (see [`serve`]).
 fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<String>, data: &Value) -> Result<Value, String> {
     import_once(file)?;
     let strings = |k: &str| -> Vec<String> { data[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
     let (pick, keep) = (strings("pick"), strings("folders"));
-    let mut n = (0, 0);
+    let source = if found["source"] == "cmux" { "cmux" } else { "old-ade" };
+    if found["found"] != true
+        && let Some(p) = found["problem"].as_str()
+    {
+        return Err(p.to_owned());
+    }
+    let mut n = (0, 0, 0);
     ade::edit(file, |doc| {
         let c = ade::AdeConfig::parse(&doc.to_string(), "").map_err(|e| format!("{}: fix the file, then try again", e.message))?;
         let p = plan(&c, found, launchers)?;
@@ -496,7 +682,7 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
                 rows(doc, "folders")?.push(t);
                 n.0 += 1;
             }
-            for s in picked {
+            for s in &picked {
                 let mut t = Table::new();
                 for k in ["name", "folder", "dir", "branch", "run", "session"] {
                     if let Some(v) = s[k].as_str() {
@@ -506,18 +692,31 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
                 rows(doc, "sessions")?.push(t);
                 n.1 += 1;
             }
+            // The split, when every pane came: the panes by their sessions' names, in order.
+            let name_of = |id: &Value| picked.iter().find(|s| s["id"] == *id).and_then(|s| s["name"].as_str());
+            let panes: Option<toml_edit::Array> = f["tab"]["panes"].as_array().and_then(|p| p.iter().map(name_of).collect());
+            if let Some(panes) = panes.filter(|p| p.len() >= 2) {
+                let mut t = Table::new();
+                if let Some(name) = f["name"].as_str() {
+                    t.insert("name", toml_edit::value(name));
+                }
+                t.insert("split", toml_edit::value(f["tab"]["split"].as_str().unwrap_or("row")));
+                t.insert("panes", toml_edit::value(panes));
+                rows(doc, "tabs")?.push(t);
+                n.2 += 1;
+            }
         }
         mark(doc);
         doc.entry("migration")
             .or_insert(toml_edit::table())
             .as_table_mut()
             .ok_or("`migration` is not a table: fix the file, then try again")?
-            .insert("old-ade", toml_edit::value(ade::OldAde::Imported.as_str()));
+            .insert(source, toml_edit::value(ade::OldAde::Imported.as_str()));
         Ok(())
     })
     .map_err(|e| format!("{}: {}", e.file, e.message))?;
     let mut v = list(file, workspace)?;
-    v["imported"] = json!({ "folders": n.0, "sessions": n.1 });
+    v["imported"] = json!({ "folders": n.0, "sessions": n.1, "tabs": n.2 });
     Ok(v)
 }
 
@@ -834,7 +1033,7 @@ worktrees = \"~/wt\"
         // Everything but codex's: `infra` comes with its session, `shop` is not written twice.
         let pick = json!({ "pick": [shop[0]["id"], odd["id"]], "folders": ["shop", "infra"] });
         let v = migrate(&file, &ws, &found, &launchers, &pick).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 1, "sessions": 2 }));
+        assert_eq!(v["imported"], json!({ "folders": 1, "sessions": 2, "tabs": 0 }));
         assert_eq!(names(&v, "folders"), ["shop", "infra"]);
         assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd"]);
         let wt1 = dir.path().join("wt1").display().to_string();
@@ -850,10 +1049,10 @@ worktrees = \"~/wt\"
         assert_eq!(ids.len(), 1);
         assert_eq!(p["skipped"].as_array().unwrap().len(), 3, "lost, and the two there already");
         let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": ids, "folders": ["shop", "infra"] })).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 1 }));
+        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 1, "tabs": 0 }));
         assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd", "fix-3"]);
         let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": [], "folders": ["shop", "infra"] })).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 0 }), "never twice");
+        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 0, "tabs": 0 }), "never twice");
         // A harness too old to list the rows says what to do.
         assert!(preview(&file, &json!({ "found": true }), &launchers).unwrap_err().contains("update Orrery"));
     }
@@ -872,6 +1071,126 @@ worktrees = \"~/wt\"
         let v = migrate(&file, &ws, &found, &none, &json!({ "pick": [fix["id"]], "folders": [] })).unwrap();
         assert_eq!(v["sessions"][0]["run"], "claude");
         assert_eq!(v["sessions"][0]["session"], "s-1");
+    }
+
+    /// `orrery ade import --source cmux --check --json` over the cmux fixture (orrery-cli-core's
+    /// `tests/fixtures/cmux/session-com.cmuxterm.app.json`): 3 workspaces, one split in two, one terminal gone.
+    fn cmux(live: &Path) -> Value {
+        let d = |s: &str| live.join(s).display().to_string();
+        json!({
+            "source": "cmux", "state": "found", "found": true, "file": "/Users/me/Library/Application Support/cmux/session-com.cmuxterm.app.json",
+            "version": 1, "savedAt": "2026-12-08T10:00:00Z", "savedSecs": 1_796_724_000u64, "projects": 3, "agents": 5,
+            "skipped": [{ "name": "old", "why": "its folder /gone is gone" }], "imported": { "projects": 3, "agents": 3 }, "migration": null,
+            "old": {
+                "projects": [
+                    { "name": "payments", "path": d("shop/wt"), "group": "work", "tab": { "split": "row", "panes": ["p1", "p2"] },
+                      "layout": { "split": "row", "ratio": 0.6, "first": { "pane": ["p1"], "selected": "p1" }, "second": { "pane": ["p2"] } } },
+                    { "name": "shop", "path": d("shop") },
+                    { "name": "shop-2", "path": d("infra") },
+                ],
+                "agents": [
+                    { "id": "p1", "name": "api", "project": "payments", "launcher": "claude", "folder": d("shop/wt"), "branch": "feat/retry", "session": "c-1" },
+                    { "id": "p2", "name": "codex", "project": "payments", "launcher": "codex", "folder": d("shop/wt"), "branch": "feat/retry" },
+                    { "id": "p3", "name": "shell", "project": "shop", "folder": d("shop") },
+                    { "id": "p5", "name": "claude", "project": "shop-2", "launcher": "claude", "folder": d("infra"), "session": "c-5" },
+                ],
+                "skipped": [{ "name": "old", "why": "its folder /gone is gone" }],
+            },
+            "behind": { "browsers": 1, "hosts": ["github.com"], "previews": 1, "names": ["README"] },
+        })
+    }
+
+    fn all_ids(p: &Value) -> Vec<Value> {
+        p["folders"].as_array().unwrap().iter().flat_map(|f| f["sessions"].as_array().unwrap().clone()).map(|s| s["id"].clone()).collect()
+    }
+
+    #[test]
+    fn cmux_becomes_folders_sessions_and_a_tab_and_a_second_run_lists_only_what_is_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let mut found = cmux(dir.path());
+        let launchers: HashSet<String> = ["claude".to_owned()].into();
+        let p = preview(&file, &found, &launchers).unwrap();
+        assert_eq!((p["source"].as_str(), p["savedAt"].as_str()), (Some("cmux"), Some("2026-12-08T10:00:00Z")));
+        let pay = &p["folders"][0];
+        assert_eq!((pay["name"].as_str(), pay["group"].as_str(), pay["panes"].as_u64()), (Some("payments"), Some("work"), Some(2)));
+        assert_eq!(pay["sessions"][0]["resumes"], true);
+        assert_eq!(pay["sessions"][1]["resumes"], false, "no conversation recorded");
+        assert!(pay["sessions"][1]["note"].as_str().unwrap().contains("codex is not installed"));
+        let shell = &p["folders"][1]["sessions"][0];
+        assert!(shell.get("run").is_none() && shell["resumes"] == false, "no agent: a shell");
+        assert!(p["folders"][1].get("panes").is_none(), "a browser pane: no group");
+        assert_eq!(p["behind"][0], "1 browser tab (github.com)");
+        assert_eq!(p["behind"][1], "1 preview (README)");
+        assert_eq!(p["skipped"][0]["name"], "old");
+
+        let ids = all_ids(&p);
+        let v = migrate(&file, &ws, &found, &launchers, &json!({ "source": "cmux", "pick": ids, "folders": [] })).unwrap();
+        assert_eq!(v["imported"], json!({ "folders": 3, "sessions": 4, "tabs": 1 }));
+        assert_eq!(names(&v, "sessions"), ["api", "codex", "shell", "claude"]);
+        let c = ade::AdeConfig::read(&file).unwrap();
+        assert_eq!(c.migration.cmux, Some(ade::OldAde::Imported));
+        assert_eq!(c.migration.old_ade, None);
+        assert_eq!(c.tabs[0].panes, ["api", "codex"]);
+        assert_eq!((c.tabs[0].name.as_deref(), c.tabs[0].split), (Some("payments"), Some(ade::Split::Row)));
+        assert_eq!(c.sessions[0].session.as_deref(), Some("c-1"), "Continue resumes it");
+
+        // The file alone gives the same list.
+        let (wt, shop, infra) = (dir.path().join("shop/wt"), dir.path().join("shop"), dir.path().join("infra"));
+        let by_hand = format!(
+            "[[folders]]\nname = \"payments\"\n[[folders]]\nname = \"shop\"\n[[folders]]\nname = \"shop-2\"\n\
+             [[sessions]]\nname = \"api\"\nfolder = \"payments\"\ndir = {:?}\nbranch = \"feat/retry\"\nrun = \"claude\"\nsession = \"c-1\"\n\
+             [[sessions]]\nname = \"codex\"\nfolder = \"payments\"\ndir = {:?}\nbranch = \"feat/retry\"\nrun = \"codex\"\n\
+             [[sessions]]\nname = \"shell\"\nfolder = \"shop\"\ndir = {:?}\n\
+             [[sessions]]\nname = \"claude\"\nfolder = \"shop-2\"\ndir = {:?}\nrun = \"claude\"\nsession = \"c-5\"\n\
+             [[tabs]]\nname = \"payments\"\nsplit = \"row\"\npanes = [\"api\", \"codex\"]\n\
+             [welcome]\nsessions = true\n[migration]\ncmux = \"imported\"\n",
+            wt.display().to_string(), wt.display().to_string(), shop.display().to_string(), infra.display().to_string()
+        );
+        assert_eq!(ade::AdeConfig::parse(&by_hand, "by hand").unwrap(), c);
+
+        // A second time: nothing; then a new terminal in an imported workspace, and a new workspace.
+        assert!(all_ids(&preview(&file, &found, &launchers).unwrap()).is_empty());
+        let docs = dir.path().join("docs").display().to_string();
+        found["old"]["projects"].as_array_mut().unwrap().push(json!({ "name": "docs", "path": docs }));
+        let agents = found["old"]["agents"].as_array_mut().unwrap();
+        agents.push(json!({ "id": "p6", "name": "shell", "project": "shop", "folder": shop.display().to_string() }));
+        agents.push(json!({ "id": "p7", "name": "gemini", "project": "docs", "launcher": "gemini", "folder": docs }));
+        let p = preview(&file, &found, &launchers).unwrap();
+        let ids = all_ids(&p);
+        assert_eq!(ids, [json!("cmux:p6"), json!("cmux:p7")], "only what is new");
+        assert_eq!((p["folders"][0]["exists"].as_bool(), p["folders"][0]["sessions"][0]["name"].as_str()), (Some(true), Some("shell-2")));
+        let v = migrate(&file, &ws, &found, &launchers, &json!({ "source": "cmux", "pick": ids, "folders": [] })).unwrap();
+        assert_eq!(v["imported"], json!({ "folders": 1, "sessions": 2, "tabs": 0 }));
+        assert!(all_ids(&preview(&file, &found, &launchers).unwrap()).is_empty(), "never twice");
+    }
+
+    #[test]
+    fn the_sources_say_what_each_app_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let found = cmux(dir.path());
+        let nothing = Ok(json!({ "found": false, "file": null, "projects": 0, "agents": 0 }));
+        let at = 1_796_724_000 + 7200;
+        let v = sources(&file, &nothing, &Ok(found.clone()), at).unwrap();
+        assert_eq!(v[0], json!({ "id": "old-ade", "name": "Orrery ADE", "state": "none", "hint": "Not found on this computer", "canImport": false, "why": "Orrery ADE was not found on this computer", "ask": false }));
+        assert_eq!(v[1], json!({ "id": "cmux", "name": "cmux", "state": "found", "hint": "3 workspaces, 5 terminals found · last saved 2 h ago", "canImport": true, "ask": true }));
+        migrate(&file, &ws, &found, &HashSet::new(), &json!({ "source": "cmux", "pick": ["cmux:p1"], "folders": [] })).unwrap();
+        let v = sources(&file, &nothing, &Ok(found.clone()), at).unwrap();
+        assert_eq!((v[1]["state"].as_str(), v[1]["hint"].as_str(), v[1]["ask"].as_bool()), (Some("imported"), Some("Imported · 3 new since"), Some(false)));
+        let os = Ok(json!({ "source": "cmux", "state": "os", "found": false, "problem": "cmux runs on macOS only" }));
+        let v = sources(&file, &nothing, &os, at).unwrap();
+        assert_eq!((v[1]["state"].as_str(), v[1]["hint"].as_str(), v[1]["canImport"].as_bool()), (Some("os"), Some("macOS only"), Some(false)));
+        let format = Ok(json!({ "source": "cmux", "state": "format", "found": false, "problem": "cmux saved this in a newer format (version 2): update Orrery, then import again\n  /x.json" }));
+        let v = sources(&file, &nothing, &format, at).unwrap();
+        assert_eq!(v[1]["hint"], "cmux saved this in a newer format (version 2): update Orrery, then import again");
+        assert_eq!(sources(&file, &nothing, &Err("no orrery".to_owned()), at).unwrap()[1]["state"], "unreadable");
+        // Not now: recorded, never asked again.
+        ade::set_migration_of(&file, "old-ade", ade::OldAde::Skipped).unwrap();
+        assert_eq!(source_of(&json!({})).unwrap(), "old-ade");
+        assert!(source_of(&json!({ "source": "tmux" })).unwrap_err().contains("old-ade or cmux"));
+        let err = migrate(&file, &ws, &format.unwrap(), &HashSet::new(), &json!({ "source": "cmux", "pick": [] })).unwrap_err();
+        assert!(err.contains("newer format"), "{err}");
     }
 
     #[test]

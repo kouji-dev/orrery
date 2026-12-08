@@ -8,6 +8,7 @@ pub mod ade;
 pub mod ade_import;
 pub mod attach;
 pub mod client;
+pub mod cmux_import;
 pub mod cluster;
 pub mod config;
 pub mod context;

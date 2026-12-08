@@ -3,6 +3,14 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.5
+
+- Coming from cmux: on a Mac, Orrery reads cmux's saved session and offers to bring it over. Each workspace becomes a folder and each terminal a session; an agent keeps its conversation, and a split of two or three panes opens as one tab.
+- Settings › Migrations is a new page: one row for the old Orrery app and one for cmux, each with Import… to bring over what is new at any time. It replaces the row that was in About.
+- The import dialog lists every folder and session with a tick, so you choose what comes, and says what stays behind: browser tabs, previews, split sizes, scrollback and running processes.
+- `orrery ade import --source cmux` does the same from a terminal; `--check` shows what would come without changing anything.
+- cmux is macOS only: on Windows and Linux its row says so. Imported sessions arrive stopped, and panes open at even sizes.
+
 ## 0.30.4
 
 - What's new is back as a dialog: press the version beside the logo, or the update button, to read what changed in every release since yours, then install from there. Load older releases to read further back.

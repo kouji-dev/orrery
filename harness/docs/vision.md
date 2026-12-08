@@ -333,6 +333,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0173](decisions/0173-a-permission-is-answered-from-needs-you.md) | The desktop's Needs you offers Allow and Deny on a session whose CLI reports a permission prompt (`orrery node notify --ask permission`) and whose launcher declares the keys (`answers`); the node types them only while that question stands (`terminal.answer`). Claude Code first. Everything else stays "answer in the conversation". Amends 0151 §6 to §8 and 0148 §5. |
 | [0174](decisions/0174-feedback-goes-by-the-mail-app.md) | Send feedback opens the person's mail app, from the footer, Commands and Settings › About: Orrery ships no key and no sending service. The dialog and the post stay for someone's own `[feedback] key` or `url`. Amends 0171 §2 and 0170's shipped behaviour. |
 | [0175](decisions/0175-three-more-old-ade-features-are-left-out.md) | The desktop app also leaves out: a file opened in the system's app, sessions started again after a restart, and an agent's activity line. Each comes back only by a new decision. |
+| [0176](decisions/0176-imports-from-other-apps-are-sources.md) | Imports from other apps are sources of one import: `orrery ade import --source old-ade` or `cmux`, `[migration] <id>`, one answer shape with `state` and `problem`. cmux's workspaces become folders, terminals sessions (agent and conversation kept), a 2-3 pane split one tab; macOS only, version 1 only, split sizes not kept. Amends 0159, 0167 §4. |
 
 ## 6 · Open questions
 

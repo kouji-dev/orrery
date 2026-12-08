@@ -92,12 +92,22 @@ export interface PlannedSession extends Session {
   tool: string;
   /** Its agent's launcher is not installed here: it imports as that agent all the same, and says to install it. */
   note?: string;
+  /** Set to continue its agent's last conversation; unset: read from `session`. */
+  resumes?: boolean;
+  /** A plain shell (no `run`) because the app recorded no agent for it (cmux before `cmux hooks setup`). */
+  unrecorded?: boolean;
 }
 /** A project as a folder (`name` null: the sessions in no folder); `exists`: a folder of that name is there already. */
 export interface PlannedFolder {
   name: string | null;
   exists: boolean;
   sessions: PlannedSession[];
+  /** cmux: the workspace's group, drawn as a muted prefix. */
+  group?: string;
+  /** cmux: the workspace's splits; more than one opens as a group of panes. */
+  panes?: number;
+  /** cmux: the `[[tabs]]` row its split becomes. */
+  tab?: string;
 }
 /** What the old ADE holds and what it would become (`sessions.rs` `plan`). */
 export interface MigrationPlan {
@@ -109,11 +119,35 @@ export interface MigrationPlan {
   agents: string[];
   folders: PlannedFolder[];
   skipped: { name: string; why: string }[];
+  source?: MigrationSourceId;
+  /** When the app last saved what is read (RFC 3339). */
+  savedAt?: string;
+  /** What does not come, in the person's words. */
+  behind?: string[];
+  /** The source's state, and when it cannot be read (not found, os, format, unreadable) what to do. */
+  state?: MigrationSource["state"];
+  problem?: string;
 }
-export const migrationPreview = () => call<MigrationPlan>("migrationPreview");
-/** Writes the picked sessions (by id) and folders; nothing starts. Answers the list and what was added. */
-export const migrationImport = (pick: string[], folderNames: string[]) =>
-  call<All & { imported?: { folders: number; sessions: number } }>("migrationImport", { pick, folders: folderNames }).then((a) => {
+/** The apps Orrery can bring folders and sessions from (`[migration] <id>`). */
+export type MigrationSourceId = "old-ade" | "cmux";
+/** One app as `migrationSources` lists it: what was found, whether Import… works (`why` says why not) and whether the first start asks. */
+export interface MigrationSource {
+  id: MigrationSourceId;
+  name: string;
+  state: "found" | "none" | "imported" | "skipped" | "unreadable" | "format" | "os";
+  hint: string;
+  canImport: boolean;
+  why?: string;
+  ask: boolean;
+}
+export const migrationSources = () => call<MigrationSource[]>("migrationSources");
+export const migrationPreview = (source: MigrationSourceId) => call<MigrationPlan>("migrationPreview", { source });
+/**
+ * Writes the picked sessions (by id) and folders, and a workspace's split as `[[tabs]]`; nothing starts. Answers the
+ * list and what was added. `skip`: Don't ask again (`[migration] <id> = "skipped"`), nothing written besides.
+ */
+export const migrationImport = (source: MigrationSourceId, pick: string[], folderNames: string[], skip?: boolean) =>
+  call<All & { imported?: { folders: number; sessions: number; tabs?: number } }>("migrationImport", { source, pick, folders: folderNames, ...(skip ? { skip } : {}) }).then((a) => {
     take(a);
     return a;
   });

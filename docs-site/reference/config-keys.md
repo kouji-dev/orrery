@@ -359,6 +359,7 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | `feedback.key` | The desktop app only: the service's access key, posted as `access_key`. Default: unset: Orrery ships none (decision 0174), so with the default `url` sending is off and Send feedback opens your mail app. With another `url`, an empty key sends none. Never shown in a message or the log. The terminal ADE ignores it. |
 | `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. `orrery machine add <name> <ssh-address>` writes it after checking the machine answers; `orrery machine remove <name>` removes it. |
 | `migration.old-ade` | `"imported"` or `"skipped"`: your answer to bringing over the old ADE. Set, the ADE never asks again; `orrery ade import` writes the first, `orrery ade import --skip` the second; the desktop app's **Import** and **Don't ask again** write them too. |
+| `migration.cmux` | `"imported"` or `"skipped"`: the same answer for cmux (decision 0176). Unset with cmux's saved session found (macOS), the desktop app's first start asks. `orrery ade import --source cmux` writes the first, `--skip` the second; Settings › Migrations' **Import** writes the first too. Set, cmux's row still imports what is new since. |
 | `[[projects]]` `name` · `path` | A saved project: a unique name and its folder. |
 | `[[agents]]` `name` · `launcher` · `folder` | A saved agent: a unique name, a launcher's id (`claude`, `codex`, …) and the folder it runs in. |
 | `[[agents]]` `project` · `branch` · `session` | Optional: a `[[projects]]` name; the branch, shown only; the CLI's session id, reopened through the launcher's [`resume`](../extend/launchers.md#resume). |
@@ -419,6 +420,7 @@ ssh = "me@devbox"
 
 [migration]
 old-ade = "imported"
+cmux = "skipped"
 
 [[projects]]
 name = "shop"
@@ -481,6 +483,9 @@ effort = "high"
 - `[feedback] url` and `key`: the post goes to that address as it is, with the version and the system; a service
   other than Web3Forms must take the same JSON (`access_key`, `subject`, `from_name`, `replyto`) and answer `success`.
   The key is readable by anyone with the file. Settings writes neither.
+- `[migration] cmux`: written when you answer; an import also writes `[[folders]]`, `[[sessions]]` and, for a cmux
+  workspace split into two or three terminal panes one way, a `[[tabs]]` group (no sizes: it opens at even sizes).
+  cmux is macOS only; the key is accepted on every system. The answer holds no date.
 - A leader the terminal does not send (some terminals swallow `ctrl+space`) never fires: pick another.
 - `keys.preset` and `keys.bind`: the desktop app only; the terminal ADE has the leader alone. The leader's `f` opens
   Go to in the desktop app.

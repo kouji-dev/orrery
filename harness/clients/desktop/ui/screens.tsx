@@ -7,7 +7,7 @@ import { NewAgent } from "./screens/new-agent.js";
 import { Quit, Send, Stop } from "./screens/confirm.js";
 import { Palette } from "./screens/palette.js";
 import { runOwn } from "./keybind.js";
-import { Migrate } from "./screens/migrate.js";
+import { Migrate, checkMigrations } from "./screens/migrate.js";
 import { Addons } from "./screens/addons.js";
 import { AddMachine, Machines } from "./screens/machines.js";
 import { Settings } from "./screens/settings.js";
@@ -24,6 +24,7 @@ import { Changelog, openNews } from "./screens/changelog.js";
 export function watchScreens() {
   checkWelcome();
   checkNews();
+  checkMigrations();
   effect(() => {
     // The app's first-run Start (after the old ADE's question): Welcome once, else nothing (the empty state offers
     // New session). Null: not known yet, so it waits.

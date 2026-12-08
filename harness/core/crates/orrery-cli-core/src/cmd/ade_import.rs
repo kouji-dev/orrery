@@ -298,7 +298,10 @@ pub fn run(db: Option<&Path>, config: &Path, mode: Mode) -> Result<Outcome, Repo
 
 /// Run `orrery ade <command>`.
 pub fn dispatch(cli: &Cli, command: &AdeCommand) -> ! {
-    let AdeCommand::Import { check, from, skip } = command;
+    let AdeCommand::Import { check, from, skip, source } = command;
+    if *source == crate::args::ImportSource::Cmux {
+        super::cmux_import::dispatch(cli, from.as_deref(), *check, *skip);
+    }
     let mode = match (*check, *skip) {
         (true, _) => Mode::Check,
         (_, true) => Mode::Skip,

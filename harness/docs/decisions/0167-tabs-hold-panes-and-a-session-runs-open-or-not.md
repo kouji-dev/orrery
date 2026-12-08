@@ -10,6 +10,9 @@ UI with the design")
 **Amends.** decision [0164](0164-the-desktop-is-sessions-in-folders.md) (what opening, closing and removing a
 session mean; where views show); [0165](0165-the-desktop-is-compact.md) (the rail's rows). Desktop only, IDE mode.
 
+> **Amended by decision [0176](0176-imports-from-other-apps-are-sources.md):** §4. An import from cmux may write a
+> `[[tabs]]` group for a workspace split into two or three panes.
+
 ## Decision
 
 1. **Open and running are two things.** A session runs in the node whether or not a tab shows it. Closing a tab or
