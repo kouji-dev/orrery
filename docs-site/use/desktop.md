@@ -97,14 +97,15 @@ the window closes at once. On macOS the system's traffic lights stay at the bar'
 
 - **Name** (optional): a name is made from the directory or the shell when you give none.
 - **Folder**: no folder, one of yours, or **New folder…** typed in place.
-- **Directory**: your home folder unless you type another. Any directory; the session's folder has none.
+- **Directory**: your home folder unless you type another, or pick one with the folder button beside it ([Choosing a
+  path](#choosing-a-path)). Any directory; the session's folder has none.
 - **Branch** and **In a new worktree**: only when the directory is a git repository. The worktree is made beside
   the repository (`<repo>-worktrees/<branch>`, or your **Worktrees folder**) and the session starts in it.
   **+ New branch…** proposes your **Branch template** until you type in it.
 - **Run**: your shells first (the default one picked, or your default **Run**), then the agents installed. With an
   agent: **Model**, **Effort** and an optional **First prompt** (Orrery asks before typing it into the agent).
 
-**New session defaults** (Settings › Terminals › New session, `[new-session]` in `config-ade.toml`; each unset is the
+**New session defaults** (Settings › New session, `[new-session]` in `config-ade.toml`; each unset is the
 behaviour above):
 
 - **Run** (`run`): a shell or an installed agent New session starts picked on; **Default shell** clears it. Only
@@ -167,7 +168,7 @@ Organizing:
   right close it; tab cycling and `alt+N` reach it.
 - Tabs and groups are saved (`[[tabs]]` in `config-ade.toml`) and come back at the next start; a view's tab is not.
 - **Many tabs:** they shrink to 96 points each (the name ends in `…`, its tooltip says it whole). When even that is too
-  wide, the top bar first gives the strip the room of **Previous** / **Next**, **Go to** and the words of
+  wide, the top bar first gives the strip the room of **Previous** / **Next** and the words of
   **Commands** and the mode switch (their keys and Commands still reach them), then shows only the tabs that fit.
   The wheel over the strip moves along them, the shown tab is always in view, and **⌄ N** at the strip's end (N: how
   many are not drawn) lists every tab, the shown one checked: a press shows it.
@@ -219,7 +220,23 @@ takes its place; press it, or `ctrl+b`, and the rail slides open from the left w
 
 **Settings › Terminals** lists the shells a session can run: add one (a name, the program, its arguments), pick
 the default, or add one of those found on this computer with a press. With none, a session runs the system's
-shell. They are `[[shells]]` and `[terminal] shell` in `config-ade.toml`.
+shell. They are `[[shells]]` and `[terminal] shell` in `config-ade.toml`. The program's file button picks it with the
+system's dialog.
+
+### Choosing a path
+
+Every field that holds a path has a small button at its end: a folder for **Directory** (New session, Edit session)
+and **Worktrees folder** (Settings › New session), a file for a shell's **Command**. It opens the
+system's dialog, starting in the folder the field holds when that folder exists; what you pick replaces the field,
+written with forward slashes (`C:/p/shop`). Typing still works the same. A picked **Worktrees folder** is saved at once.
+
+**Limits:**
+
+- The dialog shows this computer's files. On a session that runs on another machine the button is off; type the path
+  as that machine reads it.
+- Cancel changes nothing. A picked path is absolute: a `~` or `{repo}` you typed is replaced.
+- Windows only for now: on macOS the button says the path must be typed.
+- The terminal client (`orrery --ade`) has no picker: type the path there.
 
 ### Views on a session
 
@@ -233,7 +250,7 @@ Review), a shell or an agent. A plain shell in your home folder shows none.
 - In **Files**, a changed file's name and the folders above it take its git colour. One press on a changed file
   opens Changes on it; a double press on any file opens it in a tab of its own (highlighted, editable, `ctrl+s`
   saves, a dot on the tab while unsaved).
-- **Changes** lists files as a tree (**Settings › Views** or the switch in the dialog makes it a flat list:
+- **Changes** lists files as a tree (**Settings › Changes** or the switch in the dialog makes it a flat list:
   `[extensions.changes] list`); a checkbox stages or unstages a file, or everything under a folder. The file moves
   at once, before git answers; if git refuses, it moves back and the dialog says why.
 - **Changes ⋯ → Create pull request…** drafts a pull request from the branch's commits (title, description, the
@@ -501,7 +518,7 @@ there.
 
 ### Go to
 
-The file button of the top bar opens **Go to**: type part of a name to jump to a session, a folder, a view, a
+**Go to** opens by its key (leader `f`; `ctrl+p` under the VS Code preset) or from **Commands**; the top bar has no button for it. In it, type part of a name to jump to a session, a folder, a view, a
 command, or a file of the session's directory. Start with `>` for commands only, `@` for sessions, `#` for
 folders. `↑` `↓` move, `enter` goes, `esc` closes. `ctrl+space f` opens it too.
 
@@ -578,7 +595,7 @@ With no agent yet, **Welcome** lists the agent CLIs found on your computer (and 
 starter views by name, each with what it does. Tick the ones you want: they install as from Add-ons, with the same
 question about what each may reach. **Skip** closes it. It opens once (`[welcome] seen`).
 
-After an update, **What's new** shows that version's notes once (`[welcome] version`). Both are in Commands.
+After an update, **What's new** shows the releases you crossed once (`[welcome] version`). Both are in Commands.
 
 ### Coming from the old ADE
 
@@ -630,9 +647,67 @@ Limits:
 |---|---|---|
 | New session | **New session**, **+**, `ctrl+space t` | A shell or an agent, its folder, directory and branch. |
 | Commands | The top bar, `ctrl+space :` | Every command, by name. Type to filter; `enter` runs the picked row. |
-| Add-ons | The top bar, `ctrl+space e` | Install, update and remove extensions, in their two groups (Workspace, Orrery agent). Install shows what it may reach first; **Remove** asks first, closes its views and keeps its settings in `config.toml`. |
+| Add-ons | The top bar, `ctrl+space e` | Install, update and remove extensions, in their two groups (Workspace, Orrery agent), one or several at a time. Install shows what it may reach first; **Remove** asks first, closes its views and keeps its settings in `config.toml` unless you tick otherwise. See [Add-ons](#add-ons). |
 | Machines | The top bar | The computers your agents run on. |
-| Settings | The top bar | The leader key and direct chords (and which a terminal keeps), the theme, the shells and what New session starts on (Run, model, effort), pane sizes, hidden views, updates, notifications, and where your setup lives. Each row names its key in `config-ade.toml`: writing the key by hand does the same. |
+| Settings | The top bar | One dialog, its pages in this order: **Keys** (the leader and direct chords, and which a terminal keeps), **Appearance** (theme, motion), **Terminals** (the shells and the default one), **New session** (what it starts on: Run, model, effort, branch template, worktrees folder), **Changes** (the Changes dialog's list, tree or flat; says to install Changes while it is not), **Layout** (pane sizes), **Views** (hidden views, Files' autosave), **Updates**, **Notifications**, **Machines** and **About** (where your setup lives). Each row names its key in `config-ade.toml` (or `config.toml` for an extension's): writing the key by hand does the same. |
+
+### Add-ons
+
+One list: every extension in the published list and every one installed, under its group (**Workspace** works with
+every agent, **Orrery agent** only with Orrery's own). The filters are **All**, **Workspace**, **Orrery agent**,
+**Installed** and **Updates**; the head says what the filter shows (on **Updates**, how many have a newer version), and
+while you search, how many match (`2 of 10 match "ji"`). The search reads the name, description, author, tags and kinds.
+The footer says where the list came from and how old it is (`list · extensions.json · updated 2 min ago`), with
+**Refresh**; on **Updates** it offers **Update all N**.
+
+A row's acts are small icon buttons; hover one for its name: **Install** (a down arrow), **Update** (an up arrow, the
+new version beside it as `↑ 1.3.0`) and **Remove** (a bin). An installed row also shows its **Loaded** switch and
+`✓ installed`.
+
+- **Select several.** Tick a row's box, or press `space` on the row under the cursor (the accent bar at its left). The
+  footer becomes the batch bar: `N selected`, then **Remove N**, **Update N** and **Install N**, each counting only the
+  rows it applies to (a built-in counts for none of them). `esc` clears the selection.
+- **One consent for the batch.** Install or Update opens one dialog with an entry per extension: its groups and what it
+  asks for (its `[requires]` when installed, else the keys the list names). Untick one to leave it out; the title and
+  the button count again. A single install is the same dialog with one entry and **Allow and install**.
+- **Progress.** The installs run one at a time, each with its steps (download, verify, install) as the CLI reports
+  them. Close the dialog with **Hide**: it goes on, and each row shows a spinner or `waiting`. At the end it says
+  `N done, M failed: <name>: <the CLI's reason>`, with **Retry**. One that went well alone says so in the status line.
+- **Details.** Press a row, or `enter` on it: its state, kinds, author, runtime, source, tags, npm package, the dates the
+  list gives, its folder, `orrery install <id>` and, when the list names an npm package, `orrery install npm:<package>`,
+  then what it may do. Its footer has **Install** or **Update**, the **Loaded** switch and the bin to remove it. A
+  built-in says it updates with Orrery. **← All** or `esc` goes back.
+- **Remove.** The dialog names the folder it deletes. Its `[extensions.<id>]` table in your `config.toml` is kept, so
+  installing it again picks its settings back up; tick **Also remove its configuration** to delete it too
+  (`orrery remove <id> --purge-config`).
+
+| Key | Does |
+|---|---|
+| `↑` `↓` | Move the cursor |
+| `←` `→`, `tab`, `shift+tab` | Previous / next filter |
+| `space` | Tick or untick the row |
+| `i` `u` `x` `l` | Install, update, remove, load or unload the selection, or the row when nothing is ticked |
+| `shift+u` | Update all |
+| `enter` | The row's details |
+| `esc` | Close a dialog, then the details, then clear the selection, then close Add-ons |
+
+The keys wait while you type in the search box.
+
+Limits:
+
+- **One consent covers the batch,** so it is easier to say yes to more than you meant: read each entry, untick any.
+- **The consent comes before the download.** An extension that is not installed shows the `[requires]` keys the list
+  names (`net`, `spawn`), not their scopes; `orrery install` checks the downloaded manifest against them.
+- **Steps, not bytes.** The progress shows download, verify and install only: no sizes, hashes, dependency or build
+  lines, and no list of what changed between two versions' grants.
+- **One at a time.** A batch of ten waits for each; a failure does not stop the others.
+- **Built-ins are not removed or updated here:** turn one off with its **Loaded** switch; it updates with Orrery.
+- **No list** (offline, nothing cached): the screen says so and keeps the installed extensions; install from a source
+  with `orrery install github:<owner>/<repo>` or a folder. A list that failed to refresh keeps its copy, says how old.
+- **The row's acts have no words:** their names are in the tooltip and read by a screen reader; the keys (`i`, `u`,
+  `x`) do the same.
+- **Removing keeps the configuration** unless ticked; ticked, only the user `config.toml` loses the table, never a
+  workspace's.
 
 ## Updates
 
@@ -641,7 +716,7 @@ The app looks for a new version when it starts and every 6 hours. What it does w
 
 | `mode` | What happens |
 |---|---|
-| `notify` (default) | **Update to x.y.z** appears in the top bar. Press it to install. |
+| `notify` (default) | **Update to x.y.z** appears in the top bar. Press it to see what it brings and install it. |
 | `auto` | It installs when found. |
 | `off` | It never looks. |
 
@@ -650,6 +725,46 @@ whole time. `channel = "beta"` also takes the builds before a release.
 
 The download is checked against Orrery's signing key before anything runs; a file that does not match is thrown away
 and the chip says so.
+
+### Settings › Updates
+
+One row a setting, in this order:
+
+| Row | What it shows and does |
+|---|---|
+| **Version** | *Orrery v0.30.3 · stable channel · checked 12m ago*, the version and channel (`v0.30.3 · STABLE`). **Check now** looks at once (it reads **Checking…** until the answer); **See what changed** opens What's new. Under the row, the last check: *You're up to date · checked 12m ago*, *The last check failed:* and why with the fix, or the update card. |
+| The update card | While an update is out: *Orrery x.y.z is out*, the first line of its notes, **Install and restart** (it reads **Downloading…**, then **Restarting…**; a failed install shows its error on the card) and **What's new**, which opens What's new on that update. |
+| **New versions** | `[updates] mode`: **Tell me** (`notify`), **Install** (`auto`), **Never** (`off`). |
+| **Channel** | `[updates] channel`: **Stable** or **Beta**. |
+
+Each choice is one switch of words: press one, or focus it and use left and right. Each press writes its key once.
+
+### Updates and what changed
+
+- **The check:** at start, then every 6 hours. A check that fails is tried again after 5 minutes, then 15, then
+  waits for the next 6-hour one.
+- **The chip** in the top bar says **Update to x.y.z** when one is out, and what goes wrong while it installs.
+- **The version badge** shows the version running; it is marked while a newer one is out.
+- **What's new** (the badge, the chip, **See what changed**, the card's **What's new**, Commands, and once after an
+  update) is the old ADE's What's new: *What's new in Orrery* over *Release notes*, *Update available* or *Updated*;
+  the newest version and *from v… · N releases*; then each release: its tag and date, its summary, and its changes,
+  features first, each behind its type (FEAT, FIX, PERF, REFACTOR, CHORE). Which releases: after an update, those
+  you crossed; while one is out, those newer than yours; otherwise the newest. **Load older releases** under them lists
+  the ones before, 10 at a time; the list scrolls. **View full changelog** opens the
+  releases page in your browser; **Continue** closes it; while an update is out, **Install and restart** installs it.
+- **Check now** in **Settings → Updates** looks at once, whatever `mode` says.
+
+**Limits**
+
+- It needs the network and GitHub: offline, or with GitHub down, the check fails and says why; nothing else changes.
+- A build you made yourself never updates itself, but still reads the changelog.
+- `mode = "off"` never looks by itself; **Check now** still does.
+- The changelog lists the app's releases only: not the harness's, nor an extension's.
+- What's new opens on the releases you have not seen; older ones load 10 at a time with **Load older releases**,
+  from the same file read once (no search, no jump to a version). **View full changelog** needs a browser.
+- A change shows no author, commit or link: the release feed the app reads does not carry them.
+- Offline, What's new says *Couldn't load the changelog* and why, with **Retry**; after an update it falls back to
+  the notes the updater saved.
 
 ## Notifications
 

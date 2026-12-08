@@ -20,6 +20,7 @@ use std::{path::PathBuf, process::ExitCode};
 use clap::Parser;
 
 mod feedback;
+mod pick;
 mod update;
 
 /// The options of `orrery --ade`, and `--dev`.
@@ -89,6 +90,7 @@ fn main() -> ExitCode {
     // A `--dev` window is never an installed copy: `update` finds no install and offers nothing.
     update::serve(&core);
     feedback::serve(&core);
+    pick::serve(&core);
     // Reaching the node starts now, on the runtime; the window opens meanwhile and shows each step.
     orrery_desktop::boot::serve(&core, node, token);
     // Before any window: every engine (the shell, the views, the tray) measures with them from its first frame.

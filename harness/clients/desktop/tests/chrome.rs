@@ -127,7 +127,7 @@ fn the_top_bar_is_32_high_and_the_brand_one_line() {
     let pane = rect(&app, "label:Pane claude · alpha");
     assert!(pane.y >= 37.0 && pane.y + pane.h <= 65.0, "the pane's header is not under a 32-point bar: {pane:?}");
     // Every control of the bar fits it, and none of its press areas is under 24.
-    for b in [SIDEBAR, NEXT, PREVIOUS, GOTO, BELL, SETTINGS, ADDONS, MACHINES] {
+    for b in [SIDEBAR, NEXT, PREVIOUS, BELL, SETTINGS, ADDONS, MACHINES] {
         let r = rect(&app, &bar_icon(&app, b));
         assert!(r.y >= 0.0 && r.y + r.h <= 32.0 && r.h >= 24.0 && r.w >= 24.0, "{b}: {r:?}");
     }

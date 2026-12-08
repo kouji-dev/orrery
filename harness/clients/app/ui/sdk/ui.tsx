@@ -820,38 +820,53 @@ export function Toggle(p: { options: string[]; value: string; onChange?: (value:
   );
 }
 
-/** One choice of a `Seg`: its icon, and the word a tooltip and a screen reader say (drawn too with `text`). */
+/** One choice of a `Seg`: its icon, and the word a tooltip and a screen reader say (drawn too with `text`, or with no icon). */
 export interface SegOption {
   value: string;
-  icon: IconName | string;
+  icon?: IconName | string;
   label: string;
 }
 /**
- * A segmented switch of icons (`.o-seg--xs` with `.ss-segi`): 24 × 24 each, the chosen one raised; `text` draws each
- * label after its icon. A terminal draws it as a `Toggle` of the labels.
+ * A segmented switch (`.o-seg--xs`): icons 24 × 24 (`.ss-segi`), the chosen one raised; `text` draws each label after
+ * its icon, and an option with no icon is its label alone (24 high, 9 each side, 12 points). Left and right move the
+ * choice, as a radio group's do. A terminal draws it as a `Toggle` of the labels.
  */
 export function Seg(p: { options: SegOption[]; value: string; onChange?: (value: string) => void; label?: string; text?: boolean }) {
   if (!desktop) {
     const opts = p.options ?? [];
     return <Toggle options={opts.map((o) => o.label)} value={opts.find((o) => o.value === p.value)?.label ?? ""} onChange={(l) => p.onChange?.(opts.find((o) => o.label === l)?.value ?? l)} />;
   }
+  const refs: any[] = [];
+  const move = (i: number, e: any) => {
+    const k = String((e?.nativeEvent ?? e)?.key ?? "");
+    const by = k === "ArrowRight" || k === "ArrowDown" ? 1 : k === "ArrowLeft" || k === "ArrowUp" ? -1 : 0;
+    const opts = p.options ?? [];
+    if (!by || !opts.length) return;
+    const j = (i + by + opts.length) % opts.length;
+    p.onChange?.(opts[j].value);
+    refs[j]?.focus?.();
+  };
   return (
     <View role="radiogroup" accessibilityLabel={p.label} style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 1, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
-      {(p.options ?? []).map((o) => {
+      {(p.options ?? []).map((o, i) => {
         const on = () => o.value === p.value;
+        const word = p.text || !o.icon;
         return (
           <View
             role="radio"
+            focusable
+            ref={(r: any) => (refs[i] = r)}
+            onKeyDown={(e: any) => move(i, e)}
             accessibilityLabel={o.label}
             accessibilityState={{ checked: on() }}
-            tooltip={p.text ? undefined : tipBody(o.label)}
+            tooltip={word ? undefined : tipBody(o.label)}
             onPress={() => p.onChange?.(o.value)}
             hoverStyle={{ backgroundColor: palette.chip }}
             focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
-            style={{ ...line(24), minWidth: 24, justifyContent: "center", gap: 6, paddingHorizontal: p.text ? 9 : 0, borderRadius: 4, borderWidth: 1, borderColor: on() ? ds.hair2 : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
+            style={{ ...line(24), minWidth: 24, justifyContent: "center", gap: 6, paddingHorizontal: word ? 9 : 0, borderRadius: 4, borderWidth: 1, borderColor: on() ? ds.hair2 : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
           >
-            <Icon name={o.icon} size={14} color={on() ? palette.ink : palette.d} />
-            {p.text ? <Text style={{ fontSize: 13, color: on() ? palette.ink : palette.d }}>{o.label}</Text> : null}
+            {o.icon ? <Icon name={o.icon} size={14} color={on() ? palette.ink : palette.d} /> : null}
+            {word ? <Text style={{ fontSize: o.icon ? 13 : 12, color: on() ? palette.ink : palette.d }}>{o.label}</Text> : null}
           </View>
         );
       })}

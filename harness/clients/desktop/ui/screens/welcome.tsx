@@ -6,6 +6,7 @@ import { call, explain } from "app/orrery.js";
 import { AGENT, WORKSPACE, asksLines, loadExtensions, type Row } from "app/extensions.js";
 import { type Launcher } from "app/panels.js";
 import { say, screen } from "app/state.js";
+import { InstallSteps, installing, stepLabel } from "./addons.js";
 
 /** The starter views, in the order offered. */
 const STARTERS = ["files", "changes", "search", "review", "projects", "worktrees", "git-graph", "pull-requests", "cost", "backlog"];
@@ -66,7 +67,7 @@ export function Welcome() {
     for (const { id } of list) {
       status.update((s) => ({ ...s, [id]: { state: "working" } }));
       try {
-        await call("install", { id });
+        await installing(id);
         status.update((s) => ({ ...s, [id]: { state: "done" } }));
       } catch (e) {
         status.update((s) => ({ ...s, [id]: { state: "failed", why: `${explain(e)}. Tick it to try again, or install it later from Add-ons.` } }));
@@ -142,9 +143,10 @@ export function Welcome() {
                     <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 2 }}>
                       <Text style={{ numberOfLines: 1, fontWeight: "600", color: palette.ink }}>{s().row?.title || NAMES[s().id]}</Text>
                       <Text style={{ numberOfLines: 2, fontSize: 12, color: palette.d }}>{s().row?.description || (rows() === null && !failed() ? "…" : "Not in the list right now.")}</Text>
+                      {st()?.state === "working" ? <InstallSteps id={s().id} /> : null}
                       {st()?.state === "failed" ? <Text style={{ numberOfLines: 3, fontSize: 12, color: palette.er }}>{`✗ ${(st() as { why: string }).why}`}</Text> : null}
                     </View>
-                    {st()?.state === "working" ? <Muted style={{ fontSize: 12 }}>⠋ Installing…</Muted> : done() ? <Badge text="✓ installed" tint="ok" /> : null}
+                    {st()?.state === "working" ? <Muted style={{ fontSize: 12 }}>{`⠋ ${stepLabel(s().id)}`}</Muted> : done() ? <Badge text="✓ installed" tint="ok" /> : null}
                   </View>
                 );
               }}

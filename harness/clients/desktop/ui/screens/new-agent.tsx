@@ -8,6 +8,7 @@ import { call, explain, typeTo } from "app/orrery.js";
 import { LOCAL, active, newFolder, say, screen, tabs } from "app/state.js";
 import { act, defaultShell, defaults, draft, folders, home, load, loaded, saveFolder, saveSession, sessions, shells, type Session } from "../sessions.js";
 import { startSession } from "../lifecycle.js";
+import { PathField } from "../path-field.js";
 import { openSession, splitPane, swapPane } from "../tabs.js";
 import { landIn } from "../switcher.js";
 import {
@@ -287,7 +288,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       const r = runFor(run, agents().map((l) => l.id), shells().map((x) => x.name));
       if (r && "agent" in r) agent.set(r.agent);
       else if (r) shell.set(r.shell);
-      else if (run) sayOnce(`[new-session] run = "${run}" is not an agent installed here or a shell in Settings: New session starts on the default shell. Install it, or pick another Run in Settings › Terminals.`);
+      else if (run) sayOnce(`[new-session] run = "${run}" is not an agent installed here or a shell in Settings: New session starts on the default shell. Install it, or pick another Run in Settings › New session.`);
     });
   });
   // `[new-session] model` and `effort`, once Run's default launcher is the one picked; a value it does not list is
@@ -304,7 +305,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       untracked(() => {
         if (agent() !== id) return; // another card was picked meanwhile
         const title = launcher()?.title ?? id;
-        const fix = "Pick another in Settings › Terminals, or remove the key.";
+        const fix = "Pick another in Settings › New session, or remove the key.";
         if (d.model && models().includes(d.model)) model.set(d.model);
         else if (d.model) sayOnce(`[new-session] model = "${d.model}" is not one ${title} offers: New session starts on its default. ${fix}`);
         if (d.effort && efforts().includes(d.effort)) effort.set(d.effort);
@@ -335,7 +336,18 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       onChange={(v) => folder.set(v)}
     />
   );
-  const dirField = <Field label="Directory" value={dir()} onChange={({ value }: any) => dir.set(value)} onSubmit={() => void create()} placeholder="Your terminal’s default · ~" />;
+  const dirField = (
+    <PathField
+      kind="folder"
+      label="Directory"
+      value={dir()}
+      onChange={({ value }: any) => dir.set(value)}
+      onPick={(path) => dir.set(path)}
+      onSubmit={() => void create()}
+      placeholder="Your terminal’s default · ~"
+      remote={machine === LOCAL ? null : machine}
+    />
+  );
   const promptField = (
     <Field
       label="First prompt"

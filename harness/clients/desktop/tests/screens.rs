@@ -1,5 +1,5 @@
-//! The shell's screens, pressed and typed through: Commands, Keys, Settings, Add-ons, Machines, Layout, Welcome and
-//! What's new, with what each writes through the host read off the fake (`common`).
+//! The shell's screens, pressed and typed through: Commands, Keys, Settings, Add-ons, Machines, Layout and Welcome,
+//! with what each writes through the host read off the fake (`common`).
 
 mod common;
 
@@ -190,7 +190,7 @@ fn addons_filter_then_install_asks_first() {
     app.wait_for_gone("text:Files", GONE).unwrap();
     app.wait_for("text:Changes").unwrap();
 
-    app.press("text:Install").unwrap();
+    app.press("label:Install").unwrap();
     app.wait_for("text:Install Changes 0.3.0").unwrap();
     app.wait_for("text:git").unwrap();
     node.never(&mut app, "install", |_| true);
@@ -203,8 +203,8 @@ fn addons_filter_then_install_asks_first() {
 fn addons_remove_asks_first() {
     let node = Node::new();
     let mut app = addons(&node);
-    app.press("text:Remove").unwrap();
-    app.wait_for("text:/Remove Files\\?/").unwrap();
+    app.press("label:Remove").unwrap();
+    app.wait_for("text:/Remove Files 0\\.2\\.0\\?/").unwrap();
     node.never(&mut app, "remove", |_| true);
 }
 
@@ -332,43 +332,6 @@ fn welcome_ticks_a_view_and_skip_writes_it_was_seen() {
     app.wait_for_gone("text:Welcome to Orrery", GONE).unwrap();
     app.wait_for("text:New session…").unwrap();
     app.wait_for_gone("text:FOLDER", GONE).unwrap();
-}
-
-/// The app updated itself to 0.30.0, whose notes were not seen yet; an agent is open.
-fn updated(node: &Node) -> nsh_testing::Headless {
-    one_agent(node);
-    let mut about = about();
-    about["welcome"]["version"] = json!("0.29.0");
-    node.answer("about", about);
-    node.answer(
-        "update",
-        json!({ "state": "none", "installed": { "version": "0.30.0", "notes": "## 0.30.0\nFaster **start**.\n\n- Go to finds files" } }),
-    );
-    start(node)
-}
-
-#[test]
-fn whats_new_opens_by_itself_after_an_update() {
-    let node = Node::new();
-    let mut app = updated(&node);
-    app.wait_for("text:What's new in Orrery 0.30.0").unwrap();
-}
-
-#[test]
-fn whats_new_shows_the_installed_versions_notes() {
-    let node = Node::new();
-    let mut app = updated(&node);
-    ready(&mut app);
-    app.press("text:Commands").unwrap();
-    app.type_text(COMMANDS, "what").unwrap();
-    app.wait_for("text:What's new").unwrap();
-    app.press_key("enter").unwrap();
-    app.wait_for("text:What's new in Orrery 0.30.0").unwrap();
-    app.wait_for("text:Faster start.").unwrap();
-    app.wait_for("text:Go to finds files").unwrap();
-    app.press("text:Got it").unwrap();
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["welcome", "version"]) && d["value"] == "0.30.0");
-    app.wait_for_gone("text:What's new in Orrery 0.30.0", GONE).unwrap();
 }
 
 #[test]

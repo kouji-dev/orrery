@@ -14,7 +14,8 @@ import { Settings } from "./screens/settings.js";
 import { GoTo } from "./screens/goto.js";
 import { LayoutDialog } from "./screens/layout.js";
 import { Welcome, checkWelcome, welcomeDue } from "./screens/welcome.js";
-import { WhatsNew, checkNews, hasNotes, news } from "./screens/whats-new.js";
+import { checkNews, news } from "./screens/whats-new.js";
+import { Changelog, openNews } from "./screens/changelog.js";
 
 /**
  * Decides when Welcome and What's new open by themselves. Called once by the shell, which is always there:
@@ -27,9 +28,8 @@ export function watchScreens() {
     // The app's first-run Start (after the old ADE's question): Welcome once, else nothing (the empty state offers
     // New session). Null: not known yet, so it waits.
     if (screen() === "start" && welcomeDue() !== null) screen.set(welcomeDue() ? "welcome" : null);
-    // What's new waits until no other screen is open; with no notes it never opens.
-    else if (screen() === null && news()) screen.set("whats-new");
-    else if (screen() === "whats-new" && !hasNotes()) screen.set(null);
+    // What's new after an update waits until no other screen is open: the changelog, the versions crossed marked new.
+    else if (screen() === null && news()) openNews();
   });
 }
 
@@ -48,7 +48,7 @@ export function Screens(p: { wired: Wired }) {
       ) : s() === "welcome" ? (
         <Welcome />
       ) : s() === "whats-new" ? (
-        <WhatsNew />
+        <Changelog />
       ) : s() === "new-agent" ? (
         <NewAgent
           first={false}

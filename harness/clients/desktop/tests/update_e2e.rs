@@ -278,3 +278,29 @@ fn the_release_scripts_feed_reads() {
     let mac = offer(written, "0.29.1", "darwin-aarch64").unwrap().unwrap();
     assert!(mac.asset.url.ends_with(".app.tar.gz"));
 }
+
+#[test]
+fn the_changelog_is_read_from_its_url() {
+    let file = r#"[ { "tag": "v0.30.3", "date": "December 8, 2026", "summary": "Copy and paste",
+        "commits": [ { "type": "fix", "scope": "desktop", "msg": "Copy and paste" } ] }, { "summary": "no tag" } ]"#;
+    let server = Server::start(HashMap::from([("/changelog.json", ok(file))]));
+    let run = Run::new("changelog");
+    let v = changelog(run.rt.handle(), &server.url("/changelog.json")).unwrap();
+    assert_eq!(v["current"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(v["releases"].as_array().unwrap().len(), 1);
+    assert_eq!(v["releases"][0]["commits"][0]["scope"], "desktop");
+    assert_eq!(server.hits("/changelog.json"), 1);
+}
+
+#[test]
+fn a_changelog_that_is_missing_or_garbage_says_what_to_do() {
+    let server = Server::start(HashMap::from([("/garbage.json", ok("<html>"))]));
+    let run = Run::new("changelog-bad");
+    for path in ["/changelog.json", "/garbage.json"] {
+        let why = changelog(run.rt.handle(), &server.url(path)).unwrap_err();
+        assert!(why.starts_with("could not read the changelog ("), "{why}");
+        assert!(why.contains("github.com/kouji-dev/orrery-releases/releases"), "{why}");
+    }
+    let why = changelog(run.rt.handle(), &server.url("/changelog.json")).unwrap_err();
+    assert!(why.contains("404"), "{why}");
+}

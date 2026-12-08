@@ -89,6 +89,73 @@ fn a_local_path_installs_into_the_user_layer() {
     assert!(!landed.exists());
 }
 
+/// `remove` keeps `[extensions.<id>]` in the user config; `--purge-config` deletes that table and nothing else.
+#[test]
+fn remove_keeps_the_configuration_unless_purge_config_is_passed() {
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let config = home.path().join(".orrery/config.toml");
+    let install = |id: &str| {
+        let pkg = package(work.path(), id, "1.2.0", "read = [\"./**\"]");
+        let out = run(
+            home.path(),
+            work.path(),
+            &args(&quiet(work.path()), &["install", &format!("./{}", relative(&pkg, work.path())), "--yes"]),
+        );
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    install("buildgraph");
+    install("changelog");
+    // The install wrote each one's table (its answers); one it did not is added by hand.
+    let mut text = std::fs::read_to_string(&config).unwrap_or_default();
+    for id in ["buildgraph", "changelog"] {
+        if !text.contains(&format!("[extensions.{id}")) {
+            text.push_str(&format!("\n[extensions.{id}]\nenabled = true\n"));
+        }
+    }
+    std::fs::write(&config, text).unwrap();
+
+    let out = run(home.path(), work.path(), &args(&quiet(work.path()), &["remove", "buildgraph"]));
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("[extensions.buildgraph"), "kept: {text}");
+
+    let out = run(home.path(), work.path(), &args(&quiet(work.path()), &["remove", "changelog", "--purge-config"]));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.contains("its configuration removed from"), "{stdout}");
+    assert!(!home.path().join(".orrery/extensions/changelog").exists());
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(!text.contains("[extensions.changelog"), "purged: {text}");
+    assert!(text.contains("[extensions.buildgraph"), "another's table stays: {text}");
+}
+
+/// Each step on stderr as it starts, in order and once each; a folder downloads nothing, so it says no download.
+#[test]
+fn each_step_is_a_stderr_line_in_order() {
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let pkg = package(work.path(), "buildgraph", "1.2.0", "read = [\"./**\"]");
+    let out = run(
+        home.path(),
+        work.path(),
+        &args(
+            &quiet(work.path()),
+            &["install", &format!("./{}", relative(&pkg, work.path())), "--yes"],
+        ),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    let steps: Vec<&str> = stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("orrery: "))
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|v| ["downloading", "verifying", "installing"].contains(v))
+        .collect();
+    assert_eq!(steps, ["verifying", "installing"], "{stderr}");
+    assert!(stderr.contains("orrery: verifying ") && stderr.contains('…'), "{stderr}");
+}
+
 #[test]
 fn the_workspace_layer_is_a_flag() {
     let home = tempfile::tempdir().unwrap();

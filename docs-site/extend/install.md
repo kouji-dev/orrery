@@ -120,6 +120,8 @@ orrery remove buildgraph --from workspace
 
 When it is installed at both layers, `remove` asks which instead of guessing.
 
+Its settings, the `[extensions.buildgraph]` table of your user `config.toml`, are kept: installing it again picks them back up. `orrery remove buildgraph --purge-config` deletes that table too. One of Orrery's own is turned off rather than removed, and keeps its table whatever is passed, since that is where `enabled = false` lives.
+
 ## Inspect
 
 ![List and inspect extensions](../media/ext-cli.mp4)

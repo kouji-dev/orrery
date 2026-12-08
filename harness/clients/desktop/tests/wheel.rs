@@ -62,7 +62,8 @@ fn the_wheel_moves_go_tos_window_over_two_hundred_files() {
     node.answer("files", json!({ "paths": paths, "capped": false }));
     let mut app = start_desktop(&node);
     app.wait_for("text:claude · shop").unwrap();
-    app.press(&bar_icon(&app, GOTO)).unwrap();
+    app.send_host_event("leader", json!({ "key": null })).unwrap();
+    app.send_host_event("leader", json!({ "key": "f" })).unwrap();
     let field = "text:Go to a session, a folder, a view, a command or a file";
     app.wait_for(field).unwrap();
     node.wait_call(&mut app, "files", |_| true);
@@ -112,4 +113,25 @@ fn the_wheel_scrolls_the_commands_palette() {
     let moved = rect(&app, "text:Machines");
     assert!(moved.y < first.y, "the list did not move: Machines at {first:?}, then {moved:?}");
     assert!(first.y - moved.y <= 68.0);
+}
+
+/// What's new with its older releases loaded: the wheel scrolls the dialog, and nothing behind it.
+#[test]
+fn the_wheel_scrolls_whats_new_and_not_the_rail_behind() {
+    let node = Node::new();
+    let list: Vec<_> = (0..40).map(|i| json!({ "name": format!("session-{i:02}"), "dir": format!("C:/p/a{i:02}") })).collect();
+    node.answer("sessions", json!({ "folders": [], "sessions": list, "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    let lines = [("fix", "One"), ("fix", "Two"), ("fix", "Three"), ("fix", "Four")];
+    let rels: Vec<_> = (0..12).rev().map(|i| release(&format!("v0.30.{i}"), "2026-12-07", "A summary.", &lines)).collect();
+    node.answer("update:changelog", json!({ "current": "0.30.11", "releases": rels }));
+    let mut app = start_desktop(&node);
+    app.wait_for("text:Commands").unwrap();
+    app.press("label:What's new").unwrap();
+    app.press("text:/^Load older releases/").unwrap();
+    app.wait_for("text:/^v0.30.5$/").unwrap();
+    let (tag, row) = (rect(&app, "text:/^v0.30.5$/"), rect(&app, "text:session-03"));
+    down(&mut app, "text:A summary. >> nth=0", 200.0);
+    assert_eq!(rect(&app, "text:/^v0.30.5$/").y, tag.y - 200.0);
+    assert_eq!(rect(&app, "text:session-03").y, row.y, "the rail behind the dialog moved");
 }

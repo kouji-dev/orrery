@@ -1,4 +1,4 @@
-//! `[new-session] model` and `effort`: Settings › Terminals shows them for Run's agent and writes them (a new Run
+//! `[new-session] model` and `effort`: Settings › New session shows them for Run's agent and writes them (a new Run
 //! clears both), New session opens with them picked, and a value that does not hold falls back and is said.
 
 mod common;
@@ -72,7 +72,7 @@ fn terminals(node: &Node) -> nsh_testing::Headless {
     }
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.wait_for("text:[keys] leader").unwrap();
-    app.press("text:/^Terminals$/").unwrap();
+    app.press("text:/^New session$/ >> nth=0").unwrap();
     app.wait_for("text:[new-session] run").unwrap();
     app
 }
@@ -139,7 +139,7 @@ fn a_model_the_agent_does_not_list_falls_back_and_is_said_with_the_fix() {
     let node = Node::new();
     let _log = host(&node, json!({ "run": "claude", "model": "gpt-9", "effort": "high" }));
     let mut app = dialog(&node);
-    app.wait_for("text:/model = \"gpt-9\" is not one Claude Code offers.*Settings › Terminals/").unwrap();
+    app.wait_for("text:/model = \"gpt-9\" is not one Claude Code offers.*Settings › New session/").unwrap();
     app.press("text:Create").unwrap();
     let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
     assert_eq!(open["args"], json!(["--effort", "high"]), "the effort still holds");

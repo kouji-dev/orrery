@@ -149,13 +149,13 @@ export declare function Chip(p: { text: string; on?: boolean; onPress?: Press })
 export declare function Tabs(p: { children?: unknown }): El;
 export declare function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?: Token; onPress?: Press; onClose?: Press }): El;
 export declare function Toggle(p: { options: string[]; value: string; onChange?: (value: string) => void }): El;
-/** One choice of a `Seg`: its icon, and the word a tooltip and a screen reader say. */
+/** One choice of a `Seg`: its icon, and the word a tooltip and a screen reader say. No icon: the word is drawn. */
 export interface SegOption {
   value: string;
-  icon: IconName;
+  icon?: IconName;
   label: string;
 }
-/** A segmented switch of icons, 24 × 24 each, the chosen one raised; `text` draws each label after its icon. A terminal draws a `Toggle`. */
+/** A segmented switch of icons, 24 × 24 each, the chosen one raised; `text` draws each label after its icon, and an option with no icon is its label. Left and right move the choice. A terminal draws a `Toggle`. */
 export declare function Seg(p: { options: SegOption[]; value: string; onChange?: (value: string) => void; label?: string; text?: boolean }): El;
 /** Text at a row's end with its colour: `["+8", "ok"]`. */
 export type Span = [text: string, tone?: Token];

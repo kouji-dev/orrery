@@ -196,9 +196,17 @@ fn main() {
             *force,
             index.as_deref(),
         ),
-        Some(Command::Remove { name, from, user }) => {
-            cmd::install::remove(&cli, name, from.or(user.then_some(args::Layer::User)))
-        }
+        Some(Command::Remove {
+            name,
+            from,
+            user,
+            purge_config,
+        }) => cmd::install::remove(
+            &cli,
+            name,
+            from.or(user.then_some(args::Layer::User)),
+            *purge_config,
+        ),
         Some(Command::Registry { command }) => cmd::registry::dispatch(&cli, command),
         Some(Command::Ext { command }) => cmd::ext::dispatch(&cli, command),
         Some(Command::Client { command }) => cmd::client::dispatch(&cli, command),

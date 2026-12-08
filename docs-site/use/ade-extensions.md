@@ -39,11 +39,17 @@ Without a checkout, the views come from the extension list: `files`, `changes`, 
 desktop app's extensions panel installs them from there (as `orrery install <id>` does). A view updates when its
 own version moves, not with Orrery's.
 
+While one installs, its row says the step it is on (downloading, verifying, installing) and the progress dialog
+shows a thin bar with the steps listed, then ✓ installed or the reason it failed. Welcome's list does the same. Several
+at once: see [Add-ons](desktop.md#add-ons).
+
 Limits:
 
 - `cost` is not in the list (it does not work yet); `projects` and `performance` come with Orrery, never from the list.
 - A view's version is its own: the list may hold a view older than the Orrery you run, and one built for a newer
   Orrery may ask for what yours does not have.
+- The bar moves by step, not by byte: a large download sits on its first third until it is whole, with the
+  seconds counting after 3 s. An install from a folder has no download step.
 - Installing needs the network and GitHub (60 unauthenticated requests an hour; `gh auth login` raises it).
 
 A view placed as a tab opens from the command list (`ctrl+space :`); move any of them with `[layout]` in

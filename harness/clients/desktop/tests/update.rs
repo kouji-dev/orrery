@@ -167,3 +167,80 @@ fn the_embedded_key_is_a_minisign_public_key() {
     let text = String::from_utf8(B64.decode(PUBKEY).unwrap()).unwrap();
     minisign_verify::PublicKey::decode(&text).unwrap();
 }
+
+const CHANGELOG_FILE: &str = r#"[
+  { "tag": "v0.30.3", "channel": "beta", "date": "December 8, 2026", "ref": "85626e0",
+    "summary": "Copy and paste work in terminals",
+    "commits": [
+      { "type": "fix", "hash": "85626e0", "scope": "desktop", "msg": "Copy and paste" },
+      { "type": "feat", "msg": "Right click" }
+    ] },
+  { "tag": "v0.30.2", "date": "December 5, 2026", "summary": "Import as agents", "commits": [] }
+]"#;
+
+#[test]
+fn the_changelog_reads_newest_first() {
+    let r = parse_changelog(CHANGELOG_FILE).unwrap();
+    assert_eq!(r.len(), 2);
+    assert_eq!(r[0]["tag"], "v0.30.3");
+    assert_eq!(r[0]["date"], "December 8, 2026");
+    assert_eq!(r[0]["summary"], "Copy and paste work in terminals");
+    assert_eq!(r[0]["commits"][0], serde_json::json!({ "type": "fix", "scope": "desktop", "msg": "Copy and paste" }));
+    assert_eq!(r[0]["commits"][1], serde_json::json!({ "type": "feat", "msg": "Right click" }));
+    assert_eq!(r[1]["tag"], "v0.30.2");
+}
+
+#[test]
+fn a_changelog_with_missing_fields_still_reads() {
+    let r = parse_changelog(
+        r#"{ "releases": [ { "summary": "no tag" }, { "tag": "v1.0.0", "commits": [ { "msg": "x" }, { "type": "feat" } ] }, { "tag": "v0.9.0", "commits": "nope" } ] }"#,
+    )
+    .unwrap();
+    assert_eq!(r.len(), 2, "the entry with no tag is left out");
+    assert_eq!(r[0], serde_json::json!({ "tag": "v1.0.0", "date": "", "summary": "", "commits": [ { "type": "fix", "msg": "x" } ] }));
+    assert_eq!(r[1]["commits"], serde_json::json!([]));
+}
+
+#[test]
+fn a_changelog_that_is_garbage_is_refused() {
+    assert!(parse_changelog("<html>").is_err());
+    assert!(parse_changelog(r#"{ "tag": "v1" }"#).is_err());
+    assert!(parse_changelog("42").is_err());
+    assert_eq!(parse_changelog("[]").unwrap().len(), 0);
+}
+
+#[test]
+fn a_failed_automatic_check_looks_again_sooner() {
+    use std::time::Duration;
+    assert_eq!(next_wait(0), Duration::from_secs(6 * 3600));
+    assert_eq!(next_wait(1), Duration::from_secs(5 * 60));
+    assert_eq!(next_wait(2), Duration::from_secs(15 * 60));
+    assert_eq!(next_wait(3), Duration::from_secs(6 * 3600));
+    assert_eq!(next_wait(40), Duration::from_secs(6 * 3600));
+}
+
+#[test]
+fn check_error_is_set_by_a_failed_check_and_cleared_by_a_good_one() {
+    let mut c = Checked::default();
+    let fresh = c.stamp(serde_json::json!({ "state": "none" }));
+    assert_eq!(fresh["current"], env!("CARGO_PKG_VERSION"));
+    assert!(fresh.get("checked").is_none() && fresh.get("checkError").is_none());
+
+    c.record(Err("could not reach the update server: check the connection".into()), "2026-12-08T10:00:00Z".into());
+    let failed = c.stamp(serde_json::json!({ "state": "available", "version": "9.9.9" }));
+    assert_eq!(failed["state"], "available", "the state stays as it was");
+    assert_eq!(failed["checked"], "2026-12-08T10:00:00Z");
+    assert!(failed["checkError"].as_str().unwrap().contains("check the connection"));
+
+    c.record(Ok(()), "2026-12-08T10:05:00Z".into());
+    let good = c.stamp(serde_json::json!({ "state": "none" }));
+    assert_eq!(good["checked"], "2026-12-08T10:05:00Z");
+    assert!(good.get("checkError").is_none());
+}
+
+#[test]
+fn times_are_rfc3339_utc() {
+    assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+    assert_eq!(rfc3339(951_782_400), "2000-02-29T00:00:00Z");
+    assert_eq!(rfc3339(1_796_731_199), "2026-12-08T11:59:59Z");
+}

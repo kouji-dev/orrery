@@ -2,7 +2,7 @@
 // Only what the host can write is editable (layout sizes, hidden views); the rest is shown with where to set it.
 import * as nsh from "nsh";
 import { cleanup, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Field, Kbd, Muted, Notice, OnOff, Pick, Scroll, Seg, ds, palette, setLook } from "@getorrery/app/ui";
+import { Badge, Button, Field, Icon, Kbd, Muted, Notice, OnOff, Pick, Scroll, Seg, ds, palette, setLook } from "@getorrery/app/ui";
 import { call, explain, params } from "app/orrery.js";
 import { hideView, region, save as saveLayout, showView } from "app/layout.js";
 import { hiddenViews, machines, say, screen, sizes, views } from "app/state.js";
@@ -12,6 +12,9 @@ import { launchers, loadLaunchers, question } from "../bits.js";
 import { motionSetting } from "../shell.js";
 import { CUES, playCue } from "app/cue.js";
 import { openFeedback } from "../feedback-dialog.js";
+import { PathField } from "../path-field.js";
+import { checkNow, installUpdate, updateState } from "../update.js";
+import { openChangelog } from "./changelog.js";
 import { defaultShell, defaults, foundShells, home, load as loadSessions, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type Shell } from "../sessions.js";
 
 /** What `orrery.about` replies: where this Orrery's setup is, and what the file says now. */
@@ -43,33 +46,53 @@ function write(key: string[], value: string, failed: (why: string | null) => voi
 }
 import { Frame, NavItem } from "./addons.js";
 
-type Section = "keys" | "appearance" | "terminals" | "layout" | "views" | "updates" | "notifications" | "machines" | "about";
-const SECTIONS: { id: Section; label: string; icon: string; sub: string }[] = [
+type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "machines" | "about";
+export const SECTIONS: { id: Section; label: string; icon: string; sub: string }[] = [
   { id: "keys", label: "Keys", icon: "terminal", sub: "The leader key, and the chords that run a command at once" },
   { id: "appearance", label: "Appearance", icon: "sun", sub: "Dark, light, or what the system uses" },
   { id: "terminals", label: "Terminals", icon: "terminal", sub: "The shells a session can run, and the default one" },
-  { id: "layout", label: "Layout", icon: "split", sub: "How wide the side panes are and how tall the bottom one" },
-  { id: "views", label: "Views", icon: "sidebar", sub: "Views kept off screen until you show them" },
+  { id: "newsession", label: "New session", icon: "plus", sub: "What New session starts on" },
+  { id: "changes", label: "Changes", icon: "branch", sub: "How the Changes dialog lists the changed files" },
+  { id: "layout", label: "Layout", icon: "columns", sub: "How wide the side panes are and how tall the bottom one" },
+  { id: "views", label: "Views", icon: "panel-right", sub: "Views kept off screen until you show them" },
   { id: "updates", label: "Updates", icon: "refresh", sub: "When a new version of Orrery is installed" },
   { id: "notifications", label: "Notifications", icon: "bell", sub: "When Orrery tells you an agent needs you or is done" },
-  { id: "machines", label: "Machines", icon: "machines", sub: "Computers your agents run on" },
+  { id: "machines", label: "Machines", icon: "server", sub: "Computers your agents run on" },
   { id: "about", label: "About", icon: "info", sub: "This Orrery and where its setup lives" },
 ];
 
-/** One setting: label, its config key and a hint on the left; the control on the right. */
-function SetRow(p: { label: string; config?: string; hint?: string; children?: any }) {
+/**
+ * One setting: label, its config key and a hint on the left; the controls on the right, at the label's line.
+ * `.sg-body .o-set-row + .o-set-row`: the rule is above a row that follows another row; `first` (a page's first row,
+ * or one after a heading or a note) has none.
+ */
+function SetRow(p: { label: string; config?: string; hint?: string; first?: boolean; children?: any }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
+    // `.o-set-row`: 10 above and below, 16 between; `.o-set-row__ctl`: 8 between the controls, 1 lower.
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, paddingVertical: 10, borderTopWidth: p.first ? 0 : 1, borderColor: ds.hair }}>
       {/* minWidth: a long value (a path) beside it must not squeeze the label into one letter a line. */}
-      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 180, gap: 3 }}>
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 180, gap: 2 }}>
         <Text style={{ color: palette.ink, fontWeight: "500" }}>{p.label}</Text>
-        {p.config ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{p.config}</Text> : null}
-        {p.hint ? <Text style={{ fontSize: 12, color: palette.d }}>{p.hint}</Text> : null}
+        {p.config ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{p.config}</Text> : null}
+        {p.hint ? <Text style={{ fontSize: 13, lineHeight: 19, color: palette.d }}>{p.hint}</Text> : null}
       </View>
-      {p.children ?? null}
+      {p.children ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 1, flexShrink: 1, minWidth: 0 }}>{p.children}</View> : null}
     </View>
   );
 }
+
+/** A two- or three-way choice (`.o-seg--xs`, words only): `[value, word]` pairs, the one now raised. */
+const Choice = (p: { label: string; options: [string, string][]; value: string; onChange: (v: string) => void }) => (
+  <Seg label={p.label} options={p.options.map(([value, label]) => ({ value, label }))} value={p.value} onChange={p.onChange} />
+);
+
+/** A heading inside a page (`.ad-sec.o-label`): small capitals, then a rule to the edge. */
+const Group = (p: { text: string }) => (
+  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
+    <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{p.text.toUpperCase()}</Text>
+    <View style={{ flexGrow: 1, height: 1, backgroundColor: ds.hair }} />
+  </View>
+);
 
 /** A value at the row's right: a long one (a path) is cut with an ellipsis, its whole text in the tooltip. */
 const Value = (p: { text: string }) => (
@@ -89,6 +112,7 @@ export function Settings() {
       icon="settings"
       title="Settings"
       sub="config-ade.toml"
+      navWidth={212}
       nav={
         <View style={{ gap: 2 }}>
           {SECTIONS.map((s) => (
@@ -100,7 +124,7 @@ export function Settings() {
       headSub={cur().sub}
     >
       <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
-        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "machines" ? <MachinesLink /> : <About />}
+        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "machines" ? <MachinesLink /> : <About />}
       </Scroll>
     </Frame>
   );
@@ -112,10 +136,10 @@ function Keys() {
   const now = () => about()?.leader || params.leader || "ctrl+space";
   return (
     <View>
-      <SetRow label="Leader" config="[keys] leader" hint="A key like ctrl+space or alt+a. It applies the next time Orrery starts.">
+      <SetRow first label="Leader" config="[keys] leader" hint="A key like ctrl+space or alt+a. It applies the next time Orrery starts.">
         <Kbd k={now()} />
         <Field value={draft() ?? now()} onChange={({ value }: any) => draft.set(value)} accessibilityLabel="Leader key" style={{ width: 140 }} />
-        <Button text="Save" kind="primary" onPress={() => write(["keys", "leader"], (draft() ?? now()).trim(), (w) => failed.set(w))} />
+        <Button text="Save" size="sm" onPress={() => write(["keys", "leader"], (draft() ?? now()).trim(), (w) => failed.set(w))} />
       </SetRow>
       <SetRow label="Preset" config="[keys] preset" hint="Chords from the editor you know, beside the leader. Orrery: the leader, and ctrl+b for the sidebar.">
         <Pick
@@ -163,10 +187,9 @@ function ChordRow(p: { what: string; title: string; failed: (why: string | null)
         >
           <Text style={{ fontSize: 12, color: palette.d2 }}>Press a chord…</Text>
         </View>
-      ) : chords()[p.what] ? (
-        <Kbd k={chords()[p.what]} />
       ) : (
-        <Muted style={{ fontSize: 12 }}>none</Muted>
+        // The board's chord: dim mono 11.5, "none" alike.
+        <Text style={{ fontFamily: ds.mono, fontSize: 11.5, color: palette.dd }}>{chords()[p.what] || "none"}</Text>
       )}
       {/* `find` has none: it already runs only in a terminal. Off = `[keys] terminal` lists it; unset reads as
           `TERMINAL_DEFAULT`, and a change writes the whole list (`terminal = []` when it is empty). */}
@@ -182,8 +205,8 @@ function ChordRow(p: { what: string; title: string; failed: (why: string | null)
           />
         </View>
       ) : null}
-      <Button text="Change" kind="ghost" onPress={() => listening.set(true)} />
-      {mine() !== undefined ? <Button text="Reset" kind="ghost" onPress={() => write(["keys", "bind", p.what], "", done)} /> : null}
+      <Button text="Change" kind="ghost" size="sm" onPress={() => listening.set(true)} />
+      {mine() !== undefined ? <Button text="Reset" kind="ghost" size="sm" onPress={() => write(["keys", "bind", p.what], "", done)} /> : null}
     </SetRow>
   );
 }
@@ -194,19 +217,11 @@ function Appearance() {
   const now = () => about()?.look?.theme ?? (params as { theme?: string }).theme ?? "dark";
   return (
     <View>
-      <SetRow label="Theme" config="[look] theme" hint="Applies now. An agent's terminal keeps the colours its program draws.">
-        <View style={{ flexDirection: "row", gap: 6 }}>
-          {([["dark", "Dark"], ["light", "Light"], ["system", "System"]] as [string, string][]).map(([v, text]) => (
-            <Button text={text} kind={now() === v ? "primary" : "ghost"} onPress={() => write(["look", "theme"], v, (w) => { failed.set(w); if (!w) setLook(v); })} />
-          ))}
-        </View>
+      <SetRow first label="Theme" config="[look] theme" hint="Applies now. An agent's terminal keeps the colours its program draws.">
+        <Choice label="Theme" options={[["dark", "Dark"], ["light", "Light"], ["system", "System"]]} value={now()} onChange={(v) => write(["look", "theme"], v, (w) => { failed.set(w); if (!w) setLook(v); })} />
       </SetRow>
       <SetRow label="Motion" config="[layout] motion" hint="The sidebar's slide, the working mark's turn, the logo's fade. System follows your computer's reduce-motion setting.">
-        <View style={{ flexDirection: "row", gap: 6 }}>
-          {([["system", "System"], ["on", "On"], ["off", "Off"]] as ["system" | "on" | "off", string][]).map(([v, text]) => (
-            <Button text={text} kind={motionSetting() === v ? "primary" : "ghost"} onPress={() => write(["layout", "motion"], v, (w) => { failed.set(w); if (!w) motionSetting.set(v); })} />
-          ))}
-        </View>
+        <Choice label="Motion" options={[["system", "System"], ["on", "On"], ["off", "Off"]]} value={motionSetting()} onChange={(v) => write(["layout", "motion"], v, (w) => { failed.set(w); if (!w) motionSetting.set(v as "system" | "on" | "off"); })} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>System follows the light or dark setting of your computer while Orrery runs. A workspace's config-ade.toml wins over what is written here.</Muted>
@@ -249,13 +264,13 @@ function Terminals() {
   const set = (k: "name" | "command" | "args") => ({ value }: any) => draft.update((d) => ({ ...d, [k]: value }));
   // Made once: beside the rows that come and go, a field placed inline would be built again and lose its focus.
   const fields = (
-    <View style={{ gap: 10, paddingVertical: 12 }}>
+    <View style={{ gap: 8, paddingVertical: 8 }}>
       <View style={{ flexDirection: "row", gap: 10 }}>
         <View style={{ width: 140 }}>
           <Field label="Name" value={draft().name} onChange={set("name")} placeholder="pwsh" accessibilityLabel="Shell name" />
         </View>
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-          <Field label="Command" value={draft().command} onChange={set("command")} placeholder="A path, or a program on PATH" accessibilityLabel="Shell command" />
+          <PathField kind="file" label="Command" value={draft().command} onChange={set("command")} onPick={(path) => draft.update((d) => ({ ...d, command: path }))} placeholder="A path, or a program on PATH" accessibilityLabel="Shell command" />
         </View>
       </View>
       <Field label="Arguments" value={draft().args} onChange={set("args")} placeholder={'-NoLogo -Command "…"'} accessibilityLabel="Shell arguments" />
@@ -269,33 +284,32 @@ function Terminals() {
     ].join("\n");
   return (
     <View>
-      <SetRow label="System shell" config="[terminal] shell" hint="What your computer opens. Sessions run it while no shell is the default.">
-        {defaultShell() === null ? <Badge text="default" tint="ac" /> : <Button text="Make default" kind="ghost" onPress={() => run(setDefaultShell(null))} />}
+      <SetRow first label="System shell" config="[terminal] shell" hint="What your computer opens. Sessions run it while no shell is the default.">
+        {defaultShell() === null ? <Badge text="default" tint="ac" /> : <Button text="Make default" kind="ghost" size="sm" onPress={() => run(setDefaultShell(null))} />}
       </SetRow>
       {shells().length === 0 ? <Muted style={{ paddingVertical: 12 }}>No shell configured: sessions run the system shell</Muted> : null}
       {shells().map((s) => (
         <SetRow label={s.name} config={commandLine(s)}>
-          {defaultShell() === s.name ? <Badge text="default" tint="ac" /> : <Button text="Make default" kind="ghost" onPress={() => run(setDefaultShell(s.name))} />}
-          <Button text="Edit" kind="ghost" onPress={() => edit(s)} />
-          <Button text="Remove" kind="ghost" onPress={() => remove(s.name)} />
+          {defaultShell() === s.name ? <Badge text="default" tint="ac" /> : <Button text="Make default" kind="ghost" size="sm" onPress={() => run(setDefaultShell(s.name))} />}
+          <Button text="Edit" kind="ghost" size="sm" onPress={() => edit(s)} />
+          <Button text="Remove" kind="ghost" size="sm" onPress={() => remove(s.name)} />
         </SetRow>
       ))}
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
-      <Text style={{ paddingTop: 16, fontWeight: "600", color: palette.ink }}>{editing() ? `Edit ${editing()}` : "Add a shell"}</Text>
+      <Group text={editing() ? `Edit ${editing()}` : "Add a shell"} />
       {fields}
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-        {editing() ? <Button text="Cancel" kind="ghost" onPress={clear} /> : null}
-        <Button text={editing() ? "Save" : "Add"} kind="primary" onPress={save} />
+        {editing() ? <Button text="Cancel" kind="ghost" size="sm" onPress={clear} /> : null}
+        <Button text={editing() ? "Save" : "Add"} kind="primary" size="sm" onPress={save} />
       </View>
-      {foundShells().length ? <Text style={{ paddingTop: 16, fontWeight: "600", color: palette.ink }}>Found on this computer</Text> : null}
-      {foundShells().map((f) => (
-        <SetRow label={f.name} config={commandLine(f)}>
-          <Button text="Add" onPress={() => run(saveShell(f))} />
+      {foundShells().length ? <Group text="Found on this computer" /> : null}
+      {foundShells().map((f, i) => (
+        <SetRow first={i === 0} label={f.name} config={commandLine(f)}>
+          <Button text="Add" size="sm" onPress={() => run(saveShell(f))} />
         </SetRow>
       ))}
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>{`A session runs its own shell, else the default. It starts in its directory, else your home folder${home() ? ` (${home()})` : ""}. Written to your config-ade.toml:`}</Muted>
       <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{configLines()}</Text>
-      <NewSession />
     </View>
   );
 }
@@ -305,6 +319,8 @@ function Terminals() {
 function NewSession() {
   loadLaunchers();
   const failed = signal<Partial<Record<keyof Defaults, string>>>({});
+  // Its own page now: the shells and the saved defaults are read here too (Terminals read them before).
+  loadSessions().catch((e) => failed.update((f) => ({ ...f, run: explain(e) })));
   // `clear`: keys written empty with it (a new Run's launcher lists other models and efforts).
   const save = (k: keyof Defaults, v: string, clear: (keyof Defaults)[] = []) => {
     if (v.trim() === (defaults()[k] ?? "")) return failed.update((f) => ({ ...f, [k]: undefined }));
@@ -345,12 +361,25 @@ function NewSession() {
     />
   );
   const branchField = field("branch", "Branch template", "none proposed");
-  const worktreesField = field("worktrees", "Worktrees folder", "{repo}-worktrees");
+  // A folder picked is saved at once: no blur follows a dialog.
+  const worktreesField = (
+    <View style={{ width: 248 }}>
+      <PathField
+        kind="folder"
+        value={draft.worktrees() ?? defaults().worktrees ?? ""}
+        onChange={({ value }: any) => draft.worktrees.set(value)}
+        onPick={(path) => (draft.worktrees.set(path), save("worktrees", path))}
+        onBlur={() => draft.worktrees() !== null && save("worktrees", draft.worktrees()!)}
+        onSubmit={() => draft.worktrees() !== null && save("worktrees", draft.worktrees()!)}
+        placeholder="{repo}-worktrees"
+        accessibilityLabel="Worktrees folder"
+      />
+    </View>
+  );
   const err = (k: keyof Defaults) => (failed()[k] ? <Notice kind="er" text={failed()[k]!} /> : null);
   return (
     <View>
-      <Text style={{ paddingTop: 16, fontWeight: "600", color: palette.ink }}>New session</Text>
-      <SetRow label="Run" config="[new-session] run" hint="What Run starts picked on. One not on this computer: the default shell.">
+      <SetRow first label="Run" config="[new-session] run" hint="What Run starts picked on. One not on this computer: the default shell.">
         <Pick label="Run" options={runs()} value={defaults().run ?? ""} width={24} onChange={(v) => save("run", v, ["model", "effort"])} />
       </SetRow>
       {err("run")}
@@ -379,23 +408,68 @@ function NewSession() {
   );
 }
 
+/** "12 min ago" from an ISO time; "just now" under a minute. */
+const ago = (iso: string) => {
+  const min = Math.floor((Date.now() - Date.parse(iso)) / 60000);
+  return !(min >= 1) ? "just now" : min < 60 ? `${min}m ago` : min < 1440 ? `${Math.floor(min / 60)}h ago` : `${Math.floor(min / 1440)}d ago`;
+};
+
 /** `[updates]`: read by the desktop app only. A build that was not installed never updates itself. */
 function Updates() {
   const failed = signal<string | null>(null);
-  const pick = (key: "mode" | "channel", values: [string, string][]) => (
-    <View style={{ flexDirection: "row", gap: 6 }}>
-      {values.map(([value, text]) => (
-        <Button text={text} kind={about()?.updates?.[key] === value ? "primary" : "ghost"} onPress={() => write(["updates", key], value, (w) => failed.set(w))} />
-      ))}
-    </View>
+  const checking = signal(false);
+  const pick = (key: "mode" | "channel", label: string, values: [string, string][]) => (
+    <Choice label={label} options={values} value={about()?.updates?.[key] ?? ""} onChange={(v) => write(["updates", key], v, (w) => failed.set(w))} />
   );
+  const u = () => updateState();
+  const version = () => u().current || about()?.version || params.version || "";
+  const channel = () => about()?.updates?.channel || "stable";
+  // The old Updates section: "Orrery v… · stable channel · checked 5m ago", then the card when one is out.
+  const hint = () => `Orrery ${version() ? `v${version().replace(/^v/, "")}` : "a dev build"} · ${channel()} channel${checking() ? " · checking now…" : u().checked ? ` · checked ${ago(u().checked!)}` : ""}`;
+  // A check that failed by hand has no version to offer: its reason is said under the row, with no card.
+  const offered = () => u().state !== "none" && !(u().state === "failed" && !u().version);
+  const why = () => u().checkError ?? (u().state === "failed" && !u().version ? u().error : undefined);
+  const busy = () => u().state === "downloading" || u().state === "ready";
+  const check = () => {
+    checking.set(true);
+    // A failure is updateState's checkError, said under the row.
+    const done = () => checking.set(false);
+    checkNow().then(done, done);
+  };
   return (
     <View>
+      <SetRow first label="Version" hint={hint()}>
+        <Value text={version() ? `v${version().replace(/^v/, "")} · ${channel() === "beta" ? "BETA" : "STABLE"}` : "a dev build"} />
+        <Button text={checking() ? "Checking…" : "Check now"} icon="refresh" size="sm" disabled={checking()} onPress={check} />
+        <Button text="See what changed" kind="ghost" size="sm" onPress={() => openChangelog("all")} />
+      </SetRow>
+      {why() ? <Notice kind="er" text={`The last check failed: ${why()}`} /> : null}
+      {offered() ? (
+        // The update card (`.o-banner--accent.set-upd`): 16 inside, 13 between; the icon plate, the version over its summary, the buttons.
+        <View style={{ gap: 13, padding: 16, marginBottom: 10, borderRadius: 8, borderWidth: 1, borderColor: ds.onRing, backgroundColor: palette.sel }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 11 }}>
+            <View style={{ width: 32, height: 32, flexShrink: 0, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: palette.selP }}>
+              <Icon name="stage" size={16} color={palette.ac} />
+            </View>
+            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
+              <Text style={{ color: palette.ink }}>{`Orrery ${u().version ?? "a new version"} is out`}</Text>
+              {u().notes?.trim() ? <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>{u().notes!.trim().split("\n")[0].replace(/^#+\s*/, "")}</Text> : null}
+            </View>
+          </View>
+          {u().state === "failed" ? <Notice kind="er" text={u().error ?? "The update could not be installed. Try again."} /> : null}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button text={u().state === "ready" ? "Restarting…" : busy() ? "Downloading…" : "Install and restart"} icon="stage" kind="primary" size="sm" disabled={busy()} onPress={() => void installUpdate()} />
+            <Button text="What's new" kind="ghost" size="sm" onPress={() => openChangelog("update")} />
+          </View>
+        </View>
+      ) : u().checked && !why() ? (
+        <Muted style={{ fontSize: 12, paddingBottom: 10 }}>{`You're up to date · checked ${ago(u().checked!)}`}</Muted>
+      ) : null}
       <SetRow label="New versions" config="[updates] mode" hint="Tell me: Orrery says when one is out and installs it when you ask. Install: it installs it. Never: it does not look.">
-        {pick("mode", [["notify", "Tell me"], ["auto", "Install"], ["off", "Never"]])}
+        {pick("mode", "New versions", [["notify", "Tell me"], ["auto", "Install"], ["off", "Never"]])}
       </SetRow>
       <SetRow label="Channel" config="[updates] channel" hint="Beta also gets the builds before a release.">
-        {pick("channel", [["stable", "Stable"], ["beta", "Beta"]])}
+        {pick("channel", "Channel", [["stable", "Stable"], ["beta", "Beta"]])}
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>A workspace's config-ade.toml wins over what is written here. A build you made yourself never updates itself.</Muted>
@@ -421,7 +495,7 @@ function Notifications() {
       ? write(["notifications", "sound"], "false", (w) => failed.set(w))
       : write(["notifications", "cue"], v, (w) => (failed.set(w), !w && n()?.sound === false ? write(["notifications", "sound"], "true", (x) => failed.set(x)) : undefined));
   // Made once: shown and hidden below as the sound changes, never built again.
-  const play = <Button text="Play" kind="ghost" onPress={() => playCue(sound(), volume())} />;
+  const play = <Button text="Play" kind="ghost" size="sm" onPress={() => playCue(sound(), volume())} />;
   const volumeRow = (
     <SetRow label="Volume" config="[notifications] volume" hint="Orrery's cue only, 0 to 100. Default 70.">
       <Pick
@@ -435,7 +509,7 @@ function Notifications() {
   );
   return (
     <View>
-      <SetRow label="Needs you" config="[notifications] needs-you" hint="An agent stops to ask you something.">
+      <SetRow first label="Needs you" config="[notifications] needs-you" hint="An agent stops to ask you something.">
         {toggle("needs-you")}
       </SetRow>
       <SetRow label="Done" config="[notifications] done" hint="An agent finishes its turn.">
@@ -457,11 +531,7 @@ function Notifications() {
       </SetRow>
       {own() ? volumeRow : null}
       <SetRow label="When" config="[notifications] when" hint="While away: only when Orrery is not the window in front. Always: also when it is, but never for the agent you are looking at.">
-        <View style={{ flexDirection: "row", gap: 6 }}>
-          {([["unfocused", "While away"], ["always", "Always"], ["never", "Never"]] as [string, string][]).map(([value, text]) => (
-            <Button text={text} kind={(n()?.when ?? "unfocused") === value ? "primary" : "ghost"} onPress={() => write(["notifications", "when"], value, (w) => failed.set(w))} />
-          ))}
-        </View>
+        <Choice label="When" options={[["unfocused", "While away"], ["always", "Always"], ["never", "Never"]]} value={n()?.when ?? "unfocused"} onChange={(v) => write(["notifications", "when"], v, (w) => failed.set(w))} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Three or more within two seconds come as one. On Windows, Focus Assist hides them, and a toast shows the app's name only once its Start-menu shortcut exists (the tray adds it).</Muted>
@@ -487,13 +557,13 @@ function Layout() {
   };
   return (
     <View>
-      <SetRow label="Left pane" config="[layout.size] left" hint="Columns. Default 32.">{field("left")}</SetRow>
+      <SetRow first label="Left pane" config="[layout.size] left" hint="Columns. Default 32.">{field("left")}</SetRow>
       <SetRow label="Right pane" config="[layout.size] right" hint="Columns. Default 39.">{field("right")}</SetRow>
       <SetRow label="Bottom pane" config="[layout.size] below" hint="Rows. Default 10.">{field("below")}</SetRow>
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Which view sits in which pane is set by Layout mode ([layout] left, right, below).</Muted>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
       <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 8 }}>
-        <Button text="Save" kind="primary" onPress={save} />
+        <Button text="Save" kind="primary" size="sm" onPress={save} />
       </View>
     </View>
   );
@@ -505,22 +575,26 @@ function Views() {
   return (
     <View>
       {list().length === 0 ? <Muted style={{ paddingVertical: 12 }}>No view beside your agents yet: install one from Add-ons.</Muted> : null}
-      {list().map((v) => {
+      {list().map((v, i) => {
         const hidden = () => hiddenViews().includes(v.key);
         return (
-          <SetRow label={v.title} config={`[layout] hidden  ${v.key}`} hint={hidden() ? "Off screen" : `Shown in the ${region(v) === "below" ? "bottom" : region(v)} pane`}>
-            {hidden() ? <Button text="Show" onPress={() => showView(v.key)} /> : <Button text="Hide" kind="ghost" onPress={() => hideView(v.key)} />}
+          <SetRow first={i === 0} label={v.title} config={`[layout] hidden  ${v.key}`} hint={hidden() ? "Off screen" : `Shown in the ${region(v) === "below" ? "bottom" : region(v)} pane`}>
+            {hidden() ? <Button text="Show" size="sm" onPress={() => showView(v.key)} /> : <Button text="Hide" kind="ghost" size="sm" onPress={() => hideView(v.key)} />}
           </SetRow>
         );
       })}
-      {views().some((v) => v.ext === "changes") ? <ChangesList /> : null}
-      {views().some((v) => v.ext === "files") ? <FilesAutosave /> : null}
+      {views().some((v) => v.ext === "files") ? <FilesAutosave first={list().length === 0} /> : null}
     </View>
   );
 }
 
+/** Changes' own page: its list setting, once the Changes extension is installed (it is its key). */
+function Changes() {
+  return views().some((v) => v.ext === "changes") ? <ChangesList /> : <Muted style={{ paddingVertical: 12 }}>Changes is not installed: install it from Add-ons.</Muted>;
+}
+
 /** `[extensions.files] autosave` in config.toml: when a file tab saves by itself. Files reads it when it starts. */
-function FilesAutosave() {
+function FilesAutosave(p: { first?: boolean }) {
   const now = signal("off");
   const failed = signal<string | null>(null);
   call<{ value?: unknown }>("extSetting", { id: "files", key: "autosave" }).then((r) => now.set(r?.value === "focus" || r?.value === "delay" ? r.value : "off"), () => undefined);
@@ -531,7 +605,7 @@ function FilesAutosave() {
     );
   return (
     <View>
-      <SetRow label="Autosave" config="[extensions.files] autosave" hint="When a file tab saves by itself: never, when it loses the focus, or a second after the last edit. Applies to files opened after the change.">
+      <SetRow first={p.first} label="Autosave" config="[extensions.files] autosave" hint="When a file tab saves by itself: never, when it loses the focus, or a second after the last edit. Applies to files opened after the change.">
         <Seg
           label="Autosave"
           text
@@ -561,7 +635,7 @@ function ChangesList() {
     );
   return (
     <View>
-      <SetRow label="Changes list" config="[extensions.changes] list" hint="How the Changes dialog lists the changed files; the dialog's own switch changes it too.">
+      <SetRow first label="Changes list" config="[extensions.changes] list" hint="How the Changes dialog lists the changed files; the dialog's own switch changes it too.">
         <Seg
           label="Changes list"
           text
@@ -574,6 +648,7 @@ function ChangesList() {
         />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
+      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>{`[extensions.changes] list = "${now()}" in config.toml: written when you change it here.`}</Muted>
     </View>
   );
 }
@@ -582,8 +657,8 @@ function MachinesLink() {
   const others = () => machines().filter((m) => !m.local && !m.unused);
   return (
     <View>
-      <SetRow label="Machines" config="[machines.<name>] ssh" hint={others().length ? `${others().length} besides this computer` : "Only this computer"}>
-        <Button text="Open Machines" onPress={() => screen.set("machines")} />
+      <SetRow first label="Machines" config="[machines.<name>] ssh" hint={others().length ? `${others().length} besides this computer` : "Only this computer"}>
+        <Button text="Open Machines" size="sm" onPress={() => screen.set("machines")} />
       </SetRow>
     </View>
   );
@@ -595,7 +670,7 @@ function About() {
   const trace = () => about()?.log?.trace ?? false;
   return (
     <View>
-      <SetRow label="Version">
+      <SetRow first label="Version">
         <Value text={about()?.version ?? params.version ?? "a dev build"} />
       </SetRow>
       <SetRow label="Node" hint={running() ? undefined : "Run orrery node up in a terminal, then reopen Orrery."}>
@@ -612,18 +687,18 @@ function About() {
         <Value text={about()?.home ?? ""} />
       </SetRow>
       <SetRow label="Log file" hint="logs/desktop.log in Orrery's home: what went wrong on this computer. Never terminal text, keys or file contents.">
-        <Button text="Open the log file" onPress={() => call("openLog").catch((e) => say(`✗ The log did not open: ${explain(e)}`))} />
+        <Button text="Open the log file" size="sm" onPress={() => call("openLog").catch((e) => say(`✗ The log did not open: ${explain(e)}`))} />
       </SetRow>
       <SetRow label="Trace events" config="[log] trace" hint="Writes every event and call between the window and Orrery into the log, for a bug report. Applies now; stops by itself at 20 MB. Names and sizes only, never what an event carries.">
         <OnOff on={trace()} label={trace() ? "On" : "Off"} onChange={(on) => write(["log", "trace"], String(on), (w) => failed.set(w))} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
       <SetRow label="Send feedback" config="[feedback] url" hint={'A message to the Orrery team, with this version and your system only. With url = "" your mail app opens instead.'}>
-        <Button text="Send feedback…" onPress={openFeedback} />
+        <Button text="Send feedback…" size="sm" onPress={openFeedback} />
       </SetRow>
       {os() === "windows" ? <DefenderRow /> : null}
       <SetRow label="Orrery ADE" config="[migration] old-ade" hint="Its projects as folders, its worktrees as sessions; only what is new comes.">
-        <Button text="Import from the old Orrery ADE…" onPress={() => screen.set("migrate")} />
+        <Button text="Import from the old Orrery ADE…" size="sm" onPress={() => screen.set("migrate")} />
       </SetRow>
     </View>
   );
@@ -662,7 +737,7 @@ function DefenderRow() {
     <SetRow label="Slow checkouts on Windows?" hint="Windows Defender scans every file a new worktree or checkout writes. Excluding the folder your code is in makes it several times faster, and Defender then no longer scans what is in it. Run this line in PowerShell opened as administrator; Orrery never runs it for you.">
       <View style={{ gap: 6, alignItems: "flex-end", maxWidth: 320 }}>
         <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{line()}</Text>
-        <Button text="Copy" kind="ghost" onPress={copy} />
+        <Button text="Copy" kind="ghost" size="sm" onPress={copy} />
       </View>
     </SetRow>
   );

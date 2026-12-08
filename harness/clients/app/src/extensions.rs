@@ -211,6 +211,9 @@ pub fn describe(ext: &Installed) -> Value {
         })).collect::<Vec<_>>(),
         "launchers": m.launchers().iter().map(|l| l.title.clone()).collect::<Vec<_>>(),
         "requires": requires,
+        // The folder a remove deletes, and how it runs: the details and the remove dialog say both.
+        "dir": ext.dir.display().to_string(),
+        "runtime": m.runtime.to_string(),
     })
 }
 

@@ -439,23 +439,34 @@ impl Core {
             });
         });
         let core = self.clone();
+        let progress = ch.clone();
         ch.handle("orrery.install", move |call| {
             let id = call.data()["id"].as_str().unwrap_or_default().to_owned();
             let shared = Arc::clone(&core.shared);
+            let progress = progress.clone();
             std::thread::spawn(move || {
                 // The consent was the app's dialog (decision 0144 §2): `--yes` is that answer.
-                let result = run_harness(&["install", &id, "--yes"]);
+                // Each step the CLI says on stderr is `install.progress { id, step, n, of }` as it comes.
+                let result = run_install(&crate::node::harness_bin(), &id, &|step, n| {
+                    let _ = progress.send("install.progress", json!({ "id": id, "step": step, "n": n, "of": 3 }));
+                });
                 shared.lock().expect("shared").rescan = true;
                 call.reply(result.map(|text| json!({ "text": text })));
             });
         });
-        // `orrery.remove { id }`: `orrery remove <id>`, asked for on the Add-ons screen.
+        // `orrery.remove { id, purge }`: `orrery remove <id>` (`--purge-config` when `purge`), asked for on the
+        // Add-ons screen.
         let core = self.clone();
         ch.handle("orrery.remove", move |call| {
             let id = call.data()["id"].as_str().unwrap_or_default().to_owned();
+            let purge = call.data()["purge"].as_bool().unwrap_or(false);
             let shared = Arc::clone(&core.shared);
             std::thread::spawn(move || {
-                let result = run_harness(&["remove", &id]);
+                let mut argv = vec!["remove", id.as_str()];
+                if purge {
+                    argv.push("--purge-config");
+                }
+                let result = run_harness(&argv);
                 shared.lock().expect("shared").rescan = true;
                 call.reply(result.map(|text| json!({ "text": text })));
             });
@@ -1146,6 +1157,56 @@ pub(crate) fn run_bin(bin: &std::path::Path, args: &[&str]) -> Result<String, St
     }
 }
 
+/// `orrery install <id> --yes` as [`run_bin`] runs it, with `on_step(step, n)` for each `orrery: <step> …` line
+/// on its stderr as it comes (`downloading` 1, `verifying` 2, `installing` 3). Those lines are left out of the error.
+pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str, u32)) -> Result<String, String> {
+    use std::io::{BufRead, Read};
+    let args = ["install", id, "--yes"];
+    let mut command = std::process::Command::new(bin);
+    command
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("could not run `{}` ({e}): is Orrery installed?", bin.display()))?;
+    // stdout on its own thread, so a full pipe never stalls the child while stderr is read.
+    let mut stdout = child.stdout.take().expect("piped");
+    let out = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stdout.read_to_string(&mut s);
+        s
+    });
+    let mut err = Vec::new();
+    for line in std::io::BufReader::new(child.stderr.take().expect("piped")).lines().map_while(Result::ok) {
+        match step_of(&line) {
+            Some((step, n)) => on_step(step, n),
+            None => err.push(line),
+        }
+    }
+    let status = child.wait().map_err(|e| format!("`orrery install {id}` failed ({e})"))?;
+    let stdout = out.join().unwrap_or_default();
+    if status.success() {
+        return Ok(stdout);
+    }
+    let err = err.join("\n").trim().to_owned();
+    let err = if err.is_empty() { format!("`orrery {}` failed", args.join(" ")) } else { err };
+    crate::log::warn("host", &format!("`orrery {}` failed: {err}", args.join(" ")));
+    Err(err)
+}
+
+/// `orrery: verifying ./x…` → `("verifying", 2)`; any other line is `None`.
+fn step_of(line: &str) -> Option<(&'static str, u32)> {
+    let verb = line.strip_prefix("orrery: ")?.split_whitespace().next()?;
+    ["downloading", "verifying", "installing"]
+        .into_iter()
+        .zip(1..)
+        .find(|(s, _)| *s == verb)
+}
+
 /// The largest image a paste saves, as the old ADE's (`pasted_image.rs`).
 pub const PASTE_MAX: usize = 20 << 20;
 /// Pasted images older than this go at start and at the next paste.
@@ -1291,8 +1352,17 @@ pub fn mouse_text(d: &Value) -> Option<String> {
 mod tests {
     use super::{
         OUT_FRAME, Outbox, PASTE_MAX, mouse_text, open_url_check, outside_refusal, outside_workspaces, run_needs_consent,
-        save_pasted, utf8_prefix,
+        save_pasted, step_of, utf8_prefix,
     };
+
+    #[test]
+    fn an_install_step_line_is_progress_and_any_other_line_is_the_error() {
+        assert_eq!(step_of("orrery: downloading jira…"), Some(("downloading", 1)));
+        assert_eq!(step_of("orrery: verifying ./x…"), Some(("verifying", 2)));
+        assert_eq!(step_of("orrery: installing jira…"), Some(("installing", 3)));
+        assert_eq!(step_of("orrery: could not fetch the index"), None);
+        assert_eq!(step_of("error: verifying failed"), None);
+    }
 
     #[test]
     fn only_another_extensions_command_asks_for_the_run_entry() {

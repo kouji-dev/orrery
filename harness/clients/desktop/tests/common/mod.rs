@@ -57,6 +57,8 @@ const CALLS: &[&str] = &[
     "notifyPress",
     "openLog",
     "openLog",
+    // `desktop/src/pick.rs`: the system's dialog never opens in a test; cancelled unless a test answers a path.
+    "pickPath",
     "processes",
     "remove",
     "saved",
@@ -127,6 +129,24 @@ pub fn about() -> Value {
     })
 }
 
+/// The version the fake updater says runs.
+pub const CURRENT: &str = "0.30.3";
+
+/// A release as `orrery.update { op: "changelog" }` lists it.
+pub fn release(tag: &str, date: &str, summary: &str, commits: &[(&str, &str)]) -> Value {
+    let commits: Vec<Value> = commits.iter().map(|(t, m)| json!({ "type": t, "msg": m })).collect();
+    json!({ "tag": tag, "date": date, "summary": summary, "commits": commits })
+}
+
+/// `orrery.update { op: "changelog" }` by default: three releases, newest (the one running) first.
+pub fn changelog() -> Value {
+    json!({ "current": CURRENT, "releases": [
+        release("v0.30.3", "2026-12-07", "Copy and paste in terminals.", &[("fix", "Right click pastes"), ("feat", "OSC 52 copies")]),
+        release("v0.30.2", "2026-12-05", "Import as agents.", &[("fix", "The close button closes")]),
+        release("v0.30.1", "2026-12-04", "The first patch.", &[("fix", "Typing reaches the terminal")]),
+    ] })
+}
+
 /// A view as `orrery.views` lists it.
 pub fn view(key: &str, title: &str, place: &str) -> Value {
     let (ext, surface) = key.split_once(':').unwrap_or((key, "panel"));
@@ -189,7 +209,14 @@ impl Node {
                 } else {
                     name.to_owned()
                 };
-                let custom = me.replies.lock().unwrap().get(&key).cloned();
+                // `update` answers per op (`update:changelog`) when a test set one, else as a whole.
+                let custom = {
+                    let replies = me.replies.lock().unwrap();
+                    let per_op = (name == "update")
+                        .then(|| replies.get(&format!("update:{}", data["op"].as_str().unwrap_or_default())))
+                        .flatten();
+                    per_op.or_else(|| replies.get(&key)).cloned()
+                };
                 let answer = match custom {
                     Some(f) => f(&data),
                     None => me.default_reply(&key, &data),
@@ -223,7 +250,10 @@ impl Node {
             ]),
             "extensions" => json!({ "installed": [], "broken": [] }),
             "about" => about(),
-            "update" => json!({ "state": "none" }),
+            // `desktop/src/update.rs`: nothing to update to, the running version and three releases.
+            "update" if d["op"] == "changelog" => changelog(),
+            "update" if d["op"] == "install" => json!({ "state": "downloading", "current": CURRENT }),
+            "update" => json!({ "state": "none", "current": CURRENT }),
             "feedback" if d["op"] == "about" => {
                 json!({ "on": true, "version": "0.30.0", "system": "Windows", "mail": "maintainer@example.test" })
             }
@@ -241,6 +271,7 @@ impl Node {
             // Not a repository: New agent shows no branch.
             "git" => json!({ "code": 128, "out": "", "err": "fatal: not a git repository (or any of the parent directories): .git" }),
             "files" => json!({ "paths": [], "capped": false }),
+            "pickPath" => json!({ "path": null }),
             "install" | "remove" => json!({ "text": "done" }),
             // `enabled.rs`: the new state and the file written.
             "extEnabled" => json!({ "id": d["id"], "enabled": d["enabled"], "file": "C:/Users/me/.orrery/config.toml" }),
@@ -263,7 +294,7 @@ impl Node {
         })
     }
 
-    /// Answers `name` (`about`, or `request:terminal.open`) with what `f` gives, from now on.
+    /// Answers `name` (`about`, `request:terminal.open`, or one `update` op as `update:changelog`) with what `f` gives, from now on.
     pub fn on(&self, name: &str, f: impl Fn(&Value) -> Result<Value, String> + Send + Sync + 'static) {
         self.replies.lock().unwrap().insert(name.to_owned(), Arc::new(f));
     }
@@ -432,7 +463,6 @@ pub const SETTINGS: &str = "Settings";
 pub const ADDONS: &str = "Add-ons";
 pub const MACHINES: &str = "Machines";
 pub const BELL: &str = "Needs you";
-pub const GOTO: &str = "Go to";
 pub const NEXT: &str = "Next session";
 pub const PREVIOUS: &str = "Previous session";
 pub const SIDEBAR: &str = "Sidebar";

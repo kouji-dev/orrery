@@ -5,9 +5,13 @@
 //!
 //! The shell asks over `core.shell`: call `orrery.update { op: "state" | "check"
 //! | "install" }`; every change comes as the `update` event, `{ state: "none" |
-//! "available" | "downloading" | "ready" | "failed", version?, notes?, error? }`.
+//! "available" | "downloading" | "ready" | "failed", version?, notes?, error?, current, checked?, checkError? }`
+//! (`checked`: RFC 3339 UTC of the last finished check; `checkError`: why it failed, cleared by a good one).
+//! `op: "changelog"` answers `{ current, releases: [{ tag, date, summary, commits: [{ type, scope?, msg }] }] }`,
+//! newest first, from `changelog.json` on `orrery-releases` (kept 10 minutes), in every mode and build.
 //! `[updates] mode` of `config-ade.toml`: `notify` checks on start and every 6
-//! hours, `auto` also installs what it finds, `off` checks only when asked.
+//! hours (a failed automatic check looks again after 5, then 15 minutes), `auto` also installs what it finds, `off`
+//! checks only when asked.
 //!
 //! Limits: only a copy the installer put there updates (Windows: `uninstall.exe`
 //! beside the exe; macOS: an `.app` outside a disk image); the download is held
@@ -20,7 +24,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant, SystemTime},
 };
 
 use base64::Engine as _;
@@ -50,6 +54,10 @@ pub const UNINSTALLER: &str = "uninstall.exe";
 /// Automatic installs of one version stop after this many: the installer ran, yet the same version is offered.
 pub const MAX_AUTO: u32 = 3;
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// What the app and the site show as "what changed": one entry per release, newest first.
+pub const CHANGELOG: &str = "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/changelog.json";
+/// How long a read changelog is kept before it is read again.
+const CHANGELOG_KEPT: Duration = Duration::from_secs(10 * 60);
 /// The most a feed may hold.
 pub const MAX_FEED: u64 = 1 << 20;
 /// The most an update download may hold: it is kept in memory to be verified.
@@ -213,10 +221,124 @@ fn event(state: &State) -> Value {
     }
 }
 
+/// What every state reply and event carries beside the state: when the last check finished and why it failed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    pub at: Option<String>,
+    pub error: Option<String>,
+}
+
+impl Checked {
+    /// Records a finished check at `at` (RFC 3339): a good one clears the error.
+    pub fn record(&mut self, result: Result<(), String>, at: String) {
+        self.at = Some(at);
+        self.error = result.err();
+    }
+
+    /// `state` with `current`, `checked?` and `checkError?` added.
+    pub fn stamp(&self, mut state: Value) -> Value {
+        state["current"] = json!(env!("CARGO_PKG_VERSION"));
+        if let Some(at) = &self.at {
+            state["checked"] = json!(at);
+        }
+        if let Some(e) = &self.error {
+            state["checkError"] = json!(e);
+        }
+        state
+    }
+}
+
+/// How long the automatic check waits after `failures` failed in a row: 5 minutes, then 15, then the usual 6 hours.
+pub fn next_wait(failures: u32) -> Duration {
+    match failures {
+        1 => Duration::from_secs(5 * 60),
+        2 => Duration::from_secs(15 * 60),
+        _ => EVERY,
+    }
+}
+
+/// `secs` since the Unix epoch as RFC 3339 UTC, `2026-12-08T10:00:00Z`.
+pub fn rfc3339(secs: u64) -> String {
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem / 60 % 60, rem % 60)
+}
+
+fn now() -> String {
+    rfc3339(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs()))
+}
+
+/// `changelog.json` as the app shows it: `[{ tag, date, summary, commits: [{ type, scope?, msg }] }]`, in the
+/// file's order (newest first). A missing field reads empty (`type`: `fix`), an entry with no tag and a commit with
+/// no message are left out; the file may be the list or `{ "releases": [...] }`.
+///
+/// # Errors
+///
+/// Text that is not JSON, or JSON with no list of releases.
+pub fn parse_changelog(text: &str) -> Result<Vec<Value>, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("it does not read: {e}"))?;
+    let list = v.as_array().or_else(|| v["releases"].as_array()).ok_or("it holds no list of releases")?;
+    let str_of = |v: &Value, k: &str| v[k].as_str().map(str::trim).unwrap_or_default().to_owned();
+    Ok(list
+        .iter()
+        .filter(|r| !str_of(r, "tag").is_empty())
+        .map(|r| {
+            let commits: Vec<Value> = r["commits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| !str_of(c, "msg").is_empty())
+                .map(|c| {
+                    let mut out = json!({
+                        "type": Some(str_of(c, "type")).filter(|t| !t.is_empty()).unwrap_or_else(|| "fix".into()),
+                        "msg": str_of(c, "msg"),
+                    });
+                    if let Some(scope) = Some(str_of(c, "scope")).filter(|s| !s.is_empty()) {
+                        out["scope"] = json!(scope);
+                    }
+                    out
+                })
+                .collect();
+            json!({ "tag": str_of(r, "tag"), "date": str_of(r, "date"), "summary": str_of(r, "summary"), "commits": commits })
+        })
+        .collect())
+}
+
+/// Reads the changelog at `url` (`serve` passes [`CHANGELOG`]; a test passes its own) into the `changelog` reply.
+///
+/// # Errors
+///
+/// The file unreachable, refused, too large or unreadable, said with what to do.
+pub fn changelog(rt: &tokio::runtime::Handle, url: &str) -> Result<Value, String> {
+    let releases = fetch_bytes(rt, url, MAX_FEED)
+        .map_err(|f| f.cause())
+        .and_then(|body| parse_changelog(&String::from_utf8_lossy(&body)))
+        .map_err(|why| {
+            format!(
+                "could not read the changelog ({why}): check the network, or open \
+                 https://github.com/kouji-dev/orrery-releases/releases"
+            )
+        })?;
+    Ok(json!({ "current": env!("CARGO_PKG_VERSION"), "releases": releases }))
+}
+
 #[derive(Clone)]
 struct Updater {
     core: Core,
     state: Arc<Mutex<State>>,
+    checked: Arc<Mutex<Checked>>,
+    /// Automatic checks failed in a row; a manual check starts again from 0.
+    failures: Arc<Mutex<u32>>,
+    log: Arc<Mutex<Option<(Instant, Value)>>>,
     feed: String,
     auto: bool,
     key: Option<String>,
@@ -235,6 +357,9 @@ pub fn serve(core: &Core) {
     let u = Updater {
         core: core.clone(),
         state: Arc::default(),
+        checked: Arc::default(),
+        failures: Arc::default(),
+        log: Arc::default(),
         feed: feed(updates.channel.unwrap_or_default()),
         auto: mode == UpdateMode::Auto,
         key: platform_key(std::env::consts::OS, std::env::consts::ARCH),
@@ -252,6 +377,12 @@ pub fn serve(core: &Core) {
                 }
                 call.resolve(e)
             }
+            "changelog" => {
+                std::thread::spawn(move || match u.changelog() {
+                    Ok(v) => call.resolve(v),
+                    Err(why) => call.reject(why),
+                });
+            }
             "check" | "install" => {
                 std::thread::spawn(move || {
                     if op == "check" {
@@ -263,7 +394,7 @@ pub fn serve(core: &Core) {
                 });
             }
             other => call.reject(format!(
-                "orrery.update: no op `{other}`: use state, check or install"
+                "orrery.update: no op `{other}`: use state, check, install or changelog"
             )),
         }
     });
@@ -271,7 +402,8 @@ pub fn serve(core: &Core) {
         std::thread::spawn(move || {
             loop {
                 u.check(false);
-                std::thread::sleep(EVERY);
+                let failures = *u.failures.lock().expect("update failures");
+                std::thread::sleep(next_wait(failures));
             }
         });
     }
@@ -279,16 +411,32 @@ pub fn serve(core: &Core) {
 
 impl Updater {
     fn event(&self) -> Value {
-        event(&self.state.lock().expect("update state"))
+        let state = event(&self.state.lock().expect("update state"));
+        self.checked.lock().expect("update checked").stamp(state)
     }
 
     fn set(&self, state: State) {
         if let State::Failed(why) = &state {
             orrery_app::log::warn("update", why);
         }
-        let e = event(&state);
         *self.state.lock().expect("update state") = state;
-        let _ = self.core.shell.send("update", e);
+        self.send();
+    }
+
+    fn send(&self) {
+        let _ = self.core.shell.send("update", self.event());
+    }
+
+    /// The changelog, read again once it is older than [`CHANGELOG_KEPT`].
+    fn changelog(&self) -> Result<Value, String> {
+        if let Some((at, v)) = &*self.log.lock().expect("update changelog") {
+            if at.elapsed() < CHANGELOG_KEPT {
+                return Ok(v.clone());
+            }
+        }
+        let v = changelog(&self.core.rt, CHANGELOG)?;
+        *self.log.lock().expect("update changelog") = Some((Instant::now(), v.clone()));
+        Ok(v)
     }
 
     fn check(&self, asked: bool) {
@@ -304,7 +452,13 @@ impl Updater {
             }
             return;
         };
-        match find(&self.core.rt, &self.feed, env!("CARGO_PKG_VERSION"), key) {
+        let found = find(&self.core.rt, &self.feed, env!("CARGO_PKG_VERSION"), key);
+        {
+            let mut failures = self.failures.lock().expect("update failures");
+            *failures = if asked || found.is_ok() { 0 } else { *failures + 1 };
+        }
+        self.checked.lock().expect("update checked").record(found.as_ref().map(drop).map_err(Clone::clone), now());
+        match found {
             Ok(None) => self.set(State::None),
             Ok(Some(offer)) => {
                 self.set(State::Available(offer.clone()));
@@ -312,9 +466,12 @@ impl Updater {
                     self.install();
                 }
             }
-            // A failed automatic check is not worth a word: the next one may pass.
             Err(why) if asked => self.set(State::Failed(why)),
-            Err(why) => orrery_app::log::info("update", &format!("the automatic check failed: {why}")),
+            // The state stays (an offer found before still stands); `checkError` says why, and the retry comes sooner.
+            Err(why) => {
+                orrery_app::log::info("update", &format!("the automatic check failed: {why}"));
+                self.send();
+            }
         }
     }
 
@@ -429,22 +586,47 @@ pub fn fetch(
     Ok(file)
 }
 
-/// One GET of at most `cap` bytes. Https only outside tests, so a release never fetches over plain http.
+/// Why a GET failed.
+enum Fail {
+    Offline(reqwest::Error),
+    Status(reqwest::StatusCode),
+    TooBig(u64),
+}
+
+impl Fail {
+    /// The cause alone, for a message that says its own fix.
+    fn cause(&self) -> String {
+        match self {
+            Self::Offline(e) => format!("no connection: {e}"),
+            Self::Status(s) => format!("the server answered {s}"),
+            Self::TooBig(cap) => format!("larger than {} MB", cap >> 20),
+        }
+    }
+}
+
+/// One GET of at most `cap` bytes, said as an update's failure.
 fn get(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u8>, String> {
+    fetch_bytes(rt, url, cap).map_err(|f| match f {
+        Fail::Offline(e) => {
+            format!("could not reach the update server ({e}): check the connection, then check again")
+        }
+        Fail::Status(status) => format!("the update server answered {status} for {url}: try again later"),
+        Fail::TooBig(cap) => format!(
+            "{url} is larger than an update can be ({} MB): try again later, or get Orrery from getorrery.dev",
+            cap >> 20
+        ),
+    })
+}
+
+/// One GET of at most `cap` bytes. Https only outside tests, so a release never fetches over plain http.
+fn fetch_bytes(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u8>, Fail> {
     static CRYPTO: std::sync::Once = std::sync::Once::new();
     // The workspace's one provider (as `orrery-harness`'s `net.rs`): failing means another crate installed it.
     CRYPTO.call_once(|| {
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
-    let offline = |e: reqwest::Error| {
-        format!("could not reach the update server ({e}): check the connection, then check again")
-    };
-    let too_big = || {
-        format!(
-            "{url} is larger than an update can be ({} MB): try again later, or get Orrery from getorrery.dev",
-            cap >> 20
-        )
-    };
+    let offline = Fail::Offline;
+    let too_big = || Fail::TooBig(cap);
     let client = reqwest::Client::builder()
         .https_only(!cfg!(test))
         .connect_timeout(Duration::from_secs(30))
@@ -456,7 +638,7 @@ fn get(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u8>, Stri
         let mut response = client.get(url).send().await.map_err(offline)?;
         let status = response.status();
         if !status.is_success() {
-            return Err(format!("the update server answered {status} for {url}: try again later"));
+            return Err(Fail::Status(status));
         }
         if response.content_length().is_some_and(|n| n > cap) {
             return Err(too_big());

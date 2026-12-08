@@ -214,6 +214,8 @@ range bumped to that version.
 - [ ] **W3.3** CLI `orrery ext install|load|unload|remove [--config]|update`, several ids at once,
   `browse --updates`, `update --all`, each with `--json`; remove keeps `[extensions.<id>]` unless
   `--config`; reinstall picks it back up.
+  - [x] `orrery remove <id> --purge-config` (the flag's name, 2026-12-08): the table is kept without it and
+    deleted from the user `config.toml` with it; one of Orrery's own keeps it (it holds `enabled = false`).
 - [~] **W3.4** TUI `/extensions` (decision 0100 §2–§4; rows, search box and arrows by decision 0107, building 2026-11-02): Space selects, `i` / `u` / `x` / `l`,
   Enter details; one consent for a batch listing each extension's asks, untick any; progress per
   extension and a summary; the list stays usable while a batch runs. Ink in the same change.
@@ -231,7 +233,7 @@ range bumped to that version.
   review; not repeated for the same set); `/extensions update` and `U`; a loaded extension
   restarts after its update with its placements restored; built-ins excluded; never in
   `run -p` / `--json`. The key in `docs-site/reference/config-keys.md`.
-- [ ] **W3.8 The ADE and the chat follow** (decision 0101): the ADE's Add-ons in two parts,
+- [~] **W3.8 The ADE and the chat follow** (decision 0101): the ADE's Add-ons in two parts,
   IDE add-ons (its own LSP, grammars, code servers) and Extensions (the harness's, every act a
   client request to the attached harness, no installer of its own, a clear state when none is
   attached); `clients/chat-angular` gains the `/extensions` list and acts, batch consent,
@@ -240,6 +242,14 @@ range bumped to that version.
   `@getorrery/chat`. **One agent owns this in every wave that changes what the harness shows about
   extensions or tools** (the chat agent: `clients/chat-angular`, plus the ADE's paired pull
   request), so the chat never ships behind ratatui and Ink.
+  - [x] The desktop app's Add-ons (2026-12-08, board Add-ons 01-08 and 11): the cursor bar, Space and the
+    batch bar, one consent per batch with untick, progress per extension (one at a time) with a summary and
+    Retry, the details with both install commands, the remove that keeps the configuration unless ticked, the
+    keys of 01, and the list's states (refreshing, no list, a copy kept, only built-ins). `ext browse --json`
+    gains `npm` and `capabilities` from the list entry.
+  - [ ] Not built: sizes, hashes, dependency and build lines on the progress steps (the CLI reports download,
+    verify and install only); the update-only grant diff; the keyboard focus states (board 09).
+  - Dropped: the IDE add-ons part, by decision 0144 (no separate IDE add-ons).
 
 ### Later (not in this plan)
 - The statistics bot writing `extensions-stats.json` (daily snapshots of release and npm

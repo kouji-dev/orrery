@@ -1,7 +1,7 @@
 // Small pieces the shell's parts share: a state's dot, a launcher's icon, a splitter, and what the rail and the
 // bars read from the host (the sessions, launchers). Logic stays the app's and the store's; this draws and groups.
 import { cleanup, effect, signal, Text, View } from "nsh";
-import { Button, Input, Modal, closeInnermost, closeMenu, ds, keymap, menuKey, menuOpen, menuRects, openMenu, palette, type MenuAt } from "@getorrery/app/ui";
+import { Button, IconButton, Input, Modal, closeInnermost, closeMenu, ds, keymap, menuKey, menuOpen, menuRects, openMenu, palette, type MenuAt } from "@getorrery/app/ui";
 import { call, explain, on, post } from "app/orrery.js";
 import { active, refocus, say, screen, statusColor, tabs, type Status, type Tab } from "app/state.js";
 import { act, load } from "./sessions.js";
@@ -99,6 +99,19 @@ const TYPED: Record<string, string> = {
   "\r": "enter", "\n": "enter", " ": "space", "\x1b": "escape",
 };
 
+const taken: ((key: string) => void)[] = [];
+/**
+ * A screen, or a dialog over it, takes the keys a terminal kept (named as the keymap names them) while it is shown;
+ * returns what gives them back. Bind the same keys with `keymap` too: where no terminal kept them, it hears them.
+ */
+export function takeKeys(f: (key: string) => void): () => void {
+  taken.push(f);
+  return () => {
+    const i = taken.lastIndexOf(f);
+    if (i >= 0) taken.splice(i, 1);
+  };
+}
+
 /**
  * A dialog open over a terminal that kept the keys (nsh drops the catcher's focus outside a dialog's own scope):
  * nothing typed reaches the program behind it, and Esc closes the innermost dialog (a question inside a screen
@@ -108,6 +121,10 @@ export function keptBehind(data: string): boolean {
   // A menu open: what was typed walks it (the terminal kept the keys), and none of it reaches the program.
   if (menuOpen()) return menuKey(TYPED[data] ?? (data.length === 1 && data >= " " ? data : "")), true;
   if (!screen() && !question()) return false;
+  // The keys the keymap never hears while the terminal keeps them (the arrows, Enter, Tab) go to the screen or
+  // dialog that took them (`takeKeys`), the newest first.
+  const key = TYPED[data] ?? (data === "\t" ? "tab" : data === "\x1b[Z" ? "shift+tab" : "");
+  if (key && key !== "escape" && !question() && taken.length) return taken[taken.length - 1](key), true;
   if (data === "" && !closeInnermost()) screen.set(null);
   return true;
 }
@@ -244,5 +261,18 @@ export function NameField(p: { name: string; label: string; save: (name: string)
       accessibilityLabel={p.label}
       style={{ height: 20, fontSize: 12, paddingHorizontal: 4, color: palette.ink, backgroundColor: palette.bar, borderWidth: 1, borderColor: ds.hair2, borderRadius: 4, ...p.style }}
     />
+  );
+}
+
+/**
+ * The board's small icon button (`.o-btn--icon.o-btn--sm`): 22 points with a 14-point icon, outlined, or without the
+ * outline (`ghost`). `label` names it for a screen reader and a test; `tip` is its tooltip. No `onPress`: it is off.
+ */
+export function SmallIcon(p: { icon: string; label: string; tip: string; ghost?: boolean; onPress?: () => void }) {
+  return (
+    // The press on both: a click lands on the inner button (the innermost takes it), a screen reader's on this view.
+    <View accessibilityLabel={p.label} onPress={p.onPress} style={{ width: 22, height: 22, flexShrink: 0, borderRadius: 5, borderWidth: 1, borderColor: p.ghost ? "transparent" : ds.hair, opacity: p.onPress ? 1 : 0.4 }}>
+      <IconButton icon={p.icon} size={20} title={p.tip} tone="d2" onPress={p.onPress} />
+    </View>
   );
 }

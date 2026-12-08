@@ -4,17 +4,23 @@
 import { signal, Text, View } from "nsh";
 import { Icon, ds, palette } from "@getorrery/app/ui";
 import { call, explain, on } from "app/orrery.js";
-import { say } from "app/state.js";
 
-interface Update {
+export interface Update {
   state: "none" | "available" | "downloading" | "ready" | "failed";
   version?: string;
   notes?: string;
   error?: string;
+  /** The version running. */
+  current?: string;
+  /** When the feed was last read (RFC 3339), and why that read failed. */
+  checked?: string;
+  checkError?: string;
   /** Only in `state`'s reply, once, right after this app updated itself: the version it updated to and its notes. */
   installed?: { version: string; notes?: string };
 }
 const update = signal<Update>({ state: "none" });
+/** What the updater says now (Settings, the changelog). */
+export const updateState = () => update();
 /** The notes of the update just installed (What's new), or null. */
 export const installed = signal<{ version: string; notes?: string } | null>(null);
 let watching = false;
@@ -34,26 +40,32 @@ export function watchUpdates() {
   );
 }
 
-const ask = (op: "check" | "install") =>
-  call<Update>("update", { op }).then(
-    (u) => u && update.set(u),
-    (e) => update.set({ state: "failed", error: explain(e) }),
+/** Reads the feed now; a failed read is kept as `checkError`, the update in hand stays. */
+export const checkNow = (): Promise<void> =>
+  call<Update>("update", { op: "check" }).then(
+    (u) => void (u && update.set(u)),
+    (e) => update.set({ ...update(), checkError: explain(e) }),
   );
 
-export function UpdateChip() {
+/** Downloads the update and restarts into it. */
+export const installUpdate = (): Promise<void> =>
+  call<Update>("update", { op: "install" }).then(
+    (u) => void (u && update.set(u)),
+    (e) => update.set({ ...update(), state: "failed", error: explain(e) }),
+  );
+
+/** `open`: the changelog in its update form (`openChangelog`, passed in so the two files do not import each other). */
+export function UpdateChip(p: { open: (mode: "update") => void }) {
   const u = () => update();
   const text = () =>
     u().state === "available" ? `Update to ${u().version ?? "the new version"}` : u().state === "downloading" ? "Downloading the update…" : u().state === "ready" ? "Restarting to update…" : "Update failed";
   const tip = () =>
     u().state === "available"
-      ? `${(u().notes ?? "").split("\n")[0] || "A new version of Orrery is out."} Press to install it: Orrery closes, updates and opens again; agents keep running in the node.`
+      ? `${(u().notes ?? "").split("\n")[0] || "A new version of Orrery is out."} Press to see what changed and install it.`
       : u().state === "failed"
-      ? `${u().error ?? "The update could not be installed."} Press to look again.`
+      ? `${u().error ?? "The update could not be installed."} Press to see why and try again.`
       : "Agents keep running in the node while Orrery updates.";
-  const press = () => {
-    if (u().state === "available") ask("install");
-    else if (u().state === "failed") (say(u().error ?? "The update failed."), ask("check"));
-  };
+  const press = () => p.open("update");
   return (
     <>
       {u().state === "none" ? null : (
@@ -61,7 +73,7 @@ export function UpdateChip() {
           tooltip={tip()}
           onPress={press}
           hoverStyle={{ borderColor: ds.hair2 }}
-          style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 9, borderRadius: 5, borderWidth: 1, borderColor: u().state === "failed" ? palette.er : palette.pri + "73", backgroundColor: palette.bar, cursor: u().state === "available" || u().state === "failed" ? "pointer" : "default", flexShrink: 0 }}
+          style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 9, borderRadius: 5, borderWidth: 1, borderColor: u().state === "failed" ? palette.er : palette.pri + "73", backgroundColor: palette.bar, cursor: "pointer", flexShrink: 0 }}
         >
           <Icon name={u().state === "failed" ? "alert" : "download"} size={13} tone={u().state === "failed" ? "er" : "ac"} />
           <Text style={{ numberOfLines: 1, fontSize: 12, color: u().state === "failed" ? palette.er : palette.ink }}>{text()}</Text>

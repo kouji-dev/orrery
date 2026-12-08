@@ -163,6 +163,21 @@ pub fn install(
     // verified, before anything is placed or started (audit #7): what it asks
     // for and each mod's reach card. Elsewhere the defaults answer, and deny.
     let asking = !yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    // Each step on its own stderr line as it starts, cargo style; the app's Add-ons reads them as progress.
+    // A folder says Verifying twice (before and after staging): said once.
+    let last = std::cell::Cell::new(None);
+    let on_step = |step: orrery_registry::InstallStep| {
+        if last.replace(Some(step)) == Some(step) {
+            return;
+        }
+        let verb = match step {
+            orrery_registry::InstallStep::Downloading => "downloading",
+            orrery_registry::InstallStep::Verifying => "verifying",
+            orrery_registry::InstallStep::Installing => "installing",
+        };
+        // shortcut: no size or hash on the line, `Http::get` returns the whole body; add when it streams.
+        eprintln!("orrery: {verb} {source}…");
+    };
     let installed = installing(
         cli,
         managed.as_ref(),
@@ -170,7 +185,7 @@ pub fn install(
         index_url,
         &keyring,
         |installer| {
-            installer.install_asking(&source, &options, &|_| {}, &|manifest, dir, diff| {
+            installer.install_asking(&source, &options, &on_step, &|manifest, dir, diff| {
                 if asking {
                     ask_consent(manifest, dir, diff)
                 } else {
@@ -740,7 +755,11 @@ pub(crate) const REQUIRED_SHIPPED: &[&str] = &["ratatui"];
 /// One of ours in `~/.orrery/extensions` is not deleted: the installer put it
 /// there and would only put it back. Removing it turns it off instead, by the
 /// same `enabled = false` key a hand edit writes (decisions 0003, 0069 §6).
-pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
+///
+/// Its `[extensions.<name>]` table in the user `config.toml` is kept, so an
+/// install again picks it back up; `purge_config` deletes it too. Turning one
+/// of ours off keeps it whatever is asked: that table holds the `enabled = false`.
+pub fn remove(cli: &Cli, name: &str, from: Option<Layer>, purge_config: bool) -> ! {
     let layout = layout(cli);
     let target = from.map(|l| match l {
         Layer::User => Target::User,
@@ -764,6 +783,29 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
                 style::quiet("from"),
                 style::path(&path.display().to_string())
             );
+            if purge_config {
+                let file = config_file(cli, Target::User);
+                let gone = orrery_config::UserConfig::open(&file)
+                    .and_then(|user| {
+                        let mut user = user.tagged(orrery_config::journal::FLOW);
+                        let gone = user.unset_key(&format!("extensions.\"{name}\""))?;
+                        if gone {
+                            user.save()?;
+                        }
+                        Ok(gone)
+                    })
+                    .unwrap_or_else(|e| fail(Exit::Kernel, e));
+                println!(
+                    "{} {} {}",
+                    style::quiet(if gone {
+                        "its configuration removed from"
+                    } else {
+                        "no configuration for it in"
+                    }),
+                    style::path(&file.display().to_string()),
+                    style::quiet(&format!("[extensions.{name}]"))
+                );
+            }
             // Our copy shows again under the one that shadowed it, unless it
             // is turned off, which is the one thing that keeps it out.
             if ours.is_some() {

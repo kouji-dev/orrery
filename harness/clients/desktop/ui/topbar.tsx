@@ -8,6 +8,7 @@ import { TOP, W, unsavedFiles, viewSession, mode, narrow, queueOpen, railIcons, 
 import { chords } from "./keybind.js";
 import { waiting as queue } from "./needs.js";
 import { UpdateChip } from "./update.js";
+import { openChangelog } from "./screens/changelog.js";
 import { WinButtons, barInset } from "./winbuttons.js";
 import { pause, paused, runAll } from "./pause.js";
 import { NameField, popup, shellActs, tabOf, watchMenus } from "./bits.js";
@@ -385,7 +386,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
           <Logo wordmark={16} />
           {params.version ? (
             // `--dev` (the host's `dev` param): the board's DEV after the version, on the chip tinted attention.
-            <View style={{ height: 17, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: 9, borderWidth: 1, borderColor: dev ? palette.at + "6b" : ds.hair2, backgroundColor: dev ? palette.at + "1f" : undefined, flexShrink: 0 }}>
+            <View tooltip={`What's new in v${params.version}`} accessibilityLabel="What's new" onPress={() => openChangelog("all")} hoverStyle={{ borderColor: palette.d }} style={{ height: 17, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: 9, borderWidth: 1, borderColor: dev ? palette.at + "6b" : ds.hair2, backgroundColor: dev ? palette.at + "1f" : undefined, cursor: "pointer", flexShrink: 0 }}>
               <Text style={{ fontFamily: ds.mono, fontSize: 12, fontWeight: "500", color: palette.d2 }}>{`v${params.version}`}</Text>
               {dev ? <View style={{ width: 1, height: 9, backgroundColor: palette.at + "80" }} /> : null}
               {dev ? <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: palette.at }}>DEV</Text> : null}
@@ -422,11 +423,6 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
             <BarIcon name="chevron-right" tip="Next session" w={27} h={24} disabled={deskTabs().length < 2} onPress={() => step(1)} />
           </Group>
         )}
-        {squeeze() ? null : (
-          <Group>
-            <BarIcon name="file" label="Go to" tip="Go to a file, an agent, a view or a command" w={27} h={24} onPress={() => p.run("goto")} />
-          </Group>
-        )}
         <View
           tooltip="Commands"
           accessibilityLabel="Commands"
@@ -442,7 +438,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
       </View>
 
       <View style={{ height: TOP - 1, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 12, borderLeftWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
-        <UpdateChip />
+        <UpdateChip open={openChangelog} />
         <ModeSeg />
         {/* Review's queue (the board's Feedback): shown while comments wait to be sent; a press opens Review. */}
         {queued() ? (

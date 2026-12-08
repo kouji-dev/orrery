@@ -24,7 +24,8 @@ fn opened() -> (Node, nsh_testing::Headless) {
     node.answer("viewCommands", json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]));
     let mut app = start_desktop(&node);
     app.wait_for("label:Pane shell").unwrap();
-    app.press(&bar_icon(&app, common::GOTO)).unwrap();
+    app.send_host_event("leader", json!({ "key": null })).unwrap();
+    app.send_host_event("leader", json!({ "key": "f" })).unwrap();
     app.wait_for(GOTO).unwrap();
     // The shown session's directory, on its machine.
     let files = node.wait_call(&mut app, "files", |_| true);

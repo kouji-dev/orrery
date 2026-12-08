@@ -3,6 +3,16 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.4
+
+- What's new is back as a dialog: press the version beside the logo, or the update button, to read what changed in every release since yours, then install from there. Load older releases to read further back.
+- Settings › Updates shows your version and has Check now. When a new version is out, a card offers Install and restart and What's new; a check that failed says why.
+- A failed update check tries again after 5, then 15 minutes, instead of waiting 6 hours.
+- Extensions: the screen shows what each extension is and does, with details, and installing shows its progress step by step. Install several at once, and remove one from its own dialog.
+- Every field that holds a path has a button that opens the Windows folder or file picker (New session, Settings).
+- Settings has one page per subject, and two- and three-way choices are segmented controls.
+- The Go to button left the top bar; Go to still opens with its key or from Commands.
+
 ## 0.30.3
 
 - Ctrl+C copies the selected text in a terminal, and still interrupts the program when nothing is selected.

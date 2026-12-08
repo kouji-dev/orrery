@@ -37,6 +37,16 @@ export interface Row {
   loaded: boolean | null;
   /** Comes with Orrery: updated and removed with Orrery only. */
   builtin: boolean;
+  /** Its folder, when installed and scanned (the remove dialog names it); else "". */
+  dir: string;
+  /** How it runs (`node`, `wasm`, `native`…), when installed; else "". */
+  runtime: string;
+  /** What `orrery install` takes for it (`github:owner/repo`), when listed; else "". */
+  source: string;
+  /** The npm package the list names for it, else "": `orrery install npm:<it>`. */
+  npm: string;
+  /** The `[requires]` keys the list says it asks for (`net`, `spawn`), when `requires` is not known. */
+  capabilities: string[];
 }
 
 function kinds(k: any): { workspace: boolean; agent: boolean } {
@@ -47,7 +57,7 @@ function kinds(k: any): { workspace: boolean; agent: boolean } {
 function fromInstalled(e: any): Row {
   const k = kinds(e.kinds);
   const adds = e.views?.length ? "view" : e.launchers?.length ? "agent" : k.agent ? "agent tools" : "";
-  return { ...k, id: e.id, title: e.title, description: e.description, version: e.version, installed: true, update: false, dev: e.dev, adds, requires: e.requires ?? [], current: e.version, kinds: [], keywords: [], author: "", updated: "", added: "", loaded: null, builtin: false };
+  return { ...k, id: e.id, title: e.title, description: e.description, version: e.version, installed: true, update: false, dev: e.dev, adds, requires: e.requires ?? [], current: e.version, kinds: [], keywords: [], author: "", updated: "", added: "", loaded: null, builtin: false, dir: e.dir ?? "", runtime: e.runtime ?? "", source: "", npm: "", capabilities: [] };
 }
 
 function fromList(e: any): Row {
@@ -72,14 +82,19 @@ function fromList(e: any): Row {
     added: e.added ?? "",
     loaded: e.installed && typeof e.loaded === "boolean" ? e.loaded : null,
     builtin: !!e.builtin,
+    dir: "",
+    runtime: "",
+    source: e.source ?? "",
+    npm: e.npm ?? "",
+    capabilities: Array.isArray(e.capabilities) ? e.capabilities.map(String) : [],
   };
 }
 
 /** What only the list knows of an installed extension, put on its row: kinds, dates, author, loaded, built in. */
 function withListed(r: Row, l: Row | undefined): Row {
   if (!l) return r;
-  const { kinds, keywords, author, updated, added, loaded, builtin } = l;
-  return { ...r, kinds, keywords, author, updated, added, loaded, builtin, ...(l.update ? { update: true, version: l.version } : {}) };
+  const { kinds, keywords, author, updated, added, loaded, builtin, source, npm, capabilities } = l;
+  return { ...r, kinds, keywords, author, updated, added, loaded, builtin, source, npm, capabilities, ...(l.update ? { update: true, version: l.version } : {}) };
 }
 
 /** Every kind the rows name, A–Z: the Kind pick's choices. */
@@ -157,15 +172,28 @@ export function asksLines(requires: { aspect: string; scope: unknown }[]): [stri
   });
 }
 
-/** The installed list at once, then the published list merged in (its updates too); `failed` says why the list could not be read. */
-export function loadExtensions(rows: Signal<Row[] | null>, failed: Signal<string | null>) {
+/** Where the list came from (`ext browse --json`'s `list`): its address, its age, and why it did not refresh. */
+export interface ListMeta {
+  source?: string;
+  age_secs?: number | null;
+  offline?: boolean;
+  failed?: string | null;
+}
+
+/**
+ * The installed list at once, then the published list merged in (its updates too); `failed` says why the list could not be
+ * read; `meta` (optional) is `null` while the list is read, then where it came from.
+ */
+export function loadExtensions(rows: Signal<Row[] | null>, failed: Signal<string | null>, meta?: Signal<ListMeta | null>) {
   failed.set(null);
+  meta?.set(null);
   call<any>("extensions").then((own) => {
     const mine: Row[] = (own.installed ?? []).map(fromInstalled);
     rows.set(mine);
     call<any>("browse").then(
       (list) => {
         const listed: Row[] = (Array.isArray(list) ? list : list?.extensions ?? list?.rows ?? []).map(fromList);
+        meta?.set(Array.isArray(list) ? {} : (list?.list ?? {}));
         const ids = new Set(mine.map((r) => r.id));
         const byId = new Map(listed.map((r) => [r.id, r]));
         // Only the list knows of a newer version, the kinds and dates: an installed row takes them from there.

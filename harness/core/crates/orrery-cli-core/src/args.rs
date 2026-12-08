@@ -531,6 +531,11 @@ pub enum Command {
         /// Shorthand for `--from user`.
         #[arg(long, conflicts_with = "from")]
         user: bool,
+        /// Also delete its `[extensions.<name>]` table from your user
+        /// `config.toml`. Without it the table is kept, so installing it
+        /// again picks its settings back up.
+        #[arg(long = "purge-config")]
+        purge_config: bool,
     },
     /// Author a signed registry index: the pin set an organisation enforces.
     ///

@@ -97,6 +97,12 @@ pub struct Row {
     /// It crashed, broke or was skipped (a live host says so; the list never does).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
+    /// The npm package that also carries it, when the list names one: `orrery install npm:<it>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npm: Option<String>,
+    /// The `[requires]` keys it asks for (`net`, `spawn`), as the list gives them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
 }
 
 /// A kind as the list spells it: `session-store`.
@@ -187,6 +193,8 @@ impl Row {
         self.builtin |= e.builtin;
         self.added.clone_from(&e.added);
         self.updated.clone_from(&e.updated);
+        self.npm.clone_from(&e.npm);
+        self.capabilities.clone_from(&e.capabilities);
     }
 }
 
