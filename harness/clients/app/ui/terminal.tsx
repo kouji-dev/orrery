@@ -11,6 +11,7 @@ export const sizedElsewhere = signal<Record<string, boolean>>({});
 import { CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
 import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, colourState, faint, findMatches, MATCH_CAP, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Caret, type Match, type TermColours } from "./sgr.js";
+import { caretLit, caretWake, windowActive } from "./caret.js";
 
 /** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
 function modes(tab: Tab, text: string) {
@@ -37,6 +38,24 @@ export function openFind(tab: Tab | undefined) {
   if (!tab || tab.kind !== "agent" || !tab.terminal) return say("✗ Find works in a session's terminal: show a running session, then try again");
   findOpen.set(tab.id);
 }
+
+/**
+ * A window's keys nsh 0.6.1's Terminal does not bind, and what each sends (xterm's). Unbound, Shift/Ctrl/Alt+Enter
+ * sent nothing (Claude Code reads Meta+Enter, `ESC CR`, as a new line), and Windows' text field acted on the rest
+ * itself: Ctrl+Left moved its hidden caret back a word, so every character typed after it was sent again with the
+ * text after that caret (`x and`, `y and`…), the field being diffed from its first changed character.
+ */
+export const windowKeys: [string, string][] = [
+  ["shift+enter", "\x1b\r"],
+  ["ctrl+enter", "\x1b\r"],
+  ["alt+enter", "\x1b\r"],
+  ["ctrl+backspace", "\x08"],
+  ["ctrl+delete", "\x1b[3;5~"],
+  ["shift+delete", "\x1b[3;2~"],
+  ...(["shift", "ctrl", "ctrl+shift"] as const).flatMap((mod, i) =>
+    (["up:A", "down:B", "right:C", "left:D", "home:H", "end:F"] as const).map((k): [string, string] => [`${mod}+${k.slice(0, -2)}`, `\x1b[1;${[2, 5, 6][i]}${k.slice(-1)}`]),
+  ),
+];
 
 /** What the terminal client typed, as this tab's program reads it. */
 export function forProgram(tab: Pick<Tab, "paste" | "appCursor">, text: string, paste: boolean): string {
@@ -102,7 +121,7 @@ export function AgentTerminal(p: {
       },
       output: (raw) => {
         modes(tab, raw);
-        if (params.window) shape.set(caretShape(raw, shape()));
+        if (params.window) (shape.set(caretShape(raw, shape())), untracked(wants) && caretWake());
         const text = params.window
           ? windowColours(colours, raw, windowLook())
           : faint((tab.faint ??= { on: false, fg: "39", grey: false, carry: "" }), raw);
@@ -148,6 +167,15 @@ export function AgentTerminal(p: {
   effect(() => {
     refocus();
     if (wants()) focusSoon();
+  });
+  // A window's keys nsh 0.6.1's Terminal leaves unbound (`windowKeys`), sent as xterm sends them while it has the keys.
+  // shortcut: bound while it should have the keys (`wants`), not while its hidden field has the focus (nsh reports
+  // no focus); drop the caret keys when nsh is 0.8 or later (it binds them itself).
+  effect(() => {
+    if (!params.window || !wants()) return;
+    const binds: Record<string, () => void> = {};
+    for (const [keys, bytes] of windowKeys) binds[keys] = () => typed(bytes);
+    cleanup(keymap.bind(binds, { when: "always", repeat: true }));
   });
   // A window's mouse, while the program reads it: nsh's Terminal reports none (a press only focuses it, the wheel
   // scrolls its scrollback, a drag selects), so a layer over it takes the pointer and sends the program's reports
@@ -370,6 +398,18 @@ export function AgentTerminal(p: {
     typePaths(paths);
     term?.focus();
   };
+  /** What the person typed (nsh's `onData`, or a key of `windowKeys`), to the program. */
+  function typed(data: string) {
+    if (desktop && data && data === untracked(findBytes)) return openFind(tab);
+    if (desktop && data === "\x1b[200~\x1b[201~") return pasteImage();
+    if (p.onInput?.(data)) return;
+    typeTo(tab.machine, tab.terminal, data);
+    // Typing takes the size back: the node applies this client's size once it has the keys.
+    const mine = sub.typed();
+    if (mine) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, ...mine }).catch(() => {});
+    // "needs you" lasts until the next input, then the last reported state shows (decision 0151 §7).
+    if (tab.status() === "needs-you") (tab.status.set(tab.last ?? "running"), tab.ask?.set(null));
+  }
 
   return (
     <>
@@ -382,17 +422,7 @@ export function AgentTerminal(p: {
         if (wants()) focusSoon();
       }}
       {...(desktop ? { onFileDrop: dropped, testID: `term:${id}` } : {})}
-      onData={({ data }: { data: string }) => {
-        if (desktop && data && data === untracked(findBytes)) return openFind(tab);
-        if (desktop && data === "\x1b[200~\x1b[201~") return pasteImage();
-        if (p.onInput?.(data)) return;
-        typeTo(tab.machine, tab.terminal, data);
-        // Typing takes the size back: the node applies this client's size once it has the keys.
-        const mine = sub.typed();
-        if (mine) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, ...mine }).catch(() => {});
-        // "needs you" lasts until the next input, then the last reported state shows (decision 0151 §7).
-        if (tab.status() === "needs-you") (tab.status.set(tab.last ?? "running"), tab.ask?.set(null));
-      }}
+      onData={({ data }: { data: string }) => typed(data)}
       onResize={({ cols, rows }: { cols: number; rows: number }) => {
         grid = { cols, rows };
         if (!laid) {
@@ -408,7 +438,7 @@ export function AgentTerminal(p: {
       // the program's rows three lower than the box (a click landed on the wrong row). A window keeps nsh's.
       {...(params.window ? {} : { lineHeight: CH })}
       // `lookName()` first: the palette changes in place with the look, so the caret follows it.
-      cursorStyle={params.window && lookName() ? caretStyle(shape(), wants(), palette.ink) : undefined}
+      cursorStyle={params.window && lookName() ? caretStyle(shape(), wants() && windowActive(), palette.ink, caretLit) : undefined}
       {...(p.look ?? {})}
       // Always laid out at the agent's box, shown or not: a hidden one sits out of sight at the same size.
       // Taken out of the layout instead (`display: none`), nsh shrank it to one row and the program was

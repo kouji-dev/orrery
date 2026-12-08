@@ -5,6 +5,9 @@ import type { BootState, BootStep } from "./boot.js";
 /** One step this long and the line says what it waits for (and Open the log file shows). */
 export const SLOW_MS = 5000;
 
+/** Any step before the daemon answers, once slow: one line, no seconds. */
+const DAEMON = "Running the daemon service…";
+
 const sessions = (n: number) => (n === 1 ? "session" : "sessions");
 
 function plain(step: BootStep, done?: number, total?: number): string {
@@ -28,11 +31,9 @@ function plain(step: BootStep, done?: number, total?: number): string {
 function waiting(step: BootStep, s: number, done?: number, total?: number): string {
   switch (step) {
     case "service":
-      return `Looking for the background service (${s} s)…`;
     case "starting":
-      return `Waiting for the background service to start (${s} s)…`;
     case "connecting":
-      return `Waiting for the background service to answer (${s} s)…`;
+      return DAEMON;
     case "sessions":
       return `Waiting for the service to list your sessions (${s} s)…`;
     case "restoring":

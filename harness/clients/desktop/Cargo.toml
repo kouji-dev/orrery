@@ -3,7 +3,7 @@ publish = false
 name = "orrery-desktop"
 # Its own line, the old ADE's (0.29.x was its last): an installed old ADE updates to this app (plan 58, Wave 5).
 # The harness release never stamps it (`scripts/release/bump-harness.mjs` lists its crates).
-version = "0.30.1"
+version = "0.30.2"
 description = "The Orrery desktop client: the app's agents, extensions and components in a window of its own, on Native Shell."
 edition.workspace = true
 # Native Shell 0.6 needs 1.97 (decision 0141 §4).
@@ -45,6 +45,10 @@ nsh-platform-macos = { workspace = true, features = ["js", "term", "svg"] }
 nsh-bundler = { workspace = true }
 nsh-base = { workspace = true }
 nsh-core = { workspace = true }
+
+# The exe's own icon (packaging/windows/orrery.rc): what a taskbar pin and Explorer show.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
 
 [dev-dependencies]
 # A key pair made in `tests/update.rs`, to sign as minisign does.

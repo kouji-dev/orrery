@@ -4,14 +4,16 @@
 
 mod common;
 
-use common::{GONE, Node, SETTINGS, bar_icon, start};
+use common::{GONE, Node, SETTINGS, about, bar_icon, start};
 use nsh_core::Checked;
 use nsh_testing::Headless;
 use serde_json::{Value, json};
 
 const TITLE: &str = "text:Bring your projects from Orrery ADE";
+/// What `sessions.rs` `plan` notes on an agent whose launcher is not installed: it still imports as that agent.
+const NOTE: &str = "aider is not installed here: install its launcher (Extensions), then open it";
 
-/// What `sessions.rs` `plan` answers for 2 projects, 3 worktrees to bring (one with no launcher here) and one left behind.
+/// What `sessions.rs` `plan` answers for 2 projects, 3 worktrees to bring (one whose launcher is not installed) and one left behind.
 fn plan() -> Value {
     json!({
         "found": true, "file": "C:/old/orrery.db", "projects": 2, "worktrees": 4, "agents": ["claude", "codex"],
@@ -21,7 +23,7 @@ fn plan() -> Value {
                 { "id": "codex@C:/w/pay", "name": "pay", "folder": "shop", "dir": "C:/w/pay", "run": "codex", "tool": "codex" },
             ] },
             { "name": "infra", "exists": false, "sessions": [
-                { "id": "aider@C:/w/odd", "name": "odd", "folder": "infra", "dir": "C:/w/odd", "tool": "aider", "note": "no aider launcher here: opens a shell" },
+                { "id": "aider@C:/w/odd", "name": "odd", "folder": "infra", "dir": "C:/w/odd", "run": "aider", "tool": "aider", "note": NOTE },
             ] },
         ],
         "skipped": [{ "name": "lost", "why": "its folder C:/gone is gone" }],
@@ -49,7 +51,7 @@ fn the_question_lists_what_the_host_plans() {
     app.wait_for("text:shop").unwrap();
     app.wait_for("text:agent/fix").unwrap();
     app.wait_for("text:continue").unwrap();
-    app.wait_for("text:no aider launcher here: opens a shell").unwrap();
+    app.wait_for(&format!("text:{NOTE}")).unwrap();
     app.wait_for("text:Left behind (1)").unwrap();
     app.wait_for("text:lost: its folder C:/gone is gone").unwrap();
     app.wait_for("text:Claude Code · Codex").unwrap();
@@ -114,4 +116,51 @@ fn settings_opens_it_later_and_nothing_new_says_so() {
     app.press("text:Import from the old Orrery ADE…").unwrap();
     app.wait_for(TITLE).unwrap();
     app.wait_for("text:Everything from Orrery ADE is here already: nothing new to bring.").unwrap();
+}
+
+/// The first start, Welcome not seen yet and the harness slow to answer: the question still opens by itself (Welcome
+/// took the screen first and it never did, so it showed only after a restart), and Welcome follows it.
+#[test]
+fn the_first_start_asks_even_when_welcome_is_due_then_welcomes() {
+    let node = Node::new();
+    let mut a = about();
+    a["welcome"] = json!({ "seen": false, "version": null });
+    node.answer("about", a);
+    node.on("migration", |_| {
+        // `orrery ade import --check` runs a process: it answers after Welcome's own check.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        Ok(json!({ "found": true, "projects": 2, "agents": 4, "skipped": [], "migration": null }))
+    });
+    node.answer("migrationPreview", plan());
+    let mut app = start(&node);
+    app.wait_for(TITLE).unwrap();
+    app.press("text:Not now").unwrap();
+    app.wait_for_gone(TITLE, GONE).unwrap();
+    app.wait_for("text:Welcome to Orrery").unwrap();
+}
+
+/// No launcher installed for an agent (the Claude launcher not released yet): its worktree still comes as a Claude
+/// session, with its conversation, and the row says to install the launcher.
+#[test]
+fn an_agent_with_no_launcher_installed_imports_as_that_agent() {
+    let node = Node::new();
+    node.answer("launchers", json!([]));
+    let note = "claude is not installed here: install its launcher (Extensions), then open it";
+    node.answer(
+        "migrationPreview",
+        json!({
+            "found": true, "file": "C:/old/orrery.db", "projects": 1, "worktrees": 1, "agents": ["claude"], "skipped": [],
+            "folders": [{ "name": "shop", "exists": false, "sessions": [
+                { "id": "claude@C:/w/fix", "name": "fix", "folder": "shop", "dir": "C:/w/fix", "run": "claude", "session": "s-1", "tool": "claude", "note": note },
+            ] }],
+        }),
+    );
+    node.answer("migration", json!({ "found": true, "projects": 1, "agents": 1, "skipped": [], "migration": null }));
+    let mut app = start(&node);
+    app.wait_for(TITLE).unwrap();
+    app.wait_for(&format!("text:{note}")).unwrap();
+    assert_eq!(checked(&app, "label:fix"), Some(Checked::True), "picked like any other");
+    app.press("text:Import").unwrap();
+    let sent = node.wait_call(&mut app, "migrationImport", |_| true);
+    assert_eq!(sent["pick"], json!(["claude@C:/w/fix"]));
 }

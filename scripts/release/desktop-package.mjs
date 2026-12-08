@@ -47,6 +47,20 @@ export function binDir(env, platform, profile, arch = process.arch) {
 }
 
 // A native build on Apple silicon: with `--target`, the first Codemagic build lost the proc-macro `rquickjs_macro`.
+/** Orrery's own extensions (launchers, Projects, Performance, providers) staged into `<target>/<profile>/extensions`,
+ *  as the harness archive carries them: the app reads them beside `orrery` (`shipped()`), so its agents can start
+ *  before anything is installed. */
+export function stageArgs(profile) {
+  return ['xtask', 'dev-extensions', '--shipped', '--profile', profile, '--no-install'];
+}
+
+/** The staged extensions, or a refusal that names the build to run. */
+function staged(bins) {
+  const dir = join(bins, 'extensions');
+  if (!existsSync(dir)) throw new Error(`no extensions in ${dir}: run \`cargo ${stageArgs('release').join(' ')}\` (or package without --no-build)`);
+  return dir;
+}
+
 export function cargoArgs(platform, profile, arch = process.arch) {
   return [
     'build',
@@ -102,6 +116,7 @@ function windows(version, bins, out) {
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
   for (const exe of ['orrery-desktop.exe', 'orrery.exe']) copyFileSync(join(bins, exe), join(stage, exe));
+  cpSync(staged(bins), join(stage, 'extensions'), { recursive: true });
   run(makensis(), makensisArgs(version, stage, join(out, setup)));
   rmSync(stage, { recursive: true, force: true });
   return [join(out, setup)];
@@ -125,6 +140,7 @@ function mac(version, bins, out) {
     const archs = execFileSync('lipo', ['-archs', join(app, 'Contents', 'MacOS', exe)], { encoding: 'utf8' }).trim();
     if (archs !== 'arm64') throw new Error(`${exe} is '${archs}', not arm64 only`);
   }
+  cpSync(staged(bins), join(app, 'Contents', 'MacOS', 'extensions'), { recursive: true, verbatimSymlinks: true });
   // Ad-hoc, as the old ADE: no Developer ID yet.
   run('codesign', ['--force', '--deep', '--sign', '-', app]);
   run('tar', ['-czf', join(out, archive), '-C', bundle, 'Orrery.app']);
@@ -144,7 +160,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const version = cargoVersion(readFileSync(join(desktop, 'Cargo.toml'), 'utf8'));
     const out = resolve(root, opts.out);
     mkdirSync(out, { recursive: true });
-    if (opts.build) run('cargo', cargoArgs(process.platform, opts.profile));
+    if (opts.build) {
+      run('cargo', cargoArgs(process.platform, opts.profile));
+      run('cargo', stageArgs(opts.profile));
+    }
     const bins = binDir(process.env, process.platform, opts.profile);
     const payloads = process.platform === 'darwin' ? mac(version, bins, out) : windows(version, bins, out);
     if (opts.sign) payloads.forEach(sign);

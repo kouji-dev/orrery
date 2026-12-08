@@ -506,7 +506,9 @@ export default function Files() {
   ) : null;
 
   return (
-    <View style={{ flexGrow: 1, flexDirection: "column", ...(desktop ? { backgroundColor: ds.panel } : {}) }}>
+    // Held to the pane (`flexBasis: 0`, `minHeight: 0`): sized by its rows instead, the tree never ran out of room,
+    // so it never scrolled and the rows below the pane were out of reach.
+    <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column", ...(desktop ? { backgroundColor: ds.panel } : {}) }}>
       {desktop ? deskHead() : null}
       {filterRow}
       {body()}
@@ -619,13 +621,13 @@ export default function Files() {
         </View>
       );
     return (
-      <View style={{ flexGrow: 1, flexDirection: "column" }}>
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         {/* The header alone: Section takes no style, so a Tree inside it could not grow. */}
         <Section title={baseName(cwd)} />
         {nameRow()}
         {problems()}
         <Tree
-          style={{ flexGrow: 1 }}
+          style={{ flexGrow: 1, flexBasis: 0 }}
           accessibilityLabel="Files"
           items={toItems(cwd, listings())}
           expanded={expanded()}

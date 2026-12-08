@@ -182,7 +182,9 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
       (`scripts/release/local-desktop.mjs`): the Desktop release workflow's steps, run on the PC for Windows and on
       the Mac for macOS, from the tag `vX.Y.Z` of the desktop crate's version. Signing key from the environment or
       `~/.tauri/release.env`; `gh` logged in.
-- [ ] Proven by a real release. Only `build --dry-run` (Windows) and `status` were run.
+- [x] The notes: the version's `## X.Y.Z` section of `harness/clients/desktop/CHANGELOG.md` becomes the release
+      page and `latest.json`'s `notes` (the update prompt). No section, or an empty one, refuses `build` and `publish`.
+- [x] Proven by a real release (v0.30.1, 0.30.2).
 - Limits: no cross build (each system builds its own); it never bumps, commits, tags or pushes; no install test;
   a published Windows installer is never replaced.
 

@@ -9,6 +9,13 @@ use std::{fmt::Write as _, path::Path};
 
 fn main() {
     println!("cargo:rerun-if-changed=ui");
+    // The window's icon is set at run time; a pinned taskbar button and Explorer read the exe's own.
+    #[cfg(windows)]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_resource::compile("packaging/windows/orrery.rc", embed_resource::NONE)
+            .manifest_optional()
+            .unwrap_or_else(|e| panic!("the exe's icon does not compile ({e}): install the Windows SDK (rc.exe)"));
+    }
     let sets = [nsh_base::registry().into()];
     let modules = compile::modules(Path::new("ui"), &sets)
         .unwrap_or_else(|e| panic!("the desktop shell does not compile: ui/{e}"));

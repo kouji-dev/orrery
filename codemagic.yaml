@@ -116,6 +116,8 @@ workflows:
           export PATH="$HOME/.cargo/bin:$PATH"
           rustup toolchain install
           rustup target add aarch64-apple-darwin
+          # The shipped staging builds Performance's Rust views.
+          rustup target add wasm32-wasip2
           corepack enable
           # Xcode 27's linker (ld-27106) leaves a proc-macro rustc 1.97 cannot read (E0463 on rquickjs_macro), so this
           # workflow asks for Xcode 26.4 (environment.xcode). shortcut: back to latest once the pinned Rust reads Xcode 27's output.

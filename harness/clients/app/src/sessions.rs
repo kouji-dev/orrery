@@ -396,8 +396,9 @@ fn import_once(file: &Path) -> Result<(), String> {
 
 /// What the old ADE's rows become in the person's `config`: `found` is `orrery ade import --check --json`'s answer, its
 /// `old` the rows. Each project a folder (a name there already is reused), each agent a session in it under a unique
-/// name, unless a session with its `dir` and `run` is there already; an agent no launcher in `launchers` opens runs a
-/// shell. Answers `{ found, file, projects, worktrees, agents, folders: [{ name, exists, sessions }], skipped }`.
+/// name, unless a session with its `dir` and `run` is there already. An agent keeps its agent as `run` whether or not
+/// its launcher is in `launchers` (never a shell in its place): one not installed gets a `note`, and starting it says
+/// to install it. Answers `{ found, file, projects, worktrees, agents, folders: [{ name, exists, sessions }], skipped }`.
 fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> Result<Value, String> {
     let old = found.get("old").filter(|o| o.is_object());
     if found["found"] == true && old.is_none() {
@@ -421,7 +422,7 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
         let (Some(name), Some(dir), Some(tool)) = (text(&a, "name"), text(&a, "folder"), text(&a, "launcher")) else {
             continue;
         };
-        let run = launchers.contains(&tool).then(|| tool.clone());
+        let run = Some(tool.clone());
         if there.iter().any(|(d, r)| same(d, &dir) && *r == run) {
             skipped.push(json!({ "name": name, "why": "it is a session already" }));
             continue;
@@ -434,13 +435,13 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
         }
         let mut s = json!({ "id": format!("{tool}@{dir}"), "name": unique, "dir": dir, "tool": tool });
         for k in ["branch", "session"] {
-            if let (Some(v), true) = (text(&a, k), k != "session" || run.is_some()) {
+            if let Some(v) = text(&a, k) {
                 s[k] = json!(v);
             }
         }
-        match &run {
-            Some(r) => s["run"] = json!(r),
-            None => s["note"] = json!(format!("no {tool} launcher here: opens a shell")),
+        s["run"] = json!(tool);
+        if !launchers.contains(&tool) {
+            s["note"] = json!(format!("{tool} is not installed here: install its launcher (Extensions), then open it"));
         }
         let home = text(&a, "project").and_then(|p| folders.iter_mut().find(|f| f["name"] == p.as_str()));
         match home {
@@ -826,7 +827,8 @@ worktrees = \"~/wt\"
         assert_eq!((shop[0]["name"].as_str(), shop[1]["name"].as_str()), (Some("fix-2"), Some("fix-3")), "names made unique");
         assert_eq!(shop[0]["session"], "s-1");
         let odd = &p["folders"][1]["sessions"][0];
-        assert!(odd.get("run").is_none() && odd.get("session").is_none() && odd["note"].as_str().unwrap().contains("aider"));
+        assert_eq!((odd["run"].as_str(), odd["session"].as_str()), (Some("aider"), Some("s-3")), "kept: never a shell");
+        assert!(odd["note"].as_str().unwrap().contains("install"));
         assert_eq!(p["skipped"][0]["name"], "lost");
 
         // Everything but codex's: `infra` comes with its session, `shop` is not written twice.
@@ -854,6 +856,22 @@ worktrees = \"~/wt\"
         assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 0 }), "never twice");
         // A harness too old to list the rows says what to do.
         assert!(preview(&file, &json!({ "found": true }), &launchers).unwrap_err().contains("update Orrery"));
+    }
+
+    /// No launcher installed at all (the person's machine on 0.30.1): every agent still imports as its agent.
+    #[test]
+    fn an_agent_with_no_launcher_installed_keeps_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let found = old_ade(dir.path());
+        let none = HashSet::new();
+        let p = preview(&file, &found, &none).unwrap();
+        let fix = &p["folders"][0]["sessions"][0];
+        assert_eq!((fix["run"].as_str(), fix["session"].as_str()), (Some("claude"), Some("s-1")));
+        assert!(fix["note"].as_str().unwrap().contains("claude is not installed"));
+        let v = migrate(&file, &ws, &found, &none, &json!({ "pick": [fix["id"]], "folders": [] })).unwrap();
+        assert_eq!(v["sessions"][0]["run"], "claude");
+        assert_eq!(v["sessions"][0]["session"], "s-1");
     }
 
     #[test]

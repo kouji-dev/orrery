@@ -23,8 +23,12 @@ It replaces the old ADE (the `orrery-ade` app): an installed old ADE updates to 
 | Windows 10 and 11 | `Orrery_<version>_x64-setup.exe` from the [releases](https://github.com/kouji-dev/orrery-releases/releases/latest) | `%LOCALAPPDATA%\Programs\Orrery`, for your user, no administrator needed |
 | macOS, Apple silicon | `Orrery_<version>_aarch64.dmg`: drag Orrery to Applications | `/Applications/Orrery.app` |
 
-The installer brings `orrery` (the harness) with the app. The first start installs the agents' launchers and the
-starter views, as `orrery --ade` does.
+The installer brings `orrery` (the harness) with the app, and Orrery's own extensions beside it (`extensions\`):
+the agents' launchers (Claude Code, Codex…), Projects and Performance, so an agent starts before anything is
+installed. Views such as Files and Changes come from **Extensions**, each at its own version.
+
+- **Limits:** an update replaces that `extensions` folder whole; an extension you installed yourself lives in
+  `~/.orrery/extensions` and is never touched. Its own copy wins over the one beside the app.
 
 To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your setup (`~/.orrery`) stays.
 
@@ -59,8 +63,9 @@ moving bar. The line follows the real steps, in order:
 
 Then the screen fades into the window. The title bar's strip and its three buttons work all along.
 
-- **Slow:** after 5 seconds on one step, the line says what it waits for, with the seconds ("Waiting for the
-  background service to answer (7 s)…"), and **Open the log file** shows under it.
+- **Slow:** after 5 seconds on one step, the line says what it waits for: **Running the daemon service…** until the
+  service answers, then with the seconds ("Waiting for your sessions to come back (7 s)…"), and **Open the log file**
+  shows under it.
 - **Failed:** the screen says what happened and what to do, in the service's own words ("Could not reach the
   node at …. Start it with `orrery node up`. Then press Retry."). **Retry** (or `enter`) runs the start again
   without restarting the app; **Open the log file** and **Quit** sit beside it.
@@ -443,6 +448,25 @@ one.
 - **On this computer only:** in a session on another machine a paste of an image or a drop is refused (the file is
   here, not there).
 
+### Typing in a session
+
+`shift+enter`, `ctrl+enter` and `alt+enter` send Meta+Enter (`ESC` then `CR`), which Claude Code reads as a new
+line in its prompt; `enter` alone sends. `ctrl`, `shift` and `ctrl+shift` with an arrow, `home` or `end`, and
+`ctrl+backspace`, `ctrl+delete`, `shift+delete`, go to the program as xterm sends them (`ctrl+←` is `ESC [1;5D`).
+
+The caret blinks (every 530 ms) while the session has the keys, and stays lit while its program writes; out of
+focus it is a hollow block. A program picks its shape and whether it blinks (`CSI n q`).
+
+**Limits:**
+
+- **Up to the program:** a shell reads Meta+Enter as Alt+Enter (PowerShell adds a line, bash does nothing);
+  `ctrl+←` moves by a word only where the program binds it.
+- **A key bound to a command wins:** under the VS Code preset `ctrl+enter` is Commit, not a new line,
+  unless `[keys] terminal` lists `commit`.
+- **Selecting with `shift`+arrow** is the program's, not the window's: select with the mouse to copy.
+- **Windows draws the terminal in Cascadia Mono** (one font, so the caret sits on its cell); without it, the UI's
+  font is used.
+
 ### Feedback
 
 While review comments wait to be sent, the top bar shows **Feedback** with their count, across every agent. A press
@@ -534,7 +558,7 @@ After an update, **What's new** shows that version's notes once (`[welcome] vers
 ### Coming from the old ADE
 
 When the old Orrery ADE's data is on this computer and you have not answered yet, the first start asks to bring it
-over. It reads the old ADE's `orrery.db` (in `%APPDATA%\com.kouji.orrery` on Windows,
+over, before Welcome (which follows it). It reads the old ADE's `orrery.db` (in `%APPDATA%\com.kouji.orrery` on Windows,
 `~/Library/Application Support/com.kouji.orrery` on macOS), read-only: nothing in the old ADE changes.
 
 | In the old ADE | Becomes |
@@ -542,7 +566,7 @@ over. It reads the old ADE's `orrery.db` (in `%APPDATA%\com.kouji.orrery` on Win
 | A project | A folder of the same name. A folder with that name already is used, never made twice. |
 | Each of its worktrees (an agent) | A session in that folder: its directory, its branch, its agent in **Run**. |
 | The agent's conversation | The session's `session`: **Continue** picks it up. |
-| An agent no launcher here opens | A plain shell in that directory, said in the list. |
+| An agent whose launcher is not installed | The same agent all the same (`run = "claude"`), never a shell. Its row says to install the launcher; starting it before then says the same, with where to get it. |
 
 The dialog counts what it found, lists each project with its worktrees, a checkbox on each (a project's box picks
 or drops all of its sessions), and what stays behind and why. **Import** writes the ticked ones to your
@@ -562,6 +586,8 @@ Limits:
   recorded.
 - **Only the usual place is read.** A database elsewhere: `orrery ade import --from <orrery.db>` brings it into
   the terminal ADE's lists, which the desktop takes in only at its own first start.
+- **A session needs its agent's launcher to start.** Imported without it, it stays stopped and says to install the
+  launcher (Extensions) or its CLI; once installed, the same session starts with no edit.
 - **With the old ADE open**, what it has not written to disk yet is not seen: close it first.
 - **A folder's name decides where sessions go:** a folder of yours with the same name as an old project gets its
   sessions, even if you made it for something else.

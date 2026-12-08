@@ -106,14 +106,32 @@ test("window: only SGR changes, in 1000 random cuttings of a long stream; ESC[0m
 
 test("window caret: a block that shows its letter while focused, hollow when not, the shape the program asks", () => {
   // The caret was never drawn: nsh's cursor box has no colour of its own.
-  assert.deepEqual(caretStyle("block", true, "#3b3b3b"), { backgroundColor: "#3b3b3b99" });
-  assert.deepEqual(caretStyle("block", false, "#dee0e2"), { borderWidth: 1, borderColor: "#dee0e2" });
+  assert.deepEqual(caretStyle("block", true, "#3b3b3b"), { backgroundColor: "#3b3b3b99", opacity: 1 });
+  assert.deepEqual(caretStyle("block", false, "#dee0e2"), { borderWidth: 1, borderColor: "#dee0e2", opacity: 1 });
   assert.equal(caretShape("PS> ", "block"), "block");
-  assert.equal(caretShape("\x1b[6 qvim\x1b[2 q", "bar"), "block");
+  assert.equal(caretShape("\x1b[6 qvim\x1b[2 q", "bar"), "block steady");
   assert.equal(caretShape("\x1b[5 q", "block"), "bar");
-  assert.equal(caretShape("\x1b[4 q", "block"), "under");
+  assert.equal(caretShape("\x1b[6 q", "block"), "bar steady");
+  assert.equal(caretShape("\x1b[4 q", "block"), "under steady");
+  assert.equal(caretShape("\x1b[3 q", "block"), "under");
+  assert.equal(caretShape("\x1b[1 q", "bar steady"), "block");
   assert.equal(caretShape("\x1b[ q", "bar"), "block");
-  assert.deepEqual(caretStyle("bar", false, "#fff"), { backgroundColor: "#fff", width: 2 });
+  assert.deepEqual(caretStyle("bar", false, "#fff"), { backgroundColor: "#fff", width: 2, opacity: 1 });
+});
+
+test("window caret blink: off hides it with the keys only; steady, unfocused and hollow never blink nor read the timer", () => {
+  let reads = 0;
+  const off = () => (reads++, false);
+  assert.equal(caretStyle("block", true, "#fff", off).opacity, 0);
+  assert.equal(caretStyle("bar", true, "#fff", off).opacity, 0);
+  assert.equal(caretStyle("under", true, "#fff", () => true).opacity, 1);
+  assert.equal(reads, 2);
+  // The window or the pane without the keys: hollow and steady, the blink's signal unread (its timer can stop).
+  assert.deepEqual(caretStyle("block", false, "#fff", off), { borderWidth: 1, borderColor: "#fff", opacity: 1 });
+  // A program asking for a steady caret keeps it on.
+  assert.equal(caretStyle("bar steady", true, "#fff", off).opacity, 1);
+  assert.deepEqual(caretStyle("under steady", true, "#fff", off), { borderBottomWidth: 2, borderColor: "#fff", opacity: 1 });
+  assert.equal(reads, 2);
 });
 
 test("terminal: faint neutral text goes grey and comes back, across chunks", () => {

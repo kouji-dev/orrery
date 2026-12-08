@@ -90,7 +90,7 @@ export const saveDefaults = (d: { [K in keyof Defaults]?: string | null }) => as
 export interface PlannedSession extends Session {
   id: string;
   tool: string;
-  /** Why it differs from the old ADE: no launcher for its agent here, so it opens a shell. */
+  /** Its agent's launcher is not installed here: it imports as that agent all the same, and says to install it. */
   note?: string;
 }
 /** A project as a folder (`name` null: the sessions in no folder); `exists`: a folder of that name is there already. */

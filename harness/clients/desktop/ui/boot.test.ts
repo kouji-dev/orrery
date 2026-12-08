@@ -23,7 +23,7 @@ test("Boot line: one line per step, in the board's words", () => {
 
 test("Boot line: slow after 5 s on one step, with the seconds", () => {
   assert.equal(lineFor(at("starting"), 1000 + SLOW_MS - 1).slow, false);
-  assert.deepEqual(lineFor(at("starting"), 8000), { text: "Waiting for the background service to start (7 s)…", slow: true });
+  assert.deepEqual(lineFor(at("starting"), 8000), { text: "Running the daemon service…", slow: true });
   assert.equal(lineFor(at("restoring", { done: 41, total: 69 }), 7000).text, "Waiting for session 42 of 69 to come back (6 s)…");
   // A clock behind `since` never reads as slow or negative.
   assert.deepEqual(lineFor(at("views"), 0), { text: "Loading the views…", slow: false });

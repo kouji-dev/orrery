@@ -1,7 +1,7 @@
 // node --test scripts/release/local-desktop.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { held, mayUpload, parseArgs, publishPlan, uploads } from './local-desktop.mjs';
+import { held, mayUpload, notesFor, parseArgs, publishPlan, uploads } from './local-desktop.mjs';
 
 test('options: one verb, its own flags, a typo says what exists', () => {
   assert.deepEqual(parseArgs(['build']), { verb: 'build', dryRun: false, build: true, yes: false });
@@ -57,4 +57,12 @@ test('publish: Windows first, the Mac may join later', () => {
   assert.deepEqual(publishPlan(false, { windows: true, mac: false, latest: true }), {
     release: false, latestJson: false, require: 'windows-x86_64', macFeed: false,
   });
+});
+
+test('the notes are the changelog section of the version; none or an empty one refuses with the fix', () => {
+  const log = '# Changes\n\n## 0.30.2\n\n- Fixed a.\n- Fixed b.\n\n## 0.30.1\n\n- Old.\n';
+  assert.equal(notesFor('0.30.2', log), '- Fixed a.\n- Fixed b.');
+  assert.equal(notesFor('0.30.1', log), '- Old.');
+  assert.throws(() => notesFor('0.30.3', log), /no "## 0.30.3": write what changed/);
+  assert.throws(() => notesFor('0.30.4', '## 0.30.4\n\n## 0.30.3\n- x'), /is empty/);
 });

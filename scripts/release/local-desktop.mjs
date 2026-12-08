@@ -12,7 +12,8 @@
 //   --yes        publish without asking
 //
 // X.Y.Z is harness/clients/desktop/Cargo.toml's version. `build` and `publish` want HEAD to be the tag vX.Y.Z with
-// nothing uncommitted, so both machines package the same commit. The signing key is TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)
+// nothing uncommitted, so both machines package the same commit, and a `## X.Y.Z` section in
+// harness/clients/desktop/CHANGELOG.md: the release page and the update prompt's notes. The signing key is TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)
 // from the environment, else ~/.tauri/release.env (the old ADE's updater key: installed apps check updates with it).
 //
 // The Mac may come later: `publish` with only Windows uploaded publishes Windows; `build` on the Mac then adds its
@@ -120,6 +121,19 @@ function signingEnv() {
   };
 }
 
+const CHANGELOG = join(root, 'harness', 'clients', 'desktop', 'CHANGELOG.md');
+
+/** The `## X.Y.Z` section of the changelog: what the release page and the update prompt say changed. */
+export function notesFor(version, text) {
+  const at = text.split(/\r?\n/);
+  const start = at.findIndex((l) => l.trim() === `## ${version}`);
+  if (start < 0) throw new Error(`harness/clients/desktop/CHANGELOG.md has no "## ${version}": write what changed for a person updating, then commit`);
+  const end = at.findIndex((l, i) => i > start && /^## /.test(l));
+  const body = at.slice(start + 1, end < 0 ? undefined : end).join('\n').trim();
+  if (!body) throw new Error(`"## ${version}" in harness/clients/desktop/CHANGELOG.md is empty: write what changed`);
+  return body;
+}
+
 /** The version, and that this checkout is the release's commit. */
 function release({ strict }) {
   const version = cargoVersion(readFileSync(join(root, 'harness', 'clients', 'desktop', 'Cargo.toml'), 'utf8'));
@@ -140,7 +154,8 @@ function release({ strict }) {
     }
     if (!tryOut('gh', ['auth', 'status'])) throw new Error('gh is not logged in: gh auth login');
   }
-  return { version, tag };
+  const notes = notesFor(version, existsSync(CHANGELOG) ? readFileSync(CHANGELOG, 'utf8') : '');
+  return { version, tag, notes };
 }
 
 /** null: no release; true: a draft; false: published. */
@@ -155,7 +170,7 @@ function assetNames(tag) {
 
 function build(o) {
   if (!['win32', 'darwin'].includes(process.platform)) throw new Error(`the desktop app packages on Windows and macOS, not ${process.platform}`);
-  const { version, tag } = release({ strict: !o.dryRun });
+  const { version, tag, notes } = release({ strict: !o.dryRun });
   const pack = ['scripts/release/desktop-package.mjs', ...(o.build ? [] : ['--no-build'])];
   if (o.dryRun) {
     say(`Orrery ${version}, a dry run: packaged into dist-desktop, nothing signed, nothing uploaded`);
@@ -172,7 +187,7 @@ function build(o) {
     run(process.execPath, [...pack, '--out', dist, '--sign'], env);
     if (draft === null) {
       say(`open the draft ${tag} on ${REPO}`);
-      run('gh', ['release', 'create', tag, '--repo', REPO, '--draft', '--latest=false', '--title', tag, '--notes', `Orrery ${tag}`]);
+      run('gh', ['release', 'create', tag, '--repo', REPO, '--draft', '--latest=false', '--title', `Orrery ${tag}`, '--notes', notes]);
     }
     const files = uploads(readdirSync(dist)).map((f) => join(dist, f));
     if (!files.length) throw new Error(`the packager left nothing to upload in ${dist}`);
@@ -206,7 +221,7 @@ async function confirm(question, expected) {
 }
 
 async function publish(o) {
-  const { version, tag } = release({ strict: true });
+  const { version, tag, notes } = release({ strict: true });
   const draft = draftState(tag);
   const plan = publishPlan(draft, held(assetNames(tag)));
   if (plan.error) throw new Error(`${tag} ${plan.error}`);
@@ -217,7 +232,7 @@ async function publish(o) {
   const dir = mkdtempSync(join(tmpdir(), 'orrery-desktop-publish-'));
   try {
     run('gh', ['release', 'download', tag, '--repo', REPO, '--dir', dir]);
-    const feed = ['scripts/release/desktop-latest-json.mjs', '--version', version, '--dir', dir, '--repo', REPO];
+    const feed = ['scripts/release/desktop-latest-json.mjs', '--version', version, '--dir', dir, '--repo', REPO, '--notes', notes];
     if (plan.latestJson) {
       say('latest.json');
       run(process.execPath, [...feed, '--out', join(dir, 'latest.json'), '--require', plan.require]);
@@ -225,7 +240,7 @@ async function publish(o) {
     }
     if (plan.release) {
       say(`publish ${tag} as the latest release`);
-      run('gh', ['release', 'edit', tag, '--repo', REPO, '--draft=false', '--latest']);
+      run('gh', ['release', 'edit', tag, '--repo', REPO, '--draft=false', '--latest', '--title', `Orrery ${tag}`, '--notes', notes]);
     }
     if (plan.macFeed) {
       say('ade-mac-latest.json on main');

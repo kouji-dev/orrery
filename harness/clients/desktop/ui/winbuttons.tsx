@@ -59,7 +59,6 @@ function Caption(p: { icon: string; label: string; control: "minimize" | "maximi
 /** The mounted buttons' closes, the newest last: the window's close goes to that one only. The boot screen's and the
  *  top bar's are both mounted while the boot screen fades: one close, asked once. */
 const closers: ((command: string) => void)[] = [];
-let listening = false;
 
 /** `run("quit")`: the app's close, which asks first while sessions keep running. */
 export function WinButtons(p: { run: (command: string) => void }) {
@@ -70,10 +69,13 @@ export function WinButtons(p: { run: (command: string) => void }) {
   const run = (c: string) => p.run(c);
   closers.push(run);
   cleanup(() => closers.splice(closers.indexOf(run), 1));
-  if (!listening) {
-    listening = true;
-    w.on("closePress", (e) => (e.reason === "system" ? post("quit") : closers[closers.length - 1]?.("quit")));
-  }
+  // Each mount listens: nsh drops a listener with the component that added it, so the boot screen's alone went
+  // with the boot screen and the window's close did nothing after it. Only the newest acts: one close, asked once.
+  w.on("closePress", (e) => {
+    if (closers[closers.length - 1] !== run) return;
+    if (e.reason === "system") post("quit");
+    else run("quit");
+  });
   if (mac) return null;
   const max = () => w.state()?.mode === "maximized";
   return (

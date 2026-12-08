@@ -57,6 +57,29 @@ fn close_and_alt_f4_ask_while_sessions_keep_running() {
     node.wait_call(&mut app, "quit", |_| true);
 }
 
+/// After the boot screen hands over (the installed app's start), the window's close still reaches the app: the boot
+/// screen's listener went with it, and the top bar's must hear it.
+#[test]
+fn the_windows_close_is_heard_after_the_boot_screen_hands_over() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "loading", "step": "service", "seq": 1 }));
+    node.terminals(json!([
+        agent("t-01", "claude · shop", "C:/p/shop", "running"),
+        agent("t-02", "claude · api", "C:/p/api", "needs-you"),
+    ]));
+    let mut app = start_desktop(&node);
+    app.wait_for("text:Finding the service…").unwrap();
+    node.channel.send("boot", json!({ "phase": "ready", "seq": 2 })).unwrap();
+    for t in ["t-01", "t-02"] {
+        let _ = node.channel.send("terminal.output", json!({ "terminal": t, "seq": 1, "text": "", "reset": true }));
+    }
+    app.wait_for_gone("text:/sessions…$/", std::time::Duration::from_secs(3)).unwrap();
+    app.wait_for("text:Commands").unwrap();
+    app.press_window_close("main").unwrap();
+    app.wait_for("text:Close the window · 2 sessions keep running").unwrap();
+    node.never(&mut app, "quit", |_| true);
+}
+
 #[test]
 fn close_with_nothing_running_quits() {
     let node = Node::new();

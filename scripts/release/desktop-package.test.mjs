@@ -1,7 +1,7 @@
 // node --test scripts/release/desktop-package.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { artifacts, binDir, cargoArgs, infoPlist, makensisArgs, makensisCandidates, parseArgs } from './desktop-package.mjs';
+import { artifacts, binDir, cargoArgs, stageArgs, infoPlist, makensisArgs, makensisCandidates, parseArgs } from './desktop-package.mjs';
 
 test('options: release by default, debug to try quickly, a typo says what exists', () => {
   assert.deepEqual(parseArgs([]), { profile: 'release', out: 'dist-desktop', sign: false, build: true });
@@ -41,4 +41,8 @@ test('Info.plist gets the version, and refuses one that is not x.y.z', () => {
   assert.equal(infoPlist('<string>@VERSION@</string>@VERSION@', '0.30.0'), '<string>0.30.0</string>0.30.0');
   assert.equal(infoPlist('@VERSION@', '0.31.0-beta.1'), '0.31.0-beta.1');
   assert.throws(() => infoPlist('@VERSION@', 'x'), /x\.y\.z/);
+});
+
+test("Orrery's own extensions are staged for the app, never into the person's home", () => {
+  assert.deepEqual(stageArgs('release'), ['xtask', 'dev-extensions', '--shipped', '--profile', 'release', '--no-install']);
 });

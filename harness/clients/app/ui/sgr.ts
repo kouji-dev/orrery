@@ -48,24 +48,33 @@ export function faint(st: FaintState, text: string): string {
   });
 }
 
-export type Caret = "block" | "bar" | "under";
-/** The caret shape the program last asked for (DECSCUSR `ESC[n q`) in `text`; `was` when it asks nothing. */
+/** The caret's shape, blinking unless `steady` (DECSCUSR's even codes). */
+export type Caret = "block" | "bar" | "under" | "block steady" | "bar steady" | "under steady";
+/** How long the caret is on, then off, while it blinks (xterm's and Windows Terminal's 530 ms). */
+export const BLINK_MS = 530;
+/** The caret the program last asked for (DECSCUSR `ESC[n q`) in `text`; `was` when it asks nothing. 0 and 1 are a
+ *  blinking block (a terminal's default), 2 a steady one, 3 and 4 an underline, 5 and 6 a bar. */
 export function caretShape(text: string, was: Caret): Caret {
   const all = [...text.matchAll(/\x1b\[(\d*) q/g)];
   if (!all.length) return was;
   const n = Number(all[all.length - 1][1] || 0);
-  return n === 5 || n === 6 ? "bar" : n === 3 || n === 4 ? "under" : "block";
+  const shape = n === 5 || n === 6 ? "bar" : n === 3 || n === 4 ? "under" : "block";
+  return n > 0 && n % 2 === 0 ? `${shape} steady` : shape;
 }
 
 /**
  * nsh 0.6.1's Terminal draws no caret in a window unless told how (`cursorStyle`): a block its letter shows
- * through while the terminal has the keys, hollow when it does not, a bar or an underline when the program asks.
- * shortcut: steady, never blinking, and a shape cut across chunks is missed; upgrade when nsh draws its own caret.
+ * through while the terminal has the keys, hollow and steady when it does not, a bar or an underline when the
+ * program asks. A blinking caret with the keys reads `lit` (only then, so an unfocused terminal never wakes the
+ * blink's timer) and is hidden while it is off; opacity alone changes, so the grid is not laid out again.
+ * shortcut: a shape cut across chunks is missed; upgrade when nsh draws its own caret.
  */
-export function caretStyle(shape: Caret, focused: boolean, ink: string): Record<string, unknown> {
-  if (shape === "bar") return { backgroundColor: ink, width: 2 };
-  if (shape === "under") return { borderBottomWidth: 2, borderColor: ink };
-  return focused ? { backgroundColor: `${ink}99` } : { borderWidth: 1, borderColor: ink };
+export function caretStyle(caret: Caret, focused: boolean, ink: string, lit: () => boolean = () => true): Record<string, unknown> {
+  const [shape, steady] = caret.split(" ");
+  const opacity = focused && !steady && !lit() ? 0 : 1;
+  if (shape === "bar") return { backgroundColor: ink, width: 2, opacity };
+  if (shape === "under") return { borderBottomWidth: 2, borderColor: ink, opacity };
+  return focused ? { backgroundColor: `${ink}99`, opacity } : { borderWidth: 1, borderColor: ink, opacity };
 }
 
 /** What a program set in its output that changes what its keys and mouse send. */

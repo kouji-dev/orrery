@@ -455,3 +455,26 @@ fn autosave_delay_writes_once() {
     app.wait(Duration::from_millis(1500)).unwrap();
     assert_eq!(writes(&disk), 1, "saved again with no edit");
 }
+
+/// A folder with more files than the pane holds: the tree keeps to the pane and scrolls (it grew with its rows
+/// instead, so the rows below the pane could not be reached).
+#[test]
+fn a_long_folder_scrolls_in_the_pane() {
+    let names: Vec<String> = (0..80).map(|i| format!("file-{i:03}.ts")).collect();
+    let list: Vec<(&str, bool)> = names.iter().map(|n| (n.as_str(), false)).collect();
+    let disk = Arc::new(Mutex::new(Disk { dirs: vec![(ROOT.to_owned(), entries(&list))], ..Disk::default() }));
+    let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
+    app.wait_for("text:file-000.ts").unwrap();
+    let list = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.scroll.as_ref().and_then(|s| s.content_size).is_some_and(|c| c.height > n.bounds.size.height))
+        .expect("the tree scrolls: its rows run past it");
+    assert!(list.bounds.origin.y.0 + list.bounds.size.height.0 <= 600.5, "the tree runs past the pane: {:?}", list.bounds);
+    for _ in 0..30 {
+        app.wheel(&format!("view:{}", list.id), nsh_core::geometry::point(Points(0.0), Points(400.0))).unwrap();
+        app.wait(std::time::Duration::from_millis(30)).unwrap();
+    }
+    app.wait_for("text:file-079.ts").unwrap();
+}

@@ -1,5 +1,6 @@
 // The desktop shell (decision 0163, plan 58): the boards' window (`design/ade/ade.dc.html`) over the app's own
 // logic. It draws; `app/wiring.js` does everything else, as for the terminal's shell.
+import * as nsh from "nsh";
 import { computed, effect, mount, signal, untracked, View } from "nsh";
 import { ds, look, setLook, windowText } from "@getorrery/app/ui";
 import { call, on, params, post, request } from "app/orrery.js";
@@ -53,7 +54,16 @@ const popupWhere = (v: ViewInfo) => {
 /** The agents' terminals: 13-point mono, 17 points a row (`--desk-term-lh`). */
 // The terminals keep the font they were sized on: JetBrains Mono (bundled since, `ds.mono`'s first name) has a
 // wider cell, which would change every terminal's columns.
-const TERMINAL_LOOK = { fontFamily: '"Cascadia Mono", Consolas, ui-monospace, monospace', fontSize: 13, lineHeight: 17 };
+// One family on Windows, never a stack: nsh 0.6.1 sizes the cells with its canvas measure, which hands DirectWrite the
+// whole stack as one name (not found: another font's advance), while the text takes the stack's first installed family,
+// so the caret drifted right of the text by a tenth of a point a column.
+// shortcut: a Windows without Cascadia Mono (Windows 10 before Windows Terminal) draws in the UI font; upgrade when
+// nsh's canvas measure resolves a stack.
+const TERMINAL_LOOK = {
+  fontFamily: String((nsh as any).platform?.os ?? "") === "windows" ? "Cascadia Mono" : '"Cascadia Mono", Consolas, ui-monospace, monospace',
+  fontSize: 13,
+  lineHeight: 17,
+};
 function App() {
   // What a view is told of the focused session besides its tab (decision 0164 §6): what runs in it, its branch.
   focusExtra.of = (t) => ({ run: runOf(t), branch: branchOf(t) || null });

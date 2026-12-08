@@ -325,3 +325,37 @@ fn files_dropped_on_a_session_type_their_paths_space_separated() {
     // An agent CLI: the old ADE's quoting (a path with a space in double quotes), then a space.
     node.wait_call(&mut app, "input", |d| d["text"] == r#""C:\My Shots\a.png" C:\p\b.txt "#);
 }
+
+// ── Keys nsh's Terminal leaves to Windows' text field (`windowKeys`) ────────────────────────────────────────────────
+
+#[test]
+fn shift_ctrl_and_alt_enter_send_meta_enter_a_new_line_in_claude_code() {
+    let node = Node::new();
+    let mut app = printed(&node, "> ");
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    for keys in ["shift+enter", "ctrl+enter", "alt+enter"] {
+        let before = node.calls("input").len();
+        app.press_key(keys).unwrap();
+        node.wait_call(&mut app, "input", |d| d["terminal"] == "t-01" && d["text"] == "\x1b\r");
+        assert_eq!(node.calls("input").len(), before + 1, "{keys} sent once");
+    }
+    app.press_key("enter").unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\r");
+}
+
+#[test]
+fn ctrl_left_goes_to_the_program_so_typing_after_it_is_sent_once() {
+    let node = Node::new();
+    let mut app = printed(&node, "> ");
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    for k in ["a", "n", "d"] {
+        app.press_key(k).unwrap();
+    }
+    node.wait_call(&mut app, "input", |d| d["text"] == "d");
+    // Left to the text field, it moved the field's caret back a word: each letter then came with "and" after it.
+    app.press_key("ctrl+left").unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\x1b[1;5D");
+    app.press_key("x").unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "x");
+    node.never(&mut app, "input", |d| d["text"].as_str().is_some_and(|t| t.len() > 1 && !t.starts_with('\x1b')));
+}

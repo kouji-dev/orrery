@@ -205,7 +205,9 @@ export const windowText = desktop
   ? { color: palette.ink, backgroundColor: palette.term, ...(font ? { fontFamily: font.family, fontSize: font.size } : {}), lineHeight: CH }
   : {};
 /** What the ADE mounts for a view: the view itself in a terminal, the view in the window's text style in a window. */
-export const rooted = (C: any) => (inWindow ? () => <View style={{ flexGrow: 1, ...windowText }}>{<C />}</View> : C);
+// Held to its window (`flexBasis: 0`, `minHeight: 0`): sized by its content, a long view (Files of a big folder) ran
+// past the window, and its list never scrolled.
+export const rooted = (C: any) => (inWindow ? () => <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, ...windowText }}>{<C />}</View> : C);
 
 if (desktop) {
   setLook(((host as any).params ?? {}).theme);

@@ -22,7 +22,9 @@ export function checkMigration() {
       (r) => {
         if (r?.found !== true || r?.migration) return;
         found.set(r);
-        if (screen() === null || screen() === "start") screen.set("migrate");
+        // The check runs the harness and answers late: Welcome or What's new, opened by themselves meanwhile, give way
+        // (only Welcome held it, so the first start never asked and the second did).
+        if ([null, "start", "welcome", "whats-new"].includes(screen())) screen.set("migrate");
       },
       () => {},
     );

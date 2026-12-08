@@ -835,7 +835,9 @@ fn key_bytes(code: KeyCode, m: KeyModifiers) -> Option<String> {
             esc(&char::from(b).to_string())
         }
         KeyCode::Char(c) => esc(&c.to_string()),
-        KeyCode::Enter => esc("\r"),
+        // Shift, Ctrl or Alt with Enter: Meta+Enter, what Claude Code reads as a new line in the prompt.
+        KeyCode::Enter if shift || ctrl || alt => "\x1b\r".to_owned(),
+        KeyCode::Enter => "\r".to_owned(),
         KeyCode::Tab if shift => "\x1b[Z".to_owned(),
         KeyCode::Tab => esc("\t"),
         KeyCode::BackTab => "\x1b[Z".to_owned(),
@@ -1083,6 +1085,9 @@ mod tests {
             "AltGr"
         );
         assert_eq!(k(KeyCode::Enter, none).as_deref(), Some("\r"));
+        for m in [KeyModifiers::SHIFT, ctrl, KeyModifiers::ALT] {
+            assert_eq!(k(KeyCode::Enter, m).as_deref(), Some("\x1b\r"), "{m:?}+enter");
+        }
         assert_eq!(k(KeyCode::Backspace, none).as_deref(), Some("\x7f"));
         assert_eq!(k(KeyCode::Esc, none).as_deref(), Some("\x1b"));
         assert_eq!(

@@ -7,6 +7,10 @@ import { plural } from "app/migrate.js";
 import { screen } from "app/state.js";
 import { LauncherIcon, launchers, loadLaunchers } from "../bits.js";
 import { migrationImport, migrationPreview, type MigrationPlan, type PlannedFolder } from "../sessions.js";
+import { welcomeDue } from "./welcome.js";
+
+/** Closed: Welcome when it is due (the first start asks this first, then welcomes), else nothing. */
+const after = () => screen.set(welcomeDue() ? "welcome" : null);
 
 type Phase = "loading" | "ready" | "busy" | "done" | "failed";
 
@@ -64,7 +68,7 @@ export function Migrate() {
   const nothing = () => !all().length;
 
   const close = () => {
-    if (phase() !== "busy") screen.set(null);
+    if (phase() !== "busy") after();
   };
   const go = () => {
     if (phase() !== "ready" || nothing()) return;
@@ -85,7 +89,7 @@ export function Migrate() {
   const never = () => {
     if (phase() === "busy") return;
     call("migration", { op: "skip" }).then(
-      () => screen.set(null),
+      after,
       (e) => {
         why.set(`Could not record the no: ${explain(e)}`);
         phase.set("failed");
