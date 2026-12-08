@@ -3,6 +3,27 @@
 Newest first. One entry per session: date, commit, what was tested, and each
 failure as `area/step: what happened`.
 
+## 2026-12-08 · feat/improvements_claude-1111 (after v0.30.2, uncommitted) · desktop-terminal.md, by Claude
+
+- H: `desktop/tests/terminals.rs` 29/29 (12 new), keys 18, file_comments 4, files_changes 17, winbuttons 5;
+  app: catalog 15, wave3 25, headless 19, chords 5, term_probe 1; sgr.test.ts 20.
+- W: dev window on a scratch home, `key_echo.py --claude` as the only session, posted mouse only.
+- Found and fixed:
+  - B/ctrl+v: sent SYN (0x16), never pasted (Claude got no text). Now pastes, as Windows Terminal.
+  - A/alt+letter: sent nothing (Windows' field ate it as a menu key). Now `ESC` + letter, except the window's chords.
+  - B/right click and the selection: `selectable`, `onSelectionChange`, `onContextMenu` on nsh's `<Terminal>` never
+    reach its root view; now on a wrapper `View` (nsh reports both to the outermost selectable view).
+  - B/program copy: OSC 52 was ignored by the emulator; now written to the clipboard.
+- W passed: drag selects; right click copies it (clipboard = the dragged text) and sends nothing; right click with
+  nothing selected pastes bracketed; a two-line paste is one block (`\r` inside the brackets); the program's OSC 52
+  copy lands on the clipboard; the wheel scrolls the scrollback.
+- Not run: W caret blink (needs the window focused), alternate screen (`--codex`), resize, wide characters;
+  M items (ctrl+c on a real selection, shift+drag, the real Claude Code and Codex).
+- Second pass (same day): drops (image, folder, odd path, mouse layer, remote refusal), CSI 6n / CSI c, OSC 10/11,
+  focus reports, bell, F-keys, ctrl+_ ctrl+/ ctrl+]: H, terminals.rs 37/37. Found: I/f11: binding it threw (nsh reserves
+  it) and every window key stopped; nsh replies to 6n/5n/c went through `typed()` and cleared needs-you.
+- ⚠ known: B/selection start: a press on a character's right half starts after it (nsh rounds to the nearest edge).
+
 ## 2026-10-22 · feat/harness_claude-0917 (uncommitted plan 39) · every extension a process, by Claude via ConPTY
 
 - Fixture provider; debug binary; extensions staged with `cargo xtask dev-extensions --shipped`

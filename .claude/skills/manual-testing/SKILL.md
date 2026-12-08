@@ -43,6 +43,7 @@ deleted, not left to rot. Say in the reply which checklist was updated.
 | [extensions.md](checklists/extensions.md) | Every built-in extension: tools, git, lsp, theme, subagents, workflows, memory, skills, MCP, Node extensions |
 | [macos.md](checklists/macos.md) | The proof on a Mac: install, the first run that used to hang, the terminal, launchd, the site |
 | [permissions-trust.md](checklists/permissions-trust.md) | Trust, consent bar, `permissions explain`, ledger |
+| [desktop-terminal.md](checklists/desktop-terminal.md) | `orrery-desktop` sessions: typing, interrupt, copy and paste, mouse, screen, chords, Claude Code / Codex / shells |
 
 ## Scripts
 
@@ -54,6 +55,7 @@ printing `PASS`/`FAIL` per step and keeping every screen:
 | [scripts/consent.py](scripts/consent.py) | `permissions-trust.md` Consent: once / always / deny / never / queued / expiry — `--cols`, `--mono`, `--expiry` |
 | [scripts/attach_picker.py](scripts/attach_picker.py) | `non-interactive.md` / running-locally §12: `orrery attach <url>` on a node holding no session — picker, `new`, a second terminal joins, `q`, `-p`/`--json` refusals — `<orrery.exe> [cols]` |
 | [`scripts/stack/walkthrough.py`](../../../scripts/stack/walkthrough.py) | The whole platform: real `orrery-cloud` + `orrery-relay` + a joined node (`scripts/stack/up.ps1`), consent held and answered across four terminals, git commit/push asks, a container session hibernating and resuming — `host` / `container`; results in `docs/stack-walkthrough.md` |
+| [scripts/key_echo.py](scripts/key_echo.py) | `desktop-terminal.md`: a stand-in agent that sets Claude Code’s or Codex’s modes and logs every byte it receives — `--claude`, `--codex`, `--mouse` |
 | [scripts/sub_agents.py](scripts/sub_agents.py) | `runs-agents.md` §B6: three sub-agents, talk to main, indicator, a view, steer, stop from `/tasks` — `--cols`, `--mono` |
 
 ## Conventions

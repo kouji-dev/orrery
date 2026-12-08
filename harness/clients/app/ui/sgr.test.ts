@@ -6,7 +6,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { ANSI_DARK, caretShape, caretStyle, cellAt, colourState, faint, findMatches, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Modes } from "./sgr.ts";
+import { ANSI_DARK, caretShape, caretStyle, cellAt, clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, faint, findMatches, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Modes } from "./sgr.ts";
 
 const DARK = { ansi: ANSI_DARK, fg: "#dee0e2", bg: "#121315" };
 const run = (...chunks: string[]) => {
@@ -218,4 +218,32 @@ test("paste and drop: a path as the session's program reads it", () => {
   // An agent CLI: the old ADE's quoting, double quotes only around a space.
   assert.equal(quotePath("claude", spaced), `"${spaced}"`);
   assert.equal(quotePath("claude", raw`C:\a\b.png`), raw`C:\a\b.png`);
+});
+
+test("OSC 52: a program's copy is read from its output, BEL or ST ended, UTF-8; a query or a clear is not", () => {
+  assert.deepEqual(clipboardWrites(`a\x1b]52;c;aGVsbG8=\x07b`), ["hello"]);
+  assert.deepEqual(clipboardWrites(`\x1b]52;;aMOpbGxvIOKckwpsaW5lIDI=\x1b\\`), ["héllo ✓\nline 2"]);
+  assert.deepEqual(clipboardWrites("\x1b]52;c;?\x07\x1b]52;c;\x07"), []);
+  assert.deepEqual(clipboardWrites("no copy here"), []);
+  assert.equal(fromBase64("not base64!"), null);
+});
+
+test("OSC 10 / 11: a colour query is answered with the window's colour as rgb:rrrr/gggg/bbbb, with its own terminator", () => {
+  assert.equal(oscRgb("#121315"), "rgb:1212/1313/1515");
+  assert.equal(oscRgb("#ABC"), "rgb:aaaa/bbbb/cccc");
+  assert.equal(oscRgb("rgba(0,0,0,1)"), null);
+  const c = { fg: "#dee0e2", bg: "#121315" };
+  assert.deepEqual(colourReplies("a\x1b]11;?\x07b\x1b]10;?\x1b\\", c), ["\x1b]11;rgb:1212/1313/1515\x07", "\x1b]10;rgb:dede/e0e0/e2e2\x1b\\"]);
+  // A set (not a query), another OSC, or a cut query: no answer.
+  assert.deepEqual(colourReplies("\x1b]11;#000000\x07\x1b]12;?\x07\x1b]11;?", c), []);
+});
+
+test("?1004: focus reports are tracked on and off, the last one said winning, and do not count as a mouse change", () => {
+  const m: Modes = {};
+  assert.equal(trackModes(m, "\x1b[?1004h"), false);
+  assert.equal(m.focus, true);
+  trackModes(m, "other");
+  assert.equal(m.focus, true);
+  trackModes(m, "\x1b[?1004h\x1b[?1004l");
+  assert.equal(m.focus, false);
 });

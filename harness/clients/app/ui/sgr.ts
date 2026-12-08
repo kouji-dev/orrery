@@ -87,6 +87,8 @@ export type Modes = {
   /** The moves it reads: 0 none, 1 with a button held (`?1002`), 2 all (`?1003`). */
   motion?: number;
   mouseModes?: Record<string, boolean | undefined>;
+  /** It asked to hear when it gains and loses the keys (`?1004`): `ESC[I` and `ESC[O`. */
+  focus?: boolean;
 };
 /**
  * Reads the modes `text` sets into `m`, the last one said winning; `true` when what the mouse sends changed.
@@ -99,6 +101,7 @@ export function trackModes(m: Modes, text: string): boolean {
   };
   m.paste = last("\x1b[?2004h", "\x1b[?2004l") ?? m.paste;
   m.appCursor = last("\x1b[?1h", "\x1b[?1l") ?? m.appCursor;
+  m.focus = last("\x1b[?1004h", "\x1b[?1004l") ?? m.focus;
   const was = [!!m.mouse, !!m.sgr, m.motion ?? 0];
   const levels = (m.mouseModes ??= {});
   for (const k of ["1000", "1002", "1003"]) levels[k] = last(`\x1b[?${k}h`, `\x1b[?${k}l`) ?? levels[k];
@@ -273,4 +276,64 @@ export function windowColours(st: ColourState, text: string, c: TermColours): st
     // Nothing left (only an underline colour): an empty `ESC[m` would reset everything.
     return out.length ? `\x1b[${out.join(";")}m` : "";
   });
+}
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Base64 to text (UTF-8); null when it is not base64 or not UTF-8. No `atob` or `TextDecoder` in every runtime. */
+export function fromBase64(b64: string): string | null {
+  const s = b64.replace(/=+$/, "");
+  let bits = 0;
+  let acc = 0;
+  let hex = "";
+  for (const ch of s) {
+    const v = B64.indexOf(ch);
+    if (v < 0) return null;
+    acc = (acc << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      hex += "%" + ((acc >> bits) & 0xff).toString(16).padStart(2, "0");
+    }
+  }
+  try {
+    return decodeURIComponent(hex);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The texts a program put on the clipboard in `text` (OSC 52, `ESC ] 52 ; <where> ; <base64>` ended by BEL or ST),
+ * as Claude Code does when it copies. A query (`?`) or a clear (empty) is not a write.
+ * shortcut: a sequence cut across two chunks is missed; the node holds one whole up to its HOLD_MAX.
+ */
+export function clipboardWrites(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\x1b\]52;[^;\x07\x1b]*;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)/g)) {
+    const t = m[1] ? fromBase64(m[1]) : null;
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+/** `#rrggbb` (or `#rgb`) as xterm answers a colour query, `rgb:rrrr/gggg/bbbb` (each byte twice); null for another form. */
+export function oscRgb(css: string): string | null {
+  const h = css.trim().toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, "#$1$1$2$2$3$3");
+  if (!/^#[0-9a-f]{6}$/.test(h)) return null;
+  return "rgb:" + [1, 3, 5].map((i) => h.slice(i, i + 2).repeat(2)).join("/");
+}
+
+/**
+ * The answers to the colour queries in `text` (OSC 10 the foreground, OSC 11 the background: `ESC]10;?`), each with
+ * the query's own terminator (BEL or ST), as Claude Code and Codex ask to tell a dark background from a light one.
+ * shortcut: a query cut across two chunks is not answered (the program falls back to its default); hold the tail
+ * as `carried` does if one is seen missed.
+ */
+export function colourReplies(text: string, c: { fg: string; bg: string }): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\x1b\](1[01]);\?(\x07|\x1b\\)/g)) {
+    const rgb = oscRgb(m[1] === "10" ? c.fg : c.bg);
+    if (rgb) out.push(`\x1b]${m[1]};${rgb}${m[2]}`);
+  }
+  return out;
 }

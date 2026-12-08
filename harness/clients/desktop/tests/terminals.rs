@@ -359,3 +359,265 @@ fn ctrl_left_goes_to_the_program_so_typing_after_it_is_sent_once() {
     node.wait_call(&mut app, "input", |d| d["text"] == "x");
     node.never(&mut app, "input", |d| d["text"].as_str().is_some_and(|t| t.len() > 1 && !t.starts_with('\x1b')));
 }
+
+// ── Typing, interrupt, clipboard and the window's chords, as bytes the program receives ─────────────────────────────
+
+/// Presses `keys` and checks the program got exactly `bytes`, once.
+fn sends_once(node: &Node, app: &mut nsh_testing::Headless, keys: &str, bytes: &str) {
+    let count = || node.calls("input").iter().filter(|d| d["terminal"] == "t-01" && d["text"] == bytes).count();
+    let before = count();
+    app.press_key(keys).unwrap();
+    node.wait_call(app, "input", |d| d["terminal"] == "t-01" && d["text"] == bytes && count() > before);
+    app.wait(std::time::Duration::from_millis(250)).unwrap();
+    assert_eq!(count(), before + 1, "{keys} sent {bytes:?} once");
+}
+
+/// A session at its prompt with `modes` on, the window's keys as the default preset has them.
+fn typing(modes: &str) -> (Node, nsh_testing::Headless) {
+    let node = Node::new();
+    let mut app = printed(&node, &format!("{modes}$ "));
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    (node, app)
+}
+
+#[test]
+fn ctrl_j_sends_a_line_feed_esc_sends_esc_tab_sends_tab_and_shift_tab_sends_csi_z() {
+    let (node, mut app) = typing("");
+    sends_once(&node, &mut app, "ctrl+j", "\n");
+    sends_once(&node, &mut app, "escape", "\x1b");
+    sends_once(&node, &mut app, "tab", "\t");
+    sends_once(&node, &mut app, "shift+tab", "\x1b[Z");
+}
+
+#[test]
+fn backspace_sends_del_ctrl_backspace_sends_bs_and_delete_sends_csi_3_tilde() {
+    let (node, mut app) = typing("");
+    sends_once(&node, &mut app, "backspace", "\x7f");
+    sends_once(&node, &mut app, "ctrl+backspace", "\x08");
+    sends_once(&node, &mut app, "delete", "\x1b[3~");
+}
+
+#[test]
+fn arrows_send_csi_and_application_cursor_mode_sends_ss3() {
+    let (node, mut app) = typing("");
+    sends_once(&node, &mut app, "up", "\x1b[A");
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x1b[?1h" })).unwrap();
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    sends_once(&node, &mut app, "up", "\x1bOA");
+    sends_once(&node, &mut app, "left", "\x1bOD");
+}
+
+#[test]
+fn home_end_page_up_and_page_down_reach_the_program() {
+    let (node, mut app) = typing("");
+    sends_once(&node, &mut app, "home", "\x1b[H");
+    sends_once(&node, &mut app, "end", "\x1b[F");
+    sends_once(&node, &mut app, "pageup", "\x1b[5~");
+    sends_once(&node, &mut app, "pagedown", "\x1b[6~");
+}
+
+#[test]
+fn ctrl_and_a_letter_sends_its_control_byte_once() {
+    let (node, mut app) = typing("");
+    for (k, b) in [("a", "\x01"), ("e", "\x05"), ("u", "\x15"), ("k", "\x0b"), ("r", "\x12"), ("l", "\x0c"), ("d", "\x04"), ("z", "\x1a"), ("g", "\x07"), ("o", "\x0f"), ("t", "\x14")] {
+        sends_once(&node, &mut app, &format!("ctrl+{k}"), b);
+    }
+}
+
+#[test]
+fn alt_b_and_alt_f_send_esc_and_the_letter() {
+    let (node, mut app) = typing("");
+    sends_once(&node, &mut app, "alt+b", "\x1bb");
+    sends_once(&node, &mut app, "alt+f", "\x1bf");
+}
+
+#[test]
+fn ctrl_c_with_nothing_selected_interrupts_the_program() {
+    let (node, mut app) = typing("");
+    sends_once(&node, &mut app, "ctrl+c", "\x03");
+}
+
+#[test]
+fn ctrl_v_pastes_the_clipboard_as_one_bracketed_block_once_the_program_asked() {
+    let (node, mut app) = typing("\x1b[?2004h");
+    app.set_clipboard(Some("a\nb".into()));
+    app.press_key("ctrl+v").unwrap();
+    let got = node.wait_call(&mut app, "input", |d| d["text"].as_str().is_some_and(|t| t.contains('a') && t.contains('b')));
+    let t = got["text"].as_str().unwrap();
+    // Inside the brackets a line break is the paste's, never a submit; it goes as CR, as terminals send it.
+    assert_eq!(t, "\x1b[200~a\rb\x1b[201~");
+    node.never(&mut app, "input", |d| d["text"] == "\x16" || d["text"] == "\r");
+}
+
+#[test]
+fn ctrl_v_pastes_plain_text_when_the_program_did_not_ask_for_bracketed_paste() {
+    let (node, mut app) = typing("");
+    app.set_clipboard(Some("hi".into()));
+    app.press_key("ctrl+v").unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "hi");
+    node.never(&mut app, "input", |d| d["text"] == "\x16" || d["text"].as_str().is_some_and(|t| t.contains("\x1b[200~")));
+}
+
+#[test]
+fn a_programs_osc52_copy_lands_on_the_clipboard() {
+    let (_node, mut app) = typing("");
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x1b]52;c;aGVsbG8=\x07" })).unwrap();
+    for _ in 0..20 {
+        if app.screen().clipboard() == Some("hello") {
+            return;
+        }
+        app.wait(std::time::Duration::from_millis(100)).unwrap();
+    }
+    assert_eq!(app.screen().clipboard(), Some("hello"));
+}
+
+#[test]
+fn a_right_click_with_nothing_selected_pastes() {
+    let (node, mut app) = typing("\x1b[?2004h");
+    app.set_clipboard(Some("hi".into()));
+    app.right_click("id:term:t-01").unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\x1b[200~hi\x1b[201~");
+}
+
+#[test]
+fn under_vscode_ctrl_letters_stay_the_terminals_and_alt_n_is_the_windows() {
+    let node = Node::new();
+    let mut app = three_errors(&node, json!({ "preset": "vscode", "bind": {} }));
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    // nsh's Terminal binds ctrl+letters first: Claude Code's ctrl+b (run in background) and a shell's ctrl+w reach them.
+    sends_once(&node, &mut app, "ctrl+w", "\x17");
+    sends_once(&node, &mut app, "ctrl+b", "\x02");
+    // alt+n is the window's (next session that needs you), so it is not Meta+n here; alt+b is.
+    app.press_key("alt+n").unwrap();
+    node.never(&mut app, "input", |d| d["text"] == "\x1bn");
+    sends_once(&node, &mut app, "alt+b", "\x1bb");
+}
+
+#[test]
+fn f1_to_f12_insert_and_the_ctrl_punctuation_keys_send_xterms_bytes() {
+    let (node, mut app) = typing("");
+    for (k, b) in [("f1", "\x1bOP"), ("f2", "\x1bOQ"), ("f3", "\x1bOR"), ("f4", "\x1bOS"), ("f5", "\x1b[15~"), ("f6", "\x1b[17~"), ("f7", "\x1b[18~"), ("f8", "\x1b[19~"), ("f9", "\x1b[20~"), ("f10", "\x1b[21~"), ("f12", "\x1b[24~")] {
+        sends_once(&node, &mut app, k, b);
+    }
+    sends_once(&node, &mut app, "insert", "\x1b[2~");
+    // Ctrl+_ and Ctrl+/ are undo in readline and Claude Code; Ctrl+] and Ctrl+@ (NUL).
+    sends_once(&node, &mut app, "ctrl+shift+-", "\x1f");
+    sends_once(&node, &mut app, "ctrl+/", "\x1f");
+    sends_once(&node, &mut app, "ctrl+]", "\x1d");
+    sends_once(&node, &mut app, "ctrl+shift+2", "\x00");
+}
+
+// ── Queries and reports the agent CLIs rely on ──────────────────────────────────────────────────────────────────────
+
+#[test]
+fn a_cursor_position_query_and_a_device_query_are_answered_to_the_program() {
+    let (node, mut app) = typing("");
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x1b[6n" })).unwrap();
+    let got = node.wait_call(&mut app, "input", |d| d["terminal"] == "t-01" && d["text"].as_str().is_some_and(|t| t.starts_with("\x1b[") && t.ends_with('R')));
+    let pos = got["text"].as_str().unwrap()[2..].trim_end_matches('R').to_owned();
+    let (row, col) = pos.split_once(';').expect("ESC[row;colR");
+    assert!(row.parse::<u32>().unwrap() >= 1 && col.parse::<u32>().unwrap() > 1, "{pos}");
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 3, "text": "\x1b[c" })).unwrap();
+    node.wait_call(&mut app, "input", |d| d["terminal"] == "t-01" && d["text"] == "\x1b[?62;22c");
+}
+
+#[test]
+fn an_osc_11_query_is_answered_with_the_background_and_osc_10_with_the_foreground() {
+    let (node, mut app) = typing("");
+    // The dark look's terminal: `ds.bg` #121315 and `palette.ink` #dee0e2; each answer ends as its query did.
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x1b]11;?\x07" })).unwrap();
+    node.wait_call(&mut app, "input", |d| d["terminal"] == "t-01" && d["text"] == "\x1b]11;rgb:1212/1313/1515\x07");
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 3, "text": "\x1b]10;?\x1b\\" })).unwrap();
+    node.wait_call(&mut app, "input", |d| d["terminal"] == "t-01" && d["text"] == "\x1b]10;rgb:dede/e0e0/e2e2\x1b\\");
+}
+
+#[test]
+fn with_focus_reports_on_the_program_hears_out_and_in_as_the_keys_and_the_window_come_and_go() {
+    use nsh_core::platform::Lifecycle;
+    let node = Node::new();
+    let mut app = three_errors(&node, json!({ "preset": "orrery", "bind": {} }));
+    let count = |b: &str| node.calls("input").iter().filter(|d| d["terminal"] == "t-01" && d["text"] == b).count();
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x1b[?1004h" })).unwrap();
+    // Turned on, as xterm: nothing is sent until the focus changes.
+    node.never(&mut app, "input", |d| d["text"] == "\x1b[I" || d["text"] == "\x1b[O");
+    // The find row takes the keys: out; Esc gives them back: in.
+    app.send_host_event("leader", json!({ "key": "/" })).unwrap();
+    app.wait_for(FIND).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\x1b[O");
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(FIND, GONE).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\x1b[I");
+    // The window loses the focus: out; it comes back: in.
+    app.set_environment("window inactive", |e| e.lifecycle = Lifecycle::Inactive).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\x1b[O" && count("\x1b[O") == 2);
+    app.set_environment("window active", |e| e.lifecycle = Lifecycle::Active).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\x1b[I" && count("\x1b[I") == 2);
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    assert_eq!((count("\x1b[O"), count("\x1b[I")), (2, 2), "a report sent twice in a row");
+    // Turned off: no more reports.
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 3, "text": "\x1b[?1004l" })).unwrap();
+    app.wait(std::time::Duration::from_millis(200)).unwrap();
+    app.set_environment("window inactive", |e| e.lifecycle = Lifecycle::Inactive).unwrap();
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    assert_eq!(count("\x1b[O"), 2, "a report after ?1004l");
+}
+
+#[test]
+fn a_bell_in_the_output_marks_the_session_as_needing_you() {
+    let node = Node::new();
+    let mut app = printed(&node, "$ ");
+    app.wait_for("text:1 running").unwrap();
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x07" })).unwrap();
+    app.wait_for("text:1 need attention").unwrap();
+}
+
+// ── Drops: every kind of path, typed as the session's program reads it ──────────────────────────────────────────────
+
+#[test]
+fn an_image_a_folder_and_a_path_with_spaces_parentheses_and_accents_are_typed_as_dropped() {
+    let node = Node::new();
+    let mut app = printed(&node, "$ ");
+    app.wait_for("id:term:t-01").unwrap();
+    app.drop_files("id:term:t-01", vec!["file:///C:/p/shot.png".into()]).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == r"C:\p\shot.png ");
+    app.drop_files("id:term:t-01", vec!["file:///C:/p/shop/".into()]).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == r"C:\p\shop\ ");
+    app.drop_files("id:term:t-01", vec!["file:///C:/Program%20Files%20(x86)/%C3%9Cn%C3%AF/caf%C3%A9.png".into()]).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == "\"C:\\Program Files (x86)\\Ünï\\café.png\" ");
+    app.drop_files("id:term:t-01", vec!["file:///C:/p/a.ts".into(), "file:///C:/p/b.ts".into()]).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == r"C:\p\a.ts C:\p\b.ts ");
+}
+
+#[test]
+fn a_drop_on_a_terminal_reading_the_mouse_still_types_the_paths() {
+    let node = Node::new();
+    let mut app = reads_the_mouse(&node, "\x1b[?1000h\x1b[?1006h");
+    app.wait_for(LAYER).unwrap();
+    app.drop_files(LAYER, vec!["file:///C:/p/shot.png".into()]).unwrap();
+    node.wait_call(&mut app, "input", |d| d["text"] == r"C:\p\shot.png ");
+    // A drop is no click: nothing of the mouse's reached the program.
+    node.never(&mut app, "input", |d| d["text"].as_str().is_some_and(|t| t.starts_with("\x1b[<")));
+}
+
+#[test]
+fn a_drop_on_a_session_on_another_machine_is_refused_with_what_to_do() {
+    let node = Node::new();
+    node.answer("machines", json!([
+        { "name": "this computer", "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+        { "name": "devbox", "ssh": "me@devbox.example", "how": "ssh", "detail": null, "unused": false, "local": false, "state": "connected" },
+    ]));
+    node.on("machineRequest", |d| {
+        Ok(match d["request"]["t"].as_str() {
+            Some("terminal.list") => json!({ "terminals": [agent("t-07", "claude · dev", "/home/me/dev", "running")] }),
+            Some("terminal.attach") => json!({ "terminal": d["request"]["terminal"], "sub": 1, "seq": 0 }),
+            _ => json!({}),
+        })
+    });
+    let mut app = start_desktop(&node);
+    app.wait_for("label:Tab claude · dev").unwrap();
+    app.press("label:Tab claude · dev").unwrap();
+    app.wait_for("id:term:devbox/t-07").unwrap();
+    app.drop_files("id:term:devbox/t-07", vec!["file:///C:/p/shot.png".into()]).unwrap();
+    app.wait_for("text:/The file is on this computer and claude · dev runs on devbox/").unwrap();
+    node.never(&mut app, "machineInput", |_| true);
+}

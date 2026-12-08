@@ -13,8 +13,8 @@ list of projects and agents.
 
 It replaces the old ADE (the `orrery-ade` app): an installed old ADE updates to it by itself.
 
-**Not released yet.** The first release is 0.30.0. Until then it runs from a checkout:
-`pnpm desktop:dev` ([manual testing](https://github.com/kouji-dev/orrery/blob/main/harness/docs/manual-testing.md)).
+Released since 0.30.1. From a checkout it runs with `pnpm desktop:dev`
+([manual testing](https://github.com/kouji-dev/orrery/blob/main/harness/docs/manual-testing.md)).
 
 ## Install
 
@@ -431,14 +431,15 @@ the terminal its keys back.
 
 Paste in a session's terminal (`ctrl+shift+v` or `shift+insert`) with an image on the
 clipboard and no text: Orrery saves the image as a PNG under `<ORRERY_HOME>/tmp/paste/` and types its path, as if
-you had typed it, and an agent CLI that reads image paths (Claude Code) attaches it. Drag files from your file
-manager onto a session: their paths are typed, separated by spaces. A path is quoted as the session's program
+you had typed it, and an agent CLI that reads image paths (Claude Code) attaches it. Drag files, folders or images from your file
+manager onto a session: their paths are typed, separated by spaces, also while the program reads the mouse. A path is quoted as the session's program
 reads it: PowerShell's single quotes, cmd's double quotes, a POSIX shell's single quotes; an agent CLI gets it in
 double quotes only when it has a space. Text pastes as before, as one bracketed paste when the program asked for
 one.
 
 **Limits:**
 
+- **Files only:** text, links or images dragged from a browser or an editor are not taken; copy and paste them.
 - **Windows only for images:** on macOS and Linux an image paste says so; drop the saved file instead.
 - **PNG only:** an app that copies only a bitmap is refused with the fix (copy from the Snipping Tool or a browser,
   or save the image and drop the file). Images over 20 MB are refused.
@@ -453,9 +454,22 @@ one.
 `shift+enter`, `ctrl+enter` and `alt+enter` send Meta+Enter (`ESC` then `CR`), which Claude Code reads as a new
 line in its prompt; `enter` alone sends. `ctrl`, `shift` and `ctrl+shift` with an arrow, `home` or `end`, and
 `ctrl+backspace`, `ctrl+delete`, `shift+delete`, go to the program as xterm sends them (`ctrl+←` is `ESC [1;5D`).
+`alt` with a letter is Meta with it (`alt+b` is `ESC b`, bash's back a word), unless the window binds that chord
+(`alt+n` and `alt+d` under the VS Code preset). Every `ctrl` with a letter is the program's: Claude Code's `ctrl+b`
+and a shell's `ctrl+w` reach it under every preset. `ctrl+_` and `ctrl+/` send undo (`0x1f`), `ctrl+]` `0x1d`,
+`f1` to `f12` (but `f11`) and `insert` as xterm sends them.
+
+A program that asks the terminal is answered: the cursor position and the device (`CSI 6n`, `CSI c`), the text
+and background colours (`OSC 10`, `OSC 11`, so an agent picks its light or dark theme), and focus (`?1004`: `ESC [I`
+when the session gets the keys, `ESC [O` when it loses them). A bell marks the session as needing you.
 
 The caret blinks (every 530 ms) while the session has the keys, and stays lit while its program writes; out of
 focus it is a hollow block. A program picks its shape and whether it blinks (`CSI n q`).
+
+**Copy and paste**, as in Windows Terminal: drag to select, then `ctrl+c` copies it (with nothing selected, `ctrl+c`
+interrupts the program); `ctrl+v` pastes; a right click copies the selection, or pastes when nothing is
+selected. A clipboard holding only an image pastes the saved image's path. When a program copies itself (Claude Code does, with the terminal's clipboard
+sequence, OSC 52), the text lands on this computer's clipboard.
 
 **Limits:**
 
@@ -464,6 +478,17 @@ focus it is a hollow block. A program picks its shape and whether it blinks (`CS
 - **A key bound to a command wins:** under the VS Code preset `ctrl+enter` is Commit, not a new line,
   unless `[keys] terminal` lists `commit`.
 - **Selecting with `shift`+arrow** is the program's, not the window's: select with the mouse to copy.
+- **A program that reads the mouse** (Claude Code, vim with `mouse=a`) gets the drag and the right click: hold
+  `shift` to select instead, or copy the program's way.
+- **The selection stays drawn after `ctrl+c`;** a second `ctrl+c` interrupts the program.
+- **`ctrl+v` is always a paste:** a program that reads the SYN byte itself (vim's literal insert) does not get it.
+- **A drag starts at the nearest character edge**, as in a text editor, not by cell: press on the left half of
+  the first character to include it.
+- **`f11` is the window's** (full screen), never the program's.
+- **A colour query split across two writes** gets no answer; an agent then keeps its default theme.
+- **Synchronized output (`?2026`) is ignored:** a redraw can show half drawn for one frame.
+- **The title a program sets** (`OSC 0`, `OSC 2`) is not shown: the tab keeps the session's name.
+- **A program cannot read the clipboard** (an OSC 52 query gets no answer): only its writes are honoured.
 - **Windows draws the terminal in Cascadia Mono** (one font, so the caret sits on its cell); without it, the UI's
   font is used.
 

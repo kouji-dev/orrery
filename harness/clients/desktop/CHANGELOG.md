@@ -3,6 +3,16 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.3
+
+- Ctrl+C copies the selected text in a terminal, and still interrupts the program when nothing is selected.
+- Ctrl+V pastes, so text pastes into Claude Code and Codex. A right click copies the selection, or pastes.
+- Text that Claude Code copies (its own copy command) lands on your clipboard.
+- Alt with a letter reaches the program (Alt+B and Alt+F move by a word in a shell).
+- Ctrl+_ and Ctrl+/ undo in Claude Code and shells; F1 to F12 (but F11) and Insert work in terminal programs.
+- Agents pick the light or dark theme to match the app, and know when their session has the keys.
+- Dropping a file on Claude Code works while it reads the mouse.
+
 ## 0.30.2
 
 - Your Claude, Codex and other agent sessions come back as agents when you move from the old Orrery app, not as plain shells. The import offers itself at first start, and Settings › About runs it again.
@@ -17,6 +27,22 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 ## 0.30.1
 
+The new Orrery desktop app replaces the old Orrery app (0.29). It updates in place and keeps your setup.
+
+- Sessions: each is a terminal that runs your shell or an agent (Claude Code, Codex and others). Put them in folders, open them in tabs and side-by-side panes. They keep running when the window is closed.
+- Needs you: the bell lists every agent waiting for you, and you can answer a permission request from there.
+- Agent and IDE modes, Go to, Commands (Ctrl+Space), Settings, and a Machines list for sessions on other computers.
+- Notification sound and volume, a light and a dark theme, and the fonts ship with the app.
+- Send feedback from the bottom bar, by your mail app.
 - Each view (Files, Changes, Git graph and others) is its own extension: add or update it from the Extensions panel.
 - Staging a file in Changes is instant again.
 - The site's Desktop page shows the new app.
+
+## 0.29.1
+
+- One updater on Windows and macOS: the app closes, the update window downloads and installs the new version, then reopens the app.
+
+## 0.29.0
+
+- Terminals, memory use, git, pull requests and safety: the fixes from the November review.
+

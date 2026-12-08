@@ -4,7 +4,7 @@ import { computed, effect, keymap, signal, untracked } from "nsh";
 import { call, on, params } from "app/orrery.js";
 import { KEYS } from "app/panels.js";
 import { current, desktopCommands, popup, screen, say, viewFocus } from "app/state.js";
-import { findBytes, openFind } from "app/terminal.js";
+import { findBytes, openFind, windowChords } from "app/terminal.js";
 import { leaderKey } from "app/wiring.js";
 import { catchNow, COMMANDS, ctrlByte, IN_TERMINAL, LEADER, resolve, TERMINAL_DEFAULT, type Preset } from "./keys.js";
 import { changesFor, openChanges } from "./pane.js";
@@ -138,6 +138,7 @@ export function watchKeys(run: (what: string) => void, openView?: (key: string) 
     const open = !(screen() || overlays() > 0) && Object.keys(map).length > 0;
     // None while a screen or a layer of the shell is open: those keep their own keys.
     call("chords", { chords: open ? Object.values(map) : [] }).catch(() => undefined);
+    windowChords.set(open ? Object.values(map) : []);
     if (!open) return;
     try {
       stop = keymap.bind(Object.fromEntries(Object.entries(map).map(([what, chord]) => [chord, () => runChord(what, run, openView)])));

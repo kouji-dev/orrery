@@ -10,7 +10,7 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 export const sizedElsewhere = signal<Record<string, boolean>>({});
 import { CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
-import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, colourState, faint, findMatches, MATCH_CAP, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Caret, type Match, type TermColours } from "./sgr.js";
+import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, colourReplies, colourState, faint, findMatches, MATCH_CAP, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Caret, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
 
 /** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
@@ -32,6 +32,8 @@ export const findOpen = signal<string | null>(null);
 /** What a terminal sends for the find key when that key is a terminal's own (`ctrl+f`, VS Code's): caught there, so the
  *  key opens the row only while a terminal has the keys (a file's ctrl+f stays its own). Empty: none. */
 export const findBytes = signal("");
+/** The chords the window catches while a terminal has the keys (the desktop's keymap): `windowKeys` leaves them. */
+export const windowChords = signal<string[]>([]);
 /** Opens the find row over `tab`'s terminal: the palette, the pane's … menu and the keys. */
 export function openFind(tab: Tab | undefined) {
   if (!desktop) return say("✗ Find in terminal is in the desktop app; here, use your terminal's own search");
@@ -52,6 +54,18 @@ export const windowKeys: [string, string][] = [
   ["ctrl+backspace", "\x08"],
   ["ctrl+delete", "\x1b[3;5~"],
   ["shift+delete", "\x1b[3;2~"],
+  ["insert", "\x1b[2~"],
+  // F1 to F4 in SS3, F5 to F12 in CSI ~ (not F11: nsh reserves it on Windows and Linux for full screen, and a reserved key fails the whole table).
+  ...["P", "Q", "R", "S"].map((c, i): [string, string] => [`f${i + 1}`, `\x1bO${c}`]),
+  ...([[5, 15], [6, 17], [7, 18], [8, 19], [9, 20], [10, 21], [12, 24]] as const).map(([f, n]): [string, string] => [`f${f}`, `\x1b[${n}~`]),
+  // Readline's and Claude Code's undo (Ctrl+_ and Ctrl+/ are both US), Ctrl+] and Ctrl+@ (NUL), named as nsh's
+  // keymap names them: a shifted character is `shift+` its key. Ctrl+Space stays the leader's.
+  ["ctrl+shift+-", "\x1f"],
+  ["ctrl+/", "\x1f"],
+  ["ctrl+]", "\x1d"],
+  ["ctrl+shift+2", "\x00"],
+  // Alt+letter is Meta+letter (bash's alt+b / alt+f by word); Windows' field took it as a menu key and sent nothing.
+  ...[..."abcdefghijklmnopqrstuvwxyz"].map((c): [string, string] => [`alt+${c}`, `\x1b${c}`]),
   ...(["shift", "ctrl", "ctrl+shift"] as const).flatMap((mod, i) =>
     (["up:A", "down:B", "right:C", "left:D", "home:H", "end:F"] as const).map((k): [string, string] => [`${mod}+${k.slice(0, -2)}`, `\x1b[1;${[2, 5, 6][i]}${k.slice(-1)}`]),
   ),
@@ -98,6 +112,8 @@ export function AgentTerminal(p: {
   // The colours the program set, as the window rewrites them (`windowColours`); a snapshot starts them over.
   let colours = colourState();
   const shape = signal<Caret>("block");
+  /** The program asked for focus reports (`?1004`): `ESC[I` / `ESC[O` as it gains and loses the keys. */
+  const reportsFocus = signal(false);
   // What the CLI is doing (decision 0151), sent on a change and after every attach.
   const report = (s: unknown, a?: unknown) => {
     const now = fromNode(s);
@@ -116,11 +132,18 @@ export function AgentTerminal(p: {
         tab.faint = undefined;
         shape.set("block");
         // The snapshot sets again the modes still on; `modes` then tells the host of a mouse mode gone.
-        Object.assign(tab, { paste: undefined, appCursor: undefined, sgr: undefined, mouseModes: {} });
+        Object.assign(tab, { paste: undefined, appCursor: undefined, sgr: undefined, mouseModes: {}, focus: undefined });
+        reportsFocus.set(false);
         early = [];
       },
       output: (raw) => {
         modes(tab, raw);
+        if (params.window) {
+          for (const t of clipboardWrites(raw)) copy(t);
+          // nsh's emulator answers the cursor and device queries (CSI 6n, 5n, c) itself, not the colour ones.
+          for (const r of colourReplies(raw, windowLook())) typeTo(tab.machine, tab.terminal, r);
+          reportsFocus.set(!!(tab as Modes).focus);
+        }
         if (params.window) (shape.set(caretShape(raw, shape())), untracked(wants) && caretWake());
         const text = params.window
           ? windowColours(colours, raw, windowLook())
@@ -168,13 +191,23 @@ export function AgentTerminal(p: {
     refocus();
     if (wants()) focusSoon();
   });
+  // Focus reports (a window's, `?1004`): the keys here in a focused window is "in". As xterm, turning them on sends
+  // nothing; then only a change is sent, so never the same report twice in a row.
+  let focusTold: boolean | null = null;
+  effect(() => {
+    if (!params.window || !reportsFocus()) return void (focusTold = null);
+    const has = wants() && windowActive();
+    if (focusTold !== null && has !== focusTold) typeTo(tab.machine, tab.terminal, has ? "\x1b[I" : "\x1b[O");
+    focusTold = has;
+  });
   // A window's keys nsh 0.6.1's Terminal leaves unbound (`windowKeys`), sent as xterm sends them while it has the keys.
   // shortcut: bound while it should have the keys (`wants`), not while its hidden field has the focus (nsh reports
   // no focus); drop the caret keys when nsh is 0.8 or later (it binds them itself).
   effect(() => {
     if (!params.window || !wants()) return;
     const binds: Record<string, () => void> = {};
-    for (const [keys, bytes] of windowKeys) binds[keys] = () => typed(bytes);
+    const taken = windowChords();
+    for (const [keys, bytes] of windowKeys) if (!taken.includes(keys)) binds[keys] = () => typed(bytes);
     cleanup(keymap.bind(binds, { when: "always", repeat: true }));
   });
   // A window's mouse, while the program reads it: nsh's Terminal reports none (a press only focuses it, the wheel
@@ -261,6 +294,7 @@ export function AgentTerminal(p: {
         onPress={() => term?.focus()}
         // The right button opens no menu here: the program has it, pressed and let go.
         onContextMenu={(e: any) => {
+          if (copySelection()) return;
           send("down", e, "right");
           send("up", e, "right");
         }}
@@ -398,8 +432,34 @@ export function AgentTerminal(p: {
     typePaths(paths);
     term?.focus();
   };
+  // ── The clipboard (a window's), as in Windows Terminal: Ctrl+C copies a selection, else interrupts; a right click
+  // copies a selection, else pastes. A program's own copy (OSC 52, Claude Code's) is written too (`output`).
+  // shortcut: the selection stays drawn after a copy (nsh 0.6.1 cannot clear it); forgotten here, so the next
+  // Ctrl+C interrupts.
+  let selected = "";
+  const clip = () => (nsh as any).Clipboard;
+  function copy(text: string) {
+    Promise.resolve(clip()?.writeText(text)).catch((e: unknown) => say(`✗ Not copied: ${explain(e)}`));
+  }
+  const copySelection = () => {
+    if (!selected) return false;
+    copy(selected);
+    selected = "";
+    return true;
+  };
+  const pasteClipboard = () =>
+    Promise.resolve(clip()?.readText()).then(
+      (t: unknown) => (t ? typed(forProgram(tab, String(t).replace(/\r?\n/g, "\r"), true)) : pasteImage()),
+      (e: unknown) => say(`✗ Not pasted: ${explain(e)}`),
+    );
   /** What the person typed (nsh's `onData`, or a key of `windowKeys`), to the program. */
   function typed(data: string) {
+    // nsh's emulator's own answers (cursor position, status, device) come through `onData` too: they are no typing,
+    // so a "needs you" holds and the size is not taken back.
+    if (/^\x1b\[(?:\d+;\d+R|0n|\?62;22c)$/.test(data)) return void typeTo(tab.machine, tab.terminal, data);
+    if (params.window && data === "\x03" && copySelection()) return;
+    // Ctrl+V pastes, as in Windows Terminal (nsh's Terminal sends it as SYN).
+    if (params.window && data === "\x16") return void pasteClipboard();
     if (desktop && data && data === untracked(findBytes)) return openFind(tab);
     if (desktop && data === "\x1b[200~\x1b[201~") return pasteImage();
     if (p.onInput?.(data)) return;
@@ -413,6 +473,29 @@ export function AgentTerminal(p: {
 
   return (
     <>
+    <View
+      // The window's selection and right click: nsh reports both to the outermost selectable view around the text
+      // (its Terminal's own root takes neither prop), so this box is that view.
+      {...(params.window
+        ? {
+            selectable: true,
+            onSelectionChange: (e: any) => (selected = String(e?.text ?? "")),
+            onContextMenu: () => copySelection() || (pasteClipboard(), true),
+          }
+        : {})}
+      // Always laid out at the agent's box, shown or not: a hidden one sits out of sight at the same size.
+      // Taken out of the layout instead (`display: none`), nsh shrank it to one row and the program was
+      // resized on every change of tab and every panel opened: a full redraw each time for a CLI like
+      // Claude Code, and a shell's screen pushed into its scrollback.
+      style={{
+        position: "absolute",
+        left: p.visible() ? p.box().x * uw : -4096 * CW,
+        top: p.box().y * uh,
+        width: size().w,
+        height: size().h,
+        opacity: p.visible() ? 1 : 0,
+      }}
+    >
     <Terminal
       // Shift let go over the terminal: the mouse layer comes back.
       // Ctrl (cmd) held over a link: `linkLayer` underlines it.
@@ -440,19 +523,9 @@ export function AgentTerminal(p: {
       // `lookName()` first: the palette changes in place with the look, so the caret follows it.
       cursorStyle={params.window && lookName() ? caretStyle(shape(), wants() && windowActive(), palette.ink, caretLit) : undefined}
       {...(p.look ?? {})}
-      // Always laid out at the agent's box, shown or not: a hidden one sits out of sight at the same size.
-      // Taken out of the layout instead (`display: none`), nsh shrank it to one row and the program was
-      // resized on every change of tab and every panel opened: a full redraw each time for a CLI like
-      // Claude Code, and a shell's screen pushed into its scrollback.
-      style={{
-        position: "absolute",
-        left: p.visible() ? p.box().x * uw : -4096 * CW,
-        top: p.box().y * uh,
-        width: size().w,
-        height: size().h,
-        opacity: p.visible() ? 1 : 0,
-      }}
+      style={{ width: size().w, height: size().h }}
     />
+    </View>
     {mouseLayer()}
     {linkLayer()}
     {markShown()}
