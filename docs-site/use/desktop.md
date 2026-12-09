@@ -68,7 +68,13 @@ Then the screen fades into the window. The title bar's strip and its three butto
   shows under it.
 - **Failed:** the screen says what happened and what to do, in the service's own words ("Could not reach the
   node at …. Start it with `orrery node up`. Then press Retry."). **Retry** (or `enter`) runs the start again
-  without restarting the app; **Open the log file** and **Quit** sit beside it.
+  without restarting the app; **Open the log file** and **Quit** sit beside it. When the service itself refused to
+  start, the screen gives its first line; the log has it all.
+- **An older service is running:** a background service started by an older Orrery (an `orrery` from before the
+  desktop app) cannot run this app's sessions. With nothing running in it, the app replaces it (**Updating the
+  background service…**). With sessions in it, or when it will not say, the app asks first: **Orrery needs to restart
+  its background service. 1 running session will end.** and **Restart**. Limits: those sessions end and are not
+  brought back; a service given with `--node` is never replaced (update Orrery on that computer).
 
 **Limits:**
 
@@ -506,8 +512,8 @@ sequence, OSC 52), the text lands on this computer's clipboard.
 - **Synchronized output (`?2026`) is ignored:** a redraw can show half drawn for one frame.
 - **The title a program sets** (`OSC 0`, `OSC 2`) is not shown: the tab keeps the session's name.
 - **A program cannot read the clipboard** (an OSC 52 query gets no answer): only its writes are honoured.
-- **Windows draws the terminal in Cascadia Mono** (one font, so the caret sits on its cell); without it, the UI's
-  font is used.
+- **Windows draws the terminal in Cascadia Mono, a Mac in Menlo** (one font, so the caret sits on its cell); without
+  it, the UI's font is used. Linux takes the system's monospace font.
 
 ### Feedback
 
@@ -676,6 +682,8 @@ Limits:
 - **An agent cmux did not record comes as a shell.** cmux records an agent and its conversation only after
   `cmux hooks setup`: run it in cmux, use each agent once, then **Look again**.
 - **Format version 1 only.** A file saved in a newer format is refused with *update Orrery*; nothing is imported.
+- **A terminal is a session already when one has its directory and its program** (or its conversation): cmux's
+  titles change with what runs, so names are not compared. After a `cd` in cmux, that terminal reads as new.
 - **Sessions arrive stopped**, like every import: press one to start it.
 - **A file Orrery cannot read** (its permissions) is named on the row with the fix: give your user read access to
   `~/Library/Application Support/cmux`.

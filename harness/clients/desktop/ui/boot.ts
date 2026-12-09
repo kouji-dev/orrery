@@ -7,16 +7,19 @@ import { call, on, post } from "app/orrery.js";
 import { sessionsFailed } from "./bits.js";
 import { loaded } from "./sessions.js";
 
-export type BootStep = "service" | "starting" | "connecting" | "sessions" | "restoring" | "views";
+export type BootStep = "service" | "starting" | "connecting" | "replacing" | "sessions" | "restoring" | "views";
 export type BootState =
   | { phase: "loading"; step: BootStep; since: number; done?: number; total?: number }
   | { phase: "failed"; what: string; fix: string }
+  /** The service running here is an older Orrery's (frame 04b): `sessions` run in it (`null`: unknown). */
+  | { phase: "old"; sessions: number | null }
   | { phase: "ready" };
 
 /** The host's part, as `src/boot.rs` reports it; `seq` orders an answer and an event that cross. */
 type Host =
-  | { phase: "loading"; step: "service" | "starting" | "connecting"; seq: number }
+  | { phase: "loading"; step: "service" | "starting" | "connecting" | "replacing"; seq: number }
   | { phase: "failed"; what: string; fix: string; seq: number }
+  | { phase: "old"; sessions: number | null; seq: number }
   | { phase: "ready"; seq: number };
 
 /** `undefined`: not answered yet; `null`: a host with no boot (an older one, a test's fake): the shell at once. */
@@ -81,6 +84,10 @@ export const boot = computed<BootState>(() => {
     lastStep = "";
     return { phase: "failed", what: h.what, fix: h.fix };
   }
+  if (h.phase === "old") {
+    lastStep = "";
+    return { phase: "old", sessions: h.sessions ?? null };
+  }
   if (h.phase === "loading") return at(h.step);
   // The node is there: the shell's own steps, in order.
   if (!viewsAsked) {
@@ -110,6 +117,12 @@ export function retry(): void {
   const was = host();
   host.set({ phase: "loading", step: "service", seq: was ? was.seq : 0 });
   call("bootRetry").catch(() => undefined);
+}
+/** Stops the older service and starts the app's own (Restart, frame 04b), then the start goes on. */
+export function restart(): void {
+  const was = host();
+  host.set({ phase: "loading", step: "replacing", seq: was ? was.seq : 0 });
+  call("bootRestart").catch(() => undefined);
 }
 /** Quits the app, as the tray's Quit. */
 export function quit(): void {

@@ -129,6 +129,39 @@ fn a_failed_start_says_what_and_the_fix_with_three_buttons_and_retry_recovers() 
     app.wait_for("label:Pane claude · alpha").unwrap();
 }
 
+/// Frame 04b: a service from an older Orrery runs here. One line, what it costs, Restart; then the start goes on.
+#[test]
+fn an_older_service_asks_to_restart_it_and_restart_goes_on() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "old", "sessions": 1, "seq": 3 }));
+    two(&node);
+    let mut app = start(&node);
+    app.wait_for("text:Orrery needs to restart its background service.").unwrap();
+    app.wait_for("text:1 running session will end.").unwrap();
+    for button in ["Restart", "Open the log file", "Quit"] {
+        app.wait_for(&format!("text:{button}")).unwrap();
+    }
+    app.press("text:Restart").unwrap();
+    node.wait_call(&mut app, "bootRestart", |_| true);
+    app.wait_for("text:Updating the background service…").unwrap();
+    node.channel.send("boot", loading("starting", 4)).unwrap();
+    app.wait_for("text:Starting the service…").unwrap();
+    node.channel.send("boot", json!({ "phase": "ready", "seq": 5 })).unwrap();
+    snapshot(&node, "t-01");
+    snapshot(&node, "t-02");
+    app.wait_for("label:Pane claude · alpha").unwrap();
+}
+
+/// The count unknown (the older service would not say): the words still say what is lost.
+#[test]
+fn an_older_service_that_does_not_say_its_sessions_still_asks() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "old", "sessions": null, "seq": 2 }));
+    let mut app = start(&node);
+    app.wait_for("text:Running sessions will end.").unwrap();
+    app.wait_for("text:Restart").unwrap();
+}
+
 #[test]
 fn quit_on_a_failed_start_quits() {
     let node = Node::new();

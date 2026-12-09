@@ -132,11 +132,13 @@ pub fn start(args: &Start) -> Result<Started, String> {
             args.node.as_deref(),
             args.token.as_deref(),
             core.listener(),
+            false,
             |_| {},
         ));
         match connected {
             Ok(node) => *core.node.lock().expect("node") = Some(node),
             Err(why) => {
+                let why = why.to_string();
                 log::warn("node", &format!("not connected: {why}"));
                 params.insert("nodeError".into(), serde_json::json!(why));
             }

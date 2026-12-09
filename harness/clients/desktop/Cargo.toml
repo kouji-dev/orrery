@@ -3,7 +3,7 @@ publish = false
 name = "orrery-desktop"
 # Its own line, the old ADE's (0.29.x was its last): an installed old ADE updates to this app (plan 58, Wave 5).
 # The harness release never stamps it (`scripts/release/bump-harness.mjs` lists its crates).
-version = "0.30.5"
+version = "0.30.6"
 description = "The Orrery desktop client: the app's agents, extensions and components in a window of its own, on Native Shell."
 edition.workspace = true
 # Native Shell 0.6 needs 1.97 (decision 0141 §4).

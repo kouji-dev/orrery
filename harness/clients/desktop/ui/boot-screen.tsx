@@ -6,8 +6,8 @@
 import * as nsh from "nsh";
 import { Canvas, cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, colour, ds, palette } from "@getorrery/app/ui";
-import { boot, logProblem, openLog, quit, retry } from "./boot.js";
-import { lineFor } from "./boot-lines.js";
+import { boot, logProblem, openLog, quit, restart, retry } from "./boot.js";
+import { lineFor, oldWords } from "./boot-lines.js";
 import { MARK_FRAME_MS, MARK_GRID, MARK_KEYS, MARK_PLAY, MARK_REST, markCells, markFrame } from "./boot-mark.js";
 import { TOP, motion } from "./shell.js";
 
@@ -130,15 +130,16 @@ function LogProblem() {
   return logProblem() ? <Text style={{ ...msg, color: palette.er }}>{`The log file did not open: ${logProblem()}`}</Text> : null;
 }
 
-/** Frame 04: what happened, what to do, then Retry (Enter), Open the log file, Quit. */
-function Failed(p: { what: string; fix: string }) {
-  cleanup(keymap.bind({ enter: () => retry() }, { when: "notEditing" }));
+/** Frame 04: what happened, what to do, then Retry (Enter), Open the log file, Quit. Frame 04b: Restart in Retry's place. */
+function Failed(p: { what: string; fix: string; restart?: boolean }) {
+  const go = p.restart ? restart : retry;
+  cleanup(keymap.bind({ enter: () => go() }, { when: "notEditing" }));
   return (
     <View style={{ alignItems: "center" }}>
       <Text accessibilityLabel={p.what} style={{ ...msg, marginTop: 16, color: palette.ink, fontWeight: "500" }}>{p.what}</Text>
       <Text accessibilityLabel={p.fix} style={{ ...msg, marginTop: 2, color: palette.d2 }}>{p.fix}</Text>
       <View style={{ flexDirection: "row", gap: 8, marginTop: 16 }}>
-        <Button text="Retry" icon="refresh" kind="primary" size="sm" onPress={retry} />
+        <Button text={p.restart ? "Restart" : "Retry"} icon="refresh" kind="primary" size="sm" onPress={go} />
         <Button text="Open the log file" size="sm" onPress={openLog} />
         <Button text="Quit" kind="ghost" size="sm" onPress={quit} />
       </View>
@@ -167,7 +168,8 @@ export function Boot(p: { caption?: any } = {}) {
   let said = "";
   effect(() => {
     const b = boot();
-    const words = b.phase === "failed" ? `${b.what} ${b.fix}` : lineFor(b, b.phase === "loading" ? b.since : 0).text;
+    const old = b.phase === "old" ? oldWords(b.sessions) : null;
+    const words = b.phase === "failed" ? `${b.what} ${b.fix}` : old ? `${old.what} ${old.fix}` : lineFor(b, b.phase === "loading" ? b.since : 0).text;
     if (words && words !== said) A.announce?.((said = words));
   });
 
@@ -178,7 +180,7 @@ export function Boot(p: { caption?: any } = {}) {
 
   const failed = () => {
     const b = boot();
-    return b.phase === "failed" ? b : null;
+    return b.phase === "failed" ? b : b.phase === "old" ? { ...oldWords(b.sessions), restart: true } : null;
   };
   return (
     <View style={{ flexGrow: 1, alignSelf: "stretch", backgroundColor: ds.bg, overflow: "hidden", ...(colour() ? {} : { filter: "grayscale(1)" }) }}>
@@ -193,7 +195,7 @@ export function Boot(p: { caption?: any } = {}) {
           </View>
           <Text style={{ marginTop: 18, fontFamily: ds.brand, fontSize: 28, lineHeight: 31, fontWeight: "600", letterSpacing: 0.28, color: palette.ink }}>Orrery</Text>
           {failed() ? (
-            <Failed what={failed()!.what} fix={failed()!.fix} />
+            <Failed what={failed()!.what} fix={failed()!.fix} restart={"restart" in failed()!} />
           ) : (
             <View style={{ alignItems: "center" }}>
               <Text accessibilityLabel={line().text} style={{ ...msg, minHeight: 20, color: palette.d }}>{line().text}</Text>

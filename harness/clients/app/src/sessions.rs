@@ -417,7 +417,7 @@ fn source_of(data: &Value) -> Result<&'static str, String> {
 /// What the rows of `orrery ade import [--source cmux] --check --json` become in the person's `config`: `found` is
 /// that answer, its `old` the rows. Each project a folder (a name there already is reused), each agent a session in
 /// it under a unique name, unless it is a session already: for the old ADE, one with its `dir` and `run`; for cmux,
-/// one with its `dir`, `run` and name (or that name made unique), or its conversation. An agent keeps its agent as
+/// one with its `dir` and `run` (each session there matching one terminal at most), or its conversation. An agent keeps its agent as
 /// `run` whether or not its launcher is in `launchers` (never a shell in its place): one not installed gets a `note`,
 /// and starting it says to install it. A cmux terminal with no agent is a shell session (no `run`).
 ///
@@ -465,11 +465,8 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
         let run = tool.clone();
         let known = if cmux {
             let session = text(&a, "session");
-            let made_unique = |n: &str| n.strip_prefix(name.as_str()).and_then(|r| r.strip_prefix('-')).is_some_and(|k| k.parse::<u32>().is_ok());
-            let at = mine.iter().position(|s| {
-                (session.is_some() && s.session == session)
-                    || (s.dir.as_deref().is_some_and(|d| same(d, &dir)) && s.run == run && (s.name == name || made_unique(&s.name)))
-            });
+            // Never by name: cmux's title is the running program's, another one at every save.
+            let at = mine.iter().position(|s| (session.is_some() && s.session == session) || (s.dir.as_deref().is_some_and(|d| same(d, &dir)) && s.run == run));
             at.map(|i| mine.remove(i)).is_some()
         } else {
             there.iter().any(|(d, r)| same(d, &dir) && *r == run)

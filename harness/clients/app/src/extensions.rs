@@ -247,7 +247,9 @@ pub fn title_case(id: &str) -> String {
 pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
     let shipped = shipped
         .iter()
-        .filter(|s| installed.iter().all(|i| i.id != s.id))
+        // An installed one of the same id with no launcher (the harness's own `claude-code` provider, installed
+        // before the launchers shipped) hides nothing: Claude Code stayed off the list for everyone who had it.
+        .filter(|s| installed.iter().all(|i| i.id != s.id || i.manifest.launchers().is_empty()))
         .map(|s| (s, true));
     let checks: Vec<_> = installed
         .iter()
@@ -378,13 +380,12 @@ fn detect(l: &LauncherDecl, dir: &Path) -> bool {
     let Some((first, rest)) = l.detect.split_first() else {
         return true;
     };
-    let Ok(mut child) = Command::new(on_path(&program(first, dir)))
-        .args(rest)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+    let mut probe = Command::new(on_path(&program(first, dir)));
+    probe.args(rest).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // No console window flashes up over the app for a `.cmd` (CREATE_NO_WINDOW).
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut probe, 0x0800_0000);
+    let Ok(mut child) = probe.spawn() else {
         return false;
     };
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -450,6 +451,16 @@ mod tests {
 
     fn launcher(id: &str, answers: &str) -> String {
         format!("[[provides.launchers]]\nid = \"{id}\"\ntitle = \"{id}\"\ncommand = \"{id}\"\n{answers}\n")
+    }
+
+    #[test]
+    fn an_installed_extension_with_no_launcher_does_not_hide_the_shipped_one() {
+        let shipped = [ext("claude-code", &launcher("claude", ""))];
+        let provider_only = [ext("claude-code", "")];
+        let ids = |l: Vec<serde_json::Value>| l.iter().map(|l| (l["id"].as_str().unwrap().to_owned(), l["shipped"] == true)).collect::<Vec<_>>();
+        assert_eq!(ids(super::launchers(&provider_only, &shipped)), [("claude".to_owned(), true)]);
+        let mine = [ext("claude-code", &launcher("claude", ""))];
+        assert_eq!(ids(super::launchers(&mine, &shipped)), [("claude".to_owned(), false)], "an installed launcher still wins");
     }
 
     #[test]

@@ -260,19 +260,124 @@ fn lost() -> Value {
     json!({ "error": "not connected: the node went away; start it again with `orrery node up`" })
 }
 
+/// Why [`reach`] handed no node back.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unreached {
+    /// In the node's or the app's own words, with what to do.
+    Failed(String),
+    /// A node runs here, started by an older Orrery: it knows no terminals, so this app cannot use it. `sessions`:
+    /// how many run in it (`None`: it would not say). [`reach`] with `replace` stops it and starts the app's own.
+    Old { sessions: Option<u64> },
+}
+
+impl std::fmt::Display for Unreached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(why) => f.write_str(why),
+            Self::Old { .. } => f.write_str("the node running here is from an older Orrery: stop it with `orrery node down`, then start again"),
+        }
+    }
+}
+
+impl From<String> for Unreached {
+    fn from(why: String) -> Self {
+        Self::Failed(why)
+    }
+}
+
+/// How a start failure begins when the app's own `orrery` refused to start a node: the rest is its first line.
+pub const NO_START: &str = "orrery could not start its background service: ";
+
+/// Whether the node serves this app: one from before the terminal service refuses `terminal.list` by name.
+/// By what it answers, not its version: the harness released as 0.5.0 and the one inside the app say the same number.
+async fn fits(node: &Node) -> bool {
+    match node.request(json!({ "t": "terminal.list" })).await {
+        Err(reply) => !reply["error"].as_str().is_some_and(|e| e.contains("unknown variant")),
+        Ok(_) => true,
+    }
+}
+
+/// `<orrery> node <what>`, its output read, for 15 s at most; no console window over the app.
+async fn node_command(what: &str) -> Option<std::process::Output> {
+    let mut c = tokio::process::Command::new(harness_bin());
+    c.args(["node", what]).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(0x0800_0000);
+    tokio::time::timeout(Duration::from_secs(15), c.output()).await.ok()?.ok()
+}
+
+/// The sessions `orrery node status` lists that someone would lose: every one under its `sessions N` line but those
+/// idle with no client (a node keeps one such session from its start). `None`: no such line.
+fn sessions_line(status: &str) -> Option<u64> {
+    let mut lines = status.lines().skip_while(|l| !l.trim_start().starts_with("sessions "));
+    let total: u64 = lines.next()?.split_whitespace().nth(1)?.parse().ok()?;
+    let unused = lines.take_while(|l| l.starts_with(' ')).filter(|l| l.contains(" idle ") && l.contains(" 0 clients")).count() as u64;
+    Some(total.saturating_sub(unused))
+}
+
 /// This machine's node, reached as the app starts: `--node` as given, else the one `node.json` records, started
 /// when none runs or the recorded one is gone. `step` hears each step as it begins (`service`, `starting` only when
-/// a node is started, `connecting`): the desktop's boot screen shows them.
+/// a node is started, `connecting`, `replacing` only when an older node is stopped): the desktop's boot screen shows
+/// them. A node from an older Orrery (see [`fits`]) with nothing running in it is replaced without asking; with
+/// sessions in it, or when it would not say, only with `replace`.
 ///
 /// # Errors
 ///
-/// No node could be found, started or reached, or it refused the client, in its own words with what to do.
+/// No node could be found, started or reached, or it refused the client, in its own words with what to do; or the
+/// node is an older Orrery's ([`Unreached::Old`]).
 pub async fn reach(
     given: Option<&str>,
     token: Option<&str>,
     listen: Listener,
+    replace: bool,
     step: impl Fn(&str),
-) -> Result<Node, String> {
+) -> Result<Node, Unreached> {
+    // An older node is let go without a word: its `node.lost` is not this app's node going away.
+    let quiet = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gated: Listener = {
+        let (quiet, listen) = (Arc::clone(&quiet), Arc::clone(&listen));
+        Arc::new(move |frame| {
+            if !quiet.load(Ordering::SeqCst) {
+                listen(frame);
+            }
+        })
+    };
+    let (node, url) = reach_any(given, token, gated, &step).await?;
+    if fits(&node).await {
+        return Ok(node);
+    }
+    if given.is_some() {
+        return Err(Unreached::Failed(format!(
+            "the node at {url} is from an older Orrery and cannot run this app's sessions: update Orrery there, or start without `--node`"
+        )));
+    }
+    // Let go of it first: while this app is connected, the node counts it as a client of its idle session.
+    quiet.store(true, Ordering::SeqCst);
+    drop(node);
+    let status = node_command("status").await;
+    let sessions = status.as_ref().and_then(|o| sessions_line(&String::from_utf8_lossy(&o.stdout)));
+    crate::log::warn("node", &format!("the node at {url} is from an older Orrery (no terminal service); sessions in it: {sessions:?}"));
+    if !replace && sessions != Some(0) {
+        return Err(Unreached::Old { sessions });
+    }
+    step("replacing");
+    match node_command("down").await {
+        Some(out) if out.status.success() => {}
+        out => {
+            let said = out.map(|o| String::from_utf8_lossy(&o.stderr).trim().to_owned()).unwrap_or_default();
+            crate::log::warn("node", &format!("`orrery node down` failed: {said}"));
+            return Err(Unreached::Failed("the older background service did not stop: stop it with `orrery node down`".to_owned()));
+        }
+    }
+    step("starting");
+    let url = start(Some(&url)).await?;
+    crate::log::info("node", &format!("replaced the older node; started one at {url}"));
+    step("connecting");
+    Ok(Node::connect(&url, token, listen).await?)
+}
+
+/// [`reach`] before it asks whether the node fits: the node and where it was reached.
+async fn reach_any(given: Option<&str>, token: Option<&str>, listen: Listener, step: &impl Fn(&str)) -> Result<(Node, String), String> {
     step("service");
     let url = match given {
         Some(given) => ws_url(given)?,
@@ -298,13 +403,13 @@ pub async fn reach(
                 Ok(url) => {
                     crate::log::info("node", &format!("started a node at {url}"));
                     step("connecting");
-                    Node::connect(&url, token, listen).await
+                    Node::connect(&url, token, listen).await.map(|n| (n, url))
                 }
                 // Nothing new was recorded: the node is there and refused us, so its own words stand.
                 Err(_) => Err(why),
             }
         }
-        other => other.inspect(|_| crate::log::info("node", &format!("connected to {url}"))),
+        other => other.inspect(|_| crate::log::info("node", &format!("connected to {url}"))).map(|n| (n, url)),
     }
 }
 
@@ -343,15 +448,24 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
     up.args(["node", "up"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .stderr(std::process::Stdio::piped());
     // No console window flashes up over the app (window mode) while it runs.
     #[cfg(windows)]
     up.creation_flags(0x0800_0000);
-    if let Err(e) = up.status().await {
-        return Err(format!(
-            "no node runs and `{}` could not start one ({e}): run `orrery node up`, or pass `--node <url>`",
-            orrery.display()
-        ));
+    match up.output().await {
+        Err(e) => {
+            return Err(format!(
+                "no node runs and `{}` could not start one ({e}): run `orrery node up`, or pass `--node <url>`",
+                orrery.display()
+            ));
+        }
+        // It said why on its way out: those words, not ten seconds of waiting for a node that is not coming.
+        Ok(out) if !out.status.success() => {
+            let said = String::from_utf8_lossy(&out.stderr);
+            crate::log::warn("node", &format!("`{} node up` failed ({}): {}", orrery.display(), out.status, said.trim()));
+            return Err(up_failure(&said));
+        }
+        Ok(_) => {}
     }
     for _ in 0..50 {
         if let Some(url) = recorded(&dir).filter(|url| Some(url.as_str()) != stale) {
@@ -360,6 +474,14 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     Err("the node did not start within 10 s: `orrery node status` says why".into())
+}
+
+/// Why `orrery node up` failed, from what it wrote: [`NO_START`] and its first line (`orrery: <what>`). The log has
+/// the rest and the program's path.
+fn up_failure(said: &str) -> String {
+    let first = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("it said nothing");
+    let what = first.strip_prefix("orrery: ").unwrap_or(first).trim_end_matches(['.', ':']);
+    format!("{NO_START}{what}")
 }
 
 /// The `http` a node's `node.json` records, as its WebSocket.
@@ -412,6 +534,25 @@ pub fn harness_bin() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::ws_url;
+
+    #[test]
+    fn a_failed_start_says_the_nodes_own_first_line_and_the_command() {
+        let why = super::up_failure("\norrery: could not open /x/node.log: denied\n  fix  chmod\n");
+        assert_eq!(why, "orrery could not start its background service: could not open /x/node.log: denied");
+        assert!(super::up_failure("").contains("it said nothing"));
+    }
+
+    #[test]
+    fn the_sessions_line_of_node_status_is_read() {
+        let status = "node     LdZa · pid 5 · v0.3.3\npipe     pipe:x\nsessions 1\n  01a2  idle  0 clients  /Users/x\n";
+        assert_eq!(super::sessions_line(status), Some(0), "idle with no client: nothing to lose");
+        assert_eq!(super::sessions_line("sessions 2
+  a  running  1 clients  /x
+  b  idle  0 clients  /y
+"), Some(1));
+        assert_eq!(super::sessions_line("sessions 0\n"), Some(0));
+        assert_eq!(super::sessions_line("orrery: no node is running"), None);
+    }
 
     #[test]
     fn a_node_address_becomes_its_websocket() {

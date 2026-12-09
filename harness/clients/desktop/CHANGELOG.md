@@ -3,6 +3,15 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.6
+
+- Claude Code and the other agents are found again when an older Claude Code extension is installed: New session lists them, and imported agent sessions start.
+- A background service left running by an older Orrery no longer breaks the start. With nothing running in it the app replaces it; otherwise it asks first, with Restart.
+- When Orrery cannot start its background service, the start screen says why in the service's own words.
+- On a Mac the caret stays on the text as you type in a terminal.
+- Importing from cmux a second time no longer adds the same sessions again.
+- No console window flashes while Orrery looks for your agents' programs on Windows.
+
 ## 0.30.5
 
 - Coming from cmux: on a Mac, Orrery reads cmux's saved session and offers to bring it over. Each workspace becomes a folder and each terminal a session; an agent keeps its conversation, and a split of two or three panes opens as one tab.

@@ -28,6 +28,7 @@ pub fn state(seq: u64, phase: &Phase) -> Value {
             let (what, fix) = said(why);
             json!({ "phase": "failed", "what": what, "fix": fix, "seq": seq })
         }
+        Phase::Old(sessions) => json!({ "phase": "old", "sessions": sessions, "seq": seq }),
         Phase::Ready => json!({ "phase": "ready", "seq": seq }),
     }
 }
@@ -36,12 +37,21 @@ pub fn state(seq: u64, phase: &Phase) -> Value {
 pub enum Phase {
     Loading(String),
     Failed(String),
+    /// A node from an older Orrery runs here, with this many sessions (`None`: unknown): it waits for
+    /// `orrery.bootRestart`.
+    Old(Option<u64>),
     Ready,
 }
 
 /// The node's own words as what happened and what to do: its messages end in the command that fixes it
 /// (`…: start it with \`orrery node up\``); one with no command (a refusal) gets the status command.
 pub fn said(why: &str) -> (String, String) {
+    // The app's own `orrery` refused: its first line, and nothing to type (the log has the rest).
+    if let Some(first) = why.strip_prefix(orrery_app::node::NO_START) {
+        let mut c = first.chars();
+        let first = c.next().map_or_else(String::new, |f| format!("{}{}.", f.to_uppercase(), c.as_str()));
+        return ("Orrery could not start its background service.".to_owned(), first);
+    }
     let sentence = |s: &str| {
         let s = s.trim().trim_end_matches('.');
         let mut c = s.chars();
@@ -76,11 +86,18 @@ impl Boot {
     /// Reaches the node again (`orrery.bootRetry`), only after a failure: a start under way, or done, is left alone.
     pub fn retry(&self) {
         if self.state.lock().expect("boot").now["phase"] == "failed" {
-            self.begin();
+            self.begin(false);
         }
     }
 
-    fn begin(&self) {
+    /// Stops the older node and starts the app's own (`orrery.bootRestart`), only when that was the question.
+    pub fn restart(&self) {
+        if self.state.lock().expect("boot").now["phase"] == "old" {
+            self.begin(true);
+        }
+    }
+
+    fn begin(&self, replace: bool) {
         if self.running.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -96,6 +113,7 @@ impl Boot {
                 me.node.as_deref(),
                 me.token.as_deref(),
                 me.core.listener(),
+                replace,
                 |step| tell(Phase::Loading(step.to_owned())),
             )
             .await;
@@ -105,7 +123,8 @@ impl Boot {
                     me.core.shared.lock().expect("shared").hold_views = false;
                     tell(Phase::Ready);
                 }
-                Err(why) => {
+                Err(orrery_app::node::Unreached::Old { sessions }) => tell(Phase::Old(sessions)),
+                Err(orrery_app::node::Unreached::Failed(why)) => {
                     orrery_app::log::warn("node", &format!("not connected: {why}"));
                     tell(Phase::Failed(why));
                 }
@@ -127,7 +146,12 @@ pub fn serve(core: &Core, node: Option<String>, token: Option<String>) -> Boot {
         b.retry();
         call.resolve(Value::Null);
     });
-    boot.begin();
+    let b = boot.clone();
+    core.shell.handle("orrery.bootRestart", move |call| {
+        b.restart();
+        call.resolve(Value::Null);
+    });
+    boot.begin(false);
     boot
 }
 
@@ -158,6 +182,10 @@ mod tests {
     fn each_state_carries_its_order() {
         assert_eq!(state(3, &Phase::Loading("starting".into())), json!({ "phase": "loading", "step": "starting", "seq": 3 }));
         assert_eq!(state(4, &Phase::Ready), json!({ "phase": "ready", "seq": 4 }));
+        assert_eq!(state(5, &Phase::Old(Some(1))), json!({ "phase": "old", "sessions": 1, "seq": 5 }));
+        assert_eq!(state(6, &Phase::Old(None))["sessions"], Value::Null);
+        let (what, fix) = said("orrery could not start its background service: could not open /x/node.log: denied");
+        assert_eq!((what.as_str(), fix.as_str()), ("Orrery could not start its background service.", "Could not open /x/node.log: denied."));
         let failed = state(5, &Phase::Failed("x: run `y`".into()));
         assert_eq!((failed["phase"].as_str(), failed["seq"].as_u64()), (Some("failed"), Some(5)));
     }

@@ -18,6 +18,8 @@ function plain(step: BootStep, done?: number, total?: number): string {
       return "Starting the service…";
     case "connecting":
       return "Connecting…";
+    case "replacing":
+      return "Updating the background service…";
     case "sessions":
       return "Reading your sessions…";
     case "restoring":
@@ -33,6 +35,7 @@ function waiting(step: BootStep, s: number, done?: number, total?: number): stri
     case "service":
     case "starting":
     case "connecting":
+    case "replacing":
       return DAEMON;
     case "sessions":
       return `Waiting for the service to list your sessions (${s} s)…`;
@@ -45,10 +48,16 @@ function waiting(step: BootStep, s: number, done?: number, total?: number): stri
   }
 }
 
+/** Frame 04b's two lines: an older Orrery's service runs here, and what restarting it costs. */
+export function oldWords(n: number | null): { what: string; fix: string } {
+  return { what: "Orrery needs to restart its background service.", fix: n === null ? "Running sessions will end." : `${n} running ${sessions(n)} will end.` };
+}
+
 /** What the status line says at `now`, and whether the step is slow. Failed: `what`; ready: nothing. */
 export function lineFor(state: BootState, now: number): { text: string; slow: boolean } {
   if (state.phase === "ready") return { text: "", slow: false };
   if (state.phase === "failed") return { text: state.what, slow: false };
+  if (state.phase === "old") return { text: oldWords(state.sessions).what, slow: false };
   const waited = Math.max(0, now - state.since);
   if (waited < SLOW_MS) return { text: plain(state.step, state.done, state.total), slow: false };
   return { text: waiting(state.step, Math.floor(waited / 1000), state.done, state.total), slow: true };

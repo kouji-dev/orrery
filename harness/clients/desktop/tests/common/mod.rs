@@ -30,6 +30,7 @@ const CALLS: &[&str] = &[
     "app",
     // `boot`: none by default (the answer `null`), so the shell mounts at once with no boot screen (`ui/boot.ts`).
     "boot",
+    "bootRestart",
     "bootRetry",
     "browse",
     "consent",

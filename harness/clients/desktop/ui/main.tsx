@@ -60,7 +60,8 @@ const popupWhere = (v: ViewInfo) => {
 // shortcut: a Windows without Cascadia Mono (Windows 10 before Windows Terminal) draws in the UI font; upgrade when
 // nsh's canvas measure resolves a stack.
 const TERMINAL_LOOK = {
-  fontFamily: String((nsh as any).platform?.os ?? "") === "windows" ? "Cascadia Mono" : '"Cascadia Mono", Consolas, ui-monospace, monospace',
+  // The same on a Mac (Menlo is on every one): the stack put the caret further from the text with every column.
+  fontFamily: ({ windows: "Cascadia Mono", macos: "Menlo" } as Record<string, string>)[String((nsh as any).platform?.os ?? "")] ?? "monospace",
   fontSize: 13,
   lineHeight: 17,
 };
