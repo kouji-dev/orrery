@@ -1,7 +1,7 @@
 // The shell's state: tabs, the screen over them, the views, the layout in
 // cells. One store, read by every part of the shell.
 import { computed, signal, windowSize, type Signal } from "nsh";
-import { params } from "./orrery.js";
+import { params, post } from "./orrery.js";
 import { CH, CW, palette } from "./sdk/ui.js";
 
 /** One Cell is 8 × 16 points (nsh's terminal default). */
@@ -250,6 +250,8 @@ export function home(path: string): string {
 let nextNotice = 0;
 /** Shows `text` on the status row for a few seconds. */
 export function say(text: string) {
+  // All but a success goes to the log file too: a failure read in the footer is gone in six seconds.
+  if (!text.startsWith("✓")) post("said", { text });
   notice.set(text);
   const mine = ++nextNotice;
   setTimeout(() => {

@@ -5,8 +5,12 @@
 //! dialog is shown here as nsh's Windows platform shows it: `IFileOpenDialog` on a thread of its own (a
 //! single-threaded COM apartment), owned by the window in front, so the window's message loop never waits in it.
 //!
-//! Limits: this computer's paths only; Windows only (macOS refuses with the fix: type the path); one dialog at a
-//! time is the person's doing, not enforced; `start` is used only when it is a folder or a file that exists.
+//! On macOS and Linux the dialog is a program the platform layer names (`Desktop::pick_command`: AppleScript's
+//! `choose folder`, `zenity`), run here and read: the path it prints, or nothing when cancelled.
+//!
+//! Limits: this computer's paths only; one dialog at a time is the person's doing, not enforced; `start` is used
+//! only when it is a folder or a file that exists; Linux needs `zenity` (the refusal says so); a refusal is said
+//! in the footer and written to the log.
 
 use std::path::{Path, PathBuf};
 
@@ -22,6 +26,9 @@ pub fn serve(core: &Core) {
             let folders = d["kind"].as_str() != Some("file");
             let start = d["start"].as_str().and_then(start_dir);
             let picked = show(folders, d["title"].as_str(), start.as_deref());
+            if let Err(why) = &picked {
+                orrery_app::log::warn("host", &format!("the path picker did not open: {why}"));
+            }
             call.reply(picked.map(|p| json!({ "path": p.as_deref().map(shown) })));
         });
     });
@@ -32,9 +39,7 @@ pub fn start_dir(value: &str) -> Option<PathBuf> {
     let v = value.trim();
     let path = match v.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
-            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-                .map(PathBuf::from)?
-                .join(rest.trim_start_matches(['/', '\\']))
+            <orrery_platform::Os as orrery_platform::Paths>::home()?.join(rest.trim_start_matches(['/', '\\']))
         }
         _ => PathBuf::from(v),
     };
@@ -109,13 +114,47 @@ fn show(folders: bool, title: Option<&str>, start: Option<&Path>) -> Result<Opti
 }
 
 #[cfg(not(windows))]
-fn show(_folders: bool, _title: Option<&str>, _start: Option<&Path>) -> Result<Option<PathBuf>, String> {
-    Err("This system has no picker in Orrery yet: type the path".to_owned())
+fn show(folders: bool, title: Option<&str>, start: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    use orrery_platform::{Desktop, Os};
+    let title = title.unwrap_or(if folders { "Choose a folder" } else { "Choose a file" });
+    let Some((program, args)) = Os::pick_command(folders, title, start) else {
+        return Err("This system has no picker in Orrery yet: type the path".to_owned());
+    };
+    let out = std::process::Command::new(&program)
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("The dialog did not open (`{program}`: {e}): {}", Os::PICK_MISSING))?;
+    picked(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr), Os::PICK_CANCELLED)
+}
+
+/// What the dialog's program answered: the path it printed, none when the person cancelled, else what it said.
+#[cfg_attr(windows, allow(dead_code))]
+fn picked(ok: bool, stdout: &str, stderr: &str, cancelled: &str) -> Result<Option<PathBuf>, String> {
+    let path = stdout.trim_end_matches(['\r', '\n']);
+    if ok && !path.is_empty() {
+        return Ok(Some(PathBuf::from(path)));
+    }
+    let said = stderr.trim();
+    if said.is_empty() || (!cancelled.is_empty() && said.contains(cancelled)) {
+        return Ok(None);
+    }
+    Err(format!("The dialog did not open ({}): type the path", said.lines().last().unwrap_or(said)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dialogs_program_answers_a_path_a_cancel_or_why_not() {
+        assert_eq!(picked(true, "/Users/me/api/\n", "", "-128"), Ok(Some(PathBuf::from("/Users/me/api/"))));
+        // Cancel: AppleScript says -128, zenity says nothing.
+        assert_eq!(picked(false, "", "execution error: User canceled. (-128)", "-128"), Ok(None));
+        assert_eq!(picked(false, "", "", ""), Ok(None));
+        let why = picked(false, "", "Gtk-WARNING\ncannot open display", "").unwrap_err();
+        assert!(why.contains("cannot open display") && why.ends_with("type the path"), "{why}");
+    }
 
     #[test]
     fn a_picked_path_has_forward_slashes() {

@@ -6676,7 +6676,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-desktop"
-version = "0.30.9"
+version = "0.30.10"
 dependencies = [
  "base64 0.22.1",
  "clap",

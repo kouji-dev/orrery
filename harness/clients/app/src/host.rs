@@ -615,6 +615,12 @@ impl Core {
         ch.handle("orrery.quit", move |_| {
             core.shared.lock().expect("shared").quit = true
         });
+        // `orrery.said`: a failure or a warning the footer showed (`say` in ui/state.ts), kept in the log file.
+        ch.handle("orrery.said", |call| {
+            if let Some(text) = call.data()["text"].as_str() {
+                crate::log::warn("footer", text.trim_start_matches('✗').trim());
+            }
+        });
         // `orrery.openLog`: the log file (`log.rs`) opened with the system's app for it, `{ path }`.
         ch.handle("orrery.openLog", |call| {
             let Some(path) = crate::log::path() else {

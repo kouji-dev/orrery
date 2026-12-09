@@ -323,6 +323,30 @@ async fn harness_fits() -> bool {
     }
 }
 
+/// `<home>/node`, where the node keeps its record.
+fn user_node_dir() -> PathBuf {
+    orrery_config::layer::user_dir().unwrap_or_default().join("node")
+}
+
+/// The `orrery` the app runs, as a mark: its size and when it was written. An update of the app changes it.
+fn stamp() -> Option<String> {
+    let meta = std::fs::metadata(harness_bin()).ok()?;
+    let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("{}-{at}", meta.len()))
+}
+
+/// Whether the node recorded in `dir` was started by this very `orrery` ([`start`] leaves its mark there).
+fn ours(dir: &Path) -> bool {
+    let mark = stamp();
+    mark.is_some() && std::fs::read_to_string(dir.join("started-by")).ok().map(|s| s.trim().to_owned()) == mark
+}
+
+/// The terminals of `node` whose program still runs. `None`: it did not say.
+async fn running_terminals(node: &Node) -> Option<u64> {
+    let reply = node.request(json!({ "t": "terminal.list" })).await.ok()?;
+    Some(reply["terminals"].as_array()?.iter().filter(|t| t["exit"].is_null()).count() as u64)
+}
+
 /// Whether the node serves this app: one from before the terminal service refuses `terminal.list` by name.
 /// By what it answers, not its version: the harness released as 0.5.0 and the one inside the app say the same number.
 async fn fits(node: &Node) -> bool {
@@ -383,7 +407,19 @@ pub async fn reach(
         })
     };
     let (node, url) = reach_any(given, token, gated, &step).await?;
-    if fits(&node).await {
+    let fit = fits(&node).await;
+    // A node this app's own `orrery` did not start (an earlier version of the app did, or a terminal): it runs
+    // older code and has the environment of that start (its PATH), so it is replaced, but never under a session
+    // that runs: then it stays until none does.
+    let left_over = fit && given.is_none() && !ours(&user_node_dir());
+    let running = if left_over { running_terminals(&node).await } else { None };
+    if fit && (!left_over || running != Some(0)) {
+        if left_over {
+            crate::log::warn("node", &format!(
+                "the node at {url} was not started by this version of the app; {} session(s) run in it, so it stays: it is replaced at a start with none running (or stop it: `orrery node down`)",
+                running.map_or_else(|| "it did not say how many".to_owned(), |n| n.to_string())
+            ));
+        }
         return Ok(node);
     }
     if given.is_some() {
@@ -394,9 +430,15 @@ pub async fn reach(
     // Let go of it first: while this app is connected, the node counts it as a client of its idle session.
     quiet.store(true, Ordering::SeqCst);
     drop(node);
-    let status = node_command("status").await;
-    let sessions = status.as_ref().and_then(|o| sessions_line(&String::from_utf8_lossy(&o.stdout)));
-    crate::log::warn("node", &format!("the node at {url} is from an older Orrery (no terminal service); sessions in it: {sessions:?}"));
+    let sessions = if left_over {
+        crate::log::info("node", &format!("the node at {url} was not started by this version of the app and nothing runs in it: replacing it"));
+        Some(0)
+    } else {
+        let status = node_command("status").await;
+        let sessions = status.as_ref().and_then(|o| sessions_line(&String::from_utf8_lossy(&o.stdout)));
+        crate::log::warn("node", &format!("the node at {url} is from an older Orrery (no terminal service); sessions in it: {sessions:?}"));
+        sessions
+    };
     if !replace && sessions != Some(0) {
         return Err(Unreached::Old { sessions });
     }
@@ -546,6 +588,10 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
     }
     for _ in 0..50 {
         if let Some(url) = recorded(&dir).filter(|url| Some(url.as_str()) != stale) {
+            // Whose node this is: a later version of the app sees it is not its own (`ours`).
+            if let Some(mark) = stamp() {
+                let _ = std::fs::write(dir.join("started-by"), mark);
+            }
             return Ok(url);
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -614,7 +660,7 @@ pub fn harness_bin() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::ws_url;
+    use super::{ours, stamp, ws_url};
 
     #[test]
     fn a_failed_start_says_the_nodes_own_first_line_and_the_command() {
@@ -628,6 +674,20 @@ mod tests {
   orrery: the extension `git` needs an Orrery newer than 0.3.3: update Orrery
 ";
         assert_eq!(super::up_failure(stopped), "orrery could not start its background service: the extension `git` needs an Orrery newer than 0.3.3: update Orrery");
+    }
+
+    /// Only the mark of this very `orrery` makes a node the app's own: none, or another version's, does not.
+    #[test]
+    fn a_node_is_the_apps_own_only_with_this_orrerys_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!ours(dir.path()), "no mark");
+        std::fs::write(dir.path().join("started-by"), "1-1").unwrap();
+        assert!(!ours(dir.path()), "another version's mark");
+        if let Some(mark) = stamp() {
+            std::fs::write(dir.path().join("started-by"), format!("{mark}
+")).unwrap();
+            assert!(ours(dir.path()));
+        }
     }
 
     #[test]

@@ -347,6 +347,19 @@ pub trait Desktop {
     const OPENER: &'static str;
     /// A stable id for this machine. `None` when unreadable.
     fn machine_id() -> Option<String>;
+    /// The program that shows the system's open dialog and prints the path picked, and what to say when it is not
+    /// installed. `folders`: a folder is picked, else a file. `None` where the dialog is an API, not a program
+    /// (Windows: the caller shows it). A cancelled dialog exits with a failure and prints nothing ([`Self::PICK_CANCELLED`]
+    /// names what it writes to stderr then, where it writes anything).
+    #[must_use]
+    fn pick_command(folders: bool, title: &str, start: Option<&Path>) -> Option<(String, Vec<String>)> {
+        let _ = (folders, title, start);
+        None
+    }
+    /// What [`Self::pick_command`]'s program writes to stderr when the person cancelled; empty: it writes nothing.
+    const PICK_CANCELLED: &'static str = "";
+    /// What to do when [`Self::pick_command`]'s program is not on this computer.
+    const PICK_MISSING: &'static str = "type the path";
 }
 
 /// A process's memory.
@@ -452,6 +465,23 @@ fn socket_dir(dirs: &[PathBuf], unique: &str, file: &str, max: usize) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_system_names_its_own_open_dialog() {
+        let start = Path::new("/home/me/api");
+        let (program, args) = macos::MacOs::pick_command(true, "Folder", Some(start)).unwrap();
+        assert_eq!(program, "osascript");
+        // The title and the folder are arguments of the script, never pasted into it.
+        assert_eq!(&args[args.len() - 2..], ["Folder", "/home/me/api"]);
+        assert!(args[1].contains("choose folder") && !args[1].contains("Folder\""));
+        assert!(macos::MacOs::pick_command(false, "File", None).unwrap().1[1].contains("choose file"));
+        let (program, args) = linux::Linux::pick_command(true, "Folder", Some(start)).unwrap();
+        assert_eq!(program, "zenity");
+        assert_eq!(args, ["--file-selection", "--title", "Folder", "--directory", "--filename", "/home/me/api/"]);
+        assert_eq!(linux::Linux::pick_command(false, "File", None).unwrap().1, ["--file-selection", "--title", "File"]);
+        // Windows' dialog is an API: its caller shows it.
+        assert!(windows::Windows::pick_command(true, "Folder", None).is_none());
+    }
 
     #[test]
     fn a_login_shells_path_is_what_stands_between_the_marks() {

@@ -74,6 +74,9 @@ Then the screen fades into the window. The title bar's strip and its three butto
   it; when that one is missing, does not run or is from before the desktop app, the app stops there and **Download**
   opens getorrery.dev: install Orrery again, then open it. Limits: an `orrery` elsewhere on your `PATH` is never
   checked or changed (the app does not use it); with `--node` the check is skipped.
+- **A service from before an update:** after Orrery updates, the background service an earlier version started is
+  replaced at the next start, silently, when no session runs in it. While a session runs it stays (the log says
+  so), with the earlier version's code and `PATH`; `orrery node down` replaces it at once and ends those sessions.
 - **An older service is running:** a background service started by an older Orrery (an `orrery` from before the
   desktop app) cannot run this app's sessions. With nothing running in it, the app replaces it (**Updating the
   background service…**). With sessions in it, or when it will not say, the app asks first: **Orrery needs to restart
@@ -926,7 +929,7 @@ Each line is the time (UTC), a level, where it happened (`app`, `host`, `node`, 
 folder it started in) or that none was, the command that starts one and where, and when it fails all it said and
 the end of the node's own log. Then: a view that stopped, kept its last good build or was refused, and why; the link
 to the node lost; a call to the node or to `orrery` that failed, with its error; a failed update check or install;
-a crash.
+a crash; and every failure or warning the footer showed (`footer`), which is on screen for six seconds only.
 
 Never in it: what a terminal shows, the keys you type, files' contents, prompts, environment values or extensions'
 secrets. A token that shows up in an error is written as `***`.

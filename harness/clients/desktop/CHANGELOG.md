@@ -3,6 +3,13 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.10
+
+- After an update, the background service an earlier version started is replaced at the next start when no session runs in it, so fixes reach your sessions without a command.
+- On a Mac the folder and file buttons of a path field open the system's dialog.
+- Every failure or warning the footer shows is also written to the log file.
+- This version is for the Mac only; Windows gets these changes with the next one.
+
 ## 0.30.9
 
 - On a Mac, `claude` and the other tools your terminal finds are found by Orrery too: the app takes its `PATH` from your login shell as it starts, for New session, the background service and every session.
