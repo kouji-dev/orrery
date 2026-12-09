@@ -3,6 +3,12 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.11
+
+- On a Mac, Files, Changes and the other extension views are shown inside the window, as on Windows.
+- While a popup or a menu is drawn over a view on a Mac, that view is hidden until it closes.
+- This version is for the Mac only; Windows gets these changes with the next one.
+
 ## 0.30.10
 
 - After an update, the background service an earlier version started is replaced at the next start when no session runs in it, so fixes reach your sessions without a command.

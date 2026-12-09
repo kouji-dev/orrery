@@ -6327,6 +6327,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "crossterm",
+ "dispatch2",
  "futures-util",
  "log",
  "nsh-base",
@@ -6676,7 +6677,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-desktop"
-version = "0.30.10"
+version = "0.30.11"
 dependencies = [
  "base64 0.22.1",
  "clap",

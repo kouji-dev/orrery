@@ -7,8 +7,9 @@
 //!
 //! The loop itself is `pass.rs`, the same on every system: each implements its `Sys` here, and nothing else.
 //!
-//! shortcut: on macOS and Linux nsh's own runner opens the window and the pass runs beside it; their `Sys` gives
-//! no surface, so the window runs the shell alone until their backends embed child views (`Sys::surface`).
+//! On macOS nsh's own runner opens the window and the pass runs on its main thread: each view is a child `NSView`
+//! (`mac::Sys`). shortcut: on Linux the pass runs beside the window with no surface (`pass::Closed`), so the
+//! window runs the shell alone until that backend embeds child views.
 
 use crate::host::{Block, Core};
 use crate::layout::AdeConfig;
@@ -217,6 +218,200 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
     std::process::exit(ended.recv().unwrap_or(1))
 }
 
+/// macOS: nsh's runner opens the window and owns its loop. Each view is a child `NSView` over the window's content,
+/// as a child window is on Windows, and the pass runs on the main thread, 20 times a second.
+///
+/// shortcut: a view is hidden whole while the shell draws over a part of it (a popup's frame, an open menu), where
+/// Windows cuts only that part away: a layer mask would not let the clicks through to the shell.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::{cell::RefCell, rc::Rc};
+
+    use nsh_engine::{Bundle, HostChannel};
+    use nsh_platform_macos::{
+        App, AppOptions, AppView,
+        objc2::{MainThreadMarker, rc::Retained},
+        objc2_app_kit::{
+            NSApplication, NSAutoresizingMaskOptions, NSResponder, NSView, NSWindow, NSWindowOrderingMode,
+        },
+        objc2_foundation::{NSPoint, NSRect, NSSize},
+    };
+
+    use super::{Look, Rect, pass};
+    use crate::{host::Core, layout::AdeConfig};
+
+    struct Sys {
+        mtm: MainThreadMarker,
+        window: Retained<NSWindow>,
+        /// The window's content: the shell's own view, and the parent of every view's.
+        content: Retained<NSView>,
+        app_id: String,
+        /// Who had the keys before a view took them: given back when the shell asks for them.
+        shell_keys: Option<Retained<NSResponder>>,
+        on_view: bool,
+    }
+
+    /// A view's own `NSView`, over the shell's.
+    struct Child {
+        app: Rc<AppView>,
+        view: Retained<NSView>,
+        content: Retained<NSView>,
+        placed: bool,
+        cut: bool,
+    }
+
+    impl Child {
+        fn show(&self) {
+            self.view.setHidden(!self.placed || self.cut);
+        }
+    }
+
+    impl pass::Sys for Sys {
+        type Surface = Child;
+        fn surface(&mut self, channel: &HostChannel) -> Result<Child, String> {
+            let options = AppOptions {
+                app_id: self.app_id.clone(),
+                host: channel.clone(),
+                size: (1, 1),
+                ..AppOptions::default()
+            };
+            let app = AppView::new(self.mtm, options);
+            let view = app.view();
+            // Its place and size are the shell's to say (`place`); between two, it keeps its distance to the top.
+            view.setAutoresizingMask(if self.content.isFlipped() {
+                NSAutoresizingMaskOptions::ViewMaxYMargin
+            } else {
+                NSAutoresizingMaskOptions::ViewMinYMargin
+            });
+            view.setHidden(true);
+            self.content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Above, None);
+            Ok(Child { app, view, content: self.content.clone(), placed: false, cut: false })
+        }
+        // `--dev` reloads the shell on Windows only: nsh's runner holds this window's shell.
+        fn reload_shell(&mut self, _shell: Bundle) {}
+        // A block's rectangle is in points here, and AppKit places in points.
+        fn scale(&self) -> u32 {
+            96
+        }
+        fn in_front(&self) -> bool {
+            NSApplication::sharedApplication(self.mtm).isActive()
+        }
+        fn focus(&mut self, view: Option<&Child>) {
+            match view {
+                Some(child) => {
+                    if !self.on_view {
+                        self.shell_keys = self.window.firstResponder();
+                        self.on_view = true;
+                    }
+                    // The surface inside the view's container takes the keys.
+                    if let Some(inner) = child.view.subviews().to_vec().into_iter().next() {
+                        let inner: &NSResponder = &inner;
+                        self.window.makeFirstResponder(Some(inner));
+                    }
+                }
+                None => {
+                    if self.on_view
+                        && let Some(shell) = self.shell_keys.take()
+                    {
+                        self.window.makeFirstResponder(Some(&*shell));
+                    }
+                    self.on_view = false;
+                }
+            }
+        }
+    }
+
+    impl pass::Surface for Child {
+        fn load(&self, view: Bundle) {
+            self.app.load(App::Js(view));
+        }
+        fn place(&mut self, at: Option<Rect>) {
+            if let Some((x, y, w, h)) = at {
+                let (x, y, w, h) = (f64::from(x), f64::from(y), f64::from(w), f64::from(h));
+                // A block counts from the top; AppKit from the bottom unless the parent is flipped.
+                let y = if self.content.isFlipped() { y } else { self.content.bounds().size.height - y - h };
+                self.view.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+            }
+            self.placed = at.is_some();
+            self.show();
+        }
+        fn raise(&mut self) {
+            // Added again, it goes over its siblings.
+            self.content.addSubview_positioned_relativeTo(&self.view, NSWindowOrderingMode::Above, None);
+        }
+        fn clip(&mut self, cut: Option<&(Rect, Vec<Rect>)>) {
+            self.cut = cut.is_some();
+            self.show();
+        }
+        fn close(self) {
+            self.app.stop();
+            self.view.removeFromSuperview();
+        }
+    }
+
+    /// The pass's state: on the main thread only, where AppKit's views live.
+    struct Run {
+        core: Core,
+        config: AdeConfig,
+        look: Look,
+        /// Made at the first tick that finds the window: nsh's runner opens it after this starts.
+        live: Option<(Sys, pass::Pass<Sys>)>,
+    }
+
+    thread_local! {
+        static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
+    }
+
+    /// Called on the main thread, before nsh's runner takes it: a thread asks the main queue for a pass every 50 ms.
+    pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
+        RUN.with(|run| {
+            *run.borrow_mut() = Some(Run { core: core.clone(), config: config.clone(), look, live: None });
+        });
+        std::thread::spawn(|| {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                dispatch2::DispatchQueue::main().exec_async(tick);
+            }
+        });
+    }
+
+    fn tick() {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        RUN.with(|run| {
+            // A pass that is still running (a dialog's own loop ran the queue) is not entered again.
+            let Ok(mut run) = run.try_borrow_mut() else {
+                return;
+            };
+            let Some(run) = run.as_mut() else {
+                return;
+            };
+            if run.live.is_none() {
+                let app = NSApplication::sharedApplication(mtm);
+                let window = app.mainWindow().or_else(|| app.keyWindow()).or_else(|| app.windows().to_vec().into_iter().next());
+                let Some(window) = window else {
+                    return;
+                };
+                let Some(content) = window.contentView() else {
+                    return;
+                };
+                let mut sys = Sys { mtm, window, content, app_id: run.look.app_id.clone(), shell_keys: None, on_view: false };
+                let pass = pass::Pass::new(&mut sys, &run.core, &run.config, &run.look);
+                crate::log::info("host", &format!("the window's views: {}", pass.views().len()));
+                run.live = Some((sys, pass));
+            }
+            let Run { core, config, look, live } = run;
+            if let Some((sys, pass)) = live
+                && !pass.tick(sys, core, config, look)
+            {
+                // Quit: sessions live in the node.
+                std::process::exit(0);
+            }
+        });
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::ExitCode {
     use nsh_platform_macos::{AppOptions, AppSource, Limits, run_app, set_ui_sets};
@@ -230,7 +425,7 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
     };
     match (look.shell)() {
         Ok(bundle) => {
-            pass::run_beside(core, config, look);
+            mac::run_beside(core, config, look);
             run_app(AppSource::Bundle(bundle), options)
         }
         Err(why) => {

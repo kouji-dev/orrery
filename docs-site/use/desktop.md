@@ -1123,9 +1123,11 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
   shells (`-l`), as the system's terminal starts them. Limits: the shell has 5 seconds to answer, after which the app
   keeps its own `PATH` and the log says so; a slow profile makes the app open that much later; a background
   service that was already running keeps the `PATH` it started with until it is stopped (`orrery node down`).
-- **On a Mac (and Linux) the window shows sessions and terminals, no extension views yet:** Files, Changes and
-  the other views run in the Windows window only, and the log says how many are not shown. The tray, the leader
-  key, the Start-menu shortcut and reloading the shell with `--dev` are Windows' too.
+- **Extension views on a Mac** (Files, Changes and the others) are shown inside the window as on Windows, with one
+  difference: while a popup or a menu is drawn over a part of a view, that view is hidden whole until it closes,
+  where Windows hides only the covered part. On Linux the window shows sessions and terminals only, and the log
+  says how many views are not shown. The tray, the leader key, the Start-menu shortcut and reloading the shell with
+  `--dev` are Windows' only.
 - **The title bar (Windows):** the system's caption shows for a moment as the window opens, until the shell has
   started. The resize border is the window's outer few pixels: where a view's pane reaches the window's edge, that
   edge resizes only outside the pane. A maximized window has no resize border, no shadow and square corners, as

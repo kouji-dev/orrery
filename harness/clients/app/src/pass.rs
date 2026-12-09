@@ -437,7 +437,7 @@ impl<S: Sys> Pass<S> {
     }
 }
 
-/// A window the host cannot reach into: nsh's own runner opened it (macOS and Linux today). Each answer is the
+/// A window the host cannot reach into: nsh's own runner opened it (Linux today). Each answer is the
 /// limit, said once; the pass still does everything that needs no surface (Quit, the views list, dev commands).
 pub struct Closed;
 
@@ -482,7 +482,7 @@ impl Surface for Never {
 
 /// The pass beside a [`Closed`] window, every 50 ms on a thread of its own, until Quit ends the process
 /// (sessions live in the node).
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
     let (core, config) = (core.clone(), config.clone());
     std::thread::spawn(move || {
