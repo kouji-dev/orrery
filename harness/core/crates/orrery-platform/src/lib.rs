@@ -102,6 +102,17 @@ pub trait Paths {
     }
 }
 
+/// The mark around the `PATH` a login shell is asked to print: its profile may print anything before and after.
+pub const PATH_MARK: &str = "__ORRERY_PATH__";
+
+/// What stands between the two [`PATH_MARK`]s of a login shell's output, when it is a `PATH` at all.
+#[must_use]
+pub fn marked_path(out: &str) -> Option<&str> {
+    let (_, rest) = out.split_once(PATH_MARK)?;
+    let (path, _) = rest.split_once(PATH_MARK)?;
+    (!path.trim().is_empty()).then_some(path)
+}
+
 /// What a child process inherits.
 pub trait Env {
     /// What an extension's process may inherit from the host (decision 0066 §5).
@@ -212,6 +223,14 @@ pub trait Processes {
     /// Whether a detached start needs a hop through the shell (Windows, whose
     /// child inherits the handles of a pipe a script reads to its end).
     const DETACH_NEEDS_HOP: bool = false;
+    /// The `PATH` a terminal the person opens has, when a started app does not get it: one opened from the Finder
+    /// or a desktop launcher has the system's bare `PATH`, without Homebrew, nvm or `~/.local/bin`, so `claude`
+    /// is "not found" in it and in everything it starts. `None` where an app already has the person's `PATH`
+    /// (Windows), or when the login shell did not answer within 5 s: the caller keeps the `PATH` it has.
+    #[must_use]
+    fn login_path() -> Option<std::ffi::OsString> {
+        None
+    }
     /// Never open a console window for this child.
     fn no_console(cmd: &mut Command) {
         let _ = cmd;
@@ -433,6 +452,15 @@ fn socket_dir(dirs: &[PathBuf], unique: &str, file: &str, max: usize) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_shells_path_is_what_stands_between_the_marks() {
+        let out = format!("Welcome!\n{PATH_MARK}/opt/homebrew/bin:/usr/bin{PATH_MARK}\nbye");
+        assert_eq!(marked_path(&out), Some("/opt/homebrew/bin:/usr/bin"));
+        // A profile that failed before the line ran, or an empty PATH: nothing to take.
+        assert_eq!(marked_path("zsh: command not found: brew"), None);
+        assert_eq!(marked_path(&format!("{PATH_MARK}{PATH_MARK}")), None);
+    }
 
     #[test]
     fn only_windows_scripts_need_the_shell() {

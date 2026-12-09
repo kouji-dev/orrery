@@ -59,11 +59,29 @@ fn main() -> ExitCode {
         eprintln!("orrery-desktop: Windows and macOS only; on this system run `orrery --ade`");
         return ExitCode::FAILURE;
     }
-    // Before anything else: the node's address, or why not, comes in the log after these lines.
+    // Before anything else, and before any thread: the PATH a terminal has (an app opened from the Finder gets the
+    // system's bare one). The background service and every session inherit it; so does looking for the agents.
+    let login_path = <orrery_platform::Os as orrery_platform::Processes>::login_path();
+    if let Some(path) = &login_path {
+        // SAFETY: the first lines of `main`: no other thread exists yet to read the environment.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+    // The node's address, or why not, comes in the log after these lines.
     let home = args.home.clone().or_else(orrery_config::layer::user_dir);
     if let Some(path) = orrery_app::log::default_path(home.as_deref()) {
         let start = orrery_app::log::start_lines("orrery-desktop", env!("CARGO_PKG_VERSION"), home.as_deref());
         orrery_app::log::init(path, start);
+    }
+    match &login_path {
+        Some(path) => orrery_app::log::info("app", &format!("PATH is your login shell's: {}", path.to_string_lossy())),
+        None if cfg!(windows) => {}
+        None => orrery_app::log::warn(
+            "app",
+            &format!(
+                "your login shell did not give its PATH within 5 s: the app keeps its own ({}), so a tool installed for your terminal only may be \"not found\"",
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        ),
     }
     let (node, token) = (args.node.clone(), args.token.clone());
     let started = orrery_app::start(&orrery_app::Start {

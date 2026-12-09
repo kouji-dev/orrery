@@ -6676,7 +6676,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-desktop"
-version = "0.30.8"
+version = "0.30.9"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -6691,6 +6691,7 @@ dependencies = [
  "nsh-testing",
  "orrery-app",
  "orrery-config",
+ "orrery-platform",
  "reqwest 0.13.4",
  "ring",
  "rustls",

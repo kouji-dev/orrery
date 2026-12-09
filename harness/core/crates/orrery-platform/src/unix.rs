@@ -238,3 +238,49 @@ impl StdinReplies {
         }
     }
 }
+
+/// The person's shell (`SHELL`, else zsh, else sh) run as a terminal runs it, login and interactive, to print its
+/// `PATH` between two marks. Five seconds at most: a profile that waits for a key must not hold the app's start.
+pub fn login_path() -> Option<std::ffi::OsString> {
+    use std::io::Read as _;
+
+    let shell = std::env::var_os("SHELL")
+        .map(PathBuf::from)
+        .filter(|s| s.is_file())
+        .or_else(|| ["/bin/zsh", "/bin/sh"].into_iter().map(PathBuf::from).find(|s| s.is_file()))?;
+    let mark = crate::PATH_MARK;
+    // fish keeps PATH as a list; the others as one string.
+    let line = if shell.file_name().is_some_and(|n| n == "fish") {
+        format!("printf '%s%s%s' {mark} (string join : $PATH) {mark}")
+    } else {
+        format!("printf '%s%s%s' {mark} \"$PATH\" {mark}")
+    };
+    let mut child = Command::new(&shell)
+        .args(["-l", "-i", "-c", &line])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = stdout.read_to_string(&mut out);
+        out
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            // Our own child, by its handle.
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = reader.join().ok()?;
+    crate::marked_path(&out).map(std::ffi::OsString::from)
+}

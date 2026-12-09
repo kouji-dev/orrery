@@ -149,6 +149,9 @@ mod here {
         // `RLIMIT_AS` on macOS does not bound resident memory the way it does on
         // Linux, so a ceiling there is sampling, not enforcement.
         const ENFORCES_MEMORY: bool = false;
+        fn login_path() -> Option<std::ffi::OsString> {
+            unix::login_path()
+        }
         fn isolate(cmd: &mut std::process::Command, lead: Lead, limits: Limits) {
             unix::isolate(cmd, lead, limits);
         }

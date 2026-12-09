@@ -110,6 +110,9 @@ mod here {
 
     impl Processes for Linux {
         const ENFORCES_MEMORY: bool = true;
+        fn login_path() -> Option<std::ffi::OsString> {
+            unix::login_path()
+        }
         fn isolate(cmd: &mut std::process::Command, lead: Lead, limits: Limits) {
             unix::isolate(cmd, lead, limits);
         }

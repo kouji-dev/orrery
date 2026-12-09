@@ -790,12 +790,13 @@ fn found() -> Vec<(String, String, Vec<String>)> {
     } else {
         if let Some(sh) = std::env::var("SHELL").ok().filter(|s| Path::new(s).is_file()) {
             let name = Path::new(&sh).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            add(&name, Some(sh), &[]);
+            // A login shell, as the system's terminal starts it: `~/.zprofile` and its like are read (Homebrew's lines).
+            add(&name, Some(sh), &["-l"]);
         }
         for sh in ["zsh", "bash", "fish"] {
             let usual = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(|d| PathBuf::from(d).join(sh));
             let command = which(sh).or_else(|| usual.into_iter().find(|p| p.is_file()));
-            add(sh, command.map(|p| p.display().to_string()), &[]);
+            add(sh, command.map(|p| p.display().to_string()), &["-l"]);
         }
     }
     out

@@ -1115,6 +1115,11 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
   ([Views](../extend/views.md)).
 - **Files shows on a session in a git repository only**, a shell or an agent; a session elsewhere opens files from
   Commands.
+- **On a Mac and Linux the app takes its `PATH` from your login shell** as it starts, so `claude` and the other
+  tools your terminal finds are found by the app, its background service and every session; shells start as login
+  shells (`-l`), as the system's terminal starts them. Limits: the shell has 5 seconds to answer, after which the app
+  keeps its own `PATH` and the log says so; a slow profile makes the app open that much later; a background
+  service that was already running keeps the `PATH` it started with until it is stopped (`orrery node down`).
 - **On a Mac (and Linux) the window shows sessions and terminals, no extension views yet:** Files, Changes and
   the other views run in the Windows window only, and the log says how many are not shown. The tray, the leader
   key, the Start-menu shortcut and reloading the shell with `--dev` are Windows' too.
