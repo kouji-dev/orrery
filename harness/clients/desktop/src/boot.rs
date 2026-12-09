@@ -29,6 +29,7 @@ pub fn state(seq: u64, phase: &Phase) -> Value {
             json!({ "phase": "failed", "what": what, "fix": fix, "seq": seq })
         }
         Phase::Old(sessions) => json!({ "phase": "old", "sessions": sessions, "seq": seq }),
+        Phase::Outdated => json!({ "phase": "outdated", "seq": seq }),
         Phase::Ready => json!({ "phase": "ready", "seq": seq }),
     }
 }
@@ -40,6 +41,8 @@ pub enum Phase {
     /// A node from an older Orrery runs here, with this many sessions (`None`: unknown): it waits for
     /// `orrery.bootRestart`.
     Old(Option<u64>),
+    /// The `orrery` the app runs is missing or too old: nothing to retry, Orrery is installed again.
+    Outdated,
     Ready,
 }
 
@@ -124,6 +127,7 @@ impl Boot {
                     tell(Phase::Ready);
                 }
                 Err(orrery_app::node::Unreached::Old { sessions }) => tell(Phase::Old(sessions)),
+                Err(orrery_app::node::Unreached::Outdated) => tell(Phase::Outdated),
                 Err(orrery_app::node::Unreached::Failed(why)) => {
                     orrery_app::log::warn("node", &format!("not connected: {why}"));
                     tell(Phase::Failed(why));
@@ -184,6 +188,7 @@ mod tests {
         assert_eq!(state(4, &Phase::Ready), json!({ "phase": "ready", "seq": 4 }));
         assert_eq!(state(5, &Phase::Old(Some(1))), json!({ "phase": "old", "sessions": 1, "seq": 5 }));
         assert_eq!(state(6, &Phase::Old(None))["sessions"], Value::Null);
+        assert_eq!(state(7, &Phase::Outdated), json!({ "phase": "outdated", "seq": 7 }));
         let (what, fix) = said("orrery could not start its background service: could not open /x/node.log: denied");
         assert_eq!((what.as_str(), fix.as_str()), ("Orrery could not start its background service.", "Could not open /x/node.log: denied."));
         let failed = state(5, &Phase::Failed("x: run `y`".into()));

@@ -32,13 +32,19 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Logs to `path` (rotated first when over `max`), starting with `start`.
+    /// Logs to `path` (rotated first when over `max`). `start` is written now, at every start of the app (a
+    /// failure is read against the version and the `orrery` that ran then), and again when the file is deleted.
     pub fn new(path: PathBuf, start: Vec<String>, max: u64) -> Self {
         if std::fs::metadata(&path).is_ok_and(|m| m.len() > max) {
             let _ = std::fs::rename(&path, old(&path));
         }
         let w = Self { path, start, lock: Mutex::new(()) };
-        w.ensure();
+        if w.path.is_file() {
+            let again: String = w.start.iter().map(|l| line(SystemTime::now(), "INFO", "app", l)).collect();
+            w.append(&again);
+        } else {
+            w.ensure();
+        }
         w
     }
 
@@ -88,13 +94,33 @@ pub fn default_path(home: Option<&Path>) -> Option<PathBuf> {
     Some(home.join("logs").join("desktop.log"))
 }
 
-/// What the file starts with: the app and its version, the system, the home. Never the environment's values.
+/// What every start writes: the app and its version, the system, the home, the folder it started in, and the
+/// `orrery` it runs (where it is and how it was found; another one first on `PATH`, which a terminal runs instead).
+/// Paths only, never the environment's other values.
 pub fn start_lines(app: &str, version: &str, home: Option<&Path>) -> Vec<String> {
-    vec![
+    let harness = crate::node::harness_bin();
+    let how = if std::env::var_os("ORRERY_HARNESS_BIN").is_some_and(|b| !b.is_empty()) {
+        "set by ORRERY_HARNESS_BIN"
+    } else if harness.is_file() {
+        "beside the app"
+    } else {
+        "none beside the app: the one on PATH"
+    };
+    let mut lines = vec![
         format!("{app} {version} started"),
         format!("os {} {}", std::env::consts::OS, std::env::consts::ARCH),
         format!("home {}", home.map_or_else(|| "unknown".to_owned(), |h| h.display().to_string())),
-    ]
+        format!("started in {}", std::env::current_dir().map_or_else(|e| format!("an unknown folder ({e})"), |d| d.display().to_string())),
+        format!("orrery {} ({how})", harness.display()),
+    ];
+    let name = if cfg!(windows) { "orrery.exe" } else { "orrery" };
+    let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|f| f.is_file()));
+    match on_path {
+        Some(other) if other != harness => lines.push(format!("orrery on PATH is another one: {} (a terminal runs that one, not the app's)", other.display())),
+        Some(_) => {}
+        None => lines.push("orrery on PATH: none".to_owned()),
+    }
+    lines
 }
 
 /// Logs to `path` from now on, for the whole process: the `log` crate's warnings and errors, and panics, too.
@@ -326,12 +352,15 @@ mod tests {
         w.write("INFO", "node", "back");
         let text = read(&path);
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 5, "{text}");
         assert!(lines[0].ends_with("INFO  app orrery-desktop 1.2.3 started"));
         assert!(lines[1].contains(" app os "));
-        assert!(lines[3].ends_with("WARN  node the link to the node is lost"));
-        // The file was there: its start lines are not written twice.
-        assert!(lines[4].ends_with("INFO  node back"));
+        assert!(lines[3].contains(" app started in "), "{text}");
+        assert!(lines[4].contains(" app orrery ") && lines[4].ends_with(')'), "which orrery, and how it was found: {text}");
+        let n = lines.len();
+        assert!(lines[n - 3].ends_with("WARN  node the link to the node is lost"));
+        // Every start says so, in a file that was there too.
+        assert!(lines[n - 2].ends_with("INFO  app again"));
+        assert!(lines[n - 1].ends_with("INFO  node back"));
     }
 
     #[test]
@@ -343,9 +372,9 @@ mod tests {
         let w = Writer::new(path.clone(), vec!["s".into()], 100);
         assert_eq!(read(&old(&path)), "x".repeat(101));
         assert!(read(&path).ends_with("INFO  app s\n"));
-        // Not over: kept.
+        // Not over: kept, and the second start says so too.
         drop(Writer::new(path.clone(), vec!["s".into()], 100));
-        assert_eq!(read(&path).lines().count(), 1);
+        assert_eq!(read(&path).lines().count(), 2);
         std::fs::remove_file(&path).unwrap();
         assert_eq!(w.ensure(), path.as_path());
         assert!(read(&path).ends_with("INFO  app s\n"));

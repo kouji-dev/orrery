@@ -53,10 +53,14 @@ export function oldWords(n: number | null): { what: string; fix: string } {
   return { what: "Orrery needs to restart its background service.", fix: n === null ? "Running sessions will end." : `${n} running ${sessions(n)} will end.` };
 }
 
+/** Frame 04e's two lines: the `orrery` the app runs is missing or too old. */
+export const OUTDATED = { what: "Orrery needs an update to start.", fix: "Download the latest version and install it, then open Orrery again." };
+
 /** What the status line says at `now`, and whether the step is slow. Failed: `what`; ready: nothing. */
 export function lineFor(state: BootState, now: number): { text: string; slow: boolean } {
   if (state.phase === "ready") return { text: "", slow: false };
   if (state.phase === "failed") return { text: state.what, slow: false };
+  if (state.phase === "outdated") return { text: OUTDATED.what, slow: false };
   if (state.phase === "old") return { text: oldWords(state.sessions).what, slow: false };
   const waited = Math.max(0, now - state.since);
   if (waited < SLOW_MS) return { text: plain(state.step, state.done, state.total), slow: false };

@@ -70,6 +70,10 @@ Then the screen fades into the window. The title bar's strip and its three butto
   node at …. Start it with `orrery node up`. Then press Retry."). **Retry** (or `enter`) runs the start again
   without restarting the app; **Open the log file** and **Quit** sit beside it. When the service itself refused to
   start, the screen gives its first line; the log has it all.
+- **Orrery needs an update to start:** the first check of every start. The app runs the `orrery` that ships beside
+  it; when that one is missing, does not run or is from before the desktop app, the app stops there and **Download**
+  opens getorrery.dev: install Orrery again, then open it. Limits: an `orrery` elsewhere on your `PATH` is never
+  checked or changed (the app does not use it); with `--node` the check is skipped.
 - **An older service is running:** a background service started by an older Orrery (an `orrery` from before the
   desktop app) cannot run this app's sessions. With nothing running in it, the app replaces it (**Updating the
   background service…**). With sessions in it, or when it will not say, the app asks first: **Orrery needs to restart
@@ -916,8 +920,11 @@ beside the harness's `orrery.log`). **Open the log file** in Commands opens it i
 files; attach it to a bug report.
 
 Each line is the time (UTC), a level, where it happened (`app`, `host`, `node`, `view:<id>:<view>`, `update`,
-`panic`) and what. It starts with the app's version, your system and the Orrery home, then the node's address or
-why it could not be reached. Then: a view that stopped, kept its last good build or was refused, and why; the link
+`panic`) and what. Every start writes the app's version, your system, the Orrery home, the folder the app started in and the
+`orrery` it runs (its path, how it was found, its version, and whether another `orrery` comes first on your
+`PATH`: a terminal runs that one, not the app's). Then the node: the one recorded (address, pid, version, the
+folder it started in) or that none was, the command that starts one and where, and when it fails all it said and
+the end of the node's own log. Then: a view that stopped, kept its last good build or was refused, and why; the link
 to the node lost; a call to the node or to `orrery` that failed, with its error; a failed update check or install;
 a crash.
 

@@ -213,12 +213,28 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
     std::process::exit(ended.recv().unwrap_or(1))
 }
 
+/// Quit (the start screen's, the close question's, an update's restart) sets `Shared::quit`. nsh's own loop runs
+/// the window here and never reads it, so this watches for it and ends the process: sessions live in the node.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn quit_when_asked(core: &Core) {
+    let core = core.clone();
+    std::thread::spawn(move || {
+        loop {
+            if core.shared.lock().expect("shared").quit {
+                std::process::exit(0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+}
+
 #[cfg(target_os = "macos")]
 pub fn run_as(core: &Core, _config: &AdeConfig, look: Look) -> std::process::ExitCode {
     use nsh_platform_macos::{AppOptions, AppSource, Limits, run_app, set_ui_sets};
     // The whole of nsh/base, as the terminal gets by default: the backend's own
     // default is its core part only, and the shell then mounts nothing.
     set_ui_sets(vec![nsh_base::registry()]);
+    quit_when_asked(core);
     let options = AppOptions {
         host: (*core.shell).clone(),
         limits: Limits::standalone(),
@@ -239,6 +255,7 @@ pub fn run_as(core: &Core, _config: &AdeConfig, look: Look) -> std::process::Exi
     // The whole of nsh/base, as the terminal gets by default: the backend's own
     // default is its core part only, and the shell then mounts nothing.
     set_ui_sets(vec![nsh_base::registry()]);
+    quit_when_asked(core);
     let options = AppOptions {
         host: (*core.shell).clone(),
         limits: Limits::standalone(),

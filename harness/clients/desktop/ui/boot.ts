@@ -13,6 +13,8 @@ export type BootState =
   | { phase: "failed"; what: string; fix: string }
   /** The service running here is an older Orrery's (frame 04b): `sessions` run in it (`null`: unknown). */
   | { phase: "old"; sessions: number | null }
+  /** The `orrery` the app runs is missing or from before this app (frame 04e): Orrery is installed again. */
+  | { phase: "outdated" }
   | { phase: "ready" };
 
 /** The host's part, as `src/boot.rs` reports it; `seq` orders an answer and an event that cross. */
@@ -20,6 +22,7 @@ type Host =
   | { phase: "loading"; step: "service" | "starting" | "connecting" | "replacing"; seq: number }
   | { phase: "failed"; what: string; fix: string; seq: number }
   | { phase: "old"; sessions: number | null; seq: number }
+  | { phase: "outdated"; seq: number }
   | { phase: "ready"; seq: number };
 
 /** `undefined`: not answered yet; `null`: a host with no boot (an older one, a test's fake): the shell at once. */
@@ -87,6 +90,10 @@ export const boot = computed<BootState>(() => {
   if (h.phase === "old") {
     lastStep = "";
     return { phase: "old", sessions: h.sessions ?? null };
+  }
+  if (h.phase === "outdated") {
+    lastStep = "";
+    return { phase: "outdated" };
   }
   if (h.phase === "loading") return at(h.step);
   // The node is there: the shell's own steps, in order.

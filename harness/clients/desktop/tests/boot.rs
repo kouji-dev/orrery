@@ -152,6 +152,21 @@ fn an_older_service_asks_to_restart_it_and_restart_goes_on() {
     app.wait_for("label:Pane claude · alpha").unwrap();
 }
 
+/// Frame 04e, the first check of a start: the `orrery` the app runs is missing or too old. No Retry: Download.
+#[test]
+fn an_orrery_too_old_for_the_app_asks_to_download_the_latest() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "outdated", "seq": 2 }));
+    let mut app = start(&node);
+    app.wait_for("text:Orrery needs an update to start.").unwrap();
+    app.wait_for("text:/Download the latest version/").unwrap();
+    for button in ["Download", "Open the log file", "Quit"] {
+        app.wait_for(&format!("text:{button}")).unwrap();
+    }
+    app.press("text:Quit").unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
+}
+
 /// The count unknown (the older service would not say): the words still say what is lost.
 #[test]
 fn an_older_service_that_does_not_say_its_sessions_still_asks() {

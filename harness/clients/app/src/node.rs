@@ -268,6 +268,9 @@ pub enum Unreached {
     /// A node runs here, started by an older Orrery: it knows no terminals, so this app cannot use it. `sessions`:
     /// how many run in it (`None`: it would not say). [`reach`] with `replace` stops it and starts the app's own.
     Old { sessions: Option<u64> },
+    /// The `orrery` the app runs is missing, does not run, or is from before this app (see [`harness_fits`]): nothing
+    /// else is tried. Orrery installed again brings the right one.
+    Outdated,
 }
 
 impl std::fmt::Display for Unreached {
@@ -275,6 +278,7 @@ impl std::fmt::Display for Unreached {
         match self {
             Self::Failed(why) => f.write_str(why),
             Self::Old { .. } => f.write_str("the node running here is from an older Orrery: stop it with `orrery node down`, then start again"),
+            Self::Outdated => f.write_str("this `orrery` is older than the app needs: install the latest Orrery from getorrery.dev"),
         }
     }
 }
@@ -287,6 +291,37 @@ impl From<String> for Unreached {
 
 /// How a start failure begins when the app's own `orrery` refused to start a node: the rest is its first line.
 pub const NO_START: &str = "orrery could not start its background service: ";
+
+/// The first check of a start, before any node: whether the `orrery` the app runs ([`harness_bin`]) is one this app
+/// can use. It must run, and know `ade import` (there since the desktop app: an older one refuses the name). By what
+/// it answers, not its version: the harness released as 0.5.0 and the one inside the app say the same number.
+/// One that does not answer in 15 s is let through (a slow disk), and said in the log.
+async fn harness_fits() -> bool {
+    let bin = harness_bin();
+    let mut c = tokio::process::Command::new(&bin);
+    c.args(["ade", "import", "--help"]).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(0x0800_0000);
+    match tokio::time::timeout(Duration::from_secs(15), c.output()).await {
+        Ok(Ok(out)) if out.status.success() => true,
+        Ok(Ok(out)) => {
+            let said = String::from_utf8_lossy(&out.stderr);
+            crate::log::warn("node", &format!(
+                "`{}` is older than this app needs: it refused `ade import --help` ({}): {}",
+                bin.display(), out.status, said.lines().find(|l| !l.trim().is_empty()).unwrap_or("it said nothing").trim()
+            ));
+            false
+        }
+        Ok(Err(e)) => {
+            crate::log::warn("node", &format!("`{}` does not run ({e}): Orrery's own `orrery` is missing or broken", bin.display()));
+            false
+        }
+        Err(_) => {
+            crate::log::warn("node", &format!("`{} ade import --help` did not answer within 15 s: going on without the check", bin.display()));
+            true
+        }
+    }
+}
 
 /// Whether the node serves this app: one from before the terminal service refuses `terminal.list` by name.
 /// By what it answers, not its version: the harness released as 0.5.0 and the one inside the app say the same number.
@@ -332,6 +367,11 @@ pub async fn reach(
     replace: bool,
     step: impl Fn(&str),
 ) -> Result<Node, Unreached> {
+    // In order: the `orrery` the app runs, then the node recorded here, then starting one. A node given by
+    // `--node` runs elsewhere, with its own `orrery`: this one starts nothing, so it is not asked.
+    if given.is_none() && !harness_fits().await {
+        return Err(Unreached::Outdated);
+    }
     // An older node is let go without a word: its `node.lost` is not this app's node going away.
     let quiet = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let gated: Listener = {
@@ -362,7 +402,7 @@ pub async fn reach(
     }
     step("replacing");
     match node_command("down").await {
-        Some(out) if out.status.success() => {}
+        Some(out) if out.status.success() => crate::log::info("node", "the older node was stopped (`orrery node down`)"),
         out => {
             let said = out.map(|o| String::from_utf8_lossy(&o.stderr).trim().to_owned()).unwrap_or_default();
             crate::log::warn("node", &format!("`orrery node down` failed: {said}"));
@@ -385,9 +425,30 @@ async fn reach_any(given: Option<&str>, token: Option<&str>, listen: Listener, s
             let dir = orrery_config::layer::user_dir()
                 .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?
                 .join("node");
+            // Which `orrery` answers, said once per start and off the start's own path (it is a process to run).
+            tokio::spawn(async {
+                let bin = harness_bin();
+                let mut c = tokio::process::Command::new(&bin);
+                c.arg("--version").stdin(std::process::Stdio::null()).kill_on_drop(true);
+                #[cfg(windows)]
+                c.creation_flags(0x0800_0000);
+                match tokio::time::timeout(Duration::from_secs(15), c.output()).await {
+                    Ok(Ok(out)) => crate::log::info("node", &format!("`{} --version`: {}", bin.display(), String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("nothing"))),
+                    Ok(Err(e)) => crate::log::warn("node", &format!("`{}` does not run ({e})", bin.display())),
+                    Err(_) => crate::log::warn("node", &format!("`{} --version` did not answer within 15 s", bin.display())),
+                }
+            });
             match recorded(&dir) {
-                Some(url) => url,
+                Some(url) => {
+                    let record = std::fs::read_to_string(dir.join("node.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
+                    crate::log::info("node", &format!(
+                        "a node is recorded in {}: {url}, pid {}, version {}, started in {}",
+                        dir.display(), record["pid"], record["version"].as_str().unwrap_or("unknown"), record["workspace"].as_str().unwrap_or("an unknown folder")
+                    ));
+                    url
+                }
                 None => {
+                    crate::log::info("node", &format!("no node is recorded in {}: starting one", dir.display()));
                     step("starting");
                     start(None).await?
                 }
@@ -398,6 +459,7 @@ async fn reach_any(given: Option<&str>, token: Option<&str>, listen: Listener, s
     match Node::connect(&url, token, Arc::clone(&listen)).await {
         // The record of a node that is gone (the computer restarted, the node crashed): start one.
         Err(why) if given.is_none() => {
+            crate::log::warn("node", &format!("the recorded node at {url} did not answer ({why}): starting one"));
             step("starting");
             match start(Some(&url)).await {
                 Ok(url) => {
@@ -445,6 +507,16 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
         .join("node");
     let orrery = harness_bin();
     let mut up = tokio::process::Command::new(&orrery);
+    // The node keeps its session store in the folder it starts in. An app opened from the Finder starts in `/`
+    // (read-only: the node stopped at once), one installed on Windows in its program folder: Orrery's home instead.
+    let home = dir.parent().unwrap_or(&dir);
+    match std::fs::create_dir_all(home) {
+        Ok(()) => {
+            up.current_dir(home);
+        }
+        Err(e) => crate::log::warn("node", &format!("{} cannot be made ({e}): the node starts in the app's own folder", home.display())),
+    }
+    crate::log::info("node", &format!("starting a node: `{} node up` in {}", orrery.display(), home.display()));
     up.args(["node", "up"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -463,6 +535,11 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
         Ok(out) if !out.status.success() => {
             let said = String::from_utf8_lossy(&out.stderr);
             crate::log::warn("node", &format!("`{} node up` failed ({}): {}", orrery.display(), out.status, said.trim()));
+            // What the node itself wrote before it stopped, whole: `up` quotes only its last lines.
+            if let Ok(log) = std::fs::read_to_string(dir.join("node.log")) {
+                let tail: Vec<&str> = log.lines().rev().take(40).collect();
+                crate::log::warn("node", &format!("the end of {}:\n{}", dir.join("node.log").display(), tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
+            }
             return Err(up_failure(&said));
         }
         Ok(_) => {}
@@ -473,13 +550,17 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    crate::log::warn("node", &format!("`{} node up` ended well, but no new address was written to {} within 10 s", orrery.display(), dir.join("node.json").display()));
     Err("the node did not start within 10 s: `orrery node status` says why".into())
 }
 
 /// Why `orrery node up` failed, from what it wrote: [`NO_START`] and its first line (`orrery: <what>`). The log has
-/// the rest and the program's path.
+/// the rest and the program's path. When the node itself stopped as it started, `up` quotes the end of the node's log
+/// under its own line: the node's last `orrery: …` there is the reason, and it is said in place of `up`'s.
 fn up_failure(said: &str) -> String {
-    let first = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("it said nothing");
+    let mut lines = said.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines.next().unwrap_or("it said nothing");
+    let first = lines.filter(|l| l.starts_with("orrery: ")).last().unwrap_or(first);
     let what = first.strip_prefix("orrery: ").unwrap_or(first).trim_end_matches(['.', ':']);
     format!("{NO_START}{what}")
 }
@@ -540,6 +621,13 @@ mod tests {
         let why = super::up_failure("\norrery: could not open /x/node.log: denied\n  fix  chmod\n");
         assert_eq!(why, "orrery could not start its background service: could not open /x/node.log: denied");
         assert!(super::up_failure("").contains("it said nothing"));
+        // The node stopped as it started: its own last words, quoted from its log, are the reason.
+        let stopped = "orrery: the node stopped as it started (exit code: 1)
+  run it in the foreground to see why  orrery node run
+  loading
+  orrery: the extension `git` needs an Orrery newer than 0.3.3: update Orrery
+";
+        assert_eq!(super::up_failure(stopped), "orrery could not start its background service: the extension `git` needs an Orrery newer than 0.3.3: update Orrery");
     }
 
     #[test]

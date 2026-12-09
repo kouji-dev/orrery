@@ -3,6 +3,15 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.7
+
+- On a Mac, Orrery starts when opened from the Finder: its background service now starts in the Orrery home, not in a folder it cannot write to.
+- Quit works on the start screen on a Mac.
+- When the background service refuses to start, the screen shows its own reason.
+- The start checks Orrery's own `orrery` first: when it is missing or too old, the screen says so and **Download** opens getorrery.dev.
+- The log says more at every start: which `orrery` the app runs, its version, another one on your `PATH`, the service found or started, and all a failed start said.
+- This version is for the Mac only; Windows gets these changes with the next one.
+
 ## 0.30.6
 
 - Claude Code and the other agents are found again when an older Claude Code extension is installed: New session lists them, and imported agent sessions start.
