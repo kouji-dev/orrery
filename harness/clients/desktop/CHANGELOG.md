@@ -3,6 +3,13 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.8
+
+- On a Mac, Orrery no longer stays on "Waiting for the views to load": the start finishes and your sessions open.
+- Quit, the views list and the rest of the window's housekeeping now run the same way on Windows, Mac and Linux.
+- On a Mac and Linux the window shows sessions and terminals; extension views such as Files and Changes are not shown there yet, and the log says so.
+- This version is for the Mac only; Windows gets these changes with the next one.
+
 ## 0.30.7
 
 - On a Mac, Orrery starts when opened from the Finder: its background service now starts in the Orrery home, not in a folder it cannot write to.

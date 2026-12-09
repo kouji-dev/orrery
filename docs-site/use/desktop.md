@@ -1115,8 +1115,9 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
   ([Views](../extend/views.md)).
 - **Files shows on a session in a git repository only**, a shell or an agent; a session elsewhere opens files from
   Commands.
-- **macOS is written and not yet run:** the window, the views inside it, the installer and the updater were built on
-  Windows and have not been tried on a Mac.
+- **On a Mac (and Linux) the window shows sessions and terminals, no extension views yet:** Files, Changes and
+  the other views run in the Windows window only, and the log says how many are not shown. The tray, the leader
+  key, the Start-menu shortcut and reloading the shell with `--dev` are Windows' too.
 - **The title bar (Windows):** the system's caption shows for a moment as the window opens, until the shell has
   started. The resize border is the window's outer few pixels: where a view's pane reaches the window's edge, that
   edge resizes only outside the pane. A maximized window has no resize border, no shadow and square corners, as

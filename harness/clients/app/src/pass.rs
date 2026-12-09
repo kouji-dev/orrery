@@ -1,0 +1,519 @@
+//! The window's loop, the same on every system (`window.rs` runs it): what the shell asked since the last pass
+//! is done here, and every call into the system goes through [`Sys`] and [`Surface`], one implementation per
+//! system. A duty the loop gains is a method there, so a system that lacks it does not compile: it is never
+//! silently missing (the Mac's window once waited for ever for a views list only Windows' loop sent).
+//!
+//! Limits: the keys, the tray, the updater and the Start-menu shortcut are still Windows' own, in its loop; a
+//! system whose window embeds no child view yet refuses [`Sys::surface`], and its views are listed as not shown.
+
+use std::path::PathBuf;
+
+use nsh_engine::{Bundle, HostChannel};
+use serde_json::{Value, json};
+
+use super::{Look, Rect};
+use super::{font, font_installed};
+use crate::{host::Core, layout::AdeConfig, views::Status};
+
+/// The system's side of the window.
+pub trait Sys {
+    /// A view's own surface in the window.
+    type Surface: Surface;
+    /// A hidden surface for one view, served by `channel`; or why this window has none.
+    fn surface(&mut self, channel: &HostChannel) -> Result<Self::Surface, String>;
+    /// `--dev`: the shell's sources were saved, the window runs this one now.
+    fn reload_shell(&mut self, shell: Bundle);
+    /// The window's dots per inch (96 is one pixel a point).
+    fn scale(&self) -> u32;
+    /// Whether this app's window is the one the person is in: an open menu closes when it is not.
+    fn in_front(&self) -> bool;
+    /// The keys go to this view, or to the shell.
+    fn focus(&mut self, view: Option<&Self::Surface>);
+}
+
+/// One view's surface: a child of the window running the view's bundle.
+pub trait Surface {
+    fn load(&self, view: Bundle);
+    /// Shown at this rectangle of the window, in pixels; hidden with none.
+    fn place(&mut self, at: Option<Rect>);
+    /// Over every other view (the popup's).
+    fn raise(&mut self);
+    /// Its rectangle with these parts cut away (the shell draws there: a popup's frame, a menu); whole with none.
+    fn clip(&mut self, cut: Option<&(Rect, Vec<Rect>)>);
+    /// Stopped and gone.
+    fn close(self);
+}
+
+/// An extension's view in the window: its own VM on a surface.
+pub struct View<A> {
+    pub key: String,
+    /// Its launch parameters, without the look: `load` adds the one shown now.
+    params: serde_json::Map<String, Value>,
+    ext: String,
+    surface: String,
+    title: String,
+    place: String,
+    /// `[surface.<id>] shows` (decision 0164 §6).
+    shows: &'static str,
+    order: usize,
+    dev: bool,
+    dir: PathBuf,
+    entry: String,
+    pub app: A,
+    channel: HostChannel,
+    status: Status,
+    loaded: bool,
+    good: bool,
+    shown: Option<Rect>,
+    /// Its rectangle and what is cut out of it: the popup's frame, an open menu.
+    clipped: Option<(Rect, Vec<Rect>)>,
+    /// A Rust view's instance (decision 0157); its surface runs `ui/tree.tsx`.
+    wasm: Option<crate::wasm_views::WasmView>,
+    /// A linked Rust view's crate, built again on save.
+    rebuild: Option<crate::wasm_views::Rebuild>,
+    /// What a linked view's reload on save follows.
+    stamp: Option<std::time::SystemTime>,
+}
+
+// shortcut: the view list repeats views.rs's for this backend (views.rs is
+// generic over the terminal's AppView only); fold it in once views.rs takes
+// either backend. A linked view reloads on save as in the terminal; a changed
+// `[requires]` is not asked again here (Reload asks the harness).
+fn rescan<S: Sys>(list: &mut Vec<View<S::Surface>>, sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) {
+    // Why views got no surface, each reason once (a system whose window runs none yet says so here).
+    let mut refused: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let installed = crate::extensions::with_views(&core.workspace);
+    let mut next = Vec::new();
+    for ext in &installed {
+        for (surface, decl) in &ext.manifest.views {
+            let key = format!("{}:{surface}", ext.id);
+            let (place, order) = config.place(&key, decl.place.as_str());
+            let title = decl
+                .title
+                .clone()
+                .unwrap_or_else(|| crate::extensions::title_case(surface));
+            if let Some(pos) = list.iter().position(|v| v.key == key) {
+                let mut view = list.remove(pos);
+                (view.place, view.order, view.title, view.shows) = (place, order, title, decl.shows.as_str());
+                next.push(view);
+                continue;
+            }
+            let channel = HostChannel::new();
+            // As the shell's: a view's text takes the window's colour and font from these.
+            let mut params = serde_json::Map::new();
+            params.insert("window".into(), json!(true));
+            params.insert("desktop".into(), json!(look.desktop));
+            if !look.desktop
+                && let Some(font) = font(font_installed)
+            {
+                params.insert("font".into(), font);
+            }
+            channel.set_params(params.clone());
+            core.serve_view(&channel, &key, &ext.id, surface);
+                let app = match sys.surface(&channel) {
+                Ok(app) => app,
+                Err(why) => {
+                    *refused.entry(why).or_default() += 1;
+                    continue;
+                }
+            };
+            next.push(View {
+                key,
+                ext: ext.id.clone(),
+                surface: surface.clone(),
+                title,
+                place,
+                shows: decl.shows.as_str(),
+                order,
+                dev: ext.dev,
+                dir: ext.dir.clone(),
+                entry: decl.entry.clone(),
+                app,
+                channel,
+                params,
+                status: Status::Ready,
+                loaded: false,
+                good: false,
+                shown: None,
+                clipped: None,
+                wasm: None,
+                rebuild: crate::views::rebuild(ext, decl),
+                stamp: ext
+                    .dev
+                    .then(|| crate::views::stamp(&ext.dir, &decl.entry))
+                    .flatten(),
+            });
+        }
+    }
+    for (why, n) in refused {
+        crate::log::warn("host", &format!("{n} view(s) are not shown: {why}"));
+    }
+    for gone in std::mem::take(list) {
+        gone.app.close();
+    }
+    next.sort_by(|a, b| {
+        (a.place.as_str(), a.order, a.key.as_str()).cmp(&(
+            b.place.as_str(),
+            b.order,
+            b.key.as_str(),
+        ))
+    });
+    core.shared.lock().expect("shared").channels = next
+        .iter()
+        .map(|v| (v.key.clone(), v.channel.clone()))
+        .collect();
+    *list = next;
+}
+
+fn load<A: Surface>(view: &mut View<A>, core: &Core) {
+    view.loaded = true;
+    // The desktop's look as the shell shows it now (`light` or `dark`): the kit reads it as the view loads.
+    let look = core.shared.lock().expect("shared").theme["look"].clone();
+    if look.is_string() {
+        let mut params = view.params.clone();
+        params.insert("theme".into(), look);
+        view.channel.set_params(params);
+    }
+    let is_wasm = crate::wasm_views::is_wasm(&view.entry);
+    if let Some(wasm) = view.wasm.as_ref().filter(|_| is_wasm) {
+        // Its block's own VM again too: the kit there reads the look as it loads (light, dark).
+        if let Ok(bundle) = crate::bundles::view(&view.dir, &view.entry) {
+            view.app.load(bundle);
+        }
+        wasm.load(&view.dir.join(&view.entry));
+        return;
+    }
+    match crate::bundles::view(&view.dir, &view.entry) {
+        Ok(bundle) if is_wasm => {
+            let wasm = crate::wasm_views::WasmView::new(
+                core,
+                &view.channel,
+                &view.key,
+                &view.ext,
+                &view.surface,
+            );
+            wasm.load(&view.dir.join(&view.entry));
+            view.wasm = Some(wasm);
+            view.app.load(bundle);
+        }
+        Ok(bundle) => {
+            view.app.load(bundle);
+            view.status = Status::Ready;
+            view.good = true;
+        }
+        // The last good one keeps running (decision 0147 §2).
+        Err(why) if view.good => view.status = Status::Stale(why),
+        Err(why) => view.status = Status::Stopped(why),
+    }
+}
+
+/// The views as the shell lists them (the shape of `views::Views::describe`).
+
+fn describe<A>(list: &[View<A>]) -> Value {
+    Value::Array(
+        list.iter()
+            .map(|v| {
+                let (state, detail) = match &v.status {
+                    Status::Ready => ("ready", Value::Null),
+                    Status::Stopped(why) => ("stopped", json!(why)),
+                    Status::Stale(why) => ("stale", json!(why)),
+                    Status::Refused(r) => ("refused", r.clone()),
+                    Status::Consent(c) => ("consent", c.clone()),
+                    Status::Building => ("building", Value::Null),
+                };
+                json!({
+                    "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
+                    "place": v.place, "shows": v.shows, "dev": v.dev, "state": state, "detail": detail,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The loop's state between two passes.
+pub struct Pass<S: Sys> {
+    views: Vec<View<S::Surface>>,
+    announced: Value,
+    last_poll: std::time::Instant,
+    focus: Option<String>,
+    /// The open popup's frame in pixels, as of the last pass.
+    pub frame: Option<Rect>,
+    /// The popup view last raised.
+    raised: Option<String>,
+    /// A menu is open in the shell (as of the last pass), and it has not been asked to close yet.
+    pub menus_open: bool,
+    pub menu_asked: bool,
+    shell_stamp: Option<std::time::SystemTime>,
+}
+
+impl<S: Sys> Pass<S> {
+    /// The views found and given their surfaces; nothing loaded yet.
+    pub fn new(sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> Self {
+        let mut views = Vec::new();
+        rescan(&mut views, sys, core, config, look);
+        Self {
+            views,
+            announced: Value::Null,
+            last_poll: std::time::Instant::now(),
+            focus: None,
+            frame: None,
+            raised: None,
+            menus_open: false,
+            menu_asked: false,
+            shell_stamp: look.stamp.as_ref().and_then(|stamp| stamp()),
+        }
+    }
+
+    pub fn views(&self) -> &[View<S::Surface>] {
+        &self.views
+    }
+
+    /// One pass, every 50 ms or sooner: false when the app was asked to quit.
+    pub fn tick(&mut self, sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> bool {
+        let (rescan_asked, reload, refused, blocks, quit, view_focus, popup, footers, hold) = {
+            let mut s = core.shared.lock().expect("shared");
+            (
+                std::mem::take(&mut s.rescan),
+                std::mem::take(&mut s.reload),
+                std::mem::take(&mut s.refused),
+                s.blocks.clone(),
+                s.quit,
+                s.view_focus.clone(),
+                s.popup.clone(),
+                s.footers.clone(),
+                s.hold_views,
+            )
+        };
+        if quit {
+            return false;
+        }
+        let menus = core.shared.lock().expect("shared").menus.clone();
+        if menus.is_empty() {
+            self.menu_asked = false;
+        }
+        self.menus_open = !menus.is_empty() && !self.menu_asked;
+        // The window lost the focus (another app, a click on the desktop): the menu closes, as the system's does.
+        if self.menus_open && !sys.in_front() {
+            let _ = core.shell.send("menu.close", json!({}));
+            self.menus_open = false;
+            self.menu_asked = true;
+        }
+        if rescan_asked {
+            rescan(&mut self.views, sys, core, config, look);
+        }
+        let poll = self.last_poll.elapsed() >= std::time::Duration::from_millis(500);
+        if poll {
+            self.last_poll = std::time::Instant::now();
+        }
+        if poll
+            && let Some(file) = &look.commands
+            && let Ok(text) = std::fs::read_to_string(file)
+        {
+            let _ = std::fs::remove_file(file);
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                let _ = core.shell.send("dev.run", json!({ "line": line }));
+            }
+        }
+        // `--dev`: the shell's sources were saved. It loads again and is told the views anew; a file
+        // that does not compile keeps the last good shell.
+        if poll && let Some(stamp) = &look.stamp {
+            let now = stamp();
+            if now != self.shell_stamp {
+                self.shell_stamp = now;
+                match (look.shell)() {
+                    Ok(bundle) => {
+                        sys.reload_shell(bundle);
+                        self.announced = Value::Null;
+                        eprintln!("orrery --dev: reloaded");
+                    }
+                    Err(why) => eprintln!(
+                        "orrery --dev: kept the last shell, this one does not compile:\n{why}"
+                    ),
+                }
+            }
+        }
+        for view in &mut self.views {
+            // Held while the node is reached (`hold_views`): loaded on the first pass after.
+            if hold {
+                continue;
+            }
+            if !view.loaded || reload.contains(&view.key) {
+                load(view, core);
+            }
+            // A linked view reloads on save (shortcut: polled each pass of the loop, like
+            // the terminal's every 500 ms; a file watcher if folders get large).
+            if view.dev && poll {
+                let now = crate::views::stamp(&view.dir, &view.entry);
+                if now.is_some() && now != view.stamp {
+                    view.stamp = now;
+                    load(view, core);
+                }
+            }
+            if let Some(build) = view.rebuild.as_mut().and_then(|r| r.tick()) {
+                view.status = crate::views::built(build, view.good);
+            }
+            if let Some(status) = view.wasm.as_ref().and_then(|w| w.take_status()) {
+                view.good |= status == Status::Ready;
+                view.status = status;
+            }
+            if let Some((_, r)) = refused.iter().rev().find(|(k, _)| *k == view.key) {
+                view.status = Status::Refused(r.clone());
+            }
+        }
+        let list = describe(&self.views);
+        if list != self.announced {
+            // A view that stopped, kept its last good build, or was refused: why, once per change.
+            for v in list.as_array().into_iter().flatten().filter(|v| matches!(v["state"].as_str(), Some("stopped" | "stale" | "refused")) && !self.announced.as_array().is_some_and(|a| a.contains(v))) {
+                crate::log::warn(&format!("view:{}", v["key"].as_str().unwrap_or_default()), &format!("{}: {}", v["state"].as_str().unwrap_or_default(), v["detail"].as_str().map_or_else(|| v["detail"].to_string(), str::to_owned)));
+            }
+            core.shared.lock().expect("shared").views = list.clone();
+            let _ = core.shell.send("views", list.clone());
+            self.announced = list;
+        }
+
+        // Each view over its block; a view with none is hidden.
+        let dpi = sys.scale();
+        self.frame = popup.as_ref().map(|p| super::pixels(p, look.unit, dpi));
+        let popup_key = popup.as_ref().map(|p| p.key.as_str());
+        if popup_key.is_none() {
+            self.raised = None;
+        }
+        let menu_px: Vec<super::Rect> =
+            menus.iter().map(|m| super::pixels(m, look.unit, dpi)).collect();
+        for view in &mut self.views {
+            let at = blocks
+                .iter()
+                .find(|b| b.key == view.key)
+                .filter(|_| {
+                    matches!(
+                        view.status,
+                        Status::Ready | Status::Stale(_) | Status::Building
+                    )
+                })
+                .map(|b| super::pixels(b, look.unit, dpi));
+            if at != view.shown {
+                view.app.place(at);
+                view.shown = at;
+            }
+            // The shell draws the popup's frame in the main window: the views under it are cut away there,
+            // and the popup's own view goes over every other one.
+            let is_popup = Some(view.key.as_str()) == popup_key;
+            if is_popup {
+                if at.is_some() && self.raised.as_deref() != popup_key {
+                    view.app.raise();
+                    self.raised = Some(view.key.clone());
+                }
+            }
+            // An open menu is cut out of every view (the popup's too): the shell draws it over them all.
+            let cut = at.and_then(|r| {
+                let mut holes: Vec<super::Rect> =
+                    menu_px.iter().filter_map(|m| super::hole(r, *m)).collect();
+                if !is_popup
+                    && !footers.contains(&view.key)
+                    && let Some(h) = self.frame.and_then(|f| super::hole(r, f))
+                {
+                    holes.push(h);
+                }
+                (!holes.is_empty()).then_some((r, holes))
+            });
+            if cut != view.clipped {
+                view.app.clip(cut.as_ref());
+                view.clipped = cut;
+            }
+        }
+        // The shell decides which block has the keys (a click, an inner tab).
+        if view_focus != self.focus {
+            sys.focus(view_focus.as_ref().and_then(|k| self.views.iter().find(|v| &v.key == k)).map(|v| &v.app));
+            self.focus = view_focus;
+        }
+        true
+    }
+
+    /// The app ends: every view stopped.
+    pub fn close(self) {
+        for view in self.views {
+            view.app.close();
+        }
+    }
+}
+
+/// A window the host cannot reach into: nsh's own runner opened it (macOS and Linux today). Each answer is the
+/// limit, said once; the pass still does everything that needs no surface (Quit, the views list, dev commands).
+pub struct Closed;
+
+/// No view has a surface in a [`Closed`] window.
+pub enum Never {}
+
+impl Sys for Closed {
+    type Surface = Never;
+    fn surface(&mut self, _channel: &HostChannel) -> Result<Never, String> {
+        Err("this system's window shows no extension views yet".to_owned())
+    }
+    // `--dev` reloads the shell on Windows only.
+    fn reload_shell(&mut self, _shell: Bundle) {}
+    // No view is placed, so no pixel is counted.
+    fn scale(&self) -> u32 {
+        96
+    }
+    // The system closes its own menus; the shell's stay open when the app goes behind.
+    fn in_front(&self) -> bool {
+        true
+    }
+    fn focus(&mut self, _view: Option<&Never>) {}
+}
+
+impl Surface for Never {
+    fn load(&self, _view: Bundle) {
+        match *self {}
+    }
+    fn place(&mut self, _at: Option<Rect>) {
+        match *self {}
+    }
+    fn raise(&mut self) {
+        match *self {}
+    }
+    fn clip(&mut self, _cut: Option<&(Rect, Vec<Rect>)>) {
+        match *self {}
+    }
+    fn close(self) {
+        match self {}
+    }
+}
+
+/// The pass beside a [`Closed`] window, every 50 ms on a thread of its own, until Quit ends the process
+/// (sessions live in the node).
+#[cfg_attr(windows, allow(dead_code))]
+pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
+    let (core, config) = (core.clone(), config.clone());
+    std::thread::spawn(move || {
+        let mut sys = Closed;
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        while pass.tick(&mut sys, &core, &config, &look) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::process::exit(0);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the Mac's window missed: with no surface at all, the shell is still told the views (an empty list, so
+    /// its start goes on), and Quit ends the pass.
+    #[test]
+    fn a_window_with_no_surface_still_lists_the_views_and_quits() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let look = Look::cells();
+        assert!(core.shared.lock().unwrap().views.is_null());
+        let mut sys = Closed;
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(core.shared.lock().unwrap().views, json!([]));
+        core.shared.lock().unwrap().quit = true;
+        assert!(!pass.tick(&mut sys, &core, &config, &look));
+    }
+}
