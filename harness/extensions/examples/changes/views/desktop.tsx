@@ -20,6 +20,9 @@ import {
   keymap,
   List,
   Loading,
+  MenuList,
+  MenuRow,
+  MenuRule,
   Modal,
   Notice,
   palette,
@@ -60,6 +63,11 @@ import {
   loadSides,
   loadStashes,
   openFile,
+  openOutside,
+  revealFile,
+  deleteFile,
+  renameFile,
+  badFileName,
   pendingText,
   phase,
   pull,
@@ -109,6 +117,7 @@ import {
   type Take,
 } from "./conflicts";
 import { controller, handedChange, listForm } from "./controller";
+import { DiffPane } from "./diffpane";
 import { openOnGitHub, prForm } from "./pr";
 
 type Pick = { staged: boolean; path: string };
@@ -118,6 +127,8 @@ const sameFile = (a: Pick | undefined, b: Pick | undefined) => !!a && !!b && a.s
 type DeskRow = ReturnType<typeof deskRows>[number];
 type DirRow = Extract<DeskRow, { dir: true }>;
 type FileRow = Extract<DeskRow, { dir: false }>;
+/** What a row shows of a change: a file git does not track yet is a new file, as an added one (A, green). */
+const shownAs = (k: FileChange["kind"]): GitState => (GIT[k] === "untracked" ? "added" : GIT[k]);
 type DirInfo = { inside: FileChange[]; state: GitState | undefined; box: CheckState };
 const NO_DIR: DirInfo = { inside: [], state: undefined, box: "off" };
 /** One line of the list pane, in order, with a key that stays while it does (`s:`/`u:` for the group). */
@@ -152,7 +163,7 @@ function dirInfo(files: FileChange[], staged: boolean, sp: ReadonlySet<string>) 
       else m.set(k, [c]);
     }
   const out = new Map<string, DirInfo>();
-  for (const [k, inside] of m) out.set(k, { inside, state: strongest(inside.map((c) => GIT[c.kind])), box: boxOf(inside.map((c) => fileBox(staged, c, sp))) });
+  for (const [k, inside] of m) out.set(k, { inside, state: strongest(inside.map((c) => shownAs(c.kind))), box: boxOf(inside.map((c) => fileBox(staged, c, sp))) });
   return out;
 }
 
@@ -235,16 +246,40 @@ export default function DesktopChanges() {
     if (dir) void readSides(dir);
   }
 
-  const press = async (staged: boolean, file: FileChange) => {
-    const dir = cwd();
-    if (!dir) return;
+  // A press only picks, however many times: the file opens from the button over its change (`openPicked`).
+  const press = (staged: boolean, file: FileChange) => {
     const p = { staged, path: file.path };
-    if (!sameFile(pick(), p)) {
-      pressed = p;
-      return choose(p);
-    }
-    const why = await openFile(dir, file);
-    if (why) notify(why);
+    if (sameFile(pick(), p)) return;
+    pressed = p;
+    choose(p);
+  };
+  // The row's menu (a right click): the old ADE's actions, grouped.
+  const menu = signal<{ x: number; y: number; staged: boolean; file: FileChange } | undefined>(undefined);
+  const naming = signal<FileChange | undefined>(undefined);
+  const newName = signal("");
+  const nameWhy = signal("");
+  const openMenu = (ev: any, staged: boolean, file: FileChange) => {
+    press(staged, file);
+    menu.set({ x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0, staged, file });
+  };
+  /** A file command that changes nothing git lists: said only when it fails. */
+  const outside = (file: FileChange, what: (dir: string, c: FileChange) => Promise<{ ok: true } | { ok: false; why: string; fix: string }>) => {
+    const dir = cwd();
+    if (dir) void what(dir, file).then((r) => !r.ok && notify(`${r.why} ${r.fix}`.trim()));
+  };
+  const deleteOne = (c: FileChange) =>
+    ask({ title: "Delete this file?", text: `${c.path} is deleted from disk. This cannot be undone here; git still holds the last committed version, when there is one.`, yes: "Delete", run: () => void run("Deleting…", (d) => deleteFile(d, c), `Deleted ${c.path}`) });
+  const rename = () => {
+    const c = naming();
+    if (!c) return;
+    const why = badFileName(newName());
+    if (why) return nameWhy.set(why);
+    naming.set(undefined);
+    if (newName().trim() !== c.path.slice(c.path.lastIndexOf("/") + 1)) void run("Renaming…", (d) => renameFile(d, c, newName()), `Renamed to ${newName().trim()}`);
+  };
+  const openPicked = (file: FileChange) => {
+    const dir = cwd();
+    if (dir) void openFile(dir, file).then((why) => why && notify(why));
   };
   const fold = (staged: boolean, key: string) => {
     const f = staged ? folded.s : folded.u;
@@ -391,14 +426,11 @@ export default function DesktopChanges() {
       {
         r: () => void refresh(),
         t: () => list.pick(list.form() === "tree" ? "flat" : "tree"),
-        escape: () => (confirm() ? confirm.set(undefined) : pr.open() ? pr.close() : renaming() ? renaming.set("") : sheet() ? sheet.set("") : undefined),
+        escape: () => (menu() ? menu.set(undefined) : naming() ? naming.set(undefined) : confirm() ? confirm.set(undefined) : pr.open() ? pr.close() : renaming() ? renaming.set("") : sheet() ? sheet.set("") : undefined),
       },
       { when: "notEditing" },
     ),
   );
-  // The shell's Commit and Push keys (`[keys.bind] commit`, `push`) run these once this dialog shows.
-  cleanup(command("commit", () => doCommit()));
-  cleanup(command("push", () => doPush()));
 
   // Nothing but the kit's Loading at the full size until the folder's first answer: no list or commit box drawn
   // small, then jumping when it arrives. A computed: a new status (same phase) keeps the list and its scroll.
@@ -406,7 +438,6 @@ export default function DesktopChanges() {
   // What fills the dialog, as one word: the list below is built again only when it changes, keeping its scroll.
   const fill = computed(() => (now() !== "ready" ? now() : !state()?.ok ? "failed" : changes().staged.length + changes().unstaged.length ? "list" : "clean"));
   // Made once: the commit message field beside parts that come and go would be built again and lose its focus.
-  const box = commitBox();
   const stagedPaths = computed(() => new Set(changes().staged.map((c) => c.path)));
   const unstagedFiles = computed(() => changes().unstaged.filter((c) => c.kind !== "conflict"));
   // The whole pane as one flat list (Conflicts, Staged, Unstaged: each header, then its rows), built once per change
@@ -461,7 +492,7 @@ export default function DesktopChanges() {
         <List
           ref={(r: any) => void r?.measure?.().then(() => ((lst = r), untracked(showPick)), () => {})}
           style={{ flexGrow: 1, flexBasis: 0 }}
-          contentStyle={{ paddingBottom: 6 }} each={entries()} keyExtractor={(e: Entry) => e.k} estimatedItemSize={22}>
+          contentStyle={{ paddingTop: 2, paddingBottom: 6 }} each={entries()} keyExtractor={(e: Entry) => e.k} estimatedItemSize={22}>
           {(e: () => Entry) => {
             const t = computed(() => e().t);
             return (
@@ -481,7 +512,6 @@ export default function DesktopChanges() {
             );
           }}
         </List>
-        {box}
       </View>
       {diff()}
     </View>
@@ -509,6 +539,8 @@ export default function DesktopChanges() {
       {sheets()}
       {prSheet()}
       {confirmSheet()}
+      {rowMenu()}
+      {nameSheet()}
     </View>
   );
 
@@ -572,7 +604,6 @@ export default function DesktopChanges() {
           value={list.form()}
           onChange={(v) => list.pick(v === "flat" ? "flat" : "tree")}
         />
-        <IconButton icon="more" size={24} label="More git" title="More git: fetch, stashes, amend, discard all, pull request" onPress={openMore} />
       </View>
     );
   }
@@ -585,14 +616,14 @@ export default function DesktopChanges() {
     };
     return (
       <View style={{ flexDirection: "column", flexShrink: 0 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", height: 28, gap: 6, marginTop: 4, paddingLeft: 12, paddingRight: 6 }}>
-          <Icon name="alert" size={14} tone="at" />
+        <View style={{ flexDirection: "row", alignItems: "center", height: 28, gap: 6, marginTop: 8, marginBottom: 0, paddingLeft: 8, paddingRight: 6 }}>
+          <Icon name="alert" size={12} tone="at" />
           <Text style={{ fontSize: 11, fontWeight: "500", letterSpacing: 1, color: palette.at }}>CONFLICTS</Text>
           <View style={{ height: 16, minWidth: 16, paddingHorizontal: 5, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: palette.chip }}>
             <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{`${conflicts().length}`}</Text>
           </View>
           <View style={{ flexGrow: 1 }} />
-          {focused()?.run && conflicts().length ? <Button size="sm" kind="ghost" icon="send" text="Resolve with the agent" disabled={!!busy()} onPress={askHelp} /> : null}
+          {focused()?.run && conflicts().length ? <Button size="sm" kind="ghost" text="Resolve with the agent" disabled={!!busy()} onPress={askHelp} /> : null}
         </View>
         {op() ? <Text style={{ numberOfLines: 1, paddingLeft: 12, paddingRight: 8, paddingBottom: 4, fontSize: 12, color: palette.d2 }}>{operationText(op()!)}</Text> : null}
       </View>
@@ -710,8 +741,7 @@ export default function DesktopChanges() {
     const doAll = () => void run(staged() ? "Unstaging everything…" : "Staging everything…", staged() ? unstageAll : stageAll);
     return (
       // The box at the root rows' x (6 in, after their 2-point edge): a group and its first level align.
-      <View style={{ flexDirection: "row", alignItems: "center", height: 28, gap: 6, marginTop: 4, paddingLeft: 8, paddingRight: 6 }}>
-        <Check state={e().box} name={staged() ? "Unstage every file" : "Stage every file"} onChange={doAll} />
+      <View style={{ flexDirection: "row", alignItems: "center", height: 28, gap: 6, marginTop: 8, marginBottom: 4, paddingLeft: 8, paddingRight: 6 }}>
         <Text style={{ fontSize: 11, fontWeight: "500", letterSpacing: 1, color: palette.d }}>{staged() ? "STAGED" : "UNSTAGED"}</Text>
         <View style={{ height: 16, minWidth: 16, paddingHorizontal: 5, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: palette.chip }}>
           <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{`${e().n}`}</Text>
@@ -726,7 +756,6 @@ export default function DesktopChanges() {
           },
         })}
         <View style={{ flexGrow: 1 }} />
-        <Button size="sm" kind="ghost" text={staged() ? "Unstage all" : "Stage all"} onPress={doAll} />
       </View>
     );
   }
@@ -742,9 +771,7 @@ export default function DesktopChanges() {
         folder
         open={r().open}
         git={{ state: d().state, count: d().inside.length }}
-        check={d().box}
-        checkName={`${d().box === "on" ? "Unstage" : "Stage"} ${r().key}`}
-        onCheck={() => check(e().staged, d().inside)}
+        plainName
         onPress={() => fold(e().staged, r().key)}
       />
     );
@@ -754,17 +781,17 @@ export default function DesktopChanges() {
   function fileRow(e: () => Of<"file">) {
     const c = () => e().r.change;
     return (
-      <TreeRow
-        label={e().r.name}
-        hint={e().r.hint}
-        depth={e().r.depth}
-        git={{ state: GIT[c().kind], add: c().added ?? 0, del: c().deleted ?? 0 }}
-        selected={sameFile(pick(), { staged: e().staged, path: c().path })}
-        check={e().box}
-        checkName={`${e().staged ? "Unstage" : "Stage"} ${c().path}`}
-        onCheck={() => check(e().staged, [c()])}
-        onPress={() => void press(e().staged, c())}
-      />
+      <View onContextMenu={(ev: any) => openMenu(ev, e().staged, c())}>
+        <TreeRow
+          label={e().r.name}
+          hint={e().r.hint}
+          depth={e().r.depth}
+          git={{ state: shownAs(c().kind), add: c().added ?? 0, del: c().deleted ?? 0 }}
+          plainName
+          selected={sameFile(pick(), { staged: e().staged, path: c().path })}
+          onPress={() => void press(e().staged, c())}
+        />
+      </View>
     );
   }
 
@@ -781,7 +808,7 @@ export default function DesktopChanges() {
     if (c.kind === "conflict") return conflictPane(c);
     const s = sides();
     const name = c.path.replace(/\/$/, "");
-    const st = GIT[c.kind];
+    const st = shownAs(c.kind);
     const ink = st === "added" ? palette.ok : st === "conflicted" ? palette.at : st === "deleted" || st === "untracked" ? palette.d : palette.ch;
     return (
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", backgroundColor: ds.well }}>
@@ -793,7 +820,8 @@ export default function DesktopChanges() {
           <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: ink }}>{VCS_LETTER[st]}</Text>
           {addDel({ add: c.added ?? 0, del: c.deleted ?? 0 }, 11)}
           <View style={{ flexGrow: 1 }} />
-          {!p.staged && !pending() ? <IconButton icon="discard" size={24} title={c.kind === "untracked" ? "Delete this file" : "Discard this file's changes"} onPress={() => discardOne(c)} /> : null}
+          {st === "deleted" ? null : <IconButton icon="external" size={24} title="Open in a tab" label={`Open ${name} in a tab`} onPress={() => openPicked(c)} />}
+          {!p.staged && !pending() ? <IconButton icon="trash" size={24} title={c.kind === "untracked" ? "Delete this file" : "Discard this file's changes"} onPress={() => discardOne(c)} /> : null}
           <Seg
             label="Diff layout"
             options={[
@@ -839,18 +867,8 @@ export default function DesktopChanges() {
           </View>
         ) : (
           <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
-            {hunks(p.staged)}
             <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
-              <DiffView
-                style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-                oldValue={s.old}
-                newValue={s.new}
-                language={name.slice(name.lastIndexOf("/") + 1)}
-                layout={split() ? "split" : "unified"}
-                fontFamily={ds.mono}
-                fontSize={13}
-                lineHeight={18}
-              />
+              <DiffPane old={s.old} new={s.new} name={name} split={split()} />
             </View>
           </View>
         )}
@@ -880,14 +898,14 @@ export default function DesktopChanges() {
     const n = () => changes().staged.length;
     const label = () => (amend() ? "Amend last commit" : `Commit ${n()} staged`);
     return (
-      <View style={{ flexDirection: "column", gap: 8, padding: 10, flexShrink: 0, borderTopWidth: 1, borderColor: ds.hair }}>
+      <View style={{ flexDirection: "column", gap: 6, padding: 10, flexShrink: 0, borderTopWidth: 1, borderColor: ds.hair }}>
         <Field value={message()} multiline onChange={({ value }: { value: string }) => message.set(value)} accessibilityLabel="Commit message" placeholder={amend() ? "New message (empty keeps the last one)" : "Commit message"} style={{ height: 56 }} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           {/* `.ss-bchip`: the branch commits go to; a press lists the branches. */}
           <View
             onPress={() => void openSheet("branches")}
             hoverStyle={{ borderColor: ds.hair2 }}
-            style={{ flexDirection: "row", alignItems: "center", gap: 4, height: 24, maxWidth: 160, minWidth: 0, flexShrink: 1, paddingHorizontal: 8, borderRadius: 12, borderWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, height: 22, maxWidth: 220, minWidth: 0, flexShrink: 1, paddingHorizontal: 8, borderRadius: 11, borderWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
           >
             <Icon name="branch" size={12} />
             <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 11.5, color: palette.d2 }}>{changes().detached ? `detached ${changes().branch}` : changes().branch || "…"}</Text>
@@ -907,34 +925,40 @@ export default function DesktopChanges() {
     const close = () => sheet.set("");
     if (w === "more") {
       const go = (f: () => void) => () => (close(), f());
+      const into = base()?.name ?? "the default branch";
       return (
-        <Modal title="More git" width={420} onClose={close}>
-          <Check checked={amend()} label="Amend the last commit" onChange={(v) => amend.set(v)} disabled={!!pending()} />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            <Button icon="download" text="Fetch" onPress={go(() => void run("Fetching…", fetch, "Fetched."))} />
-            <Button icon="archive" text="Stashes" onPress={() => void openSheet("stashes")} />
-            <Button icon="pr" text="Create pull request…" disabled={!!changes().detached || !!busy()} onPress={go(() => void pr.start())} />
-          </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            <Button icon="merge" text={`Merge ${base()?.name ?? "the default branch"} into this branch`} disabled={!base() || !!busy()} onPress={go(() => update("merge"))} />
-            <Button icon="branch" text={`Rebase onto ${base()?.name ?? "the default branch"}`} disabled={!base() || !!busy()} onPress={go(() => update("rebase"))} />
-          </View>
-          {pending() ? null : (
-            <Button
-              kind="danger"
-              icon="discard"
-              text="Discard every change…"
-              onPress={go(() =>
-                ask({
-                  title: "Discard every change?",
-                  text: "Every change goes back to the last commit, staged ones and new files too. This cannot be undone.",
-                  yes: "Discard all",
-                  run: () => void run("Discarding everything…", discardAll, "Discarded every change."),
-                }),
-              )}
-            />
-          )}
-        </Modal>
+        // `.o-menu` under the ⋯ button (236 wide, from 30 below the pane's top row); a press anywhere else closes it.
+        // shortcut: top 30 assumes no notice bar above the pane; an anchor measured from the button would not.
+        <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} onPress={close}>
+          <MenuList width={236} style={{ position: "absolute", left: 330, top: 30 }}>
+            <MenuRow text="Fetch" icon="refresh" onPress={go(() => void run("Fetching…", fetch, "Fetched."))} />
+            <MenuRow text="Stashes…" icon="layers" onPress={() => void openSheet("stashes")} />
+            <MenuRow text="Amend the last commit" icon="edit" checked={amend()} disabled={!!pending()} onPress={go(() => amend.set(!amend()))} />
+            <MenuRule />
+            <MenuRow text={`Merge ${into} into this branch`} icon="download" disabled={!base() || !!busy()} onPress={go(() => update("merge"))} />
+            <MenuRow text={`Rebase onto ${into}`} icon="branch" disabled={!base() || !!busy()} onPress={go(() => update("rebase"))} />
+            <MenuRule />
+            <MenuRow text="Create pull request…" icon="pr" disabled={!!changes().detached || !!busy()} onPress={go(() => void pr.start())} />
+            {pending() ? null : (
+              <>
+                <MenuRule />
+                <MenuRow
+                  text="Discard every change…"
+                  icon="trash"
+                  danger
+                  onPress={go(() =>
+                    ask({
+                      title: "Discard every change?",
+                      text: "Every change goes back to the last commit, staged ones and new files too. This cannot be undone.",
+                      yes: "Discard all",
+                      run: () => void run("Discarding everything…", discardAll, "Discarded every change."),
+                    }),
+                  )}
+                />
+              </>
+            )}
+          </MenuList>
+        </View>
       );
     }
     if (w === "upstream") {
@@ -1172,6 +1196,41 @@ export default function DesktopChanges() {
             <Check checked={pr.draft()} label="Create as a draft" onChange={(v) => pr.draft.set(v)} />
           </View>
         )}
+      </Modal>
+    );
+  }
+
+  function rowMenu() {
+    const m = menu();
+    if (!m) return null;
+    const gone = m.file.kind === "deleted";
+    const go = (f: () => void) => () => (menu.set(undefined), f());
+    return (
+      // A press anywhere else closes it.
+      <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} onPress={() => menu.set(undefined)}>
+        <MenuList width={220} style={{ position: "absolute", left: Math.max(0, m.x - 4), top: m.y }}>
+          <MenuRow text="Open diff" icon="git" onPress={go(() => press(m.staged, m.file))} />
+          <MenuRow text="Open file" icon="file" disabled={gone} onPress={go(() => openPicked(m.file))} />
+          <MenuRule />
+          <MenuRow text="Rename…" icon="rename" disabled={gone || !!busy()} onPress={go(() => (newName.set(m.file.path.slice(m.file.path.lastIndexOf("/") + 1)), nameWhy.set(""), naming.set(m.file)))} />
+          <MenuRule />
+          <MenuRow text="Open in default app" icon="external" disabled={gone} onPress={go(() => outside(m.file, openOutside))} />
+          <MenuRow text="Show in file manager" icon="folder-open" disabled={gone} onPress={go(() => outside(m.file, revealFile))} />
+          <MenuRule />
+          <MenuRow text="Delete" icon="trash" danger disabled={gone || !!busy()} onPress={go(() => deleteOne(m.file))} />
+        </MenuList>
+      </View>
+    );
+  }
+
+  function nameSheet() {
+    const c = naming();
+    if (!c) return null;
+    const close = () => naming.set(undefined);
+    return (
+      <Modal title={`Rename ${c.path}`} width={400} onClose={close} footer={[<Button kind="ghost" text="Cancel" onPress={close} />, <Button kind="primary" text="Rename" onPress={rename} />]}>
+        <Field value={newName()} onChange={({ value }: { value: string }) => (nameWhy.set(""), newName.set(value))} onSubmit={rename} accessibilityLabel={`New name for ${c.path}`} />
+        {nameWhy() ? <Text style={{ fontSize: 12, color: palette.er }}>{nameWhy()}</Text> : null}
       </Modal>
     );
   }

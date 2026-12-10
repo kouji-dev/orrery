@@ -170,7 +170,12 @@ export function selfCheck(): void {
 
 export interface Pane {
   id: string;
+  /** The session it shows; a web pane has a key of its own here (`web:<id>`), so every move treats it as any pane. */
   session: string;
+  /** A web pane (decision 0178): the address it is at, empty before the first one. */
+  web?: string;
+  /** A web pane's page title, once the page gave one: its tab's name. Never saved. */
+  title?: string;
 }
 export interface DeskTab {
   id: string;
@@ -211,12 +216,24 @@ export function whereIn(l: Lay, session: string): { tab: string; pane: string } 
   for (const t of l.tabs) for (const p of t.panes) if (p.session === session) return { tab: t.id, pane: p.id };
   return null;
 }
+/** Whether a saved pane or a typed text is a web address. */
+export const isUrl = (s: string) => /^https?:\/\//i.test(s);
+/** What a person typed as an address: a scheme added when it has none (http for this computer, https for the rest). */
+export function toUrl(typed: string): string {
+  const t = typed.trim();
+  if (!t || isUrl(t)) return t;
+  return (/^(localhost|127\.|\[::1\]|0\.0\.0\.0|\d+\.\d+\.\d+\.\d+)/i.test(t) ? "http://" : "https://") + t;
+}
+/** A web pane's name: its address without the scheme and a last slash; "Browser" before the first one. */
+export const webName = (url: string) => url.replace(/^https?:\/\//i, "").replace(/\/$/, "") || "Browser";
+/** A pane's name: its session's, or a web pane's address. */
+export const paneName = (p: Pane) => (p.web !== undefined ? p.title || webName(p.web) : p.session);
 /** A tab's name: its own, else "first +N" for a group, else its session's or file's. */
 export function tabName(t: DeskTab): string {
   if (t.name) return t.name;
   if (t.view) return t.view.title;
   if (t.file) return t.file.path.slice(Math.max(t.file.path.lastIndexOf("/"), t.file.path.lastIndexOf("\\")) + 1);
-  return t.panes.length > 1 ? `${t.panes[0].session} +${t.panes.length - 1}` : (t.panes[0]?.session ?? "");
+  return t.panes.length > 1 ? `${paneName(t.panes[0])} +${t.panes.length - 1}` : t.panes[0] ? paneName(t.panes[0]) : "";
 }
 
 /** The shown tab and the focused pane made valid after a move; `was` says where they were. */
@@ -270,6 +287,21 @@ export function splitIn(l: Lay, pane: string, dir: "row" | "column", session: st
   const panes = [...into.panes.slice(0, i), moved, ...into.panes.slice(i)];
   return settle({ tabs: base.tabs.map((x) => (x.id === t.id ? { ...x, split: dir, panes } : x)), shown: t.id, focus: moved.id }, l);
 }
+/** A web pane right of `pane` in its tab (decision 0178); a tab of its own when that tab is full, is one column, or `pane` is in none. */
+export function webIn(l: Lay, pane: string | null, url: string, fresh: () => string): Lay {
+  const id = fresh();
+  const web: Pane = { id, session: `web:${id}`, web: url };
+  const t = tabWith(l, pane);
+  if (!t || t.panes.length >= MAX_PANES || (t.panes.length > 1 && t.split !== "row")) {
+    const tab: DeskTab = { id: fresh(), split: "row", panes: [web] };
+    return { tabs: [...l.tabs, tab], shown: tab.id, focus: id };
+  }
+  const i = t.panes.findIndex((p) => p.id === pane) + 1;
+  const panes = [...t.panes.slice(0, i), web, ...t.panes.slice(i)];
+  return { tabs: l.tabs.map((x) => (x.id === t.id ? { ...x, split: "row", panes } : x)), shown: t.id, focus: id };
+}
+/** A web pane went to `url`. */
+export const navigatedIn = (l: Lay, pane: string, url: string, title = ""): Lay => ({ ...l, tabs: l.tabs.map((t) => (t.panes.some((p) => p.id === pane) ? { ...t, panes: t.panes.map((p) => (p.id === pane ? { ...p, web: url, title } : p)) } : t)) });
 /** `session` beside the focused pane; its own tab when nothing (or a file) is focused. */
 export function besideIn(l: Lay, session: string, fresh: () => string): Lay | string {
   const t = tabWith(l, l.focus);
@@ -373,20 +405,26 @@ export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () =>
     const id = fresh();
     if (s.file) tabs.push({ id, split: "row", panes: [], file: s.from ? { path: s.file, from: s.from } : { path: s.file } });
     else {
-      const names = (s.panes ?? []).filter((n) => (!known || known.includes(n)) && !seen.has(n)).slice(0, MAX_PANES);
+      // An address is a web pane (two may show the same one); the rest are sessions.
+      const names = (s.panes ?? []).filter((n) => isUrl(n) || ((!known || known.includes(n)) && !seen.has(n))).slice(0, MAX_PANES);
       if (!names.length) continue;
-      names.forEach((n) => seen.add(n));
-      tabs.push({ id, ...(s.name ? { name: s.name } : {}), split: s.split === "column" && names.length > 1 ? "column" : "row", panes: names.map((session) => ({ id: fresh(), session })) });
+      names.forEach((n) => isUrl(n) || seen.add(n));
+      const paneOf = (n: string): Pane => {
+        const pid = fresh();
+        return isUrl(n) ? { id: pid, session: `web:${pid}`, web: n } : { id: pid, session: n };
+      };
+      tabs.push({ id, ...(s.name ? { name: s.name } : {}), split: s.split === "column" && names.length > 1 ? "column" : "row", panes: names.map(paneOf) });
     }
     if (s.shown && !shown) shown = id;
   }
   const l: Lay = { tabs, shown: shown ?? tabs[0]?.id ?? null, focus: null };
   return settle(l, l);
 }
-/** What `[[tabs]]` gets: a view's tab is not saved (the file has no field for one). */
+/** What `[[tabs]]` gets: a view's tab is not saved (the file has no field for one); a web pane is its address, one with none yet is left out. */
 export function toSaved(l: Lay): SavedTab[] {
-  return l.tabs.filter((t) => !t.view).map((t) => {
-    const s: SavedTab = t.file ? { file: t.file.path, ...(t.file.from ? { from: t.file.from } : {}) } : { ...(t.name ? { name: t.name } : {}), ...(t.panes.length > 1 ? { split: t.split } : {}), panes: t.panes.map((p) => p.session) };
+  const kept = l.tabs.map((t) => ({ ...t, panes: t.panes.filter((p) => p.web !== "") })).filter((t) => paneless(t) || t.panes.length > 0);
+  return kept.filter((t) => !t.view).map((t) => {
+    const s: SavedTab = t.file ? { file: t.file.path, ...(t.file.from ? { from: t.file.from } : {}) } : { ...(t.name ? { name: t.name } : {}), ...(t.panes.length > 1 ? { split: t.split } : {}), panes: t.panes.map((p) => p.web ?? p.session) };
     if (t.id === l.shown) s.shown = true;
     return s;
   });
@@ -462,4 +500,22 @@ export function selfCheckTabs(): void {
   eq(toSaved(v).length, l.tabs.length, "a view tab is not saved");
   eq(sessionsOf(closeTabIn(v, v.tabs.at(-1)!.id)), sessionsOf(l), "closed");
   eq(sessionsOf(fromSaved([{ panes: ["gone"] }, { panes: ["a"], shown: true }], ["a"], fresh)), ["a"], "a tab of a gone session is dropped");
+  // Web panes (decision 0178).
+  const shape = (x: Lay) => x.tabs.map((t) => t.panes.map((p) => (p.web !== undefined ? `web(${p.web})` : p.session)).join("|"));
+  let w = openIn(empty, "a", fresh);
+  w = webIn(w, w.focus, "", fresh);
+  eq([shape(w), tabName(w.tabs[0])], [["a|web()"], "a +1"], "a web pane right of the terminal, focused");
+  eq(toSaved(w)[0].panes, ["a"], "no address yet: not saved");
+  w = navigatedIn(w, w.focus!, "http://localhost:3000/");
+  eq(toSaved(w)[0], { split: "row", panes: ["a", "http://localhost:3000/"], shown: true }, "saved as its address");
+  eq(shape(fromSaved(toSaved(w), ["a"], fresh)), ["a|web(http://localhost:3000/)"], "read back as a web pane");
+  const moved = toNewTabIn(w, w.focus!, fresh);
+  eq([shape(moved), tabName(moved.tabs[1])], [["a", "web(http://localhost:3000/)"], "localhost:3000"], "moved to its own tab, named by its address");
+  const titled = navigatedIn(moved, moved.focus!, "http://localhost:3000/", "Retry queue");
+  eq([tabName(titled.tabs[1]), toSaved(titled)[1].panes], ["Retry queue", ["http://localhost:3000/"]], "named by its page's title once it has one; the title is not saved");
+  let fullTab = ok(besideIn(openIn(empty, "a", fresh), "b", fresh));
+  fullTab = ok(besideIn(fullTab, "c", fresh));
+  eq(shape(webIn(fullTab, fullTab.focus, "", fresh)), ["a|b|c", "web()"], "a full tab: the web pane gets its own");
+  eq(shape(followIn(w, ["a"], [])), ["web(http://localhost:3000/)"], "its session deleted: the web pane stays");
+  eq([toUrl("localhost:5173"), toUrl("example.com/x"), toUrl(" https://a.b "), toUrl("")], ["http://localhost:5173", "https://example.com/x", "https://a.b", ""], "a typed address gets its scheme");
 }

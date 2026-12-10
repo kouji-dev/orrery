@@ -2,7 +2,8 @@
 //! `orrery.fs { ext, name, args }`. The first three go to the node of the machine the focused agent
 //! runs on, as `view.mkdir` / `view.rename` / `view.remove`, which checks the extension's
 //! `[requires] write` and keeps the paths inside the agent's folder. `reveal` opens this computer's
-//! file manager at a path inside the agent's folder, and is refused for an agent on another machine.
+//! file manager at a path inside the agent's folder, and is refused for an agent on another machine; `open` is
+//! the same with the app this computer gives the file's kind.
 //! `orrery.files` lists a folder for the shell's Go to, on the machine the agent is on.
 
 use std::path::Path;
@@ -164,8 +165,8 @@ fn run(core: &Core, ext: &str, name: &str, args: &[String], reply: Reply) {
             "open an agent's tab, then try again",
         )));
     };
-    if name == "reveal" {
-        return reply(reveal(args, &cwd, &machine).map(|()| Value::Null));
+    if name == "reveal" || name == "open" {
+        return reply(reveal(args, &cwd, &machine, name == "reveal").map(|()| Value::Null));
     }
     let mut request = match request(name, args, &cwd) {
         Ok(r) => r,
@@ -210,9 +211,9 @@ fn request(name: &str, args: &[String], cwd: &str) -> Result<Value, String> {
 }
 
 /// `reveal <path>`: this computer's file manager, at `path`, inside the agent's folder `cwd`.
-fn reveal(args: &[String], cwd: &str, machine: &str) -> Result<(), String> {
+fn reveal(args: &[String], cwd: &str, machine: &str, select: bool) -> Result<(), String> {
     let [path] = args else {
-        return Err(error("reveal takes one path: run(\"reveal\", [path])"));
+        return Err(error("reveal or open takes one path: run(\"reveal\", [path])"));
     };
     if machine != crate::machines::LOCAL {
         return Err(refused(
@@ -221,8 +222,8 @@ fn reveal(args: &[String], cwd: &str, machine: &str) -> Result<(), String> {
         ));
     }
     let path = reveal_target(Path::new(cwd), Path::new(path))?;
-    open_file_manager(&path)
-        .map_err(|e| error(format!("could not open the file manager: {e}; open {} by hand", path.display())))
+    open_with_os(&path, select)
+        .map_err(|e| error(format!("could not open it: {e}; open {} by hand", path.display())))
 }
 
 /// `path` resolved on disk, when it is the agent's folder or inside it.
@@ -236,10 +237,6 @@ fn reveal_target(cwd: &Path, path: &Path) -> Result<std::path::PathBuf, String> 
         return Err(refused(format!("`{}` is outside the agent's folder", path.display()), fix));
     }
     Ok(full)
-}
-
-fn open_file_manager(path: &Path) -> std::io::Result<()> {
-    open_with_os(path, true)
 }
 
 /// `path` shown in the file manager (`select`), or opened with the app the system gives its kind (the log file).
@@ -321,7 +318,7 @@ mod tests {
         assert!(request("fs.remove", &s(&[" "]), "C:/w").unwrap_err().contains("takes one path"));
         assert!(request("fs.rename", &s(&["a"]), "C:/w").unwrap_err().contains("new path"));
         assert!(request("fs.copy", &s(&["a"]), "C:/w").unwrap_err().contains("not an fs command"));
-        assert!(reveal(&[], "C:/w", crate::machines::LOCAL).unwrap_err().contains("takes one path"));
+        assert!(reveal(&[], "C:/w", crate::machines::LOCAL, true).unwrap_err().contains("takes one path"));
     }
 
     #[test]
@@ -449,7 +446,7 @@ mod tests {
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::create_dir_all(tmp.path().join("other")).unwrap();
         let cwd = root.to_string_lossy().into_owned();
-        assert!(reveal(&s(&["src"]), &cwd, "box").unwrap_err().contains("runs on box"));
+        assert!(reveal(&s(&["src"]), &cwd, "box", false).unwrap_err().contains("runs on box"));
         assert!(reveal_target(&root, Path::new("src")).is_ok());
         assert!(reveal_target(&root, &root).is_ok());
         assert!(reveal_target(&root, Path::new("../other")).unwrap_err().contains("outside"));

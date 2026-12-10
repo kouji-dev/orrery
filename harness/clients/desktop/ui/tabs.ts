@@ -16,6 +16,8 @@ import {
   dropIn,
   fileIn,
   followIn,
+  navigatedIn,
+  webIn,
   fromSaved,
   openIn,
   renameIn,
@@ -114,6 +116,14 @@ export function focusToward(side: Edge) {
   const i = t.panes.findIndex((p) => p.id === l.focus) + (side === "left" || side === "top" ? -1 : 1);
   if (i >= 0 && i < t.panes.length) focusPane(t.panes[i].id);
 }
+/** A web pane right of `pane` (its own tab when that one is full); `url` empty: it asks for an address. */
+export const openWeb = (pane: string | null, url = "") => apply(webIn(now(), pane, url, fresh));
+/** A web pane went to `url`: its tab's name and what is saved follow. */
+export const webNavigated = (pane: string, url: string, title = "") => {
+  const l = now();
+  const p = tabWith(l, pane)?.panes.find((p) => p.id === pane);
+  if (p && (p.web !== url || (p.title ?? "") !== title)) apply(navigatedIn(l, pane, url, title));
+};
 /** A file tab; shows the one already open. */
 export const openFile = (path: string, from?: string) => apply(fileIn(now(), path, from, fresh));
 /** A view's tab (a view placed `tab`); shows the one already open. */

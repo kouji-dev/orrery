@@ -847,7 +847,7 @@ export function Seg(p: { options: SegOption[]; value: string; onChange?: (value:
     refs[j]?.focus?.();
   };
   return (
-    <View role="radiogroup" accessibilityLabel={p.label} style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 1, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
+    <View role="radiogroup" accessibilityLabel={p.label} style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 1, borderRadius: 8, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
       {(p.options ?? []).map((o, i) => {
         const on = () => o.value === p.value;
         const word = p.text || !o.icon;
@@ -863,9 +863,9 @@ export function Seg(p: { options: SegOption[]; value: string; onChange?: (value:
             onPress={() => p.onChange?.(o.value)}
             hoverStyle={{ backgroundColor: palette.chip }}
             focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
-            style={{ ...line(24), minWidth: 24, justifyContent: "center", gap: 6, paddingHorizontal: word ? 9 : 0, borderRadius: 4, borderWidth: 1, borderColor: on() ? ds.hair2 : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
+            style={{ ...line(24), minWidth: 24, justifyContent: "center", gap: 6, paddingHorizontal: word ? 9 : 0, borderRadius: 5, borderWidth: 1, borderColor: on() ? ds.hair2 : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
           >
-            {o.icon ? <Icon name={o.icon} size={14} color={on() ? palette.ink : palette.d} /> : null}
+            {o.icon ? <Icon name={o.icon} size={14} color={on() ? palette.ac : palette.d} /> : null}
             {word ? <Text style={{ fontSize: o.icon ? 13 : 12, color: on() ? palette.ink : palette.d }}>{o.label}</Text> : null}
           </View>
         );
@@ -1115,6 +1115,8 @@ export function TreeRow(p: {
   folder?: boolean;
   open?: boolean;
   git?: GitInfo;
+  /** Folders keep a plain name; a file's takes its state's colour (M blue, A or new green, D muted and struck, U the conflict's). */
+  plainName?: boolean;
   hint?: string;
   selected?: boolean;
   disabled?: boolean;
@@ -1125,7 +1127,9 @@ export function TreeRow(p: {
   onPress?: () => void;
 }) {
   const st = () => p.git?.state;
-  const ink = () => (st() ? tone(VCS[st()!]) : p.disabled ? tone("dd") : undefined);
+  // Plain: a file's name takes its state's colour (a new one green, tracked or not); a folder's never does.
+  const plain = () => (p.folder || !st() ? undefined : st() === "untracked" ? palette.ok : tone(VCS[st()!]));
+  const ink = () => (p.plainName ? plain() : st() ? tone(VCS[st()!]) : p.disabled ? tone("dd") : undefined);
   if (!desktop)
     return (
       <View style={{ flexDirection: "row" }}>
@@ -1135,6 +1139,8 @@ export function TreeRow(p: {
       </View>
     );
   const n = (v?: number) => (v && v > 0 ? v : 0);
+  // The letter and the count keep the state's colour even when the name is plain.
+  const vcs = () => (st() ? tone(VCS[st()!]) : undefined);
   return (
     <View
       onPress={p.onPress}
@@ -1167,24 +1173,25 @@ export function TreeRow(p: {
           minWidth: 0,
           fontSize: 13,
           fontWeight: p.folder ? "500" : "400",
-          color: ink() ?? (p.selected ? palette.ink : palette.d2),
+          // plain: files --ink, folders --ink-2 (selected or not), as the dialog's `.ss-chg .ss-tree` rules.
+          color: ink() ?? (p.plainName ? (p.folder ? palette.d2 : palette.ink) : p.selected ? palette.ink : palette.d2),
           textDecorationLine: st() === "deleted" ? "line-through" : "none",
         }}
       >
         {p.label}
       </Text>
       {p.hint ? <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1000, minWidth: 0, fontSize: 12, color: palette.d }}>{p.hint}</Text> : null}
-      {n(p.git?.add) ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.ok }}>{`+${p.git!.add}`}</Text> : null}
-      {n(p.git?.del) ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.er }}>{`−${p.git!.del}`}</Text> : null}
+      {n(p.git?.add) ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ok }}>{`+${p.git!.add}`}</Text> : null}
+      {n(p.git?.del) ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.er }}>{`−${p.git!.del}`}</Text> : null}
       {p.folder ? (
         p.git?.count ? (
           // `.ss-ftn`: a pill; deleted and new keep the ink, the rest their state's colour.
           <View style={{ ...line(16), minWidth: 16, justifyContent: "center", paddingHorizontal: 5, borderRadius: 8, backgroundColor: palette.chip }}>
-            <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "500", color: st() === "deleted" || st() === "untracked" || !st() ? palette.d2 : ink() }}>{`${p.git.count}`}</Text>
+            <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "500", color: st() === "deleted" || st() === "untracked" || !st() ? palette.d2 : vcs() }}>{`${p.git.count}`}</Text>
           </View>
         ) : null
       ) : st() ? (
-        <Text style={{ width: 14, flexShrink: 0, textAlign: "center", fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: ink() }}>{VCS_LETTER[st()!]}</Text>
+        <Text style={{ width: 14, flexShrink: 0, textAlign: "center", fontFamily: ds.mono, fontSize: 12, fontWeight: "600", color: vcs() }}>{VCS_LETTER[st()!]}</Text>
       ) : null}
     </View>
   );

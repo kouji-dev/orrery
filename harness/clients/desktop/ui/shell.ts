@@ -3,7 +3,7 @@
 import * as nsh from "nsh";
 import { computed, effect, signal, untracked, windowSize, type Signal } from "nsh";
 import { call, explain, on, post } from "app/orrery.js";
-import { active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, views, type Tab, type ViewInfo } from "app/state.js";
+import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, views, type Tab, type ViewInfo } from "app/state.js";
 import { FILE_VIEW, buttonsFor, isChanges, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
 import { closeTab as closeAppTab } from "app/panels.js";
 import { deskTabs, focusPane, focusedPane, openFile, openSession, openViewTab, paneToNewTab, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
@@ -62,7 +62,7 @@ export function overlay(): () => void {
   };
 }
 
-/** The board's fixed sizes, in points (`design/desktop/desktop.dc.html#density`, tokens `--desk-*`). */
+/** The board's fixed sizes, in points (`design/desktop/desktop.dc.html#app-density`, tokens `--desk-*`). */
 export const TOP = 32;
 /** A pane's header (its session's name, directory, views) and its panel's title row. */
 export const PANE_HEAD = 28;
@@ -218,6 +218,24 @@ export const shownPanes = computed<Pane[]>(() => shownDesk()?.panes ?? []);
 export function termOf(session: string): Tab | undefined {
   const all = tabs().filter((t) => t.kind !== "view" && t.name === session);
   return all.find((t) => t.kind === "orrery" || alive(t.status())) ?? all[all.length - 1];
+}
+const standIns = new Map<string, Tab>();
+/**
+ * The terminal of `session` while it has one; else a stand-in with its name and directory, so its views, its branch
+ * and its panel read the same whether it runs or not.
+ */
+export function sessionTab(session: string): Tab {
+  // The running one first: an ended terminal of the same name (kept by an older build) must not hide it.
+  const mine = tabs().filter((t) => t.kind !== "view" && t.name === session);
+  const live = mine.find((t) => t.kind === "orrery" || alive(t.status())) ?? mine[0];
+  if (live) return live;
+  let t = standIns.get(session);
+  if (!t) {
+    const s = sessions().find((x) => x.name === session);
+    t = { id: `session:${session}`, terminal: "", kind: "agent", name: session, command: "", cwd: s?.dir ?? "", machine: s?.machine ?? LOCAL, status: signal("exited"), gen: signal(0) } as Tab;
+    standIns.set(session, t);
+  }
+  return t;
 }
 /** The pane showing `t`'s session, in any tab (reactive). */
 export const paneIdOf = (t: Tab | undefined): string | undefined => (t && t.kind !== "view" ? whereIn({ tabs: deskTabs(), shown: null, focus: null }, t.name)?.pane : undefined);
@@ -385,16 +403,23 @@ export function panelShownIn(t: Tab): ViewInfo | undefined {
 
 /**
  * The popup's whole frame (decision 0160 §7), centred, 24 in from each side and 32 from top and foot at most: a pane
- * view opened as a dialog (Changes, the board's `.ss-chg`) up to 1200 wide and the whole height; a view declared
+ * view opened as a dialog (Changes, the board's `.ss-chg`) the whole width and height, or the size its right and bottom edges were dragged to; a view declared
  * `place = "popup"` (Performance) a dialog of 720 by 480.
  */
 export const POPUP_DIALOG = { w: 720, h: 480 };
+/**
+ * The size the Changes dialog was dragged to, in points; unset, it takes the whole window less its margins.
+ * shortcut: kept until the app closes, write it to the layout when it should outlive a restart.
+ */
+export const popupSize = signal<{ w?: number; h?: number }>({});
+export const POPUP_MIN = { w: 640, h: 360 };
 export const popupFrame = computed<(Rect & { view: ViewInfo }) | null>(() => {
   const view = views().find((v) => v.key === popup());
   if (!view) return null;
   const dialog = view.place === "popup";
-  const w = Math.min(dialog ? POPUP_DIALOG.w : 1200, W() - 48);
-  const h = Math.min(dialog ? POPUP_DIALOG.h : Infinity, H() - 64);
+  const own = dialog ? {} : popupSize();
+  const w = Math.min(dialog ? POPUP_DIALOG.w : Math.max(POPUP_MIN.w, own.w ?? Infinity), W() - 48);
+  const h = Math.min(dialog ? POPUP_DIALOG.h : Math.max(POPUP_MIN.h, own.h ?? Infinity), H() - 64);
   return { view, x: Math.floor((W() - w) / 2), y: Math.floor((H() - h) / 2), w, h };
 });
 
@@ -411,7 +436,8 @@ export const viewBlocks = computed<Block[]>(() => {
   // A file's or a view's tab: the view, where a pane's terminal would be.
   const shownView = viewKeyOf(shownDesk());
   if (shownView && tab?.kind === "view" && tab.viewKey === shownView) out.push({ key: shownView, ...innerOf(tab) });
-  for (const t of panes()) {
+  // A stopped session's panel too: its stand-in has its pane's box (a view's own tab has no session panes).
+  for (const t of shownView ? panes() : shownPanes().filter((p) => p.web === undefined).map((p) => sessionTab(p.session))) {
     const v = panelShownIn(t);
     if (!v) continue;
     const r = innerOf(t);

@@ -14,7 +14,7 @@ import { home, sessions } from "./sessions.js";
 import { noteOf } from "./needs.js";
 import { openFind, sizedElsewhere } from "app/terminal.js";
 import { canContinue, continueLast, start, stateOf, stop } from "./lifecycle.js";
-import { closePane, focusPane, focusedPane, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { closePane, focusPane, focusedPane, openWeb, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { boxOf, headerDrag } from "./groups.js";
 import { Mark, openSwitcher, switcherOn } from "./switcher.js";
 import { Stopped } from "./stopped.js";
@@ -53,24 +53,8 @@ export const fileChanges = <V extends { ext: string }>(vs: V[]) => vs.find((v) =
 
 // ── A session as the views see it, running or not ───────────────────────────────────────────────────────────
 
-const standIns = new Map<string, Tab>();
-/**
- * The terminal of `session` while it has one; else a stand-in with its name and directory, so its views, its branch
- * and its panel read the same whether it runs or not.
- */
-export function sessionTab(session: string): Tab {
-  // The running one first: an ended terminal of the same name (kept by an older build) must not hide it.
-  const mine = tabs().filter((t) => t.kind !== "view" && t.name === session);
-  const live = mine.find((t) => t.kind === "orrery" || alive(t.status())) ?? mine[0];
-  if (live) return live;
-  let t = standIns.get(session);
-  if (!t) {
-    const s = sessions().find((x) => x.name === session);
-    t = { id: `session:${session}`, terminal: "", kind: "agent", name: session, command: "", cwd: s?.dir ?? "", machine: s?.machine ?? LOCAL, status: signal("exited"), gen: signal(0) } as Tab;
-    standIns.set(session, t);
-  }
-  return t;
-}
+export { sessionTab } from "./shell.js";
+import { sessionTab } from "./shell.js";
 
 // ── The header (`.ss-phdr`, 28 high) ────────────────────────────────────────────────────────────────────────
 
@@ -220,7 +204,9 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
         // A count is what the view counts for the focused pane's session: the others show none.
         <ViewButton view={v} on={panelView(t())?.key === v.key} count={focused() ? counts()[v.ext] : undefined} onPress={() => press(v)} />
       ))}
-      {buttonsOf(t()).length ? <Rule /> : null}
+      {/* A page beside this session (decision 0178): a web pane on its right. */}
+      <IconButton icon="globe" size={24} title="Open a web page beside this session" label="Open a web page beside" onPress={() => openWeb(p.pane().id)} />
+      <Rule />
       {/* Only while a view is placed below: the pane has nothing else to show. */}
       {belowViews().length ? <IconButton icon="panel" size={24} title={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} label={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} active={belowOpen()} onPress={() => belowOpen.update((v) => !v)} /> : null}
       {st() === "stopped" ? <IconButton icon="play" size={24} kind="primary" title="Start session" label="Start session" onPress={() => void start(name())} /> : null}

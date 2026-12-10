@@ -200,6 +200,43 @@ Organizing:
 - **Open view on a stopped session:** the view reads the last running session focused until this one runs.
 - No session focused yet: the view shows its own empty state.
 
+### A web page beside a session
+
+A pane can show a web page: the app your agent is building, its docs, a pull request.
+
+- **Open one:** the globe on a session's header. The page opens in a pane right of that session, in the same tab.
+  In a tab that already has three panes, or is a column, it opens in a tab of its own.
+- **Its bar:** Back, Forward, Reload (Stop while a page loads), the address, History, Open in your browser, close.
+- **The address:** type it and press Enter. `localhost:3000` becomes `http://localhost:3000`; any other name gets
+  `https://`. A lock marks an `https` page, a globe an `http` one, a warning a page that did not load. While you
+  type, the pages this pane already showed that match are listed under the address: press one to go there.
+- **History:** the pages this pane showed, newest first, the current one marked; **Clear this pane's history** is
+  at the bottom.
+- **Its keys, while the pane is the focused one:** `Ctrl+L` selects the address, `Ctrl+R` reloads, `Ctrl+H` opens
+  History, `Alt+Left` and `Alt+Right` go back and forward, `Esc` puts the page's address back, closes History or
+  stops a load.
+- **Its tab:** a web pane alone in a tab names it by the page's title (its address until the page gave one).
+- **A page that did not load:** the pane says which address did not answer and why, with **Try again**.
+- **Move it:** it is a pane like any other. Drag its header to the top bar, or drop a tab on it, as in
+  [Tabs, panes and groups](#tabs-panes-and-groups).
+- **It comes back:** a web pane is saved as its address in `[[tabs]] panes`, and writing the address there by hand
+  opens the same pane.
+
+**Limits**
+
+- Only `http` and `https` addresses. No local files.
+- Sign-ins and cookies are the app's own, apart from your browser's, and shared by every web pane.
+- A page stays loaded while its tab is hidden: close the panes you no longer need.
+- While you type in a page, the page may keep a key the app or the pane uses. Press the pane's bar to give the
+  keys back.
+- The pane's keys are fixed: they are not in `[keys.bind]`. In a terminal, `Ctrl+L` and `Ctrl+R` stay the shell's.
+- History is per pane, 12 pages, and forgotten when the app closes. A pane with no address yet is not saved, and
+  neither is a page's title.
+- While the next page loads, the last one is dimmed and takes no press.
+- No downloads, no developer tools, no find in page, no zoom.
+- Views (Files, Changes) keep showing the last session you were on while a web pane has the focus.
+- Linux: not available yet; the pane shows a placeholder. Not in the terminal ADE (`orrery --ade`).
+
 ### Start, Stop, Continue
 
 A session runs whether a tab shows it or not.
@@ -258,7 +295,10 @@ header when it applies: some always, some when the session's directory is in a g
 Review), a shell or an agent. A plain shell in your home folder shows none.
 
 - A press opens the view on the right, inside the pane; a second press, or its ✕, closes it.
-- **Changes** opens as a dialog over the window: the changed files, the diff, the commit box. `esc` closes it. A
+- **Changes** opens as a dialog over the window: the changed files and the diff (no commit box: commit from the session). It fills the
+  window; drag its right or bottom edge to size it (it stays centred, 640 by 360 at least, and goes back to the full
+  size when the app restarts). Changes and Files follow the session shown, running or
+  stopped: a stopped session's folder is read without starting it. `esc` closes it. A
   changed file pressed in Files opens it on that file.
 - In **Files**, a changed file's name and the folders above it take its git colour. One press on a changed file
   opens Changes on it; a double press on any file opens it in a tab of its own (highlighted, editable, `ctrl+s`
@@ -266,7 +306,7 @@ Review), a shell or an agent. A plain shell in your home folder shows none.
 - **Changes** lists files as a tree (**Settings › Changes** or the switch in the dialog makes it a flat list:
   `[extensions.changes] list`); a checkbox stages or unstages a file, or everything under a folder. The file moves
   at once, before git answers; if git refuses, it moves back and the dialog says why.
-- **Changes ⋯ → Create pull request…** drafts a pull request from the branch's commits (title, description, the
+- **Create pull request…** (the terminal ADE's Changes panel; the desktop dialog has no ⋯ menu) drafts a pull request from the branch's commits (title, description, the
   branch to merge into, draft or not) and creates it with the GitHub CLI; then it shows the new number and opens it
   on GitHub. A branch not on GitHub is pushed first, after a yes; a branch that has an open pull request shows that
   one instead. See [Changes](ade-extensions.md) for what it needs.
@@ -548,8 +588,8 @@ The old ADE's git, Performance and split keys:
 
 | Command (`[keys.bind]`) | Orrery (the leader, then) | VS Code | IntelliJ |
 |---|---|---|---|
-| `commit`: open Changes; pressed while it shows, commit | `c` | `ctrl+enter` | `ctrl+k` |
-| `push`: open Changes; pressed while it shows, push | `u` | `ctrl+shift+k` | `ctrl+shift+k` |
+| `commit`: open Changes (the dialog has no commit box: commit from the session) | `c` | `ctrl+enter` | `ctrl+k` |
+| `push`: open Changes (push from the session) | `u` | `ctrl+shift+k` | `ctrl+shift+k` |
 | `graph`: the Git graph tab | `h` | `ctrl+shift+g` | `alt+9` |
 | `performance`: the processes | `r` | `ctrl+shift+u` | `ctrl+shift+u` |
 | `split`: split the pane, or unsplit it | `s` | `ctrl+\` | `ctrl+\` |

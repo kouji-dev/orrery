@@ -26,7 +26,7 @@ include!(concat!(env!("OUT_DIR"), "/shell.rs"));
 /// and a terminal's web and mail links, in the browser or the mail app (`openUrl`): never `file:` or another app's scheme;
 /// and the system's notifications (`[notifications]`): without it nsh refused every one, silently; and sound, for
 /// Orrery's own notification cue (`[notifications] cue`, `app/ui/cue.ts`).
-const CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true, "application": true, "notifications": true, "audio": true, "openUrl": { "schemes": ["http", "https", "mailto"] } }"#;
+const CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true, "application": true, "notifications": true, "audio": true, "openUrl": { "schemes": ["http", "https", "mailto"] }, "webview": { "hosts": ["*"], "input": true } }"#;
 
 #[cfg(test)]
 mod capabilities {
@@ -35,6 +35,14 @@ mod capabilities {
         // `AppOptions { notifications: true }` alone does not grant them: nsh checks the capability.
         let caps = nsh_engine::parse_capabilities(super::CAPABILITIES).unwrap();
         assert!(caps.notifications && caps.clipboard && caps.audio);
+    }
+
+    #[test]
+    fn a_web_pane_may_show_any_site_and_nothing_but_http() {
+        // Decision 0178: the person types the address, so every host; never a file or another scheme.
+        let access = nsh_engine::Access { declared: nsh_engine::parse_capabilities(super::CAPABILITIES).unwrap(), granted: None };
+        assert!(access.allows_webview("https://example.com/x") && access.allows_webview("http://localhost:3000/"));
+        assert!(!access.allows_webview("file:///C:/Windows/win.ini"));
     }
 }
 

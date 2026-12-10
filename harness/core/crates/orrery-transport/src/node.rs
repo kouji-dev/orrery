@@ -298,6 +298,9 @@ pub struct Sessions {
     allowed_origins: Vec<String>,
     /// What answers `workspace.*`, when anything does.
     workspace: Option<Arc<dyn WorkspaceOps>>,
+    /// The folders of a client's sessions, running or stopped ([`SESSIONS_FOLDERS`]), by the client that sent
+    /// them. shortcut: held in memory, so a node that restarts has none until its client sends them again.
+    folders: Mutex<std::collections::HashMap<String, Vec<std::path::PathBuf>>>,
     /// The connections on the node, numbered as they are let in.
     conns: Arc<Conns>,
     /// The secret a bridge's `Hello` presents ([`BRIDGE_ENV`]), when this
@@ -590,8 +593,9 @@ impl Sessions {
         self
     }
 
-    /// The folders a view's `"workspace"` means: every session's workspace
-    /// and every terminal's folder.
+    /// The folders a view's `"workspace"` means: every session's workspace,
+    /// every terminal's folder, and the folders a client holds sessions in
+    /// ([`SESSIONS_FOLDERS`]), so a view reads a stopped session's folder.
     #[must_use]
     pub fn workspaces(&self) -> Vec<std::path::PathBuf> {
         let mut all: Vec<_> = self
@@ -604,6 +608,7 @@ impl Sessions {
         if let Some(terminals) = &self.terminals {
             all.extend(terminals.cwds());
         }
+        all.extend(self.folders.lock().expect("folders").values().flatten().cloned());
         all
     }
 
@@ -950,6 +955,24 @@ impl Sessions {
                     Err(why) => Reply::err(req_id, why),
                 })
             }
+            SESSIONS_FOLDERS => {
+                let Some(list) = raw.get("folders").and_then(serde_json::Value::as_array) else {
+                    return Some(Reply::err(
+                        req_id,
+                        "sessions.folders takes `folders`: the list of the folders your sessions are in",
+                    ));
+                };
+                // A path that is not absolute names no folder on this machine: left out, and counted.
+                let folders: Vec<_> = list
+                    .iter()
+                    .filter_map(|f| f.as_str().map(std::path::PathBuf::from))
+                    .filter(|p| p.is_absolute())
+                    .collect();
+                let (kept, skipped) = (folders.len(), list.len() - folders.len());
+                let from = raw.get("from").and_then(serde_json::Value::as_str).unwrap_or("client");
+                self.folders.lock().expect("folders").insert(from.to_owned(), folders);
+                Some(Reply::ok(req_id, serde_json::json!({ "folders": kept, "skipped": skipped })))
+            }
             EXTENSIONS_STATUS => {
                 let status = self.extensions.clone()?;
                 Some(match tokio::task::spawn_blocking(move || status()).await {
@@ -1182,6 +1205,12 @@ pub const SESSIONS_NEW: &str = "sessions.new";
 /// The node-level request that ends a session (its container, its worktree).
 pub const SESSIONS_END: &str = "sessions.end";
 
+/// The node-level request that names the folders a client holds sessions in,
+/// running or stopped: `{ from, folders }`, the whole list each time (it
+/// replaces what `from` sent before). They count as workspaces for a view's
+/// `[requires] read` / `write = ["workspace"]`, as a terminal's folder does.
+pub const SESSIONS_FOLDERS: &str = "sessions.folders";
+
 /// The session id a request names, if it names one.
 #[must_use]
 pub fn session_of(request: &Request) -> Option<String> {
@@ -1347,6 +1376,21 @@ mod tests {
         let why = table.start(spec()).await.expect_err("the second");
         assert!(why.contains("already on this node"), "{why}");
         assert_eq!(table.list().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_clients_session_folders_are_workspaces_and_a_new_list_replaces_the_old() {
+        let table = Sessions::new();
+        let root = std::env::temp_dir();
+        let (a, b) = (root.join("a"), root.join("b"));
+        let send = |folders: serde_json::Value| serde_json::json!({ "t": SESSIONS_FOLDERS, "id": "1", "from": "desktop", "folders": folders });
+        let r = table.table_request(&send(serde_json::json!([a, "not/absolute"]))).await.expect("answered");
+        assert!(r.ok, "{r:?}");
+        assert_eq!(table.workspaces(), vec![a.clone()], "a relative path is left out");
+        table.table_request(&send(serde_json::json!([b]))).await.expect("answered");
+        assert_eq!(table.workspaces(), vec![b], "the whole list each time");
+        let none = table.table_request(&serde_json::json!({ "t": SESSIONS_FOLDERS, "id": "2" })).await.expect("answered");
+        assert!(!none.ok, "no list is refused with what to send");
     }
 
     /// An id held for a build elsewhere (`orrery acp`) refuses a second hold

@@ -1,4 +1,4 @@
-// The window's first frames (board `design/desktop/desktop.dc.html#boot`): the old ADE's loading page over the whole
+// The window's first frames (board `design/desktop/desktop.dc.html#app-boot`): the old ADE's loading page over the whole
 // window: its 34 pt hairline grid and soft light, the Monogram (118 pt) on its halo, "Orrery", one status line and the
 // 140 × 2 brand bar sweeping. Slow: what it waits for, and Open the log file. Failed: what happened, what to do,
 // Retry (Enter), Open the log file, Quit. `main.tsx` mounts it and fades to the shell once `boot()` is ready.

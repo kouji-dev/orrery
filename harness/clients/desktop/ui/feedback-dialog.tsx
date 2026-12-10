@@ -1,4 +1,4 @@
-// Send feedback (decision 0170, board `design/desktop/desktop.dc.html#feedback`): the footer's entry, Commands and
+// Send feedback (decision 0170, board `design/desktop/desktop.dc.html#feedback-footer`): the footer's entry, Commands and
 // Settings › About open this one dialog. The host sends (`orrery.feedback`); with sending off (`[feedback] url = ""`, or no `key` for the default service: decision 0171) the mail app
 // opens instead. The text typed waits in `draft` until it is sent or Orrery closes. (Not `feedback.tsx`: the shell's
 // modules are named by stem, and `feedback.ts` holds the state.)

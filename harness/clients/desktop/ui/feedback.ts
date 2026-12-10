@@ -1,4 +1,4 @@
-// Send feedback's pure state (decision 0170, board `design/desktop/desktop.dc.html#feedback`): what Send does in each
+// Send feedback's pure state (decision 0170, board `design/desktop/desktop.dc.html#feedback-footer`): what Send does in each
 // state, what is sent and what is copied. Drawn by `feedback.tsx`; sent by the host (`orrery.feedback`, `src/feedback.rs`).
 
 export const KINDS = ["Bug report", "Feature request", "Other"] as const;

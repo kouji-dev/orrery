@@ -3,8 +3,8 @@
 import * as nsh from "nsh";
 import { computed, effect, mount, signal, untracked, View } from "nsh";
 import { ds, look, setLook, windowText } from "@getorrery/app/ui";
-import { call, on, params, post, request } from "app/orrery.js";
-import { LOCAL, PLAIN, active, current, say, popup, screen, sizes, tabs, views, type Screen, type Tab, type ViewInfo } from "app/state.js";
+import { ask, call, on, params, post, request } from "app/orrery.js";
+import { LOCAL, PLAIN, active, current, machines, say, popup, screen, sizes, tabs, views, type Screen, type Tab, type ViewInfo } from "app/state.js";
 import { done as saveLayout } from "app/layout.js";
 import { closeTab, focusExtra, openAgent, renaming, type Launcher } from "app/panels.js";
 import { AgentTerminal } from "app/terminal.js";
@@ -16,17 +16,18 @@ import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
 import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored, whereOf } from "./session.js";
 import { BelowPane, PopupFrame } from "./panes.js";
-import { isChanges } from "./arrange.js";
+import { isChanges, toUrl } from "./arrange.js";
 import { StatusBar } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
 import { NeedsQueue, watchQueue } from "./needs.js";
 import { watchUpdates } from "./update.js";
 import { runOwn, watchKeys } from "./keybind.js";
 import { Screens, watchScreens } from "./screens.js";
-import { act } from "./sessions.js";
+import { act, sessions } from "./sessions.js";
 import { remove } from "./lifecycle.js";
 import { viewKeyOf } from "./arrange.js";
-import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, loadTabs, openSession, watchTabs } from "./tabs.js";
+import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, openWeb, watchTabs } from "./tabs.js";
+import { sessionTab } from "./pane.js";
 import { boot, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
 import { Boot } from "./boot-screen.js";
@@ -37,6 +38,8 @@ const covered = signal(true);
 /** The hand-over's fade, in milliseconds (none with reduced motion: `tween` lands at once). */
 const HANDOVER_MS = 320;
 
+/** The focused pane is a web page: the address and the pane's keys have the keyboard, no terminal beside it. */
+const webFocused = () => shownDesk()?.panes.find((x) => x.id === focusedPane())?.web !== undefined;
 /** An agent's name is being typed (rail or tab): its terminal gives up the keys. One whose tab closed holds nothing. */
 const agentKeys = () => {
   const t = renaming();
@@ -66,8 +69,25 @@ const TERMINAL_LOOK = {
   lineHeight: 17,
 };
 function App() {
+  // Each machine's node is told the folders of the sessions held on it, so a view reads a stopped session's folder
+  // as it reads a running one's (the node's `sessions.folders`). An older node refuses the request: nothing changes there.
+  // shortcut: sent when the sessions or a machine's state change, so a node restarted under a running app has none until then.
+  effect(() => {
+    for (const m of machines()) {
+      if (m.state !== "connected") continue;
+      const folders = [...new Set(sessions().filter((s) => (s.machine ?? LOCAL) === m.name && s.dir).map((s) => s.dir!))];
+      void ask(m.name, { t: "sessions.folders", from: "desktop", folders }).catch(() => undefined);
+    }
+  });
   // What a view is told of the focused session besides its tab (decision 0164 §6): what runs in it, its branch.
   focusExtra.of = (t) => ({ run: runOf(t), branch: branchOf(t) || null });
+  focusExtra.stopped = () => {
+    const ps = shownDesk()?.panes ?? [];
+    const p = ps.find((x) => x.id === focusedPane()) ?? ps[0];
+    // A web pane is no session: the views keep the one they had.
+    const t = p?.session && p.web === undefined ? sessionTab(p.session) : undefined;
+    return t && !tabs().includes(t) ? t : undefined;
+  };
   const wired = wire(terminalSize);
   const { closing, runCommand, closePopup } = wired;
   watchQueue();
@@ -136,6 +156,8 @@ function App() {
       if (r && !r.ok) say(`✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
     }
     else if (what === "queue") queueOpen.set(arg !== "off");
+    // `web [address]`: a web pane right of the focused pane (decision 0178), on that address when one is given.
+    else if (what === "web") openWeb(focusedPane(), toUrl(arg));
     // `quick-shell`: the rail caret's "Shell in ~"; `open-session <name>`: shows it, started when it is not running;
     // `close-session <name>`: stops it and removes it.
     else if (what === "quick-shell") act.quick?.();
@@ -167,7 +189,8 @@ function App() {
     const foot = covered() || screen() || overlays() > 0 ? [] : footerBlocks();
     const payload = {
       blocks: covered() ? [] : [...viewBlocks().filter((b) => b.key !== pop?.key), ...foot, ...(pop ? [pop] : [])],
-      popup: frame ? { key: frame.view.key, x: frame.x, y: frame.y, w: frame.w, h: frame.h } : null,
+      // 6 more on the right and below a dialog that can be sized: its resize handles, where a press must not count as outside it.
+      popup: frame ? { key: frame.view.key, x: frame.x, y: frame.y, w: frame.w + (frame.view.place === "popup" ? 0 : 6), h: frame.h + (frame.view.place === "popup" ? 0 : 6) } : null,
       footers: foot.map((b) => b.key),
       body: { y: TOP, h: body().h },
     };
@@ -182,6 +205,8 @@ function App() {
   const agentShown = (t: Tab) => panes().some((p) => p.id === t.id);
   // Whether each splitter is there, as a yes or no: read as the size itself, the size a drag changes would mount
   // the splitter anew on its first move and the drag would die there (it did).
+  // A boolean: read as the frame itself, each new size would build the dialog again and end the drag sizing it.
+  const popupShown = computed(() => !!(popup() && popupFrame() && !screen()));
   const gripRail = computed(() => railFull() && !screen());
   // The rail itself, full or icons: made again when it comes or goes, never as its width is dragged.
   const railShown = computed(() => railW() > 0);
@@ -268,7 +293,7 @@ function App() {
           style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
         />
       ) : null}
-      {popup() && popupFrame() && !screen() ? <PopupFrame onClose={closePopup} title={popupTitle} where={popupWhere} /> : null}
+      {popupShown() ? <PopupFrame onClose={closePopup} title={popupTitle} where={popupWhere} /> : null}
     </>
   );
   return (
@@ -287,7 +312,7 @@ function App() {
             look={TERMINAL_LOOK}
             visible={() => agentShown(t())}
             // Of a split's two, the shown session's has the keys; typing in the other shows it.
-            focused={() => agentKeys() && current()?.id === t().id}
+            focused={() => agentKeys() && !webFocused() && current()?.id === t().id}
             onInput={(data) => {
               if (keptBehind(data)) return true;
               const pane = current()?.id !== t().id && paneIdOf(t());

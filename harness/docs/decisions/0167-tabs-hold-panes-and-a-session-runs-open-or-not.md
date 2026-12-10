@@ -7,6 +7,8 @@ session"; "a continue button"; "this session state should be only on the sidebar
 closes only the focused pane"; "saving tabs, yes"; "go ahead, start implementing all those changes, and align the
 UI with the design")
 **Date.** 2026-12-05
+**Amended by.** decision [0177](0177-a-sessions-folder-is-a-workspace-running-or-not.md) (a stopped session keeps its views, and its folder is a workspace).
+**Amended by.** decision [0178](0178-a-web-page-is-a-pane.md) (a pane shows a session or a web page).
 **Amends.** decision [0164](0164-the-desktop-is-sessions-in-folders.md) (what opening, closing and removing a
 session mean; where views show); [0165](0165-the-desktop-is-compact.md) (the rail's rows). Desktop only, IDE mode.
 

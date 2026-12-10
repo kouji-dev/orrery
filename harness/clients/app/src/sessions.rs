@@ -830,6 +830,12 @@ mod tests {
         let v = tabs(&file, &ws, "tabs", &Value::Null).unwrap();
         assert_eq!(v["tabs"][0]["panes"], json!(["a"]));
         assert!(v["dropped"][0].as_str().unwrap().contains("`b`"));
+        // A web pane is its address (decision 0178): kept though it names no session, twice if written twice.
+        let web = json!([{ "split": "row", "panes": ["a", "http://localhost:3000/", "http://localhost:3000/"] }]);
+        tabs(&file, &ws, "tabsSave", &json!({ "tabs": web })).unwrap();
+        let v = tabs(&file, &ws, "tabs", &Value::Null).unwrap();
+        assert_eq!((&v["tabs"], v["dropped"].as_array().map(Vec::len)), (&web, Some(0)));
+        tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap();
         let four = json!({ "tabs": [{ "panes": ["a", "b", "c", "d"] }] });
         assert!(tabs(&file, &ws, "tabsSave", &four).unwrap_err().contains("3 at most"), "refused, nothing written");
         assert_eq!(tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"][0]["name"], "g");

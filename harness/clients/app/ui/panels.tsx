@@ -663,7 +663,8 @@ function described(t: Tab) {
  * The desktop's sessions (decision 0164 §6): what runs in the focused one (a launcher's id, or null for a shell)
  * and its branch, added to the tab a view is told of. The desktop sets it; the terminal never does.
  */
-export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null } } = {};
+/** `stopped`: the focused pane's session when it has no terminal (a stand-in with its name and folder), so its views read its folder without starting it. */
+export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null }; stopped?: () => Tab | undefined } = {};
 
 export function trackFocus() {
   // The desktop: a view's tab (a file being edited) keeps the views on the agent it was opened from, so the
@@ -673,7 +674,7 @@ export function trackFocus() {
     const shown = current();
     if (shown?.kind !== "view") agent = shown;
     else if (agent && !tabs().includes(agent)) agent = tabs().find((x) => x.kind !== "view");
-    const t = params.desktop && shown?.kind === "view" ? (agent ?? shown) : shown;
+    const t = (params.desktop ? focusExtra.stopped?.() : undefined) ?? (params.desktop && shown?.kind === "view" ? (agent ?? shown) : shown);
     const extra = params.desktop && t && t.kind !== "view" ? focusExtra.of?.(t) : undefined;
     post("focus", {
       tab: t ? { ...described(t), ...extra } : null,

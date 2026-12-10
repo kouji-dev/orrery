@@ -61,6 +61,7 @@ declare module "nsh" {
   export const List: AnyComponent;
   export const Image: AnyComponent;
   export const Canvas: AnyComponent;
+  export const WebView: AnyComponent;
   export const Overlay: AnyComponent;
 }
 

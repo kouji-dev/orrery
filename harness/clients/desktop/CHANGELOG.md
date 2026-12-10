@@ -3,6 +3,13 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.12
+
+- A web page beside a session: the globe on a session's header opens a browser pane right of it, with Back, Forward, Reload, an address, History and Open in your browser. It moves, groups and is saved like any pane.
+- In a web pane, `Ctrl+L` selects the address, `Ctrl+R` reloads, `Ctrl+H` opens History, and `Alt+Left` and `Alt+Right` go back and forward.
+- Files, Changes and the other views work on a stopped session too: they follow the session's folder whether its agent runs or not.
+- This version is for the Mac only; Windows gets these changes with the next one.
+
 ## 0.30.11
 
 - On a Mac, Files, Changes and the other extension views are shown inside the window, as on Windows.

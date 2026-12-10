@@ -1,12 +1,12 @@
 // The bottom pane and the popup's frame: the shell draws the pane's tabs and the frames, the host draws the view
 // inside (its block, `shell.ts`). A view that is not running says why in its place. A session's own panel is
 // `session.tsx`'s.
-import { cleanup, Text, View } from "nsh";
+import { cleanup, Text, untracked, View } from "nsh";
 import { Button, Close, Icon, IconButton, Muted, Tab, Tabs, ds, keymap, palette } from "@getorrery/app/ui";
 import { call, post } from "app/orrery.js";
 import { current, hiddenViews, sizes, viewFocus, views, type ViewInfo } from "app/state.js";
 import { showInPane, write } from "app/layout.js";
-import { GRIP, H, PANE_HEAD, W, belowH, belowOpen, belowView, belowViews, branchOf, centre, dirOf, dragging, dropOn, fileLayout, overlay, popupFrame, tabRows } from "./shell.js";
+import { GRIP, H, PANE_HEAD, W, belowH, belowOpen, belowView, belowViews, branchOf, centre, dirOf, dragging, dropOn, fileLayout, overlay, popupFrame, popupSize, tabRows } from "./shell.js";
 import { REGIONS, dropAt, draft, isChanges, order, place, rowsOf, shift, shortDir, type Lists, type Region, type Row } from "./arrange.js";
 import { home } from "./sessions.js";
 
@@ -125,7 +125,7 @@ export function DragTab(p: { region: Region; view: string; children: any }) {
 /** A tab row's tint while a tab drags: a target, and stronger under the pointer. */
 export const dropTint = (r: Region) => (dragging() ? (dropOn() === r ? palette.pri + "40" : palette.pri + "14") : ds.panel);
 import { hideView } from "app/layout.js";
-import { popup } from "./bits.js";
+import { popup, Splitter } from "./bits.js";
 import { paneTabMenu, type Entry } from "./menus.js";
 
 /** What a view's block says while it does not run (as the terminal's block frame): why, and the fix. */
@@ -200,8 +200,12 @@ const branchNow = (v: ViewInfo) => (shownTerm(v) ? branchOf(shownTerm(v)!) : "")
 
 export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => string; where: (v: ViewInfo) => string }) {
   const f = () => popupFrame()!;
+  // Read once: a handle built again at each size it gives would lose the drag after its first move.
+  const sizable = untracked(f).view.place !== "popup";
   cleanup(keymap.bind({ escape: p.onClose }, { when: "always" }));
   return (
+    // The edges' handles are beside the scrim, not in it: a press on one must not close the dialog.
+    <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H() }}>
     <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H(), backgroundColor: ds.scrimPane }} onPress={p.onClose}>
       <View onPress={() => undefined} focusable={false} style={{ position: "absolute", left: f().x, top: f().y, width: f().w, height: f().h, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, overflow: "hidden" }}>
         {/* `.ss-dhdr`: 40 high, 14 in on the left, 8 on the right; its icon chip, the title 14, the directory in 12 mono,
@@ -222,6 +226,10 @@ export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => str
           <IconButton icon="close" size={24} title="Close" onPress={p.onClose} />
         </View>
       </View>
+    </View>
+      {/* Changes is dragged by its right and bottom edges; it stays centred, so an edge moved by d sizes it by 2d. */}
+      {!sizable ? null : <Splitter axis="x" style={() => ({ left: f().x + f().w, top: f().y, width: 6, height: f().h })} start={() => f().w / 2} move={(half) => popupSize.update((s) => ({ ...s, w: half * 2 }))} />}
+      {!sizable ? null : <Splitter axis="y" style={() => ({ left: f().x, top: f().y + f().h, width: f().w, height: 6 })} start={() => f().h / 2} move={(half) => popupSize.update((s) => ({ ...s, h: half * 2 }))} />}
     </View>
   );
 }

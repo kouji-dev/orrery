@@ -139,6 +139,20 @@ fn the_placeholders_start_starts_the_session() {
 }
 
 #[test]
+fn a_stopped_session_is_the_one_its_views_follow() {
+    let (node, mut app, _) = three(json!([{ "panes": ["api server"] }, { "panes": ["shell"] }, { "panes": ["terraform"], "shown": true }]));
+    show(&mut app, "terraform");
+    app.wait_for("text:Stopped").unwrap();
+    // Changes and Files read the folder of the session shown, not of the last one that ran, and nothing starts.
+    let f = node.wait_call(&mut app, "focus", |d| d["tab"]["name"] == "terraform");
+    assert_eq!(f["tab"]["state"], "exited");
+    assert!(f["tab"]["cwd"].as_str().is_some_and(|c| !c.is_empty()), "its folder: {f}");
+    // Its node is told the folders sessions are in, so a view may read this one with nothing running in it.
+    node.wait_call(&mut app, "request:sessions.folders", |d| d["from"] == "desktop" && d["folders"].as_array().is_some_and(|a| a.contains(&f["tab"]["cwd"])));
+    node.never(&mut app, "request:terminal.open", |_| true);
+}
+
+#[test]
 fn the_switcher_lists_by_folder_with_states_filters_and_a_pick_swaps() {
     let (_node, mut app, _) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
     show(&mut app, "api server");
@@ -263,4 +277,71 @@ fn the_menu_reveals_the_sessions_directory_and_copies_its_path() {
         app.press_key(k).unwrap();
     }
     app.wait_for("text:/Copied C:.p.pay/").unwrap();
+}
+
+// ── Web panes (decision 0178) ───────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn the_globe_opens_a_web_pane_beside_the_session_and_its_address_is_saved() {
+    let (node, mut app, saved) = three(json!([{ "panes": ["api server"], "shown": true }]));
+    show(&mut app, "api server");
+    app.wait_for("label:Open a web page beside").unwrap();
+    app.press("label:Open a web page beside").unwrap();
+    // No address yet: the pane asks for one, and nothing of it is saved.
+    app.wait_for("text:No page yet").unwrap();
+    app.wait_for("label:Tab api server +1").unwrap();
+    app.press("label:Address").unwrap();
+    app.type_text("label:Address", "localhost:3000").unwrap();
+    app.press_key("enter").unwrap();
+    // A typed address gets its scheme; the pane is saved as its address, right of the session.
+    saved_when(&mut app, &saved, |t| t.first() == Some(&vec!["api server".to_owned(), "http://localhost:3000".to_owned()]));
+    app.wait_for_gone("text:No page yet", GONE).unwrap();
+    // Its close closes the pane only: the session runs on.
+    app.press("label:Close pane >> nth=0").unwrap();
+    saved_when(&mut app, &saved, |t| t.first() == Some(&vec!["api server".to_owned()]));
+    app.wait_for_gone("label:Address", GONE).unwrap();
+    node.never(&mut app, "request:terminal.close", |_| true);
+}
+
+#[test]
+fn a_saved_address_comes_back_as_a_web_pane_and_leaves_for_its_own_tab() {
+    let (_node, mut app, saved) = three(json!([{ "split": "row", "panes": ["api server", "https://example.com/docs"], "shown": true }]));
+    show(&mut app, "api server +1");
+    app.wait_for("label:Address").unwrap();
+    for b in ["label:Back", "label:Forward", "label:Reload", "label:History", "label:Open in your browser"] {
+        app.wait_for(b).unwrap();
+    }
+    // The session leaves for a tab of its own: the web pane is alone in the first.
+    app.press("label:Pane actions").unwrap();
+    app.wait_for("id:menu >> label:Move to a new tab").unwrap();
+    for k in ["home", "down", "down", "down", "enter"] {
+        app.press_key(k).unwrap();
+    }
+    saved_when(&mut app, &saved, |t| t.iter().any(|p| p == &["https://example.com/docs".to_owned()]) && t.iter().any(|p| p == &["api server".to_owned()]));
+    // A tab of its own is named by its address.
+    app.wait_for("label:Tab example.com/docs").unwrap();
+    app.press("label:Tab example.com/docs").unwrap();
+    app.wait_for("label:Address").unwrap();
+    // History drops over the page: the pages this pane showed, and Clear. Esc closes it.
+    app.press("label:History").unwrap();
+    app.wait_for("label:History of this pane").unwrap();
+    app.wait_for("label:Clear this pane's history").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("label:History of this pane", GONE).unwrap();
+    // The pane's keys while it is the focused one: Ctrl+H opens History too.
+    app.press("label:Address").unwrap();
+    app.press_key("ctrl+h").unwrap();
+    app.wait_for("label:History of this pane").unwrap();
+    app.press("label:History").unwrap();
+    app.wait_for_gone("label:History of this pane", GONE).unwrap();
+    // What is typed is matched against the pane's history; a press takes the row.
+    app.press("label:Address").unwrap();
+    // The test window's field keeps no selection: the address is deleted by hand.
+    for _ in 0.."https://example.com/docs".len() {
+        app.press_key("backspace").unwrap();
+    }
+    app.type_text("label:Address", "exam").unwrap();
+    app.wait_for("label:From history").unwrap();
+    app.press("label:Go to https://example.com/docs").unwrap();
+    app.wait_for_gone("label:From history", GONE).unwrap();
 }

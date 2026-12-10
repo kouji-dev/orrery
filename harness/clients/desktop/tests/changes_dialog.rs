@@ -104,6 +104,9 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
     config.host = channel;
     config.ui_sets = vec![nsh_base::registry()];
     config.viewport = Size::new(Points(1100.0), Points(700.0));
+    // A desktop, as the app runs it: a right click opens a row's menu.
+    config.environment.os = nsh_core::platform::Os::Windows;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
     Headless::start(config).expect("the view starts")
 }
 
@@ -234,28 +237,23 @@ fn git_runs(repo: &Arc<Mutex<Repo>>, verb: &str) -> Vec<Vec<String>> {
 }
 
 #[test]
-fn the_groups_boxes_follow_their_files_and_a_folders_box_stages_what_it_holds() {
+fn the_list_has_no_checkboxes_and_names_take_the_plain_rule() {
     let repo = repo();
     let mut app = dialog(Arc::clone(&repo));
     app.wait_for("text:STAGED").unwrap();
     app.wait_for("text:UNSTAGED").unwrap();
-    assert_eq!(checked(&app, "label:Unstage every file"), Some(Checked::True));
-    assert_eq!(checked(&app, "label:Stage every file"), Some(Checked::Mixed), "q.ts is staged in part");
-    assert_eq!(checked(&app, "label:Stage src/q.ts"), Some(Checked::Mixed));
-    assert_eq!(checked(&app, "label:Stage src/b.ts"), Some(Checked::False));
-    assert_eq!(colour(&app, "text:i.ts >> nth=0"), ATTN, "the row in the list, before the pane's path");
-    assert_eq!(colour(&app, "text:b.ts"), CHANGE);
-    app.press("label:Stage src/").unwrap();
-    app.wait(Duration::from_millis(300)).unwrap();
-    assert!(
-        // src/i.ts is under Conflicts, not in Unstaged's folder.
-        git_runs(&repo, "add").contains(&["add", "--", "src/q.ts", "src/b.ts"].map(str::to_owned).to_vec()),
-        "{:?}",
-        git_runs(&repo, "add")
-    );
-    app.press("label:Unstage src/q.ts").unwrap();
-    app.wait(Duration::from_millis(300)).unwrap();
-    assert!(git_runs(&repo, "reset").contains(&["reset", "-q", "--", "src/q.ts"].map(str::to_owned).to_vec()));
+    for label in ["label:Unstage every file", "label:Stage every file", "label:Stage src/q.ts", "label:Stage src/b.ts", "label:Stage src/"] {
+        assert!(!app.screen().matches(label).unwrap(), "{label}: the dialog stages nothing by a checkbox");
+    }
+    assert_eq!(colour(&app, "text:i.ts >> nth=0"), ATTN, "a conflict keeps its colour");
+    assert_eq!(colour(&app, "text:b.ts"), CHANGE, "a modified file is blue");
+    for gone in ["text:Stage all", "text:Unstage all", "text:Stage", "text:Discard"] {
+        assert!(app.wait_for_gone(gone, Duration::from_millis(50)).is_ok(), "{gone}: the dialog stages nothing");
+    }
+    assert_ne!(colour(&app, "text:src >> nth=0"), CHANGE, "a folder is never coloured");
+    assert_ne!(colour(&app, "text:src >> nth=0"), ATTN, "a folder is never coloured");
+    assert!(app.screen().matches("label:Commit message").map_or(true, |m| !m), "no commit box");
+    assert!(app.screen().matches("label:More git").map_or(true, |m| !m), "no git menu beside Tree / Flat");
 }
 
 #[test]
@@ -310,48 +308,6 @@ fn a_large_diff_is_folded_until_shown_anyway() {
 
 /// The dialog's Create pull request: title and body from the branch's one commit, `gh pr create` with them, then the
 /// new pull request's number. gh answers from this test: nothing reaches GitHub.
-#[test]
-fn create_pull_request_drafts_from_the_commit_and_says_the_new_number() {
-    let repo = repo();
-    let q = "git --no-optional-locks";
-    let ok = |out: &str| json!({ "code": 0, "stdout": out, "stderr": "", "truncated": false });
-    let create = "gh pr create --head fix/login --base main --title Add the login page --body It replaces the old form.";
-    repo.lock().unwrap().runs = vec![
-        ("gh auth status".to_owned(), ok("")),
-        (format!("{q} rev-parse --abbrev-ref HEAD"), ok("fix/login
-")),
-        (format!("{q} rev-parse --abbrev-ref --symbolic-full-name @{{u}}"), ok("origin/fix/login
-")),
-        (format!("{q} rev-list --count @{{u}}..HEAD"), ok("0
-")),
-        (format!("{q} symbolic-ref --short refs/remotes/origin/HEAD"), ok("origin/main
-")),
-        (format!("{q} branch -r --format=%(refname:short)"), ok("origin/HEAD
-origin/main
-origin/fix/login
-")),
-        (format!("{q} log --format=%s%x1f%b%x1e origin/main..HEAD"), ok("Add the login pageIt replaces the old form.
-
-")),
-        ("gh pr view fix/login --json number,url,state".to_owned(), json!({ "code": 1, "stdout": "", "stderr": "no pull requests found", "truncated": false })),
-        (create.to_owned(), ok("https://github.com/o/r/pull/7
-")),
-    ];
-    let mut app = dialog(Arc::clone(&repo));
-    app.wait_for("text:UNSTAGED").unwrap();
-    app.press("label:More git").unwrap();
-    app.press("text:Create pull request…").unwrap();
-    app.wait_for("text:Pull request for fix/login").unwrap();
-    app.wait_for("text:← fix/login · 1 commit").unwrap();
-    app.press("text:Create pull request").unwrap();
-    app.wait_for("text:Pull request #7 created").unwrap();
-    assert!(app.screen().shows("https://github.com/o/r/pull/7"));
-    let gh: Vec<String> = repo.lock().unwrap().calls.iter().filter(|c| c["cmd"] == "gh").map(|c| c["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect::<Vec<_>>().join(" ")).collect();
-    assert!(gh.iter().any(|l| format!("gh {l}") == create), "gh ran: {gh:?}");
-}
-
-/// A merge stopped on `src/i.ts`: Conflicts above Staged with the operation, Ours on the hunk writes the file without
-/// its markers, Mark resolved is refused while a marker is left, and Continue runs only once nothing is unmerged.
 #[test]
 fn a_conflict_shows_above_staged_and_is_resolved_hunk_by_hunk() {
     let repo = Arc::new(Mutex::new(Repo {
@@ -440,4 +396,30 @@ fn a_file_handed_over_far_down_the_list_is_scrolled_to() {
     app.wait_for("text:UNSTAGED").unwrap();
     app.wait_for("text:file299.ts").unwrap();
     assert!(!app.shows("file000.ts"), "the top of the list is out of view: {:?}", app.screen().texts().iter().take(30).collect::<Vec<_>>());
+}
+
+/// What the view asked the app to run (`run(name, args)`), as text.
+fn app_runs(repo: &Arc<Mutex<Repo>>) -> String {
+    repo.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == "run").map(Value::to_string).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn two_presses_only_pick_and_a_right_click_opens_the_rows_menu() {
+    let repo = repo();
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:UNSTAGED").unwrap();
+    app.press("text:b.ts").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    app.press("text:b.ts >> nth=0").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(!app_runs(&repo).contains("open-file"), "a second press opened the file: {}", app_runs(&repo));
+    app.right_click("text:b.ts >> nth=0").unwrap();
+    for item in ["Open diff", "Open file", "Rename…", "Open in default app", "Show in file manager", "Delete"] {
+        app.wait_for(&format!("text:{item}")).unwrap_or_else(|e| panic!("{item}: {e}"));
+    }
+    app.press("text:Open in default app").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let runs = app_runs(&repo);
+    assert!(runs.contains("\"open\"") && runs.contains("C:/p/pay/src/b.ts"), "{runs}");
+    app.wait_for_gone("text:Show in file manager", Duration::from_secs(2)).expect("the menu closes after a pick");
 }

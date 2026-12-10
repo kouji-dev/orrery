@@ -174,8 +174,14 @@ A view's keys work while its block has the focus; every other key stays the agen
   - **A file's diff** (`d`) shows one hunk at a time; a hunk is staged, unstaged or discarded alone.
   - **Branches** (`b`) lists local and remote branches; switching and a new branch run git's own. **Stashes** (`z`)
     stash every change with a message, apply one, or drop one.
-  - **On the desktop** each row has **+**, **−** and **↺** (stage, unstage, discard), the picked file's change shows
-    under the list (**Split** or **Unified**), and the commit box has **Amend last commit** and **Push after**.
+  - **On the desktop** a file's name takes its state's colour (M blue, A or a new file green, D struck through, U the
+    conflict colour) and a folder's is never coloured; what git says is on the row's right (`+added −removed` and its letter). Each row has **+**, **−** and **↺** (stage, unstage, discard), a press on a row only picks it (a double press too: **Open in a tab**, over its change,
+    opens the file), a right click on a row opens its menu (**Open diff**, **Open file**, **Rename…**, **Open in
+    default app**, **Show in file manager**, **Delete**, which asks first; for a deleted file only Open diff; the two
+    that leave the app are refused for a session on another machine), the picked file's change shows
+    beside the list (**Unified** or **Side by side**). The desktop dialog only shows the changes: no commit box, no checkboxes, no **Stage all** / **Unstage all**,
+    no per-hunk **Stage** or **Discard**. Stage, commit, pull and push from the session or its terminal; the trash
+    button over a file's change discards that file's change (a new file is deleted), after a yes.
   - **Create pull request…** (the dialog's **⋯**, on the desktop) drafts one from the branch's commits: one commit
     gives its subject and body, more give the branch's name and their subjects. Pick the branch to merge into
     (the repository's default first) and draft or not, then **Create pull request** runs `gh pr create` and shows

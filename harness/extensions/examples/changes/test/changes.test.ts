@@ -37,6 +37,10 @@ import {
   headText,
   loadChanges,
   openFile,
+  renameFile,
+  deleteFile,
+  openOutside,
+  badFileName,
   parseNumstat,
   parseStatus,
   rowProps,
@@ -212,6 +216,18 @@ describe("with the double", () => {
     app = createDouble().install();
     expect(await openFile("/p/shop/", { path: "src/a.ts", kind: "modified" })).toBeUndefined();
     expect(app.calls[1]).toEqual({ fn: "run", args: ["open-file", ["/p/shop/src/a.ts", "/p/shop/"]] });
+  });
+
+  it("renames in place, deletes and opens outside by the host's file commands, and refuses a name with a slash", async () => {
+    app = createDouble({ answers: { "run fs.remove": refuse("Changes may not write here.", "Grant it.") } }).install();
+    expect(await renameFile("/p/shop/", { path: "src/a.ts", kind: "modified" }, " b.ts ")).toEqual({ ok: true });
+    expect(app.calls.at(-1)).toEqual({ fn: "run", args: ["fs.rename", ["/p/shop/src/a.ts", "/p/shop/src/b.ts"]] });
+    expect(await openOutside("/p", { path: "a.ts", kind: "modified" })).toEqual({ ok: true });
+    expect(app.calls.at(-1)).toEqual({ fn: "run", args: ["open", ["/p/a.ts"]] });
+    expect(await deleteFile("/p", { path: "a.ts", kind: "modified" })).toEqual({ ok: false, why: "Changes may not write here.", fix: "Grant it." });
+    expect(badFileName("b.ts")).toBeUndefined();
+    expect(badFileName(" ")).toBe("Type a name.");
+    expect(badFileName("x/b.ts")).toContain("no /");
   });
 
   it("opens a deleted file too (Files shows what was removed), and says why a file cannot open: refused, failed", async () => {

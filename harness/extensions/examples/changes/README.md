@@ -17,16 +17,10 @@ and the file count. It reads again by itself when the folder changes.
 | `t` · `enter` · `r` | Tree or flat · open the file or fold the folder · read again |
 
 In the desktop app Changes is a dialog over the window. Left: the file count with `+a −b`, the **Tree / Flat** switch,
-then **Staged** and **Unstaged**, each with a checkbox, its count and `+/−`, and **Unstage all** / **Stage all**. Every
-row and folder has a checkbox: a file's stages or unstages it, a folder's everything under it; a group's or a folder's
-box shows a dash when part of what it holds is staged (a file staged in part shows in both groups, its Unstaged box a
-dash). Names take their git colour (a deleted one struck through) and a folder the strongest of what it holds, with a
-count. Under the list, the commit box: the message, the branch chip (a press lists the branches), pull and push with
-how far behind and ahead, and **Commit N staged**. ⋯ holds Fetch, Stashes, Amend, **Create pull request…** (title and
-body drafted from the branch's commits, a base, draft or not, through `gh pr create`; a branch not on GitHub is pushed
-first, after a yes; a branch with an open pull request shows that one) and Discard every change. The view adds the
-commands `commit` and `push`, which the desktop's Commit and Push keys run while the dialog shows. Right: the picked file's change, **Unified** or **Side by side**, its hunks, and
-Discard for an unstaged file. One press on a row picks it, a second opens it in Files.
+then **Staged** and **Unstaged**, each with its count and `+/−`. A file's name takes its state's colour (M blue, A or a new
+file green, D struck through, U the conflict colour); a folder's is never coloured, and shows a count. The dialog only
+shows the changes: no commit box, no checkboxes, no Stage all / Unstage all, no ⋯ menu, no per-hunk Stage or Discard,
+and no `commit` / `push` commands (the desktop's Commit and Push keys open the dialog and do no more). Right: the picked file's change, **Unified** or **Side by side**, and a trash button that discards the file's change (a new file is deleted), after a yes. A name is plain (git shows on the row's right: the counts and the letter; only a conflict colours its name). A press on a row picks it, however many times; **Open in a tab**, over its change, opens it in Files (a deleted file has none to open). A right click on a row opens its menu: **Open diff**, **Open file** · **Rename…** · **Open in default app**, **Show in file manager** · **Delete** (asks first). All but Open diff are off for a deleted file; the two that leave the app work on this computer only.
 
 The desktop dialog also ends what git left half done. While a merge, a rebase or a cherry-pick has stopped,
 **Conflicts** sits above Staged: the count, what stopped (`Merging main into feat/x`, `Rebasing feat/x · 2 of 5`,

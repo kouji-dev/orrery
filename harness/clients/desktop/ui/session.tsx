@@ -12,6 +12,18 @@ import { SwitcherHost } from "./switcher.js";
 import { DropZones } from "./groups.js";
 import { draft } from "./sessions.js";
 import { SessionPane } from "./pane.js";
+import { WebPane, forgetWebs } from "./web.js";
+import { deskTabs } from "./tabs.js";
+import type { DeskTab } from "./tabs.js";
+
+/** Every web pane of every tab, with its tab: a page stays loaded while its tab is hidden (off screen), as a terminal does. */
+const webPanes = () => {
+  const all = deskTabs().flatMap((t) => t.panes.filter((x) => x.web !== undefined).map((x) => ({ id: x.id, tab: t.id })));
+  forgetWebs(all.map((x) => x.id));
+  return all;
+};
+const tabOf = (id: string): DeskTab => deskTabs().find((t) => t.id === id) ?? { id, split: "row", panes: [] };
+const paneIn = (tab: string, id: string): Pane => tabOf(tab).panes.find((x) => x.id === id) ?? { id, session: "", web: "" };
 
 export { SessionPane, changesFor, fileChanges, openChanges, whereOf } from "./pane.js";
 
@@ -19,7 +31,14 @@ export { SessionPane, changesFor, fileChanges, openChanges, whereOf } from "./pa
 export function Panes(_p: { close: (i: number) => void }) {
   return (
     <>
-    <Each of={shownPanes()} key={(x: Pane) => x.id}>
+    <Each of={webPanes()} key={(x: { id: string }) => x.id}>
+      {(x: () => { id: string; tab: string }) => (
+        <View style={{ position: "absolute", left: shownDesk()?.id === x().tab ? paneRect(x().id).x : -8192, top: paneRect(x().id).y, width: paneRect(x().id).w, height: paneRect(x().id).h }}>
+          <WebPane pane={() => paneIn(x().tab, x().id)} tab={() => tabOf(x().tab)} />
+        </View>
+      )}
+    </Each>
+    <Each of={shownPanes().filter((x) => x.web === undefined)} key={(x: Pane) => x.id}>
       {(x: () => Pane) => (
         <View style={{ position: "absolute", left: paneRect(x().id).x, top: paneRect(x().id).y, width: paneRect(x().id).w, height: paneRect(x().id).h }}>
           <SessionPane pane={x} tab={() => shownDesk()!} />

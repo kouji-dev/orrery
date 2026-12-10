@@ -1,6 +1,6 @@
 // The Needs-you queue (board: `design/ade/ade.dc.html#needs-you`): every agent that waits for the person, the
 // longest wait last, under the top bar's bell. A press goes to that agent: the answer is given in its own tab. A
-// permission its launcher can answer gets Allow and Deny (decision 0173, board `desktop.dc.html#needs-you-answer`).
+// permission its launcher can answer gets Allow and Deny (decision 0173, board `desktop.dc.html#session-needs-you`).
 import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Icon, Scroll, ds, palette } from "@getorrery/app/ui";
 import { call, explain, refusal } from "app/orrery.js";

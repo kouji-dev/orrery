@@ -208,7 +208,7 @@ export interface GitInfo {
 /** A checkbox's three states: `some` is part of a group checked. */
 export type CheckState = "on" | "off" | "some";
 /** A tree's row: the name in its git state's colour, `+a −d`, a file's letter or a folder's count; `check` puts an indented checkbox first. */
-export declare function TreeRow(p: { label: string; depth: number; folder?: boolean; open?: boolean; git?: GitInfo; hint?: string; selected?: boolean; disabled?: boolean; check?: CheckState; checkName?: string; onCheck?: Press; onPress?: Press }): El;
+export declare function TreeRow(p: { label: string; depth: number; folder?: boolean; open?: boolean; git?: GitInfo; plainName?: boolean; hint?: string; selected?: boolean; disabled?: boolean; check?: CheckState; checkName?: string; onCheck?: Press; onPress?: Press }): El;
 /** nsh's Tree with Orrery's row: `git(entry)` (or `mark(entry)`) colours it; `check(entry)` adds a checkbox; a `renderItem` replaces the row. */
 export declare function Tree(p: { items: unknown[]; expanded?: string[]; mark?: (e: TreeEntry) => Mark; git?: (e: TreeEntry) => GitInfo | undefined; check?: (e: TreeEntry) => CheckState | undefined; onCheck?: (e: TreeEntry) => void; renderItem?: (e: TreeEntry) => unknown; [k: string]: any }): El;
 /** The icons a view may name; the terminal draws each as one character. */

@@ -17,7 +17,8 @@ import { closeOthers, closeRight, closeTab as closeDeskTab, cycleTab, deskTabs, 
 import { cancelDrag, dragOver, dropAt, startDrag } from "./groups.js";
 import { launchers, loadLaunchers } from "./bits.js";
 import { overflowMenu, type Entry } from "./menus.js";
-import { paneless } from "./arrange.js";
+import { paneName, paneless } from "./arrange.js";
+import { WebMark } from "./web.js";
 import { iconOf } from "./pane.js";
 
 /** A square icon button of the bar (`.o-btn--ghost.o-btn--icon`). */
@@ -263,7 +264,7 @@ function TabStrip() {
               onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
               onLayout={(e: any) => laid(t().id, e?.bounds)}
               accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={t().file ? t().file!.path : t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map((x) => x.session).join(" · ") : undefined}
+              tooltip={t().file ? t().file!.path : t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : undefined}
               hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
               {...drag(t)}
               // `.ss-tab`: 10 in on the left, 2 on the right (the ✕'s press area ends it), 6 between.
@@ -280,7 +281,7 @@ function TabStrip() {
                 <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
                   {t().panes.map((x, i) => (
                     <View style={{ marginLeft: i ? -3 : 0 }}>
-                      <TabMark session={x.session} />
+                      {x.web !== undefined ? <WebMark /> : <TabMark session={x.session} />}
                     </View>
                   ))}
                 </View>

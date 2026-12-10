@@ -599,6 +599,27 @@ export async function openFile(cwd: string, c: FileChange): Promise<string | und
   return "refused" in r ? `${r.refused.why} ${r.refused.fix}` : r.error;
 }
 
+/** A host file command (`open`, `reveal`, `fs.remove`, `fs.rename`) on a changed file, as a `Done`. */
+async function onFile(name: string, args: string[]): Promise<Done> {
+  const r = await run(name, args);
+  if (r.ok) return { ok: true };
+  if ("refused" in r) return { ok: false, ...r.refused };
+  return /is not a command/.test(r.error) ? { ok: false, why: "This Orrery cannot do that yet.", fix: "Update Orrery." } : { ok: false, why: r.error, fix: "" };
+}
+/** The file opened with the app this computer gives its kind. */
+export const openOutside = async (cwd: string, c: FileChange) => onFile("open", [absolute(await repoRoot(cwd), c.path)]);
+/** The file shown in this computer's file manager. */
+export const revealFile = async (cwd: string, c: FileChange) => onFile("reveal", [absolute(await repoRoot(cwd), c.path)]);
+/** The file deleted from disk (git then lists it as deleted, or no longer when it was untracked). */
+export const deleteFile = async (cwd: string, c: FileChange) => onFile("fs.remove", [absolute(await repoRoot(cwd), c.path)]);
+/** Why `name` cannot be a file's new name, or nothing. */
+export const badFileName = (name: string) => (!name.trim() ? "Type a name." : /[\\/]/.test(name) ? "A name holds no / or \\: this renames in place." : undefined);
+/** The file renamed in its folder. */
+export async function renameFile(cwd: string, c: FileChange, name: string): Promise<Done> {
+  const from = absolute(await repoRoot(cwd), c.path);
+  return onFile("fs.rename", [from, from.replace(/[^\\/]+$/, name.trim())]);
+}
+
 /** One line of a section: a folder (`▾ src/`) or a file. `name` is what the line shows after its indent. */
 export type Row =
   | { dir: true; key: string; name: string; depth: number; open: boolean }

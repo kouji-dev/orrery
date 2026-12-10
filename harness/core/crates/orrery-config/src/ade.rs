@@ -1094,7 +1094,10 @@ impl AdeConfig {
             }
             let mut panes = Vec::new();
             for p in &t.panes {
-                if !self.sessions.iter().any(|s| s.name == *p) {
+                // A web pane is its address (decision 0178): kept as written, and two may show the same one.
+                if p.starts_with("http://") || p.starts_with("https://") {
+                    panes.push(p.clone());
+                } else if !self.sessions.iter().any(|s| s.name == *p) {
                     warnings.push(format!("[[tabs]] names the session `{p}`, which is gone: its pane is not shown"));
                 } else if seen.insert(p.clone()) {
                     panes.push(p.clone());

@@ -396,7 +396,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     }
     // `fs.mkdir <path>`, `fs.rename <from> <to>`, `fs.remove <path>` on the focused agent's machine, inside its
     // folder, checked by its node against `[requires] write`; `reveal <path>` on this computer (host `orrery.fs`).
-    if (name === "fs.mkdir" || name === "fs.rename" || name === "fs.remove" || name === "reveal") {
+    if (name === "fs.mkdir" || name === "fs.rename" || name === "fs.remove" || name === "reveal" || name === "open") {
       call("fs", { ext, name, args }).then(
         () => later({ ok: true, value: null }),
         (e) => {

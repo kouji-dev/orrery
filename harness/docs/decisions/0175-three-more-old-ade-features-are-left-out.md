@@ -4,6 +4,7 @@
 each named, with "pick none and I record them as left out": chose one, an answer from Needs you, which is decision
 0173's; the three below were not chosen)
 **Date.** 2026-12-07
+**Amended by.** decision [0177](0177-a-sessions-folder-is-a-workspace-running-or-not.md) (a file opened in the system's app comes back in Changes' row menu).
 **Amends.** nothing. Decisions [0167](0167-tabs-hold-panes-and-a-session-runs-open-or-not.md) and
 [0168](0168-views-open-links-files-on-repositories-ctrl-w.md) stand as they are.
 

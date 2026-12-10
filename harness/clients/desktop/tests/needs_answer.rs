@@ -1,4 +1,4 @@
-//! Needs you's Allow and Deny (decision 0173, board `desktop.dc.html#needs-you-answer`), against the fake node
+//! Needs you's Allow and Deny (decision 0173, board `desktop.dc.html#session-needs-you`), against the fake node
 //! (`common`): the buttons only on a permission whose launcher declares `answers`; a press sends
 //! `orrery.terminalAnswer` once, with the question's id, and opens nothing; a refusal is said and the row follows the
 //! next state. The list itself and a press on a row: `chrome.rs`.
