@@ -35,7 +35,6 @@ export function sessionMenu(s: { folder?: string; folders: string[]; stopped: bo
       label: "Move to folder",
       icon: "folder",
       sub: [
-        { id: "move:", label: "No folder", icon: "minus", checked: !s.folder },
         ...s.folders.map((f) => ({ id: `move:${f}`, label: f, icon: "folder", checked: s.folder === f })),
         "sep",
         { id: "move-new", label: "New folder…", icon: "plus" },
@@ -68,8 +67,8 @@ export function caretMenu(): Entry[] {
 }
 
 /** The tab strip's overflow button: every tab, in order, the shown one checked; an entry's id is its tab's. */
-export function overflowMenu(tabs: { id: string; name: string; kind: "file" | "view" | "group" | "session" }[], shown: string | null): Entry[] {
-  const icon = { file: "file", view: "panel", group: "columns", session: "terminal" } as const;
+export function overflowMenu(tabs: { id: string; name: string; kind: "file" | "view" | "group" | "session" | "folder" }[], shown: string | null): Entry[] {
+  const icon = { file: "file", view: "panel", group: "columns", session: "terminal", folder: "folder" } as const;
   return tabs.map((t) => ({ id: t.id, label: t.name, icon: icon[t.kind], checked: t.id === shown }));
 }
 
@@ -128,7 +127,7 @@ export function selfCheck(): void {
   const ids = (l: Entry[]) => items(l).map((e) => e.id);
   for (const l of [shell, items(shell)[4].sub!, folderMenu(), caretMenu(), tabMenu(0, 1), paneTabMenu()])
     for (const e of items(l)) if (!e.icon || !e.label) throw new Error(`no icon or label: ${e.id}`);
-  eq(items(items(shell)[4].sub!).map((e) => [e.id, !!e.checked]), [["move:", false], ["move:pay", true], ["move:infra", false], ["move-new", false]], "the folder it is in, checked");
+  eq(items(items(shell)[4].sub!).map((e) => [e.id, !!e.checked]), [["move:pay", true], ["move:infra", false], ["move-new", false]], "the folder it is in, checked");
   eq(ids(shell), ["open", "beside", "rename", "edit", "move", "start", "delete"], "a stopped shell: Start, no Continue");
   const over = items(overflowMenu([{ id: "a", name: "a", kind: "session" }, { id: "f", name: "x.ts", kind: "file" }, { id: "g", name: "Git graph", kind: "view" }], "f"));
   eq(over.map((e) => [e.id, e.icon, !!e.checked]), [["a", "terminal", false], ["f", "file", true], ["g", "panel", false]], "the overflow: every tab, its icon, the shown checked");

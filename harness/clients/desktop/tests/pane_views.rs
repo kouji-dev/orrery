@@ -9,15 +9,16 @@ use serde_json::{Value, json};
 
 const HOME: &str = "C:/Users/me";
 
-/// `orrery.sessions` as `sessions.rs` answers it: these sessions, no folder; `[[tabs]]` each in its own tab, the
-/// first shown (`tabs` given: those).
+/// `orrery.sessions` as `sessions.rs` answers it: these sessions in the open folder `home`; `[[tabs]]` each in its own
+/// tab, the first shown (`tabs` given: those).
 fn sessions(node: &Node, list: Value, tabs: Option<Value>) {
     let tabs = tabs.unwrap_or_else(|| {
         let names = list.as_array().into_iter().flatten().filter_map(|s| s["name"].as_str());
         Value::Array(names.enumerate().map(|(i, n)| json!({ "panes": [n], "shown": i == 0 })).collect())
     });
+    let (folders, list) = homed(list);
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": HOME, "found": [] }))
+        call.resolve(json!({ "folders": folders.clone(), "sessions": list.clone(), "shells": [], "shell": null, "home": HOME, "found": [] }))
     });
     node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": tabs.clone() })));
     node.channel.handle("orrery.tabsSave", |call| call.resolve(json!({})));
@@ -138,9 +139,9 @@ fn a_button_opens_its_view_on_the_right_and_a_second_press_closes_it() {
     let b = blocks_when(&node, &mut app, |b| block(b, "files:tree").is_some());
     let f = block(&b, "files:tree").unwrap();
     // Inside the pane, on its right: it ends at the card's inside edge (the window's, less 4 of padding and 1 of
-    // border), under the pane's header and the panel's title row (32 + 4 + 1 + 28 + 28).
+    // border), under the strip, the pane's header and the panel's title row (32 + 28 + 4 + 1 + 28 + 28).
     let (x, w, y) = (f["x"].as_f64().unwrap(), f["w"].as_f64().unwrap(), f["y"].as_f64().unwrap());
-    assert!(x > 640.0 && x + w == 1275.0 && y == 93.0, "Files is not on the right: {f}");
+    assert!(x > 640.0 && x + w == 1275.0 && y == 121.0, "Files is not on the right: {f}");
     // One at a time: Review takes its place.
     app.press("label:Review").unwrap();
     blocks_when(&node, &mut app, |b| block(b, "review:panel").is_some() && block(b, "files:tree").is_none());

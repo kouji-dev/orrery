@@ -1,25 +1,23 @@
 // The top bar (board: `design/ade/ade.dc.html`, the window's first row): the brand over the rail, the mode's
 // counts (Agent mode) or the open tabs (IDE mode), previous and next session, Commands, the mode, the screens.
 import { cleanup, computed, effect, signal, untracked, Text, View } from "nsh";
-import { AgentIcon, Icon, Kbd, Logo, MenuHost, ds, lookName, palette, setLook, type IconName } from "@getorrery/app/ui";
+import { Icon, Kbd, Logo, MenuHost, ds, lookName, palette, setLook, type IconName } from "@getorrery/app/ui";
 import { call, explain, on, params } from "app/orrery.js";
-import { machines, say, screen, views } from "app/state.js";
-import { TOP, W, unsavedFiles, viewSession, mode, narrow, queueOpen, railIcons, railOpen, railOpenness, railShownW, railW, setMode, tween } from "./shell.js";
+import { machines, say, statusColor, type Status } from "app/state.js";
+import { TOP, W, mode, narrow, queueOpen, railIcons, railOpen, railOpenness, railShownW, railW, setMode, tween } from "./shell.js";
 import { chords } from "./keybind.js";
 import { waiting as queue } from "./needs.js";
 import { UpdateChip } from "./update.js";
 import { openChangelog } from "./screens/changelog.js";
 import { WinButtons, barInset } from "./winbuttons.js";
 import { pause, paused, runAll } from "./pause.js";
-import { NameField, popup, shellActs, tabOf, watchMenus } from "./bits.js";
-import { draft, sessions } from "./sessions.js";
-import { closeOthers, closeRight, closeTab as closeDeskTab, cycleTab, deskTabs, moveTab, renameTab, showTab, shownTab, tabName, type DeskTab } from "./tabs.js";
-import { cancelDrag, dragOver, dropAt, startDrag } from "./groups.js";
-import { launchers, loadLaunchers } from "./bits.js";
-import { overflowMenu, type Entry } from "./menus.js";
-import { paneName, paneless } from "./arrange.js";
-import { WebMark } from "./web.js";
-import { iconOf } from "./pane.js";
+import { popup, shellActs, tabOf, watchMenus } from "./bits.js";
+import { folderOf, sessions } from "./sessions.js";
+import { closeFolder, cycleTab, folderTabs, openFolders, showFolder, shownFolder } from "./tabs.js";
+import { folderMenuOf } from "./rail.js";
+import { stateOf, type Run } from "./lifecycle.js";
+import { strongest } from "./spawn.js";
+import { overflowMenu } from "./menus.js";
 
 /** A square icon button of the bar (`.o-btn--ghost.o-btn--icon`). */
 function BarIcon(p: { name: IconName; tip: string; label?: string; onPress?: () => void; disabled?: boolean; tone?: "ac" | "d" | "er" | "at"; w?: number; h?: number }) {
@@ -98,8 +96,6 @@ function ModeSeg() {
 
 /** The board's `.ss-tab`: a tab fits its mark, name and ✕, from 96 to 220 points (the name then ends in an ellipsis). */
 const TAB_MIN = 96;
-/** New session's room after the tabs (24 and its 2 in), and the overflow button's at the strip's end. */
-const PLUS_W = 26;
 const MORE_W = 44;
 /** Under this much bar right of the sidebar, Commands gives its words to the tab strip. */
 const tight = computed(() => narrow() || W() - railShownW() < 1000);
@@ -107,135 +103,45 @@ const tight = computed(() => narrow() || W() - railShownW() < 1000);
 const besideStrip = signal(787);
 /** IDE mode, the tabs at their minimum do not fit beside every control: previous, next, Go to and the words of
  *  Commands and the mode switch give their room to the strip. Measured with them shown only, so it never flickers. */
-const squeeze = computed(() => mode() === "ide" && W() - railShownW() - besideStrip() < deskTabs().length * TAB_MIN + PLUS_W);
+const squeeze = computed(() => mode() === "ide" && W() - railShownW() - besideStrip() < openFolders().length * TAB_MIN);
 const compact = () => tight() || squeeze();
 const TAB_MAX = 220;
 
-/** A tab's mark (`.ss-mark`): the launcher's when an agent runs in the session, else a terminal's. No state: that is the rail's. */
-function TabMark(p: { session: string }) {
-  loadLaunchers();
-  const s = () => sessions().find((x) => x.name === p.session);
-  const l = () => launchers().find((x) => x.id === s()?.run);
-  return s()?.run ? (
-    <AgentIcon brand={s()!.run!} label={l()?.title ?? s()!.run!} glyph={l()?.glyph ?? s()!.run!.slice(0, 1).toUpperCase()} color={l()?.color ?? undefined} size={14} />
-  ) : (
-    <View style={{ width: 14, height: 14, borderRadius: 4, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-      <Icon name="terminal" size={10} tone="d" />
-    </View>
-  );
-}
+/** A folder's state (`.ss-ftab`'s dot): its sessions' strongest; stopped shows none. */
+const folderRun = (name: string): Run => strongest(sessions().filter((s) => folderOf(s.name) === name).map((s) => stateOf(s.name)));
 
-/** A tab's menu (app-drawn, an icon before each item): Rename group (a group's), Close tab, Close others, Close to the right. */
-function deskTabMenu(t: DeskTab, rename: () => void, e?: any) {
-  const list = deskTabs();
-  const i = list.findIndex((x) => x.id === t.id);
-  const entries: Entry[] = [
-    ...(t.panes.length > 1 ? [{ id: "rename", label: "Rename group", icon: "edit" } as Entry, "sep" as Entry] : []),
-    { id: "close", label: "Close tab", icon: "close" },
-    { id: "close-others", label: "Close others", icon: "x", disabled: list.length < 2 },
-    { id: "close-right", label: "Close to the right", icon: "arrow-right", disabled: i >= list.length - 1 },
-  ];
-  popup(entries, (id) => {
-    if (id === "rename") rename();
-    else if (id === "close") closeDeskTab(t.id);
-    else if (id === "close-others") closeOthers(t.id);
-    else if (id === "close-right") closeRight(t.id);
-  }, e);
-}
-
-/** IDE mode: what is open, in the bar (the board's `.ss-tabs`): a session, a group, a file; `+` for a new session. */
-function TabStrip() {
-  // Where each tab lies in its row, and the row's room: nsh says (`onLayout`).
-  const spans = signal<Record<string, { x: number; w: number }>>({});
+/** The open folders, in the bar (decision 0179, the board's `proposal-folder-tabs`): a press brings one in front, ✕ closes its tab only. */
+function FolderStrip() {
   const room = signal(0);
-  const laid = (id: string, b: any) => {
-    const s = { x: Math.round(b?.origin?.x ?? 0), w: Math.round(b?.size?.width ?? 0) };
-    const was = spans()[id];
-    if (!was || was.x !== s.x || was.w !== s.w) spans.update((m) => ({ ...m, [id]: s }));
-  };
-  // Crowded, the tabs shrink toward their minimum; past it only the tabs that fit are drawn, from `first`, and the
-  // overflow button lists them all. Never drawn cut, never under the bar's buttons.
+  // Crowded, the tabs shrink toward their minimum; past it only the folders that fit are drawn, from `first`, and the
+  // overflow button lists them all.
   const first = signal(0);
-  const crowded = () => room() > 0 && deskTabs().length * TAB_MIN > room() - PLUS_W;
-  const fit = () => (crowded() ? Math.max(1, Math.floor((room() - PLUS_W - MORE_W) / TAB_MIN)) : deskTabs().length);
-  const tabMin = () => Math.min(TAB_MIN, Math.max(0, room() - PLUS_W - MORE_W));
-  const start = () => Math.max(0, Math.min(first(), deskTabs().length - fit()));
-  const inView = () => deskTabs().slice(start(), start() + fit());
-  // The shown tab is always scrolled into view (a new tab, a press in the menu, a key).
+  const list = () => openFolders();
+  const crowded = () => room() > 0 && list().length * TAB_MIN > room();
+  const fit = () => (crowded() ? Math.max(1, Math.floor((room() - MORE_W) / TAB_MIN)) : list().length);
+  const tabMin = () => Math.min(TAB_MIN, Math.max(0, room() - MORE_W));
+  const start = () => Math.max(0, Math.min(first(), list().length - fit()));
+  const inView = () => list().slice(start(), start() + fit());
+  // The folder in front is always scrolled into view.
   effect(() => {
-    const i = deskTabs().findIndex((t) => t.id === shownTab());
+    const i = list().indexOf(shownFolder() ?? "");
     const k = fit();
     const s = untracked(start);
     if (i >= 0 && i < s) first.set(i);
     else if (i >= s + k) first.set(i - k + 1);
   });
-  // The wheel over the strip moves it a tab a notch (a touchpad's points add up to one), either axis.
   let wheel = 0;
   const onWheel = (e: any) => {
     const d = Math.abs(e?.delta?.x ?? 0) > Math.abs(e?.delta?.y ?? 0) ? e.delta.x : (e?.delta?.y ?? 0);
     wheel += e?.deltaMode === "lines" ? d : d / 40;
     const n = Math.trunc(wheel);
     wheel -= n;
-    if (n) first.set(Math.max(0, Math.min(start() + n, deskTabs().length - fit())));
+    if (n) first.set(Math.max(0, Math.min(start() + n, list().length - fit())));
   };
-  const more = (e: any) =>
-    popup(
-      overflowMenu(deskTabs().map((t) => ({ id: t.id, name: tabName(t), kind: t.file ? "file" : t.view ? "view" : t.panes.length > 1 ? "group" : "session" })), shownTab()),
-      showTab,
-      e,
-      { w: MORE_W, h: 24 },
-    );
-  /** A group's name being typed (its tab's id). */
-  const naming = signal<string | null>(null);
-  // A tab dragged: within the bar it lands before the tab under the pointer; over a pane, it joins it (`groups.tsx`).
-  const dragged = signal<string | null>(null);
-  const over = signal<{ before: string | null } | null>(null);
-  const rowX = (pageX: number) => pageX - barInset() - railShownW() - 4;
-  const beforeAt = (pageX: number): string | null => {
-    const x = rowX(pageX);
-    const hit = inView().find((t) => {
-      const s = spans()[t.id];
-      return s && x < s.x + s.w / 2;
-    });
-    return hit?.id ?? null;
-  };
-  const page = (e: any, k: "pageX" | "pageY") => Number(e?.[k] ?? e?.nativeEvent?.[k] ?? 0);
-  const drag = (t: () => DeskTab) => ({
-    onMoveShouldSetResponder: (_e: any, g: any) => Math.hypot(g?.dx ?? 0, g?.dy ?? 0) > 6,
-    // A file's or a view's tab moves along the strip only: it never joins a pane, so no drop zone shows for it.
-    onResponderGrant: () => {
-      dragged.set(t().id);
-      if (!paneless(t())) startDrag({ tab: t().id });
-    },
-    onResponderMove: (e: any) => {
-      const x = page(e, "pageX");
-      const y = page(e, "pageY");
-      if (!paneless(t())) dragOver(x, y);
-      over.set(y < TOP ? { before: beforeAt(x) } : null);
-    },
-    onResponderRelease: (e: any) => {
-      const id = dragged();
-      dragged.set(null);
-      over.set(null);
-      const y = page(e, "pageY");
-      if (y < TOP || paneless(t())) {
-        cancelDrag();
-        if (id && y < TOP) moveTab(id, beforeAt(page(e, "pageX")));
-      } else dropAt(page(e, "pageX"), y);
-    },
-    onResponderTerminate: () => {
-      dragged.set(null);
-      over.set(null);
-      cancelDrag();
-    },
-  });
-  const newSession = () => {
-    draft.set({});
-    screen.set("new-agent");
-  };
+  const more = (e: any) => popup(overflowMenu(list().map((f) => ({ id: f, name: f, kind: "folder" as const })), shownFolder()), showFolder, e, { w: MORE_W, h: 24 });
   return (
     <View
-      testID="tabstrip"
+      testID="folderstrip"
       onLayout={(e: any) => {
         const w = Math.round(e?.bounds?.size?.width ?? 0);
         room.set(Math.max(0, w - 4));
@@ -245,63 +151,33 @@ function TabStrip() {
       style={{ flexDirection: "row", alignItems: "center", flexGrow: 1, flexBasis: 0, minWidth: 0, height: TOP - 1, paddingLeft: 4, overflow: "hidden" }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", height: TOP - 1, flexShrink: 1, minWidth: 0 }}>
-      <Each of={inView()} key={(t: DeskTab) => t.id}>
-        {(t: () => DeskTab) => {
-          const on = () => shownTab() === t().id;
-          const group = () => t().panes.length > 1;
-          // A second press within 400 ms on a group renames it in place.
-          let last = 0;
-          const press = () => {
-            const now = Date.now();
-            if (now - last < 400 && group()) naming.set(t().id);
-            last = now;
-            showTab(t().id);
-          };
-          const drop = () => over() && dragged() !== t().id && over()!.before === t().id;
+      <Each of={inView()} key={(f: string) => f}>
+        {(f: () => string) => {
+          const on = () => shownFolder() === f();
+          const run = () => folderRun(f());
+          const count = () => sessions().filter((s) => folderOf(s.name) === f()).length;
           return (
             <View
-              onPress={press}
-              onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
-              onLayout={(e: any) => laid(t().id, e?.bounds)}
-              accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={t().file ? t().file!.path : t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : undefined}
+              testID={`folder-tab:${f()}`}
+              onPress={() => showFolder(f())}
+              onContextMenu={(e: any) => folderMenuOf(f(), e)}
+              accessibilityLabel={`Folder ${f()}`}
               hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
-              {...drag(t)}
-              // `.ss-tab`: 10 in on the left, 2 on the right (the ✕'s press area ends it), 6 between.
-              style={{ height: TOP - 1, minWidth: tabMin(), maxWidth: TAB_MAX, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: on() ? palette.bar : "transparent", opacity: dragged() === t().id ? 0.4 : 1, cursor: "pointer" }}
+              style={{ height: TOP - 1, minWidth: tabMin(), maxWidth: TAB_MAX, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: on() ? palette.bar : "transparent", cursor: "pointer" }}
             >
               {on() ? <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 2, backgroundColor: ds.ind }} /> : null}
-              {drop() ? <View style={{ position: "absolute", left: -1, top: 4, bottom: 4, width: 2, borderRadius: 1, backgroundColor: ds.ind }} /> : null}
-              {t().file ? (
-                <Icon name="file" size={13} tone="d" />
-              ) : t().view ? (
-                <Icon name={iconOf(views().find((v) => v.key === t().view!.key) ?? ({ ext: "" } as any))} size={13} tone="d" />
-              ) : (
-                // `.ss-tmarks`: a group's marks overlap by 3.
-                <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
-                  {t().panes.map((x, i) => (
-                    <View style={{ marginLeft: i ? -3 : 0 }}>
-                      {x.web !== undefined ? <WebMark /> : <TabMark session={x.session} />}
-                    </View>
-                  ))}
-                </View>
-              )}
-              {naming() === t().id ? (
-                <NameField name={tabName(t())} label="The group's name" save={(name) => (renameTab(t().id, name), Promise.resolve(null))} done={() => naming.set(null)} style={{ width: 100, flexShrink: 1, minWidth: 0 }} />
-              ) : (
-                // Grows in a tab held at its minimum, so the ✕ stays at the right end.
-                <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>
-                  {tabName(t())}
-                </Text>
-              )}
-              {t().file && unsavedFiles().includes(t().file!.path) ? (
-                <View accessibilityLabel="unsaved" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: palette.d2, flexShrink: 0 }} />
-              ) : null}
-              {/* No hover of the tab reaches its children in nsh: the others' ✕ is dimmed, full under the pointer. */}
+              <Icon name="folder" size={13} tone={on() ? "ac" : "d"} />
+              <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>{f()}</Text>
+              <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2, flexShrink: 0 }}>{String(count())}</Text>
+              {/* The strongest state of its sessions: none while all are stopped. */}
               <View
-                tooltip="Close the tab: what runs in it keeps running"
-                accessibilityLabel={`Close tab ${tabName(t())}`}
-                onPress={() => closeDeskTab(t().id)}
+                accessibilityLabel={run() === "needs-you" ? "needs you" : run()}
+                style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0, backgroundColor: run() === "stopped" ? "transparent" : (statusColor(run() as Status) ?? palette.d) }}
+              />
+              <View
+                tooltip="Close · the folder and its sessions stay"
+                accessibilityLabel={`Close folder ${f()}`}
+                onPress={() => closeFolder(f())}
                 hoverStyle={{ backgroundColor: palette.chip, opacity: 1 }}
                 style={{ width: 24, height: 24, borderRadius: 4, alignItems: "center", justifyContent: "center", opacity: on() ? 1 : 0.45, flexShrink: 0, cursor: "pointer" }}
               >
@@ -312,28 +188,17 @@ function TabStrip() {
         }}
       </Each>
       </View>
-      {/* `.ss-tnew`: New session, after the last tab; a drop past the last tab lands here. */}
-      <View
-        tooltip="New session"
-        accessibilityLabel="New session"
-        onPress={newSession}
-        hoverStyle={{ backgroundColor: palette.chip }}
-        style={{ width: 24, height: 24, marginLeft: 2, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer", borderLeftWidth: over() && over()!.before === null ? 2 : 0, borderColor: ds.ind }}
-      >
-        <Icon name="plus" size={13} tone="d" />
-      </View>
-      {/* Not every tab fits: the count left out, and a menu of them all (the board draws none; the old ADE only scrolled). */}
       {crowded() ? <View style={{ flexGrow: 1 }} /> : null}
       {crowded() ? (
         <View
-          tooltip="Every tab"
-          accessibilityLabel={`Every tab: ${deskTabs().length - inView().length} not shown`}
+          tooltip="Every folder"
+          accessibilityLabel={`Every folder: ${list().length - inView().length} not shown`}
           onPress={more}
           hoverStyle={{ backgroundColor: palette.chip }}
           style={{ width: MORE_W - 4, height: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, flexShrink: 0, cursor: "pointer" }}
         >
           <Icon name="chevron-down" size={12} tone="d" />
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(deskTabs().length - inView().length)}</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(list().length - inView().length)}</Text>
         </View>
       ) : null}
     </View>
@@ -398,7 +263,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
       </View>
 
       {mode() === "ide" ? (
-        <TabStrip />
+        <FolderStrip />
       ) : (
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 0, overflow: "hidden" }}>
           <Icon name="layers" size={15} tone="d" />
@@ -419,9 +284,9 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
         {/* Squeezed, the tabs get their room: previous, next and Go to stay on their keys and in Commands. */}
         {squeeze() ? null : (
           <Group>
-            <BarIcon name="chevron-left" tip="Previous session" w={27} h={24} disabled={deskTabs().length < 2} onPress={() => step(-1)} />
+            <BarIcon name="chevron-left" tip="Previous session" w={27} h={24} disabled={folderTabs(shownFolder()).length < 2} onPress={() => step(-1)} />
             <View style={{ width: 1, height: 24, backgroundColor: ds.hair }} />
-            <BarIcon name="chevron-right" tip="Next session" w={27} h={24} disabled={deskTabs().length < 2} onPress={() => step(1)} />
+            <BarIcon name="chevron-right" tip="Next session" w={27} h={24} disabled={folderTabs(shownFolder()).length < 2} onPress={() => step(1)} />
           </Group>
         )}
         <View

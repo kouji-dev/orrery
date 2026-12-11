@@ -6,7 +6,7 @@ import { batch, effect, signal, untracked } from "nsh";
 import { call, explain } from "app/orrery.js";
 import { say } from "app/state.js";
 import { start, stateOf } from "./lifecycle.js";
-import { loaded, sessions } from "./sessions.js";
+import { folderOf, folders, loaded, sessions, setFolderOpen } from "./sessions.js";
 import {
   besideIn,
   closeOthersIn,
@@ -49,14 +49,110 @@ export const splitAsk = signal<{ pane: string; dir: "row" | "column" } | null>(n
 let n = 0;
 const fresh = () => `d${++n}`;
 const now = (): Lay => untracked(() => ({ tabs: deskTabs(), shown: shownTab(), focus: focusedPane() }));
+
+// ── Folders (decision 0179): the top bar's tabs are the open folders; a folder's tabs are the ones under it ──────
+
+/** The folder in front when it shows no tab (none open in it). */
+const frontFolder = signal<string | null>(null);
+/** Per folder, the tab it last showed. */
+const lastIn = signal<Record<string, string>>({});
+/** The folder a tab is under: its own, else its first session's, else the one of the session its file came from. */
+export function tabFolder(t: DeskTab): string {
+  const all = folders();
+  if (t.folder && all.some((f) => f.name === t.folder)) return t.folder;
+  const s = t.panes.find((p) => p.web === undefined)?.session ?? t.file?.from;
+  return s ? folderOf(s) : (all[0]?.name ?? "");
+}
+/** The folders with a tab in the top bar, in the sidebar's order. */
+export const openFolders = () => folders().filter((f) => f.open).map((f) => f.name);
+/** The folder in front: the shown tab's, else the one last picked, else the first open one. */
+export function shownFolder(): string | null {
+  const t = deskTabs().find((x) => x.id === shownTab());
+  if (t) return tabFolder(t);
+  const open = openFolders();
+  const f = frontFolder();
+  return f !== null && open.includes(f) ? f : (open[0] ?? null);
+}
+/** The tabs under `folder`, in their order. */
+export const folderTabs = (folder: string | null) => (folder === null ? [] : deskTabs().filter((t) => tabFolder(t) === folder));
+
 /** Sets what a move answers; a string is why it cannot be done, said. */
 function apply(next: Lay | string) {
   if (typeof next === "string") return say(next);
-  batch(() => {
-    deskTabs.set(next.tabs);
-    shownTab.set(next.shown);
-    focusedPane.set(next.focus);
+  const was = now();
+  const here = untracked(shownFolder);
+  // A tab that names no folder (a view's, a web page alone) stays under the one it was in (its session may have left it); a new one goes under the one in front.
+  const named = (t: DeskTab) => t.folder || t.file?.from || t.panes.some((p) => p.web === undefined);
+  const home = (t: DeskTab) => {
+    const old = was.tabs.find((x) => x.id === t.id);
+    return old ? untracked(() => tabFolder(old)) : here;
+  };
+  let tabs = next.tabs.map((t) => {
+    const f = named(t) ? null : home(t);
+    return f ? { ...t, folder: f } : t;
   });
+  let { shown, focus } = next;
+  untracked(() => {
+    // The shown tab closed: the folder stays in front, on the tab it showed before or on none. Never a jump to another folder.
+    const front = tabs.find((t) => t.id === shown);
+    if (here !== null && was.shown !== shown && !tabs.some((t) => t.id === was.shown) && (!front || tabFolder(front) !== here)) {
+      const mine = tabs.filter((t) => tabFolder(t) === here);
+      const t = mine.find((x) => x.id === lastIn()[here]) ?? mine[0];
+      shown = t?.id ?? null;
+      focus = t?.panes[0]?.id ?? null;
+    }
+  });
+  batch(() => {
+    deskTabs.set(tabs);
+    shownTab.set(shown);
+    focusedPane.set(focus);
+    untracked(() => {
+      const t = tabs.find((x) => x.id === shown);
+      const f = t ? tabFolder(t) : here;
+      if (f === null) return;
+      frontFolder.set(f);
+      if (t && lastIn()[f] !== t.id) lastIn.set({ ...lastIn(), [f]: t.id });
+      // A session opened in a closed folder opens the folder.
+      if (t && folders().some((x) => x.name === f && !x.open)) void setFolderOpen(f, true).catch(() => undefined);
+    });
+  });
+}
+/** A folder in front (opened in the top bar when it was closed), on the tab it last showed. */
+export function showFolder(name: string) {
+  if (untracked(folders).some((f) => f.name === name && !f.open)) void setFolderOpen(name, true).catch((e) => say(`✗ ${explain(e)}`));
+  const l = now();
+  const mine = untracked(() => l.tabs.filter((t) => tabFolder(t) === name));
+  const t = mine.find((x) => x.id === untracked(lastIn)[name]) ?? mine[0];
+  frontFolder.set(name);
+  if (t) showTab(t.id);
+  else
+    batch(() => {
+      shownTab.set(null);
+      focusedPane.set(null);
+    });
+}
+/** A folder's tab closed in the top bar: the folder, its sessions and its tabs stay; the sidebar opens it again. */
+export function closeFolder(name: string) {
+  const open = untracked(openFolders);
+  const at = open.indexOf(name);
+  const front = untracked(shownFolder) === name;
+  void setFolderOpen(name, false).catch((e) => say(`✗ ${explain(e)}`));
+  if (!front) return;
+  const rest = open.filter((f) => f !== name);
+  const next = rest[Math.min(at, rest.length - 1)];
+  if (next !== undefined) return showFolder(next);
+  batch(() => {
+    frontFolder.set(null);
+    shownTab.set(null);
+    focusedPane.set(null);
+  });
+}
+/** The next (1) or previous (-1) open folder, around the ends. */
+export function cycleFolder(by: 1 | -1) {
+  const open = untracked(openFolders);
+  if (!open.length) return;
+  const i = open.indexOf(untracked(shownFolder) ?? "");
+  showFolder(open[(i + by + open.length) % open.length]);
 }
 
 /** Tracked on the tabs: what draws from it follows them. */
@@ -99,12 +195,12 @@ export function focusPane(pane: string) {
   const t = tabWith(l, pane);
   if (t) apply({ ...l, shown: t.id, focus: pane });
 }
-/** The next (1) or previous (-1) tab, around the ends. */
+/** The next (1) or previous (-1) tab of the folder in front, around the ends. */
 export function cycleTab(by: 1 | -1) {
-  const l = now();
-  if (!l.tabs.length) return;
-  const i = l.tabs.findIndex((t) => t.id === l.shown);
-  showTab(l.tabs[(i + by + l.tabs.length) % l.tabs.length].id);
+  const tabs = untracked(() => folderTabs(shownFolder()));
+  if (!tabs.length) return;
+  const i = tabs.findIndex((t) => t.id === untracked(shownTab));
+  showTab(tabs[(i + by + tabs.length) % tabs.length].id);
 }
 /** The pane on that side of the focused one, in its tab (its group's way only). */
 export function focusToward(side: Edge) {
@@ -137,6 +233,26 @@ let ready = false;
 let last = "";
 /** Sessions `[[tabs]]` named before the sessions' list came: checked against it when it comes. */
 let unchecked: string[] = [];
+/** What `tabsSave` gets: `[[tabs]]`, each folder's front tab marked `shown`, and the folder in front. */
+const saved = () => ({ tabs: toSaved({ tabs: deskTabs(), shown: shownTab(), focus: null }, new Set(Object.values(lastIn()))), folder: shownFolder() });
+/** What `[[tabs]]` and `[[folders]]` said was in front, until the folders are known. */
+let restore: { fronts: string[]; front: boolean } | null = null;
+function restored() {
+  const r = restore;
+  if (!r) return;
+  restore = null;
+  const tabs = untracked(deskTabs);
+  const seen: Record<string, string> = {};
+  for (const id of r.fronts) {
+    const t = tabs.find((x) => x.id === id);
+    if (t) seen[untracked(() => tabFolder(t))] ??= id;
+  }
+  lastIn.set({ ...seen, ...untracked(lastIn) });
+  const f = untracked(folders).find((x) => x.shown && x.open)?.name;
+  if (r.front && f !== undefined) showFolder(f);
+  // What the file holds, as read: not written again.
+  last = JSON.stringify(untracked(saved));
+}
 /** Reads `[[tabs]]` once, at start; a tab whose sessions are gone was dropped by the host, with a warning. */
 export function loadTabs(): Promise<void> {
   return call<{ tabs?: SavedTab[]; dropped?: string[] }>("tabs").then(
@@ -146,16 +262,20 @@ export function loadTabs(): Promise<void> {
       const known = untracked(loaded) ? untracked(sessions).map((s) => s.name) : null;
       // A press made before the answer stays, after what was saved.
       const mine = now();
-      const l = fromSaved(a?.tabs ?? [], known, fresh);
+      const fronts: string[] = [];
+      const l = fromSaved(a?.tabs ?? [], known, fresh, fronts);
       if (!known) unchecked = l.tabs.flatMap((t) => t.panes.map((p) => p.session));
       const kept = mine.tabs.filter((t) => !t.panes.some((p) => whereIn(l, p.session)) && !(t.file && l.tabs.some((x) => x.file?.path === t.file!.path)));
-      last = JSON.stringify(toSaved(l));
+      last = "";
       ready = true;
       // The session shown before the answer (a press, the one that waits) stays shown, in its saved tab if it has one.
       const had = mine.tabs.flatMap((t) => t.panes).find((p) => p.id === mine.focus)?.session;
       const w = had ? whereIn(l, had) : null;
       if (kept.length) apply({ tabs: [...l.tabs, ...kept], shown: mine.shown ?? l.shown, focus: mine.focus ?? l.focus });
       else apply(w ? { ...l, shown: w.tab, focus: w.pane } : l);
+      // Each folder's own front tab, and the folder in front, once the folders are known.
+      restore = { fronts, front: !kept.length && !w };
+      if (untracked(loaded)) restored();
     },
     (e) => say(`✗ The open tabs could not be read: ${explain(e)}. They are not saved this run: fix [[tabs]] in config-ade.toml, then reopen the window.`),
   );
@@ -165,12 +285,13 @@ export function loadTabs(): Promise<void> {
 export function watchTabs() {
   let timer: any;
   effect(() => {
-    const list = toSaved({ tabs: deskTabs(), shown: shownTab(), focus: null });
-    const json = JSON.stringify(list);
-    if (!ready || json === last) return;
+    const what = saved();
+    const json = JSON.stringify(what);
+    // Not before the folders are known: the folder in front would be written as none.
+    if (!ready || !loaded() || restore || json === last) return;
     last = json;
     clearTimeout(timer);
-    timer = setTimeout(() => call("tabsSave", { tabs: list }).catch((e) => say(`✗ The open tabs are not saved: ${explain(e)}. They show until the window closes.`)), 300);
+    timer = setTimeout(() => call("tabsSave", what).catch((e) => say(`✗ The open tabs are not saved: ${explain(e)}. They show until the window closes.`)), 300);
   });
   let before: string[] | null = null;
   effect(() => {
@@ -180,6 +301,7 @@ export function watchTabs() {
       // Read before the list: a pane naming no session goes. Then a rename follows and a delete goes.
       if (unchecked.length) apply(followIn(now(), unchecked.filter((n) => !after.includes(n)), []));
       unchecked = [];
+      restored();
       if (before) apply(followIn(now(), before, after));
     });
     before = after;

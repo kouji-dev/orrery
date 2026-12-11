@@ -1,6 +1,7 @@
-//! A session's lifecycle (`ui/lifecycle.ts`, plan 61 T2) and the rail's states, over the fake node and a fake sessions
-//! store: Start, Continue, Stop (asks while its agent works; the session stays), Delete (asks, stops, removes); each
-//! state's mark in the full rail and the icons-only rail, a folder's strongest state, and the hover actions by state.
+//! A session's lifecycle (`ui/lifecycle.ts`, plan 61 T2) and its states, over the fake node and a fake sessions
+//! store: Start, Continue, Stop (asks while its agent works; the session stays), Delete (asks, stops, removes), all in
+//! the session tab's context menu (decision 0179); each state's mark on its tab, and a folder's strongest state on
+//! the sidebar's row, in the full rail and the icons-only rail.
 
 mod common;
 #[path = "common/sessions.rs"]
@@ -19,8 +20,8 @@ fn launchers() -> Value {
     ])
 }
 
-/// sh (a shell) and ag (Claude Code, with a CLI session) stopped; cx (Codex) stopped; in `work`: wk working, rn
-/// running, nd needing you.
+/// In `home` (in front): sh (a shell) and ag (Claude Code, with a CLI session) stopped, cx (Codex) stopped; in `work`:
+/// wk working, rn running, nd needing you. Every session has a tab; `home` shows `sh`, `work` shows `wk`.
 fn opened(node: &Node, icons: bool) -> (Store, Headless) {
     node.answer("launchers", launchers());
     if icons {
@@ -29,26 +30,38 @@ fn opened(node: &Node, icons: bool) -> (Store, Headless) {
         node.answer("about", a);
     }
     node.terminals(json!([
-        agent("t-01", "wk", "C:/p/wk", "working"),
-        agent("t-02", "rn", "C:/p/rn", "running"),
-        agent("t-03", "nd", "C:/p/nd", "needs-you"),
+        kept("working", "t-01", "wk", "C:/p/wk"),
+        kept("running", "t-02", "rn", "C:/p/rn"),
+        kept("needs-you", "t-03", "nd", "C:/p/nd"),
     ]));
     let store = Store::new(
         node,
-        json!([{ "name": "work" }]),
+        json!([{ "name": "home", "open": true, "shown": true }, { "name": "work", "open": true }]),
         json!([
-            { "name": "sh", "dir": "C:/p/sh" },
-            { "name": "ag", "dir": "C:/p/ag", "run": "claude" },
-            { "name": "re", "dir": "C:/p/re", "run": "claude", "session": "abc" },
-            { "name": "cx", "dir": "C:/p/cx", "run": "codex" },
+            { "name": "sh", "folder": "home", "dir": "C:/p/sh" },
+            { "name": "ag", "folder": "home", "dir": "C:/p/ag", "run": "claude" },
+            { "name": "re", "folder": "home", "dir": "C:/p/re", "run": "claude", "session": "abc" },
+            { "name": "cx", "folder": "home", "dir": "C:/p/cx", "run": "codex" },
             { "name": "wk", "folder": "work", "dir": "C:/p/wk", "run": "claude" },
             { "name": "rn", "folder": "work", "dir": "C:/p/rn", "run": "claude" },
             { "name": "nd", "folder": "work", "dir": "C:/p/nd", "run": "claude" },
         ]),
     );
+    let tabs: Vec<Value> = ["sh", "ag", "re", "cx", "wk", "rn", "nd"].iter().map(|n| if matches!(*n, "sh" | "wk") { json!({ "panes": [n], "shown": true }) } else { json!({ "panes": [n] }) }).collect();
+    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": tabs.clone(), "dropped": [] })));
+    node.channel.handle("orrery.tabsSave", |call| {
+        let tabs = call.data()["tabs"].clone();
+        call.resolve(json!({ "tabs": tabs, "dropped": [] }))
+    });
     let mut app = start_desktop(node);
-    app.wait_for(if icons { "label:Folder work" } else { "id:rail >> text:nd" }).unwrap();
+    app.wait_for(if icons { "id:rail >> label:Folder work" } else { "id:rail >> text:work" }).unwrap();
+    app.wait_for("label:Tab sh").unwrap();
     (store, app)
+}
+
+/// Shows the folder `name` (its tab in the top bar), on the tab it last showed.
+fn folder(app: &mut Headless, name: &str) {
+    app.press(&format!("id:folder-tab:{name}")).unwrap();
 }
 
 /// `label` is drawn on `row`'s line.
@@ -57,65 +70,87 @@ fn on_row(app: &Headless, label: &str, row: &str) {
     assert!((l.y + l.h / 2.0 - (r.y + r.h / 2.0)).abs() < 12.0, "{label} is not on {row}'s line: {l:?} {r:?}");
 }
 
+/// Opens the context menu of the session tab `name`.
+fn menu(app: &mut Headless, name: &str) {
+    app.wait_for(&format!("label:Tab {name}")).unwrap();
+    app.right_click(&format!("label:Tab {name}")).unwrap();
+    app.wait_for("id:menu >> label:Rename").unwrap();
+}
+
+/// Presses the item `item` of the session tab `name`'s menu.
+fn act(app: &mut Headless, name: &str, item: &str) {
+    menu(app, name);
+    app.press(&format!("id:menu >> label:{item}")).unwrap();
+}
+
+/// The menu of `name`'s tab offers `present` and not `absent`; it is closed again after.
+fn offers(app: &mut Headless, name: &str, present: &[&str], absent: &[&str]) {
+    menu(app, name);
+    for p in present {
+        app.wait_for(&format!("id:menu >> label:{p}")).unwrap();
+    }
+    for a in absent {
+        assert!(app.screen().id(&format!("id:menu >> label:{a}")).is_err(), "{a} on {name}'s menu");
+    }
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:menu", GONE).unwrap();
+}
+
 #[test]
 fn each_state_draws_its_mark() {
     let node = Node::new();
     let (_store, mut app) = opened(&node, false);
-    app.wait_for("label:working").unwrap();
-    let count = |app: &Headless, l: &str| app.screen().count(&format!("id:rail >> label:{l}")).unwrap();
-    assert_eq!((count(&app, "working"), count(&app, "running"), count(&app, "needs you"), count(&app, "stopped")), (1, 1, 1, 4));
-    on_row(&app, "id:rail >> label:working", "id:rail >> text:wk");
-    on_row(&app, "id:rail >> label:running", "id:rail >> text:rn");
-    on_row(&app, "id:rail >> label:needs you", "id:rail >> text:nd");
-    // Needs you also has its badge.
-    app.wait_for("text:needs you").unwrap();
-    // A stopped session pressed starts and opens in a tab: one more open bar, its row's.
-    let before = count(&app, "open");
-    app.press("id:rail >> text:sh").unwrap();
+    // The sidebar's row of a folder carries its strongest state: `work` needs you, `home` is stopped.
+    app.wait_for("id:rail >> label:needs you").unwrap();
+    let rail = |app: &Headless, l: &str| app.screen().count(&format!("id:rail >> label:{l}")).unwrap();
+    assert_eq!((rail(&app, "needs you"), rail(&app, "stopped")), (1, 1));
+    // The marks of the sessions are on their tabs, in the strip of the folder in front.
+    folder(&mut app, "work");
+    app.wait_for("label:Tab nd").unwrap();
+    app.wait_for("id:tabstrip >> label:working").unwrap();
+    let count = |app: &Headless, l: &str| app.screen().count(&format!("id:tabstrip >> label:{l}")).unwrap();
+    assert_eq!((count(&app, "working"), count(&app, "running"), count(&app, "needs you"), count(&app, "stopped")), (1, 1, 1, 0));
+    on_row(&app, "id:tabstrip >> label:working", "label:Tab wk");
+    on_row(&app, "id:tabstrip >> label:running", "label:Tab rn");
+    on_row(&app, "id:tabstrip >> label:needs you", "label:Tab nd");
+    // `home`'s four are stopped; Start on a tab runs the session, and its mark follows.
+    folder(&mut app, "home");
+    app.wait_for("label:Tab cx").unwrap();
+    app.wait(GONE / 3).unwrap();
+    assert_eq!(count(&app, "stopped"), 4);
+    act(&mut app, "sh", "Start session");
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while count(&app, "open") <= before {
-        assert!(std::time::Instant::now() < end, "sh never showed as open");
+    while count(&app, "stopped") > 3 {
+        assert!(std::time::Instant::now() < end, "sh never showed as running");
         app.wait(std::time::Duration::from_millis(50)).unwrap();
     }
-    assert_eq!(count(&app, "stopped"), 3, "sh runs now");
 }
 
 #[test]
-fn the_hover_actions_follow_the_state() {
+fn the_tab_menu_follows_the_state() {
     let node = Node::new();
     let (_store, mut app) = opened(&node, false);
     // A stopped shell: Start only.
-    app.hover("id:rail >> text:sh").unwrap();
-    app.wait_for("label:Start sh").unwrap();
-    for gone in ["label:Stop sh", "label:Continue the last conversation of sh"] {
-        assert!(app.screen().id(gone).is_err(), "{gone} on a stopped shell");
-    }
+    offers(&mut app, "sh", &["Start session"], &["Stop session", "Continue last conversation"]);
     // A stopped agent whose launcher continues: Start and Continue.
-    app.hover("id:rail >> text:ag").unwrap();
-    app.wait_for("label:Continue the last conversation of ag").unwrap();
-    app.wait_for("label:Start ag").unwrap();
+    offers(&mut app, "ag", &["Start session", "Continue last conversation"], &["Stop session"]);
     // A launcher without `continue`: no Continue.
-    app.hover("id:rail >> text:cx").unwrap();
-    app.wait_for("label:Start cx").unwrap();
-    assert!(app.screen().id("label:Continue the last conversation of cx").is_err());
+    offers(&mut app, "cx", &["Start session"], &["Continue last conversation", "Stop session"]);
     // Running: Stop only.
-    app.hover("id:rail >> text:rn").unwrap();
-    app.wait_for("label:Stop rn").unwrap();
-    assert!(app.screen().id("label:Start rn").is_err());
+    folder(&mut app, "work");
+    offers(&mut app, "rn", &["Stop session"], &["Start session", "Continue last conversation"]);
 }
 
 #[test]
 fn start_runs_the_launcher_fresh_in_its_directory() {
     let node = Node::new();
     let (_store, mut app) = opened(&node, false);
-    app.hover("id:rail >> text:ag").unwrap();
-    app.press("label:Start ag").unwrap();
+    act(&mut app, "ag", "Start session");
     let open = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "ag");
     assert_eq!((open["command"].as_str(), open["cwd"].as_str()), (Some("claude"), Some("C:/p/ag")));
     assert_eq!(open["args"], json!([]), "Start is fresh: no continue, no resume");
     // A shell starts its shell, in its directory.
-    app.hover("id:rail >> text:sh").unwrap();
-    app.press("label:Start sh").unwrap();
+    act(&mut app, "sh", "Start session");
     let sh = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "sh");
     assert_eq!(sh["cwd"], "C:/p/sh");
 }
@@ -124,13 +159,11 @@ fn start_runs_the_launcher_fresh_in_its_directory() {
 fn continue_adds_the_launchers_continue_or_resumes_its_session() {
     let node = Node::new();
     let (_store, mut app) = opened(&node, false);
-    app.hover("id:rail >> text:ag").unwrap();
-    app.press("label:Continue the last conversation of ag").unwrap();
+    act(&mut app, "ag", "Continue last conversation");
     let open = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "ag");
     assert_eq!(open["args"], json!(["--continue"]));
     // A session with its CLI's id resumes it.
-    app.hover("id:rail >> text:re").unwrap();
-    app.press("label:Continue the last conversation of re").unwrap();
+    act(&mut app, "re", "Continue last conversation");
     let re = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "re");
     assert_eq!(re["args"], json!(["--resume", "abc"]));
 }
@@ -139,21 +172,20 @@ fn continue_adds_the_launchers_continue_or_resumes_its_session() {
 fn stop_closes_the_terminal_and_keeps_the_session() {
     let node = Node::new();
     let (store, mut app) = opened(&node, false);
-    app.hover("id:rail >> text:rn").unwrap();
-    app.press("label:Stop rn").unwrap();
+    folder(&mut app, "work");
+    act(&mut app, "rn", "Stop session");
     node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-02");
     store.never(&mut app, "sessionRemove");
-    // Stopped now: its row offers Start again.
-    app.hover("id:rail >> text:rn").unwrap();
-    app.wait_for("label:Start rn").unwrap();
+    // Stopped now: its tab's menu offers Start again.
+    offers(&mut app, "rn", &["Start session"], &["Stop session"]);
 }
 
 #[test]
 fn stop_asks_first_while_the_agent_works() {
     let node = Node::new();
     let (store, mut app) = opened(&node, false);
-    app.hover("id:rail >> text:wk").unwrap();
-    app.press("label:Stop wk").unwrap();
+    folder(&mut app, "work");
+    act(&mut app, "wk", "Stop session");
     app.wait_for("text:Stop wk?").unwrap();
     node.never(&mut app, "request:terminal.close", |_| true);
     app.press("text:/^Stop$/").unwrap();
@@ -162,22 +194,19 @@ fn stop_asks_first_while_the_agent_works() {
 }
 
 #[test]
-fn icons_only_draws_the_states_and_a_folders_strongest() {
+fn icons_only_draws_a_folders_strongest_state() {
     let node = Node::new();
     let (_store, mut app) = opened(&node, true);
-    // The loose sessions are all stopped; the folder takes its strongest: needs you (over working and running).
-    let folder = "label:Folder work";
+    // `work` takes its strongest: needs you (over working and running); `home`'s four are stopped.
+    let folder = "id:rail >> label:Folder work";
     app.wait_for("id:rail >> label:needs you").unwrap();
     on_row(&app, "id:rail >> label:needs you", folder);
     assert_eq!(app.screen().count("id:rail >> label:working").unwrap(), 0, "the folder shows one state");
-    assert_eq!(app.screen().count("id:rail >> label:stopped").unwrap(), 4);
-    // Its popover's rows read as the full rail's, with their actions.
-    app.hover(folder).unwrap();
-    // The popover is drawn over the window, outside the rail.
-    app.wait_for("text:wk").unwrap();
-    app.wait_for("label:working").unwrap();
-    app.hover("text:rn").unwrap();
-    app.wait_for("label:Stop rn").unwrap();
+    assert_eq!(app.screen().count("id:rail >> label:stopped").unwrap(), 1);
+    // A press shows the folder: its tabs are in the strip, a session's state on its tab.
+    app.press(folder).unwrap();
+    app.wait_for("label:Tab wk").unwrap();
+    app.wait_for("id:tabstrip >> label:working").unwrap();
 }
 
 #[test]
@@ -187,16 +216,13 @@ fn starting_again_closes_the_ended_terminal_in_the_node() {
     let node = Node::new();
     node.answer("launchers", launchers());
     // `zz` is the one shown: the double's attach would say `ag` runs.
-    node.terminals(json!([agent("t-01", "zz", "C:/p/zz", "running"), agent("t-09", "ag", "C:/p/ag", "exited")]));
-    let _store = Store::new(
-        &node,
-        json!([]),
-        json!([{ "name": "zz", "dir": "C:/p/zz", "run": "claude" }, { "name": "ag", "dir": "C:/p/ag", "run": "claude" }]),
-    );
+    node.terminals(json!([kept("running", "t-01", "zz", "C:/p/zz"), kept("exited", "t-09", "ag", "C:/p/ag")]));
+    let (folders, sessions) = homed(json!([{ "name": "zz", "dir": "C:/p/zz", "run": "claude" }, { "name": "ag", "dir": "C:/p/ag", "run": "claude" }]));
+    let _store = Store::new(&node, folders, sessions);
+    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["zz"], "shown": true }, { "panes": ["ag"] }], "dropped": [] })));
     let mut app = start_desktop(&node);
-    app.wait_for("id:rail >> text:ag").unwrap();
-    app.hover("id:rail >> text:ag").unwrap();
-    app.press("label:Start ag").unwrap();
+    app.wait_for("label:Tab ag").unwrap();
+    act(&mut app, "ag", "Start session");
     node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-09");
     node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "ag");
 }
@@ -206,19 +232,22 @@ fn deleting_a_session_closes_its_ended_terminal_too() {
     // Left in the node, an ended terminal comes back as a tab at the next start, with no session to delete it from.
     let node = Node::new();
     node.answer("launchers", launchers());
-    node.terminals(json!([agent("t-01", "zz", "C:/p/zz", "running"), agent("t-09", "ag", "C:/p/ag", "exited")]));
-    let store = Store::new(
-        &node,
-        json!([]),
-        json!([{ "name": "zz", "dir": "C:/p/zz", "run": "claude" }, { "name": "ag", "dir": "C:/p/ag", "run": "claude" }]),
-    );
+    node.terminals(json!([kept("running", "t-01", "zz", "C:/p/zz"), kept("exited", "t-09", "ag", "C:/p/ag")]));
+    let (folders, sessions) = homed(json!([{ "name": "zz", "dir": "C:/p/zz", "run": "claude" }, { "name": "ag", "dir": "C:/p/ag", "run": "claude" }]));
+    let store = Store::new(&node, folders, sessions);
+    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["zz"], "shown": true }, { "panes": ["ag"] }], "dropped": [] })));
     let mut app = start_desktop(&node);
-    app.wait_for("id:rail >> text:ag").unwrap();
-    app.right_click("id:rail >> text:ag").unwrap();
-    app.press_key("end").unwrap();
-    app.press_key("enter").unwrap();
+    app.wait_for("label:Tab ag").unwrap();
+    act(&mut app, "ag", "Delete session…");
     app.wait_for("text:Delete session ag?").unwrap();
     app.press("text:/^Delete$/").unwrap();
     node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-09");
     store.wait(&mut app, "sessionRemove", |d| *d == json!({ "name": "ag" }));
+}
+
+/// A terminal the node held from before the start (`started` -1): it does not take the front.
+fn kept(state: &str, id: &str, name: &str, cwd: &str) -> Value {
+    let mut t = agent(id, name, cwd, state);
+    t["started"] = json!(-1);
+    t
 }

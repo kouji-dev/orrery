@@ -1,8 +1,8 @@
 // The desktop shell (decision 0163, plan 58): the boards' window (`design/ade/ade.dc.html`) over the app's own
 // logic. It draws; `app/wiring.js` does everything else, as for the terminal's shell.
 import * as nsh from "nsh";
-import { computed, effect, mount, signal, untracked, View } from "nsh";
-import { ds, look, setLook, windowText } from "@getorrery/app/ui";
+import { computed, effect, mount, signal, untracked, Text, View } from "nsh";
+import { Button, Icon, ds, look, palette, setLook, windowText } from "@getorrery/app/ui";
 import { ask, call, on, params, post, request } from "app/orrery.js";
 import { LOCAL, PLAIN, active, current, machines, say, popup, screen, sizes, tabs, views, type Screen, type Tab, type ViewInfo } from "app/state.js";
 import { done as saveLayout } from "app/layout.js";
@@ -10,10 +10,11 @@ import { closeTab, focusExtra, openAgent, renaming, type Launcher } from "app/pa
 import { AgentTerminal } from "app/terminal.js";
 import { wire } from "app/wiring.js";
 import { OrreryTab } from "app/catalog/index.js";
-import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen } from "./shell.js";
+import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen, mode } from "./shell.js";
 import { Confirm, Splitter, keptBehind, loadSessions, question } from "./bits.js";
 import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
+import { Strip } from "./strip.js";
 import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored, whereOf } from "./session.js";
 import { BelowPane, PopupFrame } from "./panes.js";
 import { isChanges, toUrl } from "./arrange.js";
@@ -23,10 +24,10 @@ import { NeedsQueue, watchQueue } from "./needs.js";
 import { watchUpdates } from "./update.js";
 import { runOwn, watchKeys } from "./keybind.js";
 import { Screens, watchScreens } from "./screens.js";
-import { act, sessions } from "./sessions.js";
+import { act, draft, sessions } from "./sessions.js";
 import { remove } from "./lifecycle.js";
 import { viewKeyOf } from "./arrange.js";
-import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, openWeb, watchTabs } from "./tabs.js";
+import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, openWeb, shownFolder, watchTabs } from "./tabs.js";
 import { sessionTab } from "./pane.js";
 import { boot, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
@@ -68,6 +69,26 @@ const TERMINAL_LOOK = {
   fontSize: 13,
   lineHeight: 17,
 };
+/** The folder in front has no tab open (others may): the way to start a session in it. */
+function FolderEmpty() {
+  const start = () => {
+    draft.set({ folder: untracked(shownFolder) ?? undefined });
+    screen.set("new-agent");
+  };
+  return (
+    <View style={{ flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 8, width: centre().w, paddingHorizontal: 24 }}>
+      <View style={{ width: 40, height: 40, borderRadius: 10, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
+        <Icon name="folder" size={18} tone="d2" />
+      </View>
+      <Text style={{ fontSize: 15, fontWeight: "600", color: palette.ink }}>No session open in this folder</Text>
+      <Text style={{ color: palette.d, textAlign: "center", maxWidth: 360 }}>{`Open one from the list at the start of the strip above, or start a new one in ${shownFolder() ?? "it"}.`}</Text>
+      <View style={{ marginTop: 6 }}>
+        <Button text="New session…" icon="plus" kind="primary" onPress={start} />
+      </View>
+    </View>
+  );
+}
+
 function App() {
   // Each machine's node is told the folders of the sessions held on it, so a view reads a stopped session's folder
   // as it reads a running one's (the node's `sessions.folders`). An older node refuses the request: nothing changes there.
@@ -219,10 +240,18 @@ function App() {
       <View style={{ flexDirection: "row", height: body().h }}>
         {railShown() ? <Rail run={runCommand} ask={wired.runAsked} /> : null}
         <View style={{ width: centre().w, flexDirection: "column" }}>
-          <View style={{ height: centre().h, flexDirection: "column" }}>{deskTabs().length === 0 ? <Empty /> : null}</View>
+          {/* The session strip is drawn over the first rows of the body: the centre starts under it. */}
+          <View style={{ height: centre().y - TOP }} />
+          <View style={{ height: centre().h, flexDirection: "column" }}>{shownFolder() === null && deskTabs().length === 0 ? <Empty /> : shownFolder() !== null && !shownDesk() ? <FolderEmpty /> : null}</View>
           {belowH() ? <BelowPane /> : null}
         </View>
       </View>
+      {/* The folder in front: its tabs, right under the top bar. */}
+      {mode() === "ide" && shownFolder() !== null ? (
+        <View style={{ position: "absolute", left: centre().x, top: TOP }}>
+          <Strip />
+        </View>
+      ) : null}
       <StatusBar run={runCommand} />
     </>
   );
@@ -313,9 +342,15 @@ function App() {
             visible={() => agentShown(t())}
             // Of a split's two, the shown session's has the keys; typing in the other shows it.
             focused={() => agentKeys() && !webFocused() && current()?.id === t().id}
+            // A press on a terminal whose program reads the mouse takes the keys back from a web pane beside it.
+            onPressed={() => {
+              const pane = webFocused() && paneIdOf(t());
+              if (pane) focusPane(pane);
+            }}
             onInput={(data) => {
               if (keptBehind(data)) return true;
-              const pane = current()?.id !== t().id && paneIdOf(t());
+              // A web pane focused beside it too: a press on a terminal gives it the field's focus, not its pane's.
+              const pane = (current()?.id !== t().id || webFocused()) && paneIdOf(t());
               if (pane) focusPane(pane);
             }}
           />

@@ -15,6 +15,8 @@ export const COMMANDS: [string, string][] = [
   ["machines", "Machines"],
   ["next-tab", "Next tab"],
   ["previous-tab", "Previous tab"],
+  ["next-folder", "Next folder"],
+  ["previous-folder", "Previous folder"],
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n): [string, string] => [`tab-${n}`, `Tab ${n}`]),
   ["pane-left", "Focus the pane on the left"],
   ["pane-right", "Focus the pane on the right"],
@@ -36,6 +38,8 @@ export const COMMANDS: [string, string][] = [
 
 // A group's panes, in every preset: ctrl+alt and an arrow.
 const PANES: Record<string, string> = { "pane-left": "ctrl+alt+left", "pane-right": "ctrl+alt+right", "pane-up": "ctrl+alt+up", "pane-down": "ctrl+alt+down" };
+// The top bar's open folders (decision 0179), in every preset: ctrl+alt and the page keys (the arrows are the panes').
+const FOLDERS: Record<string, string> = { "next-folder": "ctrl+alt+pagedown", "previous-folder": "ctrl+alt+pageup" };
 // VS Code: the old ADE's registry is its VS Code table (orrery-ade src/app/commands/command-registry.service.ts:
 // goto.file, palette.open, tab.close, agent.spawn, ws.sidebar, ws.splitRight, view.face, settings.open,
 // extensions.open). Tabs: VS Code's own defaults (ctrl+pageup/down, alt+1-9).
@@ -53,6 +57,7 @@ const VSCODE: Record<string, string> = {
   "previous-tab": "ctrl+pageup",
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`tab-${n}`, `alt+${n}`])),
   ...PANES,
+  ...FOLDERS,
   // The old ADE's: git.commit, git.push, git.graph's second chord (ctrl+g is an agent CLI's), tools.perf, ws.splitRight.
   commit: "ctrl+enter",
   push: "ctrl+shift+k",
@@ -80,7 +85,7 @@ const INTELLIJ: Record<string, string> = {
 // Orrery: the leader, and the board's ctrl+b for the rail (VS Code's too). Commit, push, the graph, Performance and
 // split are leader keys there (`LEADER`): a direct chord would be taken from the agent's CLI. Close's ctrl+w is not:
 // a terminal keeps it unless `[keys] terminal` says otherwise.
-const ORRERY: Record<string, string> = { sidebar: "ctrl+b", close: VSCODE.close, ...PANES, back: VSCODE.back, forward: VSCODE.forward };
+const ORRERY: Record<string, string> = { sidebar: "ctrl+b", close: VSCODE.close, ...PANES, ...FOLDERS, back: VSCODE.back, forward: VSCODE.forward };
 /** The leader's keys the desktop adds to the app's (`KEYS` in app/panels): the leader, then the key. */
 export const LEADER: [string, string][] = [
   ["f", "goto"],
@@ -157,8 +162,8 @@ export function selfCheck() {
     for (const c of Object.keys(PRESETS[p])) if (!COMMANDS.some(([id]) => id === c)) throw new Error(`${p}: ${c} is not a command`);
   }
   const HISTORY = { back: "alt+shift+left", forward: "alt+shift+right" };
-  eq(resolve("orrery", {}, "ctrl+space"), { sidebar: "ctrl+b", close: "ctrl+w", ...PANES, ...HISTORY }, "orrery is the leader, ctrl+b, ctrl+w, the panes' arrows, back and forward");
-  eq(resolve("orrery", { sidebar: "" }, "ctrl+space"), { close: "ctrl+w", ...PANES, ...HISTORY }, "ctrl+b unbound");
+  eq(resolve("orrery", {}, "ctrl+space"), { sidebar: "ctrl+b", close: "ctrl+w", ...PANES, ...FOLDERS, ...HISTORY }, "orrery is the leader, ctrl+b, ctrl+w, the panes' arrows, back and forward");
+  eq(resolve("orrery", { sidebar: "" }, "ctrl+space"), { close: "ctrl+w", ...PANES, ...FOLDERS, ...HISTORY }, "ctrl+b unbound");
   for (const p of Object.keys(PRESETS) as Preset[]) {
     const c = resolve(p, {}, "ctrl+space");
     eq(c.close, "ctrl+w", `${p}: ctrl+w closes`);

@@ -156,6 +156,22 @@ body{margin:0}
 <section id="app-prototype" data-title="App · prototype, sessions in folders">
 <div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built</span><span class="pl-prop">decisions 0164 to 0167</span><span>The desktop app, redesigned around sessions: a session is a terminal; an agent is only a program you run in it. Try it: press a session (it opens in its own tab), a pane’s name to swap it, ■ to stop and ▶ to resume, a tab’s ⋯ or right-click, drag a tab onto a pane’s edge, New session, drag a row into a folder, double-click a name, right-click a row or a folder, / to filter, Ctrl+B for the icons-only rail; in Files a single press on a changed file opens Changes on it, a double press opens it in a tab you can edit (Ctrl+S); the window’s ✕.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" start="sessions"></ds-ade-prototype></div></div>
 </section>
+<section id="folders-as-tabs" data-title="Folders · the top bar’s tabs, sessions under them">
+<div style="background: var(--bg)" data-theme="graphite"><div class="pl-note"><span class="pl-built">built · the other boards still draw the sidebar of sessions</span><span class="pl-prop">decision 0179</span><span>Two levels. The top bar’s tabs are the open folders; the strip under it holds the tabs of the folder in front, then the folder’s other sessions (N more) and +. The sidebar lists folders only: press one to show it. Each folder remembers the tab it last showed; the open folders, their tabs and the focus come back after a restart. Try it: press a folder, a session, a ×.</span></div><div data-fill="" style="height: calc(100dvh - 54px); min-height: 600px; overflow: hidden"><ds-ade-prototype model="sessions" layout="folders" start="sessions"></ds-ade-prototype></div><div style="padding: 0 24px 24px"><section class="pb-sec" style="margin-top: 24px"><div class="pb-cap">Settled</div><ul class="pb-lim">
+<li>Every session is in a folder: one that had none goes to a folder named home, made first when missing. Imports from the old ADE and cmux do the same.</li>
+<li>A session that is not open is reached from N more at the strip’s end, a pane’s switcher and Go to.</li>
+<li>A group of panes is one tab, under the folder of its first session.</li>
+<li>A session’s state shows on its tab; its menu (Start, Stop, Continue, Rename, Edit session, Move to folder, Delete) is the tab’s.</li>
+<li>Closing a folder’s tab keeps the folder, its sessions and its tabs; the sidebar opens it again.</li>
+<li>Next and previous folder: Ctrl+Alt+PageDown and Ctrl+Alt+PageUp.</li>
+</ul></section><section class="pb-sec"><div class="pb-cap">Limits</div><ul class="pb-lim">
+<li>One more row: the terminal loses 28 px of height.</li>
+<li>The sidebar no longer shows each session’s branch, ports and unread mark: a folder shows its count and its most urgent state.</li>
+<li>The prototype draws the state on the sidebar and not yet on the tabs, and has no N more button.</li>
+<li>A session is not dragged onto a folder: Move to folder in its tab’s menu. Folder tabs are not dragged.</li>
+<li>Agent mode shows neither strip.</li>
+</ul></section></div></div>
+</section>
 <section id="app-boot" data-title="App · starting, first frames">
 <div style="background: var(--bg)" data-theme="graphite">
 <div class="pb" style="min-height: 0; padding-bottom: 32px"><div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">Starting · first frames</h1>

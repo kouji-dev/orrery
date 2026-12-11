@@ -4,7 +4,7 @@
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { AgentIcon, Icon, Input, MenuList, MenuRule, MenuRow, ds, keymap, palette, type MenuAt } from "@getorrery/app/ui";
 import { screen, statusColor, type Status } from "app/state.js";
-import { draft, folders, sessions, type Session } from "./sessions.js";
+import { draft, folderOf, folders, sessions, type Session } from "./sessions.js";
 import { launchers, loadLaunchers, flyoutAt } from "./bits.js";
 import { stateOf, type Run } from "./lifecycle.js";
 import { deskTabs, splitAsk, splitPane, swapPane, tabName, whereOpen } from "./tabs.js";
@@ -58,14 +58,10 @@ function stateText(name: string, here: string | undefined): string {
   return t ? `${word} · open in ${tabName(t)}` : word;
 }
 
-/** The list: the sessions in no folder, then each folder's, those matching the filter. */
+/** The list: each folder's sessions (every session has one: `folderOf`), those matching the filter. */
 function groupsOf(q: string): { name: string; rows: Session[] }[] {
   const hit = (s: Session) => !q || `${s.name} ${s.dir ?? ""}`.toLowerCase().includes(q);
-  const known = new Set(folders().map((f) => f.name));
-  return [
-    { name: "No folder", rows: sessions().filter((s) => (!s.folder || !known.has(s.folder)) && hit(s)) },
-    ...folders().map((f) => ({ name: f.name, rows: sessions().filter((s) => s.folder === f.name && hit(s)) })),
-  ].filter((g) => g.rows.length);
+  return folders().map((f) => ({ name: f.name, rows: sessions().filter((s) => folderOf(s.name) === f.name && hit(s)) })).filter((g) => g.rows.length);
 }
 
 const WIDTH = 340;

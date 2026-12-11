@@ -12,14 +12,14 @@ use store::*;
 
 const GOTO: &str = "text:Go to a session, a folder, a view, a command or a file";
 
-/// The fixture; shell and docs running, shell shown; its folder holds three files; the Files view opens files.
+/// The fixture (shell and docs in the open folder home); shell and docs running, shell shown; its folder holds three files; the Files view opens files.
 fn opened() -> (Node, nsh_testing::Headless) {
     let node = Node::new();
     node.terminals(json!([
         agent("t-01", "shell", "C:/Users/me", "running"),
         agent("t-03", "docs", "C:/Users/me/code/docs-site", "running"),
     ]));
-    fixture(&node);
+    fixture_folders(&node);
     node.answer("files", json!({ "paths": ["src/main.rs", "src/shop/cart.ts", "README.md"], "capped": false }));
     node.answer("viewCommands", json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]));
     let mut app = start_desktop(&node);

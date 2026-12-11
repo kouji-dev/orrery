@@ -1,8 +1,8 @@
 //! Drags, through the headless driver's finger (`Headless::drag`: lands, rests, moves 10 points a frame, lifts; the
 //! JS responder hears it as touches): the splitters (the rail's, a session panel's, the bottom pane's) and the bottom
-//! pane's tabs. The rail's own drags (sessions and folders): `sessions_rail.rs`.
+//! pane's tabs. The rail's own drag (a folder; the sidebar lists no session): `sessions_rail.rs`.
 //! Sizes at 1280 by 800 with the fake's `[layout.size]` (left 32, below 10): the top bar 32 and the bottom strip 22
-//! (the body 746 high), the rail 256 points, the panes 4 in from the centre with 1 of border, a session's panel 320
+//! (the body 746 high), the rail 256 points, the session strip 28 under the top bar (decision 0179: the panes start 28 lower), the panes 4 in from the centre with 1 of border, a session's panel 320
 //! (not saved), the bottom pane 220 while a view is placed `below` (`ui/shell.ts`).
 
 mod common;
@@ -88,13 +88,13 @@ fn panel(node: &Node) -> Headless {
 fn the_panels_splitter_widens_it_leftward_and_clamps_without_saving() {
     let node = Node::new();
     let mut app = panel(&node);
-    // The pane is a card 4 in from the centre (260 to 1276, its inside 261 to 1275, from 65 under its header, 708
-    // high); the panel is 320 wide, its band left of it.
-    let grip = splitter(&app, 957.0, 400.0, 708.0);
+    // The pane is a card 4 in from the centre (260 to 1276, its inside 261 to 1275, from 93 under its header and the
+    // strip, 680 high); the panel is 320 wide, its band left of it.
+    let grip = splitter(&app, 957.0, 400.0, 680.0);
     assert_eq!(rect(&app, &grip).x, 955.0);
-    assert_eq!(rect(&app, &grip).y, 65.0);
+    assert_eq!(rect(&app, &grip).y, 93.0);
     let files = block(&node, "files:tree").unwrap();
-    assert_eq!((files["x"].as_f64(), files["y"].as_f64()), (Some(1275.0 - 320.0 + 4.0), Some(65.0 + 28.0)));
+    assert_eq!((files["x"].as_f64(), files["y"].as_f64()), (Some(1275.0 - 320.0 + 4.0), Some(93.0 + 28.0)));
 
     // 80 points left: 400 points.
     app.drag(&grip, by(-80.0, 0.0)).unwrap();

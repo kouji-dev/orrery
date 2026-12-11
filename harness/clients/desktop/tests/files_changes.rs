@@ -28,7 +28,7 @@ fn term(id: &str, name: &str, cwd: &str, command: &str) -> Value {
 fn both_changes() -> (Node, Headless) {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
-        call.resolve(json!({ "folders": [], "sessions": [{ "name": "api", "dir": "C:/p/pay", "run": "claude" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true, "shown": true }], "sessions": [{ "name": "api", "folder": "home", "dir": "C:/p/pay", "run": "claude" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.on("git", |d: &Value| {
         let folder = d["folder"].as_str().unwrap_or_default();
@@ -59,9 +59,7 @@ fn both_changes() -> (Node, Headless) {
 #[test]
 fn a_changed_file_from_files_opens_in_the_changes_view_that_shows_it() {
     let (node, mut app) = both_changes();
-    // A session runs whether or not a tab shows it: a press on it in the sidebar opens it (decision 0167).
-    app.wait_for("text:api").unwrap();
-    app.press("id:rail >> text:api").unwrap();
+    // The running session is a tab under its folder `home` (decisions 0167, 0179).
     app.wait_for("label:Changes (Rust)").unwrap();
     app.send_host_event("view.shared", json!({ "ext": "files", "key": "changes", "value": { "path": "C:/p/pay/notes.md", "at": 1 } })).unwrap();
     let asked = node.wait_call(&mut app, "viewProps", |d| d["props"]["path"] == "C:/p/pay/notes.md");

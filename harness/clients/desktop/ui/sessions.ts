@@ -37,7 +37,7 @@ export interface Defaults {
 }
 interface All {
   defaults?: Defaults;
-  folders: { name: string }[];
+  folders: Folder[];
   sessions: Session[];
   shells: Shell[];
   shell: string | null;
@@ -45,7 +45,13 @@ interface All {
   found: Shell[];
 }
 
-export const folders = signal<{ name: string }[]>([]);
+/** `[[folders]]` (decision 0179): `open` is a folder with its tab in the top bar; `shown` the one in front at the last save. */
+export interface Folder {
+  name: string;
+  open?: boolean;
+  shown?: boolean;
+}
+export const folders = signal<Folder[]>([]);
 export const sessions = signal<Session[]>([]);
 export const shells = signal<Shell[]>([]);
 /** `[terminal] shell`: the default shell's name; null is the system's. */
@@ -80,6 +86,17 @@ export const saveFolder = (name: string, was?: string) => ask("folderSave", { wa
 /** Its sessions stay, in no folder. */
 export const removeFolder = (name: string) => ask("folderRemove", { name });
 export const moveFolder = (name: string, before: string | null) => ask("folderMove", { name, before });
+/** Its tab in the top bar, there or not; the folder and its sessions stay. */
+export const setFolderOpen = (name: string, open: boolean) => {
+  folders.update((l) => l.map((f) => (f.name === name ? { ...f, open } : f)));
+  return ask("folderOpen", { name, open });
+};
+/** The folder a session is in: its own, or the first one when it names none that exists (a session of a workspace's file). */
+export const folderOf = (session: string): string => {
+  const f = sessions().find((s) => s.name === session)?.folder;
+  const all = folders();
+  return f && all.some((x) => x.name === f) ? f : (all[0]?.name ?? "");
+};
 export const saveShell = (shell: Shell, was?: string) => ask("shellSave", { was, shell });
 export const removeShell = (name: string) => ask("shellRemove", { name });
 export const setDefaultShell = (name: string | null) => ask("shellDefault", { name });

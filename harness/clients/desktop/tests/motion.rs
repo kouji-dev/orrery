@@ -16,9 +16,9 @@ const OPEN: &str = "label:Open the sidebar";
 
 /// One session, the icons-only rail, `[layout] motion` as given (`None`: unset).
 fn icons(node: &Node, motion: Option<&str>) -> Headless {
-    let list = vec![json!({ "name": "claude · alpha", "run": "claude" })];
+    let list = vec![json!({ "name": "claude · alpha", "run": "claude", "folder": "home" })];
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "running")]));
     let mut a = about();
@@ -46,7 +46,7 @@ fn frames_to_open(app: &mut Headless) -> usize {
 
 /// The full rail, laid out at its width, with no motion running (its rows are drawn only at rest).
 fn at_rest_full(app: &Headless) -> bool {
-    app.screen().id("text:SESSIONS").is_ok() && rect(app, "id:rail").w == 256.0
+    app.screen().id("text:FOLDERS").is_ok() && rect(app, "id:rail").w == 256.0
 }
 
 #[test]

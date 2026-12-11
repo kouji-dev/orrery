@@ -185,6 +185,8 @@ export interface DeskTab {
   file?: { path: string; from?: string };
   /** A view's tab (a view placed `tab`): its key and title; like a file tab, never in a group and never saved. */
   view?: { key: string; title: string };
+  /** The folder it shows under (decision 0179) when nothing in it says one: a view's tab, a web page alone, a file opened from no session. */
+  folder?: string;
 }
 /** What is open: the tabs, the one in front, the pane with the keys. */
 export interface Lay {
@@ -200,6 +202,7 @@ export interface SavedTab {
   shown?: boolean;
   file?: string;
   from?: string;
+  folder?: string;
 }
 export type Edge = "left" | "right" | "top" | "bottom";
 /** A tab holds this many panes at most. */
@@ -397,12 +400,13 @@ export function followIn(l: Lay, before: string[], after: string[]): Lay {
   return settle(lift(l, gone), l);
 }
 /** `[[tabs]]` read: a pane whose session is gone dropped (`known` null: all kept), at most three, one shown. */
-export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () => string): Lay {
+export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () => string, fronts?: string[]): Lay {
   const tabs: DeskTab[] = [];
   let shown: string | null = null;
   const seen = new Set<string>();
   for (const s of list) {
     const id = fresh();
+    const at = tabs.length;
     if (s.file) tabs.push({ id, split: "row", panes: [], file: s.from ? { path: s.file, from: s.from } : { path: s.file } });
     else {
       // An address is a web pane (two may show the same one); the rest are sessions.
@@ -415,17 +419,22 @@ export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () =>
       };
       tabs.push({ id, ...(s.name ? { name: s.name } : {}), split: s.split === "column" && names.length > 1 ? "column" : "row", panes: names.map(paneOf) });
     }
+    if (tabs.length === at) continue;
+    if (s.folder) tabs[at] = { ...tabs[at], folder: s.folder };
+    // Each folder keeps the tab it last showed (decision 0179): every such row says `shown`; the first is in front until the folder in front is known.
+    if (s.shown) fronts?.push(id);
     if (s.shown && !shown) shown = id;
   }
   const l: Lay = { tabs, shown: shown ?? tabs[0]?.id ?? null, focus: null };
   return settle(l, l);
 }
 /** What `[[tabs]]` gets: a view's tab is not saved (the file has no field for one); a web pane is its address, one with none yet is left out. */
-export function toSaved(l: Lay): SavedTab[] {
+export function toSaved(l: Lay, fronts?: ReadonlySet<string>): SavedTab[] {
   const kept = l.tabs.map((t) => ({ ...t, panes: t.panes.filter((p) => p.web !== "") })).filter((t) => paneless(t) || t.panes.length > 0);
   return kept.filter((t) => !t.view).map((t) => {
     const s: SavedTab = t.file ? { file: t.file.path, ...(t.file.from ? { from: t.file.from } : {}) } : { ...(t.name ? { name: t.name } : {}), ...(t.panes.length > 1 ? { split: t.split } : {}), panes: t.panes.map((p) => p.web ?? p.session) };
-    if (t.id === l.shown) s.shown = true;
+    if (t.folder) s.folder = t.folder;
+    if (t.id === l.shown || fronts?.has(t.id)) s.shown = true;
     return s;
   });
 }

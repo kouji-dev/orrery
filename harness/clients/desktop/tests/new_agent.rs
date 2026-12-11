@@ -28,7 +28,7 @@ impl Store {
             all[k] = v.clone();
         }
         let store = Self { state: Arc::new(Mutex::new(all)), log: Arc::default(), refuse: Arc::default() };
-        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove"] {
+        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove", "folderOpen"] {
             let me = store.clone();
             node.channel.handle(format!("orrery.{name}"), move |call| {
                 let d = call.data().clone();
@@ -53,7 +53,9 @@ impl Store {
                 }
             }
             "sessionRemove" => s["sessions"].as_array_mut().unwrap().retain(|x| x["name"] != d["name"]),
-            "folderSave" => s["folders"].as_array_mut().unwrap().push(json!({ "name": d["name"] })),
+            // A new folder is open in the top bar, as the host writes it (decision 0179).
+            "folderSave" => s["folders"].as_array_mut().unwrap().push(json!({ "name": d["name"], "open": true })),
+            "folderOpen" => s["folders"].as_array_mut().unwrap().iter_mut().filter(|f| f["name"] == d["name"]).for_each(|f| f["open"] = d["open"].clone()),
             _ => {}
         }
         Ok(s.clone())
@@ -86,11 +88,13 @@ fn dialog(node: &Node, state: Value) -> (nsh_testing::Headless, Store) {
 }
 
 #[test]
-fn the_defaults_are_the_system_shell_no_folder_and_the_home_folder() {
+fn the_defaults_are_the_system_shell_the_home_folder_and_the_home_directory() {
     let node = Node::new();
     let (mut app, _) = dialog(&node, json!({}));
     app.wait_for("text:System shell").unwrap();
-    app.wait_for("text:No folder").unwrap();
+    // With no folder at all the Folder field offers `home` (never "No folder").
+    app.wait_for("text:home").unwrap();
+    assert!(app.screen().id("text:No folder").is_err());
     app.wait_for("text:Your terminal’s default · ~").unwrap();
     app.wait_for("text:Opens your shell in ~").unwrap();
     app.wait_for("text:Any directory. Not a repository, so no branch to pick.").unwrap();
@@ -175,8 +179,9 @@ fn an_agent_shows_model_and_effort_and_starts_through_its_launcher() {
 fn new_folder_is_typed_in_place_and_made_first() {
     let node = Node::new();
     let (mut app, store) = dialog(&node, json!({ "folders": [{ "name": "infra" }] }));
-    app.press("text:No folder").unwrap();
-    app.wait_for("text:infra").unwrap();
+    // The Folder field starts on infra, the first folder; its list ends with New folder….
+    let folder = field_after(&app, "text:FOLDER");
+    app.press(&folder).unwrap();
     app.press("text:New folder…").unwrap();
     app.type_text("text:New folder’s name", "payments").unwrap();
     app.press("text:Create").unwrap();

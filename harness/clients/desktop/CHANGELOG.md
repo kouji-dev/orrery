@@ -3,6 +3,18 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.13
+
+- The top bar's tabs are now your open folders, and a strip under it holds the session tabs of the folder in front. A press on a folder tab shows only that folder's sessions.
+- The sidebar lists folders only. A press on a folder opens its tab; the list at the start of the strip opens a session that has no tab.
+- Every session is in a folder: one that had none is now in a folder named home. This is done once, when you update.
+- The app reopens as you left it: the same folder tabs, the same folder in front, and the tab each folder last showed.
+- `Ctrl+Alt+PageDown` and `Ctrl+Alt+PageUp` go to the next and the previous folder.
+- A session's state (running, needs you, stopped) is shown on its tab, and its actions are in the tab's menu.
+- New session picks the folder in front; there is no "No folder" choice any more.
+- A terminal beside a web page takes the keyboard back when you click it.
+- Windows gets the web page beside a session and views on stopped sessions, released for the Mac in 0.30.12.
+
 ## 0.30.12
 
 - A web page beside a session: the globe on a session's header opens a browser pane right of it, with Back, Forward, Reload, an address, History and Open in your browser. It moves, groups and is saved like any pane.

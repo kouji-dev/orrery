@@ -95,7 +95,7 @@
 //! name = "payments"             # optional: a group's name
 //! split = "row"                 # optional: "row" | "column", with two or three panes
 //! panes = ["stripe-retry", "api server"]  # [[sessions]] names, 1 to 3
-//! shown = true                  # optional: the tab in front, one tab at most
+//! shown = true                  # optional: the tab in front (one per folder)
 //!
 //! [[tabs]]
 //! file = "C:/code/payments/src/retry.ts"  # a file's tab: no panes
@@ -254,9 +254,12 @@ pub struct DeskTab {
     /// `[[sessions]]` names, 1 to 3; none for a file's tab.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panes: Vec<String>,
-    /// The tab in front.
+    /// The tab in front of its folder (one per folder is sent).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shown: bool,
+    /// The `[[folders]]` name the tab belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// A file's tab: its path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
@@ -303,6 +306,12 @@ pub struct ShellDecl {
 pub struct Folder {
     /// Unique in the file.
     pub name: String,
+    /// `true`: the folder has a tab in the top bar; unset: closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<bool>,
+    /// The folder in front, on one folder at most.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
 }
 
 /// `[[sessions]]`: a terminal the person keeps.
@@ -515,7 +524,8 @@ pub const KEY_COMMANDS: &[&str] = &[
     "new-agent", "close", "goto", "commands", "keys", "settings", "extensions", "machines", "terminal",
     "terminal-new", "terminal-split", "next-tab", "previous-tab", "tab-1", "tab-2", "tab-3", "tab-4", "tab-5",
     "tab-6", "tab-7", "tab-8", "tab-9", "sidebar", "mode", "quit", "pane-left", "pane-right", "pane-up", "pane-down",
-    "commit", "push", "graph", "performance", "split", "find", "next-waiting", "back", "forward",
+    "commit", "push", "graph", "performance", "split", "find", "next-waiting", "back", "forward", "next-folder",
+    "previous-folder",
 ];
 
 /// Named keys a chord may end with, besides one character and `f1`-`f24`.
@@ -1054,7 +1064,7 @@ impl AdeConfig {
         Ok(config)
     }
 
-    /// `[[tabs]]` holds its shape: panes or a file, 1 to 3 panes, one tab shown at most. Whether a pane's session
+    /// `[[tabs]]` holds its shape: panes or a file, 1 to 3 panes, `shown` on one folder at most. Whether a pane's session
     /// exists is [`AdeConfig::open_tabs`]'s, never a refusal.
     fn check_tabs(&self) -> Result<(), String> {
         for (i, t) in self.tabs.iter().enumerate() {
@@ -1073,9 +1083,9 @@ impl AdeConfig {
                 return Err(format!("[[tabs]] {n} has `from` without `file`: `from` says which session a file was opened from; remove it"));
             }
         }
-        let shown = self.tabs.iter().filter(|t| t.shown).count();
+        let shown = self.folders.iter().filter(|f| f.shown).count();
         if shown > 1 {
-            return Err(format!("[[tabs]] has shown = true on {shown} tabs: keep it on the one in front"));
+            return Err(format!("[[folders]] has shown = true on {shown} folders: keep it on the one in front"));
         }
         Ok(())
     }
@@ -2016,7 +2026,8 @@ terminal = [\"find\"]
         assert!(err("[[tabs]]\npanes = []\n").contains("no panes"));
         assert!(err("[[tabs]]\npanes = [\"a\",\"b\",\"c\",\"d\"]\n").contains("3 at most"));
         assert!(err("[[tabs]]\nfile = \"x\"\npanes = [\"a\"]\n").contains("no panes"));
-        assert!(err("[[tabs]]\npanes = [\"a\"]\nshown = true\n[[tabs]]\npanes = [\"b\"]\nshown = true\n").contains("on 2 tabs"));
+        assert!(AdeConfig::parse("[[sessions]]\nname = \"a\"\n[[sessions]]\nname = \"b\"\n[[tabs]]\npanes = [\"a\"]\nshown = true\n[[tabs]]\npanes = [\"b\"]\nshown = true\n", "t").is_ok());
+        assert!(err("[[folders]]\nname = \"a\"\nshown = true\n[[folders]]\nname = \"b\"\nshown = true\n").contains("on 2 folders"));
         assert!(err("[[tabs]]\npanes = [\"a\"]\nsplit = \"diagonal\"\n").contains("diagonal"));
         assert!(err("[[tabs]]\npanes = [\"a\"]\nfrom = \"a\"\n").contains("without `file`"));
     }

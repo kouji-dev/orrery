@@ -1,5 +1,5 @@
-//! What is open (decision 0167): a press on a session opens its own tab, a group lays out its panes in a row or a
-//! column, closing a tab or a pane never stops a session, `close` (ctrl+w in VS Code's keys) closes the focused pane
+//! What is open (decisions 0167 and 0179): a session opened from the strip's list gets its own tab under its folder,
+//! the strip holds the folder in front's tabs only, a group lays out its panes in a row or a column, closing a tab or a pane never stops a session, `close` (ctrl+w in VS Code's keys) closes the focused pane
 //! only, the strip's drag reorders, and `[[tabs]]` is read at start and written as it changes (`orrery.tabs` and
 //! `orrery.tabsSave`, faked here as `app/src/sessions.rs` answers them).
 
@@ -13,11 +13,11 @@ use nsh_core::{Points, geometry::point};
 use nsh_testing::Headless;
 use serde_json::{Value, json};
 
-/// `orrery.sessions`: these shell sessions, no folder.
+/// `orrery.sessions`: these shell sessions, in `home`, the one open folder.
 fn sessions(node: &Node, names: &[&str]) {
     let list: Vec<Value> = names.iter().map(|n| json!({ "name": n })).collect();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
 }
 
@@ -49,43 +49,80 @@ fn running(names: &[&str]) -> Value {
     Value::Array(names.iter().enumerate().map(|(i, n)| agent(&format!("t-0{}", i + 1), n, &format!("C:/p/{n}"), "running")).collect())
 }
 
-/// The rail's row of `name` (left of the centre, under the top bar), not its tab.
-fn row(app: &Headless, name: &str) -> String {
-    (0..4)
-        .map(|i| format!("text:{name} >> nth={i}"))
-        .find(|s| app.screen().id(s).is_ok() && { let r = rect(app, s); r.y > 40.0 && r.x < 250.0 })
-        .unwrap_or_else(|| panic!("no rail row {name}"))
-}
-
 /// Every `label:<l>` drawn, as rects.
 fn all(app: &Headless, label: &str) -> Vec<Rect> {
     (0..8).map(|i| format!("label:{label} >> nth={i}")).take_while(|s| app.screen().id(s).is_ok()).map(|s| rect(app, &s)).collect()
 }
 
+/// Opens the session `name` from the strip's list of the folder's sessions that have no tab (`id:strip-more`).
+fn open_from_strip(app: &mut Headless, name: &str) {
+    app.press("id:strip-more").unwrap();
+    app.press(&format!("id:menu >> label:{name} · stopped")).unwrap();
+}
+
+/// A session opened from the strip's list gets its own tab (started when stopped), a second another tab; an open
+/// session's tab pressed shows it again, with no third terminal and no third tab.
 #[test]
-fn a_press_on_a_session_opens_its_own_tab_and_a_second_another() {
+fn a_session_opened_from_the_strips_list_gets_its_own_tab_and_a_second_another() {
     let node = Node::new();
     sessions(&node, &["alpha", "beta"]);
     let log = tabs(&node, json!([]));
     let mut app = start_desktop(&node);
-    app.wait_for("text:alpha").unwrap();
-    app.press(&row(&app, "alpha")).unwrap();
+    // Both sessions are in the folder and none has a tab: the strip says how many, and `+` is New session here.
+    app.wait_for("label:2 more sessions").unwrap();
+    app.wait_for("label:New session").unwrap();
+    open_from_strip(&mut app, "alpha");
     app.wait_for("label:Tab alpha").unwrap();
     node.wait_call(&mut app, "request:terminal.open", |_| true);
+    app.wait_for("label:1 more sessions").unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
-    app.press(&row(&app, "beta")).unwrap();
+    open_from_strip(&mut app, "beta");
     app.wait_for("label:Tab beta").unwrap();
-    // Nothing replaced: both tabs, beta in front.
+    // Nothing replaced: both tabs, beta in front; no session is left to list.
     app.wait_for("label:Tab alpha").unwrap();
     app.wait_for("label:Pane beta").unwrap();
+    app.wait_for_gone("id:strip-more", GONE).unwrap();
     saved(&mut app, &log, json!([{ "panes": ["alpha"] }, { "panes": ["beta"], "shown": true }]));
-    // An open session pressed again shows its tab: no third terminal, no third tab.
     app.wait(Duration::from_millis(500)).unwrap();
-    app.press(&row(&app, "alpha")).unwrap();
+    app.press("label:Tab alpha").unwrap();
     app.wait_for("label:Pane alpha").unwrap();
     app.wait_for_gone("label:Pane beta", GONE).unwrap();
     assert_eq!(node.calls("request:terminal.open").len(), 2);
     assert_eq!(all(&app, "Tab alpha").len() + all(&app, "Tab beta").len(), 2);
+}
+
+/// `orrery.sessions`: `home` and `work` open, `alpha` in `home` and `beta` in `work`.
+fn two_folders(node: &Node) {
+    node.channel.handle("orrery.sessions", |call| {
+        call.resolve(json!({
+            "folders": [{ "name": "home", "open": true }, { "name": "work", "open": true }],
+            "sessions": [{ "name": "alpha", "folder": "home" }, { "name": "beta", "folder": "work" }],
+            "shells": [], "shell": null, "home": "C:/Users/me", "found": []
+        }))
+    });
+}
+
+/// The strip under the top bar holds the tabs of the folder in front only; closing the folder's last shown tab keeps
+/// that folder in front with its empty state, and never jumps to another folder.
+#[test]
+fn the_strip_holds_only_the_tabs_of_the_folder_in_front_and_closing_the_shown_tab_keeps_that_folder() {
+    let node = Node::new();
+    two_folders(&node);
+    tabs(&node, json!([{ "panes": ["alpha"], "shown": true }, { "panes": ["beta"], "shown": true }]));
+    node.terminals(running(&["alpha", "beta"]));
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folder-tab:home").unwrap();
+    app.wait_for("id:folder-tab:work").unwrap();
+    app.wait_for("label:Tab alpha").unwrap();
+    assert!(app.screen().id("label:Tab beta").is_err(), "a tab of another folder is in the strip");
+    app.press("id:folder-tab:work").unwrap();
+    app.wait_for("label:Tab beta").unwrap();
+    app.wait_for_gone("label:Tab alpha", GONE).unwrap();
+    app.press("label:Close tab beta").unwrap();
+    app.wait_for("text:No session open in this folder").unwrap();
+    app.wait_for("label:Close folder work").unwrap();
+    app.wait_for_gone("label:Tab alpha", GONE).unwrap();
+    node.never(&mut app, "request:terminal.close", |_| true);
 }
 
 /// A group restored from `[[tabs]]`, its sessions running: each pane's header rect, in the group's order.
@@ -183,7 +220,7 @@ fn a_saved_tab_whose_session_is_gone_is_dropped() {
 }
 
 #[test]
-fn a_tab_shows_no_state() {
+fn a_session_tab_and_its_folders_tab_show_the_state() {
     let node = Node::new();
     sessions(&node, &["alpha"]);
     tabs(&node, json!([{ "panes": ["alpha"], "shown": true }]));
@@ -191,8 +228,10 @@ fn a_tab_shows_no_state() {
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab alpha").unwrap();
     app.wait(GONE / 3).unwrap();
-    // The rail's row says "running"; nothing in the top bar does.
-    assert!(all(&app, "running").iter().all(|r| r.y > 32.0), "a state drawn in the top bar");
+    // Decision 0179 §8: the session's mark is on its tab in the strip (under the 32-point bar), the folder's strongest on its bar tab.
+    let marks = all(&app, "running");
+    assert!(marks.iter().any(|r| r.y >= 32.0 && r.y < 60.0), "no state on the session's tab: {marks:?}");
+    assert!(marks.iter().any(|r| r.y < 32.0), "no state on the folder's tab: {marks:?}");
 }
 
 #[test]

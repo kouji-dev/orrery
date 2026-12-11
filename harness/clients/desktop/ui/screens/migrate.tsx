@@ -275,10 +275,10 @@ export function Migrate() {
                 <View>
                   {/* .ss-migp */}
                   <View style={{ height: 30, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, backgroundColor: palette.bar, borderTopWidth: i ? 1 : 0, borderColor: ds.hair }}>
-                    <Check state={stateOf(f)} name={f.name ?? "No folder"} disabled={phase() === "busy"} onChange={(on) => setFolder(f, on)} />
+                    <Check state={stateOf(f)} name={f.name ?? "home"} disabled={phase() === "busy"} onChange={(on) => setFolder(f, on)} />
                     <Icon name="folder" size={14} />
                     {f.group ? <Text style={{ ...mono, flexShrink: 0 }}>{`${f.group} /`}</Text> : null}
-                    <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: palette.ink }}>{f.name ?? "No folder"}</Text>
+                    <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: palette.ink }}>{f.name ?? "home"}</Text>
                     {f.name && f.exists ? <Badge text="adds to your folder" tint="d" /> : (f.panes ?? 1) > 1 ? <Badge text={`opens as a group of ${f.panes} panes`} tint="d" /> : null}
                     <View style={{ flexGrow: 1 }} />
                     <Text style={mono}>{plural(f.sessions.length, "session")}</Text>

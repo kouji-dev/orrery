@@ -5,6 +5,7 @@ possible"; on the three levels proposed: "okey B but, also C in compact sidebar 
 folder, when hovered, should display a popover to the right … there will be only root items"; on the board:
 "go ahead, you can implement the new design")
 **Date.** 2026-12-05
+**Amended by.** decision [0179](0179-folders-are-the-top-tabs-sessions-are-tabs-under-them.md) (the rail lists folders only).
 **Amends.** decision [0164](0164-the-desktop-is-sessions-in-folders.md) (how the rail and the panes are drawn);
 [0146](0146-the-app-shell-tabs-layout-keys-machines.md) (`[layout] rail`). The terminal ADE is unchanged.
 

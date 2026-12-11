@@ -13,7 +13,7 @@ fn one(node: &Node) -> nsh_testing::Headless {
         { "terminal": "t-09", "name": "terminal:pwsh 1", "command": "pwsh", "cwd": "C:/p/shop/api", "state": "running" },
     ]));
     let session = json!({ "name": "claude · api", "dir": "C:/p/shop/api", "run": "claude" });
-    node.answer("sessions", json!({ "folders": [], "sessions": [session], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true }], "sessions": [session], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
     node.answer("views", json!([view("files:tree", "Files", "pane.right")]));
     let mut app = start(node);
     app.wait_for("text:1 running").unwrap();
@@ -55,7 +55,7 @@ fn the_leaders_t_opens_no_terminal_and_an_old_plain_one_is_not_listed() {
 fn done(node: &Node) -> nsh_testing::Headless {
     node.terminals(json!([agent("t-01", "claude · api", "C:/p/shop/api", "done")]));
     let session = json!({ "name": "claude · api", "dir": "C:/p/shop/api", "run": "claude" });
-    node.answer("sessions", json!({ "folders": [], "sessions": [session], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true }], "sessions": [session], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
     let mut app = start(node);
     app.wait_for("label:Tab claude · api").unwrap();
     app
@@ -99,7 +99,7 @@ fn an_older_node_answering_without_sub_still_streams() {
 fn reads_the_mouse(node: &Node, modes: &str) -> nsh_testing::Headless {
     node.terminals(json!([agent("t-01", "claude · api", "C:/p/shop/api", "running")]));
     let session = json!({ "name": "claude · api", "dir": "C:/p/shop/api", "run": "claude" });
-    node.answer("sessions", json!({ "folders": [], "sessions": [session], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true }], "sessions": [session], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
     // The real host's handler: `orrery.mouse` encodes as `tui.rs` does.
     node.channel.handle("orrery.mouse", |call| {
         let text = orrery_app::host::mouse_text(call.data());
@@ -613,6 +613,8 @@ fn a_drop_on_a_session_on_another_machine_is_refused_with_what_to_do() {
             _ => json!({}),
         })
     });
+    // The folder every session is in (0179): the remote terminal's tab is under the first one.
+    node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true }], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab claude · dev").unwrap();
     app.press("label:Tab claude · dev").unwrap();

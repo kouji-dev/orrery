@@ -6,7 +6,7 @@ import { call, explain, on, post } from "app/orrery.js";
 import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, views, type Tab, type ViewInfo } from "app/state.js";
 import { FILE_VIEW, buttonsFor, isChanges, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
 import { closeTab as closeAppTab } from "app/panels.js";
-import { deskTabs, focusPane, focusedPane, openFile, openSession, openViewTab, paneToNewTab, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { deskTabs, focusPane, focusedPane, openFile, openSession, openViewTab, paneToNewTab, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { paneView, paneViews } from "app/geometry.js";
 import { HEAD as GIT_HEAD, parseHead } from "./spawn.js";
 import { home as homeDir, sessions, type Session } from "./sessions.js";
@@ -64,6 +64,8 @@ export function overlay(): () => void {
 
 /** The board's fixed sizes, in points (`design/desktop/desktop.dc.html#app-density`, tokens `--desk-*`). */
 export const TOP = 32;
+/** The strip of the folder in front's tabs, under the top bar (decision 0179). */
+export const STRIP = 28;
 /** A pane's header (its session's name, directory, views) and its panel's title row. */
 export const PANE_HEAD = 28;
 /** The panes are cards 4 points in from the body (`.ss-main`'s padding), 4 apart, each with 1 of border. */
@@ -293,7 +295,9 @@ export const body = computed<Rect>(() => ({ x: 0, y: TOP, w: W(), h: H() - TOP -
 /** The centre column: the session's panes, then the bottom dock. */
 export const centre = computed<Rect>(() => {
   const b = body();
-  return { x: railW(), y: b.y, w: b.w - railW(), h: b.h - belowH() };
+  // IDE mode only: agent mode draws no strip.
+  const strip = mode() === "ide" && shownFolder() !== null ? STRIP : 0;
+  return { x: railW(), y: b.y + strip, w: b.w - railW(), h: b.h - belowH() - strip };
 });
 /** The IDE rail's agents section: the whole rail (no view under it on the desktop). */
 export const agentsH = computed(() => body().h);

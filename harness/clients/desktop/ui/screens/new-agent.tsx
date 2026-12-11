@@ -113,7 +113,8 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   if (!loaded()) load().catch((e) => failed.set(explain(e)));
 
   const name = signal(editing?.name ?? "");
-  const folder = signal(editing ? (editing.folder ?? "") : (wanted.folder ?? ""));
+  // Every session is in a folder (decision 0179): the one asked for, else the one in front.
+  const folder = signal(editing ? (editing.folder ?? "") : (wanted.folder ?? untracked(folders).find((f) => f.shown)?.name ?? untracked(folders)[0]?.name ?? ""));
   const newFolderName = signal("");
   const dir = signal(editing?.dir ?? preset ?? "");
   // Run: an agent's launcher id, else a shell (`undefined`: the default shell; null: the system's).
@@ -331,7 +332,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const nameField = <Field value={name()} onChange={({ value }: any) => name.set(value)} onSubmit={() => void create()} placeholder={namePh()} autoFocus />;
   const folderPick = (
     <Pick
-      options={[{ value: "", label: "No folder" }, ...folders().map((f) => ({ value: f.name, label: f.name })), { value: NEW_FOLDER, label: "New folder…" }]}
+      options={[...(folders().length ? [] : [{ value: "", label: "home" }]), ...folders().map((f) => ({ value: f.name, label: f.name })), { value: NEW_FOLDER, label: "New folder…" }]}
       value={folder()}
       onChange={(v) => folder.set(v)}
     />

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 const HOME: &str = "C:/Users/me";
 
 fn term(id: &str, name: &str, cwd: &str, command: &str) -> Value {
-    json!({ "terminal": id, "name": name, "command": command, "cwd": cwd, "state": "running" })
+    json!({ "terminal": id, "name": name, "command": command, "cwd": cwd, "state": "running", "started": -1 })
 }
 
 /// Every `tabsSave` the shell wrote, in order.
@@ -60,18 +60,21 @@ fn saved_when(app: &mut Headless, saved: &Saved, pred: impl Fn(&[Vec<String>]) -
     }
 }
 
-/// Shows the tab named `name` (the top bar's), whichever the start showed.
-fn show(app: &mut Headless, name: &str) {
+/// Shows the tab named `name` of the folder `folder` (its tab in the top bar, then the strip's tab under it).
+fn show(app: &mut Headless, folder: &str, name: &str) {
+    app.wait_for(&format!("id:folder-tab:{folder}")).unwrap();
+    app.press(&format!("id:folder-tab:{folder}")).unwrap();
     app.wait_for(&format!("label:Tab {name}")).unwrap();
     app.press(&format!("label:Tab {name}")).unwrap();
 }
 
-/// Two running shells, `api server` in `payments` and `shell` in no folder, and `terraform` in `infra`, stopped.
+/// `shell` in `home` and `api server` in `payments`, both running, and `terraform` in `infra`, stopped: every
+/// folder open, each tab under its session's folder.
 fn three(tabs: Value) -> (Node, Headless, Saved) {
     open(
-        json!([{ "name": "payments" }, { "name": "infra" }]),
+        json!([{ "name": "home", "open": true }, { "name": "payments", "open": true }, { "name": "infra", "open": true }]),
         json!([
-            { "name": "shell" },
+            { "name": "shell", "folder": "home" },
             { "name": "api server", "folder": "payments", "dir": "C:/p/pay" },
             { "name": "terraform", "folder": "infra", "dir": "C:/p/infra" },
         ]),
@@ -80,10 +83,20 @@ fn three(tabs: Value) -> (Node, Headless, Saved) {
     )
 }
 
+/// `shell` and `api server`, both running, in the one open folder `home`: their tabs side by side in the strip.
+fn pair(tabs: Value) -> (Node, Headless, Saved) {
+    open(
+        json!([{ "name": "home", "open": true }]),
+        json!([{ "name": "shell", "folder": "home" }, { "name": "api server", "folder": "home", "dir": "C:/p/pay" }]),
+        json!([term("t-01", "shell", HOME, "pwsh"), term("t-02", "api server", "C:/p/pay", "pwsh")]),
+        tabs,
+    )
+}
+
 #[test]
 fn a_running_session_shows_stop_and_no_start() {
     let (_node, mut app, _) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    show(&mut app, "payments", "api server");
     app.wait_for("label:Pane api server").unwrap();
     app.wait_for("label:Stop session").unwrap();
     app.wait_for_gone("label:Start session", GONE).unwrap();
@@ -93,7 +106,7 @@ fn a_running_session_shows_stop_and_no_start() {
 #[test]
 fn a_stopped_shell_shows_start_and_the_placeholder_and_no_continue() {
     let (_node, mut app, _) = three(json!([{ "panes": ["api server"] }, { "panes": ["shell"] }, { "panes": ["terraform"], "shown": true }]));
-    show(&mut app, "terraform");
+    show(&mut app, "infra", "terraform");
     app.wait_for("label:Pane terraform").unwrap();
     app.wait_for("label:Start session").unwrap();
     app.wait_for("text:Stopped").unwrap();
@@ -108,8 +121,8 @@ fn a_stopped_shell_shows_start_and_the_placeholder_and_no_continue() {
 fn a_stopped_agent_whose_launcher_can_shows_continue() {
     // Claude Code resumes with its CLI's session id (`resume = ["--resume", "{session}"]` in the fake's launchers).
     let (_node, mut app, _) = open(
-        json!([]),
-        json!([{ "name": "stripe-retry", "dir": "C:/p/pay", "run": "claude", "session": "abc-123" }]),
+        json!([{ "name": "home", "open": true }]),
+        json!([{ "name": "stripe-retry", "folder": "home", "dir": "C:/p/pay", "run": "claude", "session": "abc-123" }]),
         json!([]),
         json!([{ "panes": ["stripe-retry"], "shown": true }]),
     );
@@ -122,7 +135,7 @@ fn a_stopped_agent_whose_launcher_can_shows_continue() {
 #[test]
 fn stop_closes_the_terminal_and_keeps_the_session() {
     let (node, mut app, _) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    show(&mut app, "payments", "api server");
     app.wait_for("label:Stop session").unwrap();
     app.press("label:Stop session").unwrap();
     assert_eq!(node.wait_call(&mut app, "request:terminal.close", |_| true)["terminal"], "t-02");
@@ -132,7 +145,7 @@ fn stop_closes_the_terminal_and_keeps_the_session() {
 #[test]
 fn the_placeholders_start_starts_the_session() {
     let (node, mut app, _) = three(json!([{ "panes": ["api server"] }, { "panes": ["shell"] }, { "panes": ["terraform"], "shown": true }]));
-    show(&mut app, "terraform");
+    show(&mut app, "infra", "terraform");
     app.wait_for("text:Stopped").unwrap();
     app.press("text:Start session").unwrap();
     node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "terraform" || d["cwd"] == "C:/p/infra" || d["folder"] == "C:/p/infra");
@@ -141,7 +154,7 @@ fn the_placeholders_start_starts_the_session() {
 #[test]
 fn a_stopped_session_is_the_one_its_views_follow() {
     let (node, mut app, _) = three(json!([{ "panes": ["api server"] }, { "panes": ["shell"] }, { "panes": ["terraform"], "shown": true }]));
-    show(&mut app, "terraform");
+    show(&mut app, "infra", "terraform");
     app.wait_for("text:Stopped").unwrap();
     // Changes and Files read the folder of the session shown, not of the last one that ran, and nothing starts.
     let f = node.wait_call(&mut app, "focus", |d| d["tab"]["name"] == "terraform");
@@ -155,13 +168,14 @@ fn a_stopped_session_is_the_one_its_views_follow() {
 #[test]
 fn the_switcher_lists_by_folder_with_states_filters_and_a_pick_swaps() {
     let (_node, mut app, _) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    show(&mut app, "payments", "api server");
     app.wait_for("label:Pane api server").unwrap();
     app.press("label:Pane api server").unwrap();
     app.wait_for("label:Show a session in this pane").unwrap();
-    for t in ["text:NO FOLDER", "text:PAYMENTS", "text:INFRA", "text:here", "text:running · open in shell", "text:stopped", "text:New session…"] {
+    for t in ["text:HOME", "text:PAYMENTS", "text:INFRA", "text:here", "text:running · open in shell", "text:stopped", "text:New session…"] {
         app.wait_for(t).unwrap();
     }
+    assert!(app.screen().id("text:NO FOLDER").is_err(), "every session is in a folder: no NO FOLDER group");
     app.type_text("label:Filter sessions", "terra").unwrap();
     app.wait_for_gone("text:PAYMENTS", GONE).unwrap();
     app.wait_for("text:INFRA").unwrap();
@@ -174,7 +188,7 @@ fn the_switcher_lists_by_folder_with_states_filters_and_a_pick_swaps() {
 #[test]
 fn a_pick_of_a_session_open_elsewhere_swaps_the_two() {
     let (_node, mut app, saved) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    show(&mut app, "payments", "api server");
     app.wait_for("label:Pane api server").unwrap();
     app.press("label:Pane api server").unwrap();
     app.press("label:Session shell").unwrap();
@@ -185,7 +199,7 @@ fn a_pick_of_a_session_open_elsewhere_swaps_the_two() {
 #[test]
 fn split_right_asks_the_switcher_then_shows_two_panes() {
     let (_node, mut app, saved) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    show(&mut app, "payments", "api server");
     app.wait_for("label:Pane actions").unwrap();
     app.press("label:Pane actions").unwrap();
     app.press("id:menu >> label:Split right").unwrap();
@@ -199,7 +213,7 @@ fn split_right_asks_the_switcher_then_shows_two_panes() {
 #[test]
 fn move_to_a_new_tab_takes_the_pane_out_of_its_group() {
     let (_node, mut app, saved) = three(json!([{ "split": "row", "panes": ["api server", "shell"], "shown": true }]));
-    show(&mut app, "api server +1");
+    show(&mut app, "payments", "api server +1");
     app.wait_for("label:Pane shell").unwrap();
     app.press("label:Pane actions >> nth=1").unwrap();
     app.wait_for("id:menu >> label:Move to a new tab").unwrap();
@@ -213,7 +227,7 @@ fn move_to_a_new_tab_takes_the_pane_out_of_its_group() {
 #[test]
 fn the_close_closes_the_pane_only() {
     let (node, mut app, saved) = three(json!([{ "split": "row", "panes": ["api server", "shell"], "shown": true }]));
-    show(&mut app, "api server +1");
+    show(&mut app, "payments", "api server +1");
     app.wait_for("label:Pane shell").unwrap();
     app.press("label:Close pane >> nth=1").unwrap();
     saved_when(&mut app, &saved, |t| t == [vec!["api server".to_owned()]]);
@@ -222,10 +236,10 @@ fn the_close_closes_the_pane_only() {
 
 #[test]
 fn a_tab_dropped_on_a_panes_right_edge_makes_a_group() {
-    let (_node, mut app, saved) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    let (_node, mut app, saved) = pair(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
+    show(&mut app, "home", "api server");
     app.wait_for("label:Pane api server").unwrap();
-    // The top bar's tab of `shell`, dragged into the right half of the centre's one pane.
+    // The strip's tab of `shell` (the strip is 28 under the bar), dragged into the right half of the centre's one pane.
     let from = rect(&app, "label:Tab shell");
     let (x, y) = (from.x + from.w / 2.0, from.y + from.h / 2.0);
     app.drag_and_hold("label:Tab shell", point(Points(1180.0 - x), Points(400.0 - y))).unwrap();
@@ -237,12 +251,12 @@ fn a_tab_dropped_on_a_panes_right_edge_makes_a_group() {
 #[test]
 fn a_fourth_pane_is_refused_with_its_words() {
     let (_node, mut app, saved) = open(
-        json!([]),
-        json!([{ "name": "a" }, { "name": "b" }, { "name": "c" }, { "name": "d" }]),
+        json!([{ "name": "home", "open": true }]),
+        json!([{ "name": "a", "folder": "home" }, { "name": "b", "folder": "home" }, { "name": "c", "folder": "home" }, { "name": "d", "folder": "home" }]),
         json!([term("t-01", "a", HOME, "pwsh"), term("t-02", "b", HOME, "pwsh"), term("t-03", "c", HOME, "pwsh"), term("t-04", "d", HOME, "pwsh")]),
         json!([{ "panes": ["d"] }, { "split": "row", "panes": ["a", "b", "c"], "shown": true }]),
     );
-    show(&mut app, "a +2");
+    show(&mut app, "home", "a +2");
     app.wait_for("label:Pane c").unwrap();
     let from = rect(&app, "label:Tab d");
     let (x, y) = (from.x + from.w / 2.0, from.y + from.h / 2.0);
@@ -261,7 +275,7 @@ fn a_fourth_pane_is_refused_with_its_words() {
 #[test]
 fn the_menu_reveals_the_sessions_directory_and_copies_its_path() {
     let (node, mut app, _) = three(json!([{ "panes": ["shell"] }, { "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    show(&mut app, "payments", "api server");
     app.press("label:Pane actions").unwrap();
     // Icon first, as every menu: the two items after Move to a new tab.
     app.wait_for("id:menu >> label:Reveal in file manager").unwrap();
@@ -284,7 +298,7 @@ fn the_menu_reveals_the_sessions_directory_and_copies_its_path() {
 #[test]
 fn the_globe_opens_a_web_pane_beside_the_session_and_its_address_is_saved() {
     let (node, mut app, saved) = three(json!([{ "panes": ["api server"], "shown": true }]));
-    show(&mut app, "api server");
+    show(&mut app, "payments", "api server");
     app.wait_for("label:Open a web page beside").unwrap();
     app.press("label:Open a web page beside").unwrap();
     // No address yet: the pane asks for one, and nothing of it is saved.
@@ -306,7 +320,7 @@ fn the_globe_opens_a_web_pane_beside_the_session_and_its_address_is_saved() {
 #[test]
 fn a_saved_address_comes_back_as_a_web_pane_and_leaves_for_its_own_tab() {
     let (_node, mut app, saved) = three(json!([{ "split": "row", "panes": ["api server", "https://example.com/docs"], "shown": true }]));
-    show(&mut app, "api server +1");
+    show(&mut app, "payments", "api server +1");
     app.wait_for("label:Address").unwrap();
     for b in ["label:Back", "label:Forward", "label:Reload", "label:History", "label:Open in your browser"] {
         app.wait_for(b).unwrap();
@@ -344,4 +358,22 @@ fn a_saved_address_comes_back_as_a_web_pane_and_leaves_for_its_own_tab() {
     app.wait_for("label:From history").unwrap();
     app.press("label:Go to https://example.com/docs").unwrap();
     app.wait_for_gone("label:From history", GONE).unwrap();
+}
+
+/// Typing in a session's terminal while the web pane beside it is the focused one gives the keys back to the
+/// session: the keys the window adds for a terminal (Shift+Enter, Shift and an arrow, Alt and a letter) work again.
+#[test]
+fn typing_in_a_terminal_beside_a_focused_web_pane_takes_the_keys_back() {
+    let (node, mut app, _) = three(json!([{ "split": "row", "panes": ["api server", "https://example.com/docs"], "shown": true }]));
+    show(&mut app, "payments", "api server +1");
+    app.wait_for("label:Address").unwrap();
+    // The web pane is the focused one.
+    app.press("label:Address").unwrap();
+    app.type_text("id:term:t-02", "A1?").unwrap();
+    for c in ["A", "1", "?"] {
+        node.wait_call(&mut app, "input", |d| d["terminal"] == "t-02" && d["text"] == c);
+    }
+    // The window's own keys are bound only for the terminal that has the keys: Shift+Enter is a new line again.
+    app.press_key("shift+enter").unwrap();
+    node.wait_call(&mut app, "input", |d| d["terminal"] == "t-02" && d["text"] == "\x1b\r");
 }

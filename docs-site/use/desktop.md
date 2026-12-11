@@ -36,14 +36,15 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 
 | Part | What it holds |
 |---|---|
-| Top bar | The mode (**Agent** or **IDE**), previous and next session, Commands, **Feedback** while review comments wait, the Needs-you bell, the theme button (dark or light), **Pause** (it becomes **Run all** once it has stopped agents), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open tabs are here: each as wide as its name needs (96 to 220 points, a longer name ends in `…`), its state dot on the left and its **✕** on the right (shown on the tab in view, dimmed on the others until the pointer is over it). Crowded, the tabs narrow to 96 points, then the row slides to keep the shown tab whole. |
-| Rail (left) | Your sessions: the ones in no folder first, then each folder. A row is one line: the session's mark and name, its branch on the right, "needs you" when its agent waits for you; its directory is in its tooltip. `+` in the header opens New session; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by name, folder or directory (`esc` clears it). In both modes. |
+| Top bar | The mode (**Agent** or **IDE**), previous and next session, Commands, **Feedback** while review comments wait, the Needs-you bell, the theme button (dark or light), **Pause** (it becomes **Run all** once it has stopped agents), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). |
+| Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a file, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
+| Rail (left) | Your folders, one line each: its initial, the strongest state of its sessions, its name, how many sessions it holds. A press shows the folder (and puts its tab back in the top bar when it was closed). `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
 | Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, what a waiting agent asked for, and a button for each view that applies to it. |
 | Panel (right, inside the pane) | The view a header button opened, one at a time. Each pane of a split has its own. |
 | Bottom pane | The views placed below (`[layout] below`); with none, there is no bottom pane and the session runs down to the bottom strip. |
 | Bottom strip | One line: what runs, what needs you, folders and sessions, the machines, the directory and `keys` on the left (a message takes the directory's place for the few seconds it shows); footer views take the rest, ending at the right. Performance there reads `cpu 4%  memory 1.3 GB  6 processes  frame 6 ms  details ›` in the same type; **details** (or a press on the figures) opens its processes in a dialog: the totals, then every process in a table you sort by pressing a column's header. |
 
-- **IDE mode**, the default, docks the panes and puts the tabs in the top bar.
+- **IDE mode**, the default, docks the panes, puts the folders' tabs in the top bar and the sessions' strip under it.
 - **Agent mode** shows one agent, large. The side and bottom panes open from the agent's action bar.
 - The mode you pick is saved as `[layout] mode` (`"ide"` or `"agent"`) in `config-ade.toml`, and the next start
   opens in it.
@@ -106,10 +107,10 @@ the window closes at once. On macOS the system's traffic lights stay at the bar'
 
 ### Sessions and folders
 
-**New session** (the rail's `+`, a folder's **New session here**, or `ctrl+space t`) always opens the dialog:
+**New session** (the strip's or the rail's `+`, a folder's **New session here**, or `ctrl+space t`) always opens the dialog:
 
 - **Name** (optional): a name is made from the directory or the shell when you give none.
-- **Folder**: no folder, one of yours, or **New folder…** typed in place.
+- **Folder**: one of yours (the one in front is picked), or **New folder…** typed in place. Every session is in a folder.
 - **Directory**: your home folder unless you type another, or pick one with the folder button beside it ([Choosing a
   path](#choosing-a-path)). Any directory; the session's folder has none.
 - **Branch** and **In a new worktree**: only when the directory is a git repository. The worktree is made beside
@@ -152,22 +153,41 @@ The caret beside the `+` has the one shortcut: **Shell in ~** starts a shell in 
 
 Organizing:
 
-- **Rename**: press a name twice, or `F2` on the selected row; `enter` keeps it, `esc` does not. Folders too.
-- **Edit session…** (a session's menu): the same dialog, filled in. A new directory, branch, shell or program
+- **Rename a folder**: press its name twice, or `F2` on the selected row; `enter` keeps it, `esc` does not.
+  **Rename a session**: **Rename** in its tab's menu, typed in the tab.
+- **Edit session…** (a session tab's menu): the same dialog, filled in. A new directory, branch, shell or program
   applies when the session restarts; **Restart now** does it on Save.
-- **Move**: drag a session onto a folder, onto the top of the list (no folder), or between two rows; drag a folder
-  among the folders. `esc` cancels a drag. Or **Move to folder** in its menu.
+- **Move a session**: **Move to folder** in its tab's menu. Drag a folder among the folders to reorder them (the
+  top bar follows); `esc` cancels a drag.
 - **New folder**: the caret's menu; type its name in place.
-- **Delete folder**: its sessions stay, in no folder. **Undo** shows for 8 seconds.
-- **Delete session…** (a session's menu): stops it and removes it from the sidebar; it asks first.
+- **Delete folder**: its sessions move to the folder `home`. **Undo** shows for 8 seconds.
+- **Delete session…** (a session tab's menu): stops it and removes it; it asks first.
+
+**Limits:**
+
+- **Every session is in a folder.** A session with none (written by hand, imported, or left by a deleted folder) is
+  put in a folder named `home`, made first in the list when missing. Deleting `home` while sessions would land in
+  it makes it again.
+- **The first start after an update rewrites `config-ade.toml` once:** sessions that had no folder get
+  `folder = "home"`, and the folders that had a tab open get `open = true`; the others stay in the sidebar.
+- A session cannot be dragged onto a folder: use **Move to folder**.
+- The sidebar no longer shows a session's branch or ports: they are in its pane's header.
 
 ### Tabs, panes and groups
 
-- **A press on a session opens it in its own tab** (and starts it when it is stopped). If it is open already, that
-  tab shows. Nothing replaces what a tab holds.
+- **Two levels.** The top bar's tabs are your open folders; the strip under it holds the tabs of the folder in
+  front. A press on a folder (its tab, or its row in the sidebar) shows the tab it showed last.
+- **Open a session** from **N more** at the strip's end (the folder's sessions that are not open), a pane's
+  switcher, or **Go to**: it opens in its own tab, under its folder (and starts when it is stopped). If it is open
+  already, that tab shows. Nothing replaces what a tab holds.
+- **Closing a folder's tab** takes it out of the top bar only: the folder, its sessions and its tabs stay, and a
+  press on it in the sidebar brings it back as it was. Closing the last tab shown in a folder leaves the folder in
+  front, empty.
+- **Next / previous folder:** `ctrl+alt+pagedown` / `ctrl+alt+pageup`. Tab cycling (`ctrl+pagedown` /
+  `ctrl+pageup`) stays inside the folder in front.
 - **A tab holds one pane, or a group of two or three**, side by side or stacked. Make a group with **Split
   right** / **Split down** (a pane's … menu), **Open beside the current one** (a session's menu), or by dragging
-  a tab or a sidebar session onto a pane's edge. **Move to a new tab** takes a pane out. A double press on a
+  a tab onto a pane's edge. **Move to a new tab** takes a pane out. A double press on a
   group's tab renames it.
 - **The top-left of a pane switches its session:** press the name, pick another (type to filter). A session shown
   in another pane swaps places with this one. **New session…** at the foot starts one in this pane.
@@ -179,9 +199,10 @@ Organizing:
   repository). Opened again, the same tab shows. It reads the session focused last (its tooltip names it): focus
   another session, come back, and it reads that one. Its ✕, `ctrl+w` / leader `w`, Close others and Close to the
   right close it; tab cycling and `alt+N` reach it.
-- Tabs and groups are saved (`[[tabs]]` in `config-ade.toml`) and come back at the next start; a view's tab is not.
-- **Many tabs:** they shrink to 96 points each (the name ends in `…`, its tooltip says it whole). When even that is too
-  wide, the top bar first gives the strip the room of **Previous** / **Next** and the words of
+- It all comes back at the next start: the open folders (`[[folders]] open`), the one in front (`shown`), each
+  folder's tabs and groups and the tab it showed last (`[[tabs]]`, `shown` once per folder); a view's tab is not.
+- **Many tabs:** in both strips they shrink to 96 points each (the name ends in `…`, its tooltip says it whole). When even that is too
+  wide, the top bar first gives its strip the room of **Previous** / **Next** and the words of
   **Commands** and the mode switch (their keys and Commands still reach them), then shows only the tabs that fit.
   The wheel over the strip moves along them, the shown tab is always in view, and **⌄ N** at the strip's end (N: how
   many are not drawn) lists every tab, the shown one checked: a press shows it.
@@ -197,6 +218,11 @@ Organizing:
 - **A view's tab is not saved** in `[[tabs]]` (a file's tab is): reopen it after a restart. One tab per view: a view
   cannot show two sessions side by side.
 - **A view's tab is never in a group:** dragged onto a pane it stays a tab, and nothing drops onto it.
+- **A tab is under the folder of its first session;** a file's tab under the folder of the session it was opened
+  from; a view's tab and a web page alone under the folder they were opened in (`[[tabs]] folder`). A group may
+  hold sessions of other folders: it stays under its first one's.
+- **One more row:** the session strip takes 28 points of the terminal's height.
+- **Folder tabs are not dragged:** reorder the folders in the sidebar. Agent mode shows neither strip.
 - **Open view on a stopped session:** the view reads the last running session focused until this one runs.
 - No session focused yet: the view shows its own empty state.
 
@@ -230,6 +256,8 @@ A pane can show a web page: the app your agent is building, its docs, a pull req
 - While you type in a page, the page may keep a key the app or the pane uses. Press the pane's bar to give the
   keys back.
 - The pane's keys are fixed: they are not in `[keys.bind]`. In a terminal, `Ctrl+L` and `Ctrl+R` stay the shell's.
+- A click on the terminal beside a web pane lets you type there at once; the terminal's pane takes the focus (and
+  `Shift+Enter`, `Shift` with an arrow, `Alt` with a letter work) from the first character you type.
 - History is per pane, 12 pages, and forgotten when the app closes. A pane with no address yet is not saved, and
   neither is a page's title.
 - While the next page loads, the last one is dimmed and takes no press.
@@ -241,27 +269,25 @@ A pane can show a web page: the app your agent is building, its docs, a pull req
 
 A session runs whether a tab shows it or not.
 
-- **Stop** (the red square: a pane's header, a sidebar row under the pointer, the menus) ends its terminal and
+- **Stop** (the red square: a pane's header, a session tab's menu) ends its terminal and
   keeps the session. It asks first while an agent works. A stopped pane shows **Stopped**, its directory and
   **Start**: its screen is gone.
 - **Start** (the play button) starts it again, fresh.
 - **Continue** (beside Start, for an agent whose CLI can) starts it resuming the agent's last conversation in that
   directory.
 
-The sidebar shows each session's state on its icon: nothing (stopped, the name dimmed), a dot (running), a turning
-mark (an agent working), a badge (it needs you), and a bar at the row's left when a tab shows it. The icons-only
-sidebar shows the same; a folder's icon shows the strongest state of its sessions. Tabs show no state.
+A session's tab shows its state on its icon: dimmed (stopped), a dot (running), a turning mark (an agent
+working), a coloured dot (it needs you). A folder's row in the sidebar and its tab in the top bar show the
+strongest state of its sessions.
 
 It is all in `config-ade.toml` (`[[folders]]`, `[[sessions]]`), and writing the file by hand does the same
 ([Configuration keys](../reference/config-keys.md)).
 
 ### The compact sidebar
 
-The rail button of the top bar, or `ctrl+b`, narrows the rail to icons: one for each session in no folder and one
-for each folder (its initial, how many sessions it holds, a dot when one of them needs you). A folder does not
-open in the rail there: point at it, or press it, and its sessions list beside it; press one to show it. `↑` `↓`
-move in the list, `enter` shows the session, `esc` closes it; **New session here** is at its foot. The choice is
-kept: `[layout] rail = "icons"` in `config-ade.toml`.
+The rail button of the top bar, or `ctrl+b`, narrows the rail to icons: one for each folder (its initial, a dot
+for the strongest state of its sessions; its name and count in the tooltip). A press shows the folder. The choice
+is kept: `[layout] rail = "icons"` in `config-ade.toml`. The filter and renaming need the full rail.
 
 Above the icons the top bar keeps the Orrery logo. Point at it (or reach it with `tab`) and the open-sidebar button
 takes its place; press it, or `ctrl+b`, and the rail slides open from the left while the logo stays where it is.
@@ -335,15 +361,16 @@ the list: **Open Orrery**, **Add Orrery ADE to the Start menu** (while the short
 **Limits:**
 
 - **Nine sessions at most:** past nine, the last item reads **N more…** and opens the window.
-- **A stopped session is not listed:** start it from the sidebar.
+- **A stopped session is not listed:** start it from its tab or its pane.
 - **Windows only:** macOS has no tray menu yet.
 
 ### Menus
 
-A right press opens a menu on: a session (Open in a new tab, Open beside the current one, Rename, Edit session…,
-Move to folder, Start / Continue / Stop, Delete session…), a pane's … (Split right, Split down, Swap with…, Move
+A right press opens a menu on: a session's tab (Close tab, Close others, Close to the right, then Rename,
+Edit session…, Move to folder, Start / Continue / Stop, Delete session…), a group's tab (Rename group and the
+Close items), a pane's … (Split right, Split down, Swap with…, Move
 to a new tab, Open view ›, Reveal in file manager, Copy path, Start / Continue / Stop, Close pane), a folder
-(New session here, Rename, Delete folder), a tab of the top bar (Rename group, Close tab, Close others, Close to the right), a
+(New session here, Rename, Delete folder: on its row in the sidebar or its tab in the top bar), a
 pane's view tab (Hide this view, Reload). A button's … (a pane's, a Needs-you row's) and the caret beside
 **New session** open theirs under the button.
 

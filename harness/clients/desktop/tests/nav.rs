@@ -15,7 +15,7 @@ fn three(states: [&str; 3], keys: Value) -> (Node, Headless) {
     let names = ["a", "b", "c"];
     let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "run": "claude" })).collect();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     let saved = json!([{ "panes": ["a"], "shown": true }, { "panes": ["b"] }, { "panes": ["c"] }]);
     node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));

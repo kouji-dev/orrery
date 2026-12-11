@@ -23,11 +23,11 @@ fn failed(seq: u64) -> Value {
     json!({ "phase": "failed", "what": "Could not reach the node at ws://127.0.0.1:7400/ws (refused).", "fix": "Start it with `orrery node up`. Then press Retry.", "seq": seq })
 }
 
-/// Two sessions, each running; `[[tabs]]` holds them.
+/// Two sessions in the open folder `home`, each running; `[[tabs]]` holds them.
 fn two(node: &Node) {
-    let list = vec![json!({ "name": "claude · alpha", "run": "claude" }), json!({ "name": "claude · beta", "run": "claude" })];
+    let (folders, list) = homed(json!([{ "name": "claude · alpha", "run": "claude" }, { "name": "claude · beta", "run": "claude" }]));
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": folders.clone(), "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.channel.handle("orrery.tabs", |call| {
         call.resolve(json!({ "tabs": [{ "panes": ["claude · alpha"], "shown": true }, { "panes": ["claude · beta"] }], "dropped": [] }))
@@ -90,7 +90,7 @@ fn each_step_says_its_line_in_order_then_the_shell_takes_over_with_its_sessions(
         }
         app.wait(Duration::from_millis(50)).unwrap();
     };
-    call.resolve(json!({ "folders": [], "sessions": [{ "name": "claude · alpha", "run": "claude" }, { "name": "claude · beta", "run": "claude" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    call.resolve(json!({ "folders": [{ "name": "home", "open": true, "shown": true }], "sessions": [{ "name": "claude · alpha", "folder": "home", "run": "claude" }, { "name": "claude · beta", "folder": "home", "run": "claude" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
     // Each running terminal is back once its snapshot comes: counted, one by one.
     app.wait_for("text:Restoring 0 of 2 sessions…").unwrap();
     snapshot(&node, "t-01");

@@ -15,6 +15,8 @@ const GOTO: &str = "text:Go to a session, a folder, a view, a command or a file"
 fn with_keys(keys: Value) -> nsh_testing::Headless {
     let node = Node::new();
     node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    // The folder every session is in (decision 0179): its tab, and the strip under it, hold the session's tab.
+    node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true }], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
     let mut about = about();
     about["keys"] = keys;
     node.answer("about", about);
@@ -43,7 +45,7 @@ fn ctrl_alt_right_moves_the_keys_to_the_next_pane_and_close_closes_that_one() {
     let node = Node::new();
     let list: Vec<Value> = ["a", "b"].iter().map(|n| json!({ "name": n, "run": "claude" })).collect();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     saved_tabs(&node, json!([{ "split": "row", "panes": ["a", "b"], "shown": true }]));
     node.terminals(json!([agent("t-01", "a", "C:/p/a", "running"), agent("t-02", "b", "C:/p/b", "running")]));
@@ -61,6 +63,37 @@ fn ctrl_alt_right_moves_the_keys_to_the_next_pane_and_close_closes_that_one() {
     app.wait_for_gone("label:Pane b", GONE).unwrap();
     app.wait_for("label:Pane a").unwrap();
     node.never(&mut app, "request:terminal.close", |_| true);
+}
+
+/// `ctrl+alt+pagedown` and `ctrl+alt+pageup` (`next-folder`, `previous-folder`, in every preset) go round the open
+/// folders, each on the tab it last showed; the tab-cycling keys stay inside the folder.
+#[test]
+fn ctrl_alt_page_down_and_up_go_round_the_open_folders_in_every_preset() {
+    for preset in ["orrery", "vscode", "intellij"] {
+        let node = Node::new();
+        node.channel.handle("orrery.sessions", |call| {
+            call.resolve(json!({
+                "folders": [{ "name": "home", "open": true }, { "name": "work", "open": true }],
+                "sessions": [{ "name": "a", "folder": "home", "run": "claude" }, { "name": "b", "folder": "work", "run": "claude" }],
+                "shells": [], "shell": null, "home": "C:/Users/me", "found": []
+            }))
+        });
+        saved_tabs(&node, json!([{ "panes": ["a"], "shown": true }, { "panes": ["b"], "shown": true }]));
+        node.terminals(json!([agent("t-01", "a", "C:/p/a", "running"), agent("t-02", "b", "C:/p/b", "running")]));
+        let mut about = about();
+        about["keys"] = json!({ "preset": preset, "bind": {} });
+        node.answer("about", about);
+        let mut app = start(&node);
+        app.wait_for("label:Pane a").unwrap();
+        node.wait_call(&mut app, "about", |_| true);
+        app.wait(Duration::from_millis(200)).unwrap();
+        app.send_host_event("chord", json!({ "chord": "ctrl+alt+pagedown" })).unwrap();
+        app.wait_for("label:Pane b").unwrap();
+        app.wait_for_gone("label:Pane a", GONE).unwrap();
+        app.send_host_event("chord", json!({ "chord": "ctrl+alt+pageup" })).unwrap();
+        app.wait_for("label:Pane a").unwrap();
+        app.wait_for_gone("label:Pane b", GONE).unwrap();
+    }
 }
 
 #[test]
@@ -122,7 +155,7 @@ fn in_repo(keys: Value, tabs: Value) -> (Node, Headless, std::sync::Arc<std::syn
     let names: Vec<String> = tabs.as_array().into_iter().flatten().flat_map(|t| t["panes"].as_array().cloned().unwrap_or_default()).filter_map(|p| p.as_str().map(str::to_owned)).collect();
     let sessions: Vec<Value> = names.iter().map(|n| json!({ "name": n, "dir": format!("C:/p/{n}"), "run": "claude" })).collect();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": sessions.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": sessions.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.on("git", |d: &Value| Ok(json!({ "code": 0, "out": format!("{}\nmain\n", d["folder"].as_str().unwrap_or_default()), "err": "" })));
     let mut changes = view("changes:panel", "Changes", "pane.right");
@@ -314,7 +347,7 @@ fn ctrl_w_closes_a_view_tab() {
 fn ctrl_w_closes_a_file_tab() {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
-        call.resolve(json!({ "folders": [], "sessions": [{ "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     saved_tabs(&node, json!([{ "panes": ["sh"], "shown": true }]));
     node.answer("views", json!([view("files:file", "File", "tab")]));

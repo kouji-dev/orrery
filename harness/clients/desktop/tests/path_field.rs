@@ -78,7 +78,7 @@ fn a_session_on_another_machine_has_the_button_off() {
     let node = Node::new();
     node.answer(
         "sessions",
-        json!({ "folders": [], "sessions": [{ "name": "api", "dir": "/home/me/api", "machine": "devbox" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }),
+        json!({ "folders": [{ "name": "home", "open": true, "shown": true }], "sessions": [{ "name": "api", "folder": "home", "dir": "/home/me/api", "machine": "devbox" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }),
     );
     node.answer(
         "machines",
@@ -87,9 +87,11 @@ fn a_session_on_another_machine_has_the_button_off() {
             { "name": "devbox", "ssh": "me@devbox", "how": "ssh", "detail": null, "unused": false, "local": false, "state": "connected" },
         ]),
     );
+    // Its tab is open (restored); the session's menu is the tab's context menu.
+    node.answer("tabs", json!({ "tabs": [{ "panes": ["api"], "shown": true }], "dropped": [] }));
     let mut app = start_desktop(&node);
-    app.wait_for("id:rail >> text:api").unwrap();
-    app.right_click("id:rail >> text:api").unwrap();
+    app.wait_for("label:Tab api").unwrap();
+    app.right_click("label:Tab api").unwrap();
     app.press("id:menu >> label:Edit session…").unwrap();
     app.wait_for("text:Edit session").unwrap();
     let off = "label:The picker shows this computer's folders: type the path on devbox";

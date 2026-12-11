@@ -16,7 +16,7 @@ fn node(cwd: &str) -> Node {
     let node = Node::new();
     let dir = cwd.to_owned();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": [{ "name": "claude · shop", "run": "claude", "dir": dir.clone() }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "claude · shop", "run": "claude", "dir": dir.clone() }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.terminals(json!([agent("t-01", "claude · shop", cwd, "running")]));
     node.answer("views", json!([view("performance:line", "Performance", "footer"), view("performance:processes", "Processes", "popup")]));
@@ -115,16 +115,16 @@ fn a_small_window_caps_the_dialog() {
     assert_eq!(b["popup"], json!({ "key": "performance:processes", "x": 24, "y": 32, "w": 652, "h": 356 }));
 }
 
-// ── The top bar's tab strip, crowded: tabs shrink to their minimum, then only those that fit are drawn and the
+// ── The session strip (decision 0179, 28 under the 32-point top bar), crowded: tabs shrink to their minimum, then only those that fit are drawn and the
 // overflow button lists them all; never a tab under the bar's buttons.
 
-/// Twelve shell sessions, each in its own saved tab, the last shown.
+/// Twelve shell sessions in `home`, each in its own saved tab, the last shown.
 fn twelve(w: f32) -> (Node, Headless) {
     let node = Node::new();
     let names: Vec<String> = (1..=12).map(|i| format!("s{i:02}")).collect();
     let list: Vec<Value> = names.iter().map(|n| json!({ "name": n })).collect();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     let saved: Vec<Value> = names.iter().enumerate().map(|(i, n)| json!({ "panes": [n], "shown": i == 11 })).collect();
     node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
@@ -199,4 +199,17 @@ fn the_wheel_over_a_crowded_strip_moves_it() {
     app.wait_for("label:Tab s01").unwrap();
     let r = rect(&app, "label:Tab s01");
     assert!(r.x >= strip.x && r.x + r.w <= strip.x + strip.w, "{r:?} beyond {strip:?}");
+}
+
+/// The session strip is 28 high right under the 32-point top bar, in the centre column, and the folders' strip is in the bar.
+#[test]
+fn the_session_strip_is_28_high_under_the_top_bar_and_the_folders_are_in_the_bar() {
+    let (_node, app) = twelve(1296.0);
+    let (strip, folders) = (rect(&app, "id:tabstrip"), rect(&app, "id:folderstrip"));
+    assert_eq!((strip.y, strip.h), (32.0, 28.0), "{strip:?}");
+    assert!(strip.x >= 48.0, "the strip is in the centre column, right of the rail: {strip:?}");
+    assert!(folders.y >= 0.0 && folders.y + folders.h <= 32.0, "the folders' tabs are not in the top bar: {folders:?}");
+    // Its panes start 28 lower: the card is 4 under the strip, its header the 28 inside the border.
+    let pane = rect(&app, "label:Pane s12");
+    assert!(pane.y >= 65.0 && pane.y + pane.h <= 93.0, "{pane:?}");
 }

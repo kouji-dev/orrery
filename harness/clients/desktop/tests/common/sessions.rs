@@ -32,7 +32,7 @@ impl Store {
             state: Arc::new(Mutex::new((folders.as_array().unwrap().clone(), sessions.as_array().unwrap().clone()))),
             log: Arc::default(),
         };
-        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove"] {
+        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove", "folderOpen"] {
             let me = store.clone();
             node.channel.handle(format!("orrery.{name}"), move |call| {
                 let d = call.data().clone();
@@ -91,6 +91,15 @@ impl Store {
                     s.as_object_mut().unwrap().remove("folder");
                 }
             }
+            // As the host writes it: an open folder has `open = true`, a closed one no key.
+            "folderOpen" => {
+                for f in folders.iter_mut().filter(|f| f["name"] == d["name"]) {
+                    match d["open"].as_bool() {
+                        Some(true) => f["open"] = json!(true),
+                        _ => drop(f.as_object_mut().unwrap().remove("open")),
+                    }
+                }
+            }
             "folderMove" => {
                 let f = take_out(folders, d["name"].as_str().unwrap_or_default()).ok_or("no such folder")?;
                 put(folders, f, &d["before"]);
@@ -135,4 +144,69 @@ pub fn fixture(node: &Node) -> Store {
             { "name": "tf", "folder": "infra", "dir": "C:/Users/me/code/infra" },
         ]),
     )
+}
+
+/// The same sessions as `fixture` as the host lists them since decision 0179 (every session in a folder): the open
+/// folder `home` in front holds shell and docs; payments and infra are closed, with api and tf.
+pub fn fixture_folders(node: &Node) -> Store {
+    Store::new(
+        node,
+        json!([{ "name": "home", "open": true, "shown": true }, { "name": "payments" }, { "name": "infra" }]),
+        json!([
+            { "name": "shell", "folder": "home" },
+            { "name": "docs", "folder": "home", "dir": "C:/Users/me/code/docs-site", "branch": "main" },
+            { "name": "api", "folder": "payments", "dir": "C:/Users/me/code/payments-service", "branch": "main", "run": "claude" },
+            { "name": "tf", "folder": "infra", "dir": "C:/Users/me/code/infra" },
+        ]),
+    )
+}
+
+// ── The host's real store, over a real file ─────────────────────────────────────────────────────────────────────
+
+static NEXT_FILE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The host's own store (`app/src/sessions.rs`: `sessions`, the folder and session calls, `tabs`, `tabsSave`) answering
+/// on `node` over a `config-ade.toml` written in a temp folder: what the file says is read as the app reads it
+/// (the `home` folder made, `open` and `shown` read), and what the shell saves is in `text()` after. The folder goes
+/// when this is dropped; nothing of the person's home is read or written.
+pub struct HostFile {
+    dir: std::path::PathBuf,
+}
+
+impl HostFile {
+    pub fn new(node: &Node, toml: &str) -> Self {
+        let n = NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("orrery-desktop-hostfile-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config-ade.toml"), toml).unwrap();
+        let me = Self { dir };
+        me.serve(node);
+        me
+    }
+
+    /// Answers on another node too: a second start over the same file.
+    pub fn serve(&self, node: &Node) {
+        let (file, workspace) = (self.dir.join("config-ade.toml"), self.dir.join("workspace"));
+        for name in [
+            "sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove", "folderOpen",
+        ] {
+            let (file, workspace) = (file.clone(), workspace.clone());
+            node.on(name, move |d| orrery_app::sessions::answer(&file, &workspace, name, d));
+        }
+        for name in ["tabs", "tabsSave"] {
+            let (file, workspace) = (file.clone(), workspace.clone());
+            node.on(name, move |d| orrery_app::sessions::tabs(&file, &workspace, name, d));
+        }
+    }
+
+    /// The file as it is now.
+    pub fn text(&self) -> String {
+        std::fs::read_to_string(self.dir.join("config-ade.toml")).unwrap()
+    }
+}
+
+impl Drop for HostFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }

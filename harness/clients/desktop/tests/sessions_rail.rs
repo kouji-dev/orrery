@@ -1,7 +1,9 @@
-//! The rail's folders and sessions against a fake host store (`orrery.sessions` and its calls, as
-//! `app/src/sessions.rs` answers them: the whole list after each): the list, fold, filter, open, rename (double
-//! press, F2, a refusal), New folder, delete and Undo, the drags, the ways into the dialog, and the status bar; and the
-//! icons-only rail (`[layout] rail = "icons"`): its root items, a folder's popover, the form saved.
+//! The rail's folders against a fake host store (`orrery.sessions` and its calls, as `app/src/sessions.rs` answers
+//! them: the whole list after each), decision 0179: the sidebar lists folders only (the list, the folder in front,
+//! the filter, rename by double press and F2, a refusal, New folder, delete and Undo, the folder drag, the ways into
+//! the dialog, the status bar), a folder's sessions as tabs in the strip under the top bar (`id:tabstrip`, its list
+//! of sessions with no tab, `id:strip-more`), and the icons-only rail (`[layout] rail = "icons"`): one plate per
+//! folder, the form saved.
 
 mod common;
 #[path = "common/sessions.rs"]
@@ -23,10 +25,25 @@ fn start_with_os(node: &Node, os: nsh_core::platform::Os) -> Headless {
     Headless::start(config).expect("the desktop shell starts")
 }
 
+/// Every session is in a folder (the host puts a loose one in `home`, first): home holds shell and docs, payments api,
+/// infra tf; all three folders have their tab in the top bar (`open`). No tab is open in any of them.
+fn homed(node: &Node) -> Store {
+    Store::new(
+        node,
+        json!([{ "name": "home", "open": true }, { "name": "payments", "open": true }, { "name": "infra", "open": true }]),
+        json!([
+            { "name": "shell", "folder": "home" },
+            { "name": "docs", "folder": "home", "dir": "C:/Users/me/code/docs-site", "branch": "main" },
+            { "name": "api", "folder": "payments", "dir": "C:\\Users\\me\\code\\payments-service", "branch": "main", "run": "claude" },
+            { "name": "tf", "folder": "infra", "dir": "C:/Users/me/code/infra" },
+        ]),
+    )
+}
+
 fn opened(node: &Node) -> (Store, Headless) {
-    let store = fixture(node);
+    let store = homed(node);
     let mut app = start_desktop(node);
-    app.wait_for("text:tf").unwrap();
+    app.wait_for("id:rail >> text:infra").unwrap();
     (store, app)
 }
 
@@ -42,132 +59,166 @@ fn drag_onto(app: &mut Headless, from: &str, to: &str) {
     app.drag(from, point(Points(tx - fx), Points(ty - fy))).unwrap();
 }
 
+/// The colour a folder's name is drawn in: the one in front has its own (the ink), the others the dimmer one.
+fn name_colour(app: &Headless, name: &str) -> String {
+    format!("{:?}", app.screen().span_style(&format!("id:rail >> text:{name}")).unwrap().color)
+}
+
+/// The sidebar lists the folders, one line each in the file's order, with their number of sessions, and no session at
+/// all: no directory, no branch, no hint line. The top bar has a tab for each open folder.
 #[test]
-fn the_list_shows_loose_sessions_first_then_each_folder() {
+fn the_list_shows_only_the_folders_in_order() {
     let node = Node::new();
     let (_store, mut app) = opened(&node);
-    app.wait_for("text:SESSIONS").unwrap();
-    let ys: Vec<f32> = ["shell", "docs", "payments", "api", "infra", "tf"].iter().map(|s| rect(&app, &format!("id:rail >> text:{s}")).y).collect();
+    app.wait_for("text:FOLDERS").unwrap();
+    let ys: Vec<f32> = ["home", "payments", "infra"].iter().map(|s| rect(&app, &format!("id:rail >> text:{s}")).y).collect();
     assert!(ys.windows(2).all(|w| w[0] < w[1]), "out of order: {ys:?}");
-    // One line each, 24 apart: the branch on the same line, the directory only in the tooltip.
-    assert!((rect(&app, "id:rail >> text:docs").y - rect(&app, "id:rail >> text:shell").y - 24.0).abs() < 1.0, "rows 24 apart");
-    assert!((rect(&app, "id:rail >> text:main >> nth=0").y - rect(&app, "id:rail >> text:docs").y).abs() < 4.0, "the branch is on the row's line");
+    // One line each, 28 apart.
+    assert!((ys[1] - ys[0] - 28.0).abs() < 1.0, "rows 28 apart: {ys:?}");
+    // No session row, no directory under a name, no branch.
+    for session in ["shell", "docs", "api", "tf"] {
+        assert!(app.screen().id(&format!("id:rail >> text:{session}")).is_err(), "{session} is listed in the sidebar");
+    }
     assert!(app.screen().id("text:/code.*docs-site/").is_err(), "no directory under the name");
-    // No hint line and no foot: `+` and its caret are in the header.
+    // Each row says how many sessions its folder holds: home two, payments and infra one.
+    assert_eq!(app.screen().count("id:rail >> text:/^2$/").unwrap(), 1);
+    assert_eq!(app.screen().count("id:rail >> text:/^1$/").unwrap(), 2);
+    // No hint line and no foot: `+` and its caret are in the header, above the rows.
     assert!(app.screen().id("text:/F2 renames/").is_err());
-    assert!(rect(&app, "id:rail >> label:New session").y < rect(&app, "id:rail >> text:shell").y);
+    assert!(rect(&app, "id:rail >> label:New session").y < rect(&app, "id:rail >> text:home").y);
+    // The top bar has a tab for each open folder.
+    for f in ["home", "payments", "infra"] {
+        app.wait_for(&format!("id:folderstrip >> label:Folder {f}")).unwrap();
+    }
     // The status bar counts the folders and sessions.
-    app.wait_for("text:2 folders · 4 sessions").unwrap();
+    app.wait_for("text:3 folders · 4 sessions").unwrap();
 }
 
+/// A press on a folder brings it in front instead of folding it: its name takes the colour of the one in front, and
+/// the strip under the top bar says how many of its sessions have no tab.
 #[test]
-fn a_rows_tooltip_carries_its_directory_and_branch() {
+fn a_press_brings_the_folder_in_front() {
     let node = Node::new();
     let (_store, mut app) = opened(&node);
-    app.hover("text:docs").unwrap();
-    app.wait_for("text:/~.code.docs-site · main/").unwrap();
+    // The first open folder is in front: home has shell and docs, neither with a tab.
+    app.wait_for("label:2 more sessions").unwrap();
+    let front = name_colour(&app, "home");
+    assert_ne!(front, name_colour(&app, "payments"));
+    app.press("id:rail >> text:payments").unwrap();
+    app.wait_for("label:1 more sessions").unwrap();
+    assert_eq!(name_colour(&app, "payments"), front, "the folder in front keeps its own colour");
+    assert_ne!(name_colour(&app, "home"), front);
+    // Nothing folds: every folder's row is still there.
+    app.wait_for("id:rail >> text:infra").unwrap();
 }
 
+/// A folder's tab in the top bar closes without closing the folder: the sidebar still lists it, and a press on its
+/// row puts its tab back and brings it in front.
 #[test]
-fn a_folder_folds_and_unfolds() {
+fn closing_a_folders_tab_keeps_the_folder_in_the_sidebar_and_a_press_opens_it_again() {
     let node = Node::new();
     let (_store, mut app) = opened(&node);
-    app.press("text:payments").unwrap();
-    app.wait_for_gone("text:api", GONE).unwrap();
-    app.wait_for("text:tf").unwrap();
-    app.wait(std::time::Duration::from_millis(600)).unwrap();
-    app.press("text:payments").unwrap();
-    app.wait_for("text:api").unwrap();
+    app.wait_for("id:folder-tab:payments").unwrap();
+    app.press("label:Close folder payments").unwrap();
+    app.wait_for_gone("id:folder-tab:payments", GONE).unwrap();
+    app.wait_for("id:rail >> text:payments").unwrap();
+    app.press("id:rail >> text:payments").unwrap();
+    app.wait_for("id:folder-tab:payments").unwrap();
+    app.wait_for("label:1 more sessions").unwrap();
 }
 
+/// The filter keeps the folders whose own name or one of whose sessions' names has the text; it takes the header's
+/// place, counts the folders it keeps, says so when none matches, and a folder is never opened by it.
 #[test]
-fn the_filter_keeps_sessions_by_name_folder_or_directory() {
+fn the_filter_keeps_folders_by_their_name_or_a_sessions_name() {
     let node = Node::new();
     let (_store, mut app) = opened(&node);
     // The header's search button: the field takes the header's place.
     let field = "label:Filter sessions";
     app.press(field).unwrap();
-    app.wait_for_gone("text:SESSIONS", GONE).unwrap();
-    app.type_text(field, "payments-serv").unwrap();
-    app.wait_for("text:api").unwrap();
-    app.wait_for_gone("text:docs", GONE).unwrap();
-    app.wait_for_gone("text:tf", GONE).unwrap();
+    app.wait_for_gone("text:FOLDERS", GONE).unwrap();
+    // A session's name keeps its folder.
+    app.type_text(field, "api").unwrap();
+    app.wait_for("id:rail >> text:payments").unwrap();
+    app.wait_for_gone("id:rail >> text:home", GONE).unwrap();
+    app.wait_for_gone("id:rail >> text:infra", GONE).unwrap();
     // A folder's name keeps it whole.
     app.clear(field).unwrap();
     app.type_text(field, "infra").unwrap();
-    app.wait_for("text:tf").unwrap();
-    app.wait_for_gone("text:api", GONE).unwrap();
+    app.wait_for("id:rail >> text:infra").unwrap();
+    app.wait_for_gone("id:rail >> text:payments", GONE).unwrap();
     app.clear(field).unwrap();
     app.type_text(field, "zzz").unwrap();
-    app.wait_for("text:/No session or folder matches/").unwrap();
+    app.wait_for("text:/No folder or session matches/").unwrap();
     // The count of matches beside the field.
     app.clear(field).unwrap();
     app.type_text(field, "a").unwrap();
     app.wait_for("text:/^2$/").unwrap();
 }
 
+/// A letter typed while the rail has the keys starts the filter, and Esc clears it and gives the rows back (on
+/// Linux, where the driver hands a view its raw keys).
 #[test]
 fn typing_in_the_rail_filters_and_esc_clears_and_leaves() {
     let node = Node::new();
-    let _store = fixture(&node);
+    let _store = homed(&node);
     // On Linux: the driver hands a view its raw keys there only (`onKeyDown`), as the rail reads a letter.
     let mut app = start_with_os(&node, nsh_core::platform::Os::Linux);
-    app.wait_for("text:tf").unwrap();
-    // A folder's press gives the rail the keys (a session's would give them to its terminal).
-    app.press("text:payments").unwrap();
+    app.wait_for("id:rail >> text:infra").unwrap();
+    // A folder's press gives the rail the keys.
+    app.press("id:rail >> text:payments").unwrap();
     app.wait(std::time::Duration::from_millis(600)).unwrap();
     app.press_key("z").unwrap();
-    app.wait_for("text:/No session or folder matches “z”/").unwrap();
-    app.wait_for_gone("text:SESSIONS", GONE).unwrap();
+    app.wait_for("text:/No folder or session matches “z”/").unwrap();
+    app.wait_for_gone("text:FOLDERS", GONE).unwrap();
     app.press_key("escape").unwrap();
-    app.wait_for("text:SESSIONS").unwrap();
-    app.wait_for("text:docs").unwrap();
-    app.wait_for("text:tf").unwrap();
+    app.wait_for("text:FOLDERS").unwrap();
+    app.wait_for("id:rail >> text:home").unwrap();
+    app.wait_for("id:rail >> text:infra").unwrap();
 }
 
+/// A session with no tab is opened from the strip's list of its folder's other sessions (the sidebar no longer opens
+/// sessions): a stopped one gets its terminal asked for in its directory, and its tab joins the strip.
 #[test]
-fn a_press_opens_the_session_and_shows_it() {
+fn a_session_with_no_tab_is_opened_from_the_strips_list() {
     let node = Node::new();
-    node.terminals(json!([agent("t-01", "shell", "C:/Users/me", "running"), agent("t-02", "docs", "C:/Users/me/code/docs-site", "running")]));
     let (_store, mut app) = opened(&node);
-    app.press("id:rail >> text:docs").unwrap();
-    // Under the pointer a row carries its actions and its ⋯; it runs, so Stop.
-    app.hover("id:rail >> text:docs").unwrap();
-    app.wait_for("label:Session docs").unwrap();
-    app.wait_for("label:Stop docs").unwrap();
-    assert!(app.screen().id("label:Session shell").is_err());
-    // One not running starts: its terminal is asked for, in its directory.
-    app.press("text:tf").unwrap();
-    let open = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "tf");
-    assert_eq!(open["cwd"], "C:/Users/me/code/infra");
+    app.wait_for("label:2 more sessions").unwrap();
+    app.press("id:strip-more").unwrap();
+    app.wait_for("id:menu >> label:shell · stopped").unwrap();
+    app.press("id:menu >> label:docs · stopped").unwrap();
+    let open = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "docs");
+    assert_eq!(open["cwd"], "C:/Users/me/code/docs-site");
+    // Its tab is in the strip; the list has one left.
+    app.wait_for("id:tabstrip >> label:Tab docs").unwrap();
+    app.wait_for("label:1 more sessions").unwrap();
 }
 
+/// A double press on a folder's name renames it in place, and Enter saves the new name.
 #[test]
-fn a_double_press_renames_in_place_and_enter_saves() {
+fn a_double_press_renames_the_folder_in_place_and_enter_saves() {
     let node = Node::new();
     let (store, mut app) = opened(&node);
-    // The first press opens it; its tab names it too, so the press is the rail's.
-    app.press("id:rail >> text:docs").unwrap();
-    app.press("id:rail >> text:docs").unwrap();
-    let field = "label:The session's name";
+    app.press("id:rail >> text:payments").unwrap();
+    app.press("id:rail >> text:payments").unwrap();
+    let field = "label:The folder's name";
     app.wait_for(field).unwrap();
     app.clear(field).unwrap();
-    app.type_text(field, "docs-site").unwrap();
+    app.type_text(field, "billing").unwrap();
     app.submit(field).unwrap();
-    let saved = store.wait(&mut app, "sessionSave", |_| true);
-    assert_eq!(saved["was"], "docs");
-    assert_eq!(saved["session"]["name"], "docs-site");
-    assert_eq!(saved["session"]["dir"], "C:/Users/me/code/docs-site");
+    assert_eq!(store.wait(&mut app, "folderSave", |_| true), json!({ "was": "payments", "name": "billing" }));
     app.wait_for_gone(field, GONE).unwrap();
-    app.wait_for("text:docs-site").unwrap();
+    app.wait_for("id:rail >> text:billing").unwrap();
 }
 
+/// F2 renames the folder pressed last; a name already taken is refused with the host's words and the field stays
+/// to fix it, until Esc.
 #[test]
 fn f2_renames_the_selected_row_and_a_refusal_keeps_the_field() {
     let node = Node::new();
     let (store, mut app) = opened(&node);
-    // A folder's press selects it (and folds it): nothing takes the keys from the rail.
-    app.press("text:payments").unwrap();
+    // A folder's press selects it: nothing takes the keys from the rail.
+    app.press("id:rail >> text:payments").unwrap();
     app.wait(std::time::Duration::from_millis(600)).unwrap();
     app.press_key("f2").unwrap();
     let field = "label:The folder's name";
@@ -183,20 +234,25 @@ fn f2_renames_the_selected_row_and_a_refusal_keeps_the_field() {
     app.wait_for_gone(field, GONE).unwrap();
 }
 
+/// While a session's terminal has the keys, F2 is the program's: it renames nothing in the sidebar.
 #[test]
 fn f2_is_the_programs_while_a_terminal_has_the_keys() {
     let node = Node::new();
     node.terminals(json!([agent("t-01", "tf", "C:/Users/me/code/infra", "running")]));
     let (_store, mut app) = opened(&node);
-    // Its row pressed: the session shows and its terminal takes the keys.
-    app.press("id:rail >> text:tf").unwrap();
+    // The folder pressed (the rail has the keys), then the session's tab: its terminal takes them.
+    app.press("id:rail >> text:infra").unwrap();
+    app.wait(std::time::Duration::from_millis(600)).unwrap();
+    app.press("label:Tab tf").unwrap();
     app.wait(std::time::Duration::from_millis(600)).unwrap();
     app.press_key("f2").unwrap();
-    assert!(app.wait_for_gone("label:The session's name", GONE).is_ok());
     app.wait(std::time::Duration::from_millis(400)).unwrap();
-    assert!(app.screen().id("label:The session's name").is_err(), "F2 renamed while the terminal had the keys");
+    assert!(app.screen().id("label:The folder's name").is_err(), "F2 renamed a folder while the terminal had the keys");
+    assert!(app.screen().id("label:The session's name").is_err(), "F2 renamed the session while the terminal had the keys");
 }
 
+/// New folder (from the caret) is a field last in the list, where Enter saves it; the new folder says nothing of
+/// sessions, and the status bar counts it.
 #[test]
 fn new_folder_appears_last_and_enter_saves_it() {
     let node = Node::new();
@@ -210,39 +266,41 @@ fn new_folder_appears_last_and_enter_saves_it() {
     let saved = store.wait(&mut app, "folderSave", |_| true);
     assert_eq!(saved["name"], "clients");
     assert!(saved["was"].is_null());
-    app.wait_for("text:clients").unwrap();
-    // An empty folder says where its sessions come from.
-    app.wait_for("text:Drop a session here").unwrap();
-    app.wait_for("text:3 folders · 4 sessions").unwrap();
+    app.wait_for("id:rail >> text:clients").unwrap();
+    app.wait_for("text:4 folders · 4 sessions").unwrap();
 }
 
+/// Deleting a folder moves its sessions to `home` (the toast says so), and Undo puts the folder back where it was
+/// and its sessions in it.
 #[test]
-fn deleting_a_folder_leaves_its_sessions_and_undo_puts_it_back() {
+fn deleting_a_folder_moves_its_sessions_home_and_undo_puts_it_back() {
     let node = Node::new();
     let (store, mut app) = opened(&node);
-    app.right_click("text:payments").unwrap();
+    app.right_click("id:rail >> text:payments").unwrap();
     app.press("id:menu >> label:Delete folder").unwrap();
     assert_eq!(store.wait(&mut app, "folderRemove", |_| true), json!({ "name": "payments" }));
-    app.wait_for("text:Deleted folder payments · 1 session moved to no folder").unwrap();
-    app.wait_for_gone("text:payments", GONE).unwrap();
-    app.wait_for("text:api").unwrap();
+    app.wait_for("text:Deleted folder payments · 1 session moved to home").unwrap();
+    app.wait_for_gone("id:rail >> text:payments", GONE).unwrap();
+    app.wait_for("id:rail >> text:infra").unwrap();
 
     app.press("text:Undo").unwrap();
     store.wait(&mut app, "folderSave", |d| d["name"] == "payments" && d["was"].is_null());
     store.wait(&mut app, "folderMove", |d| *d == json!({ "name": "payments", "before": "infra" }));
     store.wait(&mut app, "sessionMove", |d| *d == json!({ "name": "api", "folder": "payments", "before": null }));
-    app.wait_for("text:payments").unwrap();
-    let (p, a, i) = (rect(&app, "text:payments").y, rect(&app, "text:api").y, rect(&app, "text:infra").y);
-    assert!(p < a && a < i, "payments {p}, api {a}, infra {i}");
+    app.wait_for("id:rail >> text:payments").unwrap();
+    let (h, p, i) = (rect(&app, "id:rail >> text:home").y, rect(&app, "id:rail >> text:payments").y, rect(&app, "id:rail >> text:infra").y);
+    assert!(h < p && p < i, "home {h}, payments {p}, infra {i}");
 }
 
+/// The header's `+`, the strip's `+` and a folder's "New session here…" all open the New session dialog.
 #[test]
-fn the_headers_plus_and_new_session_here_open_the_dialog() {
-    for open in ["id:rail >> label:New session", "folder"] {
+fn the_headers_plus_the_strips_plus_and_new_session_here_open_the_dialog() {
+    for open in ["id:rail >> label:New session", "id:strip-new", "folder"] {
         let node = Node::new();
         let (_store, mut app) = opened(&node);
+        app.wait_for("id:strip-new").unwrap();
         if open == "folder" {
-            app.right_click("text:infra").unwrap();
+            app.right_click("id:rail >> text:infra").unwrap();
             app.press("id:menu >> label:New session here…").unwrap();
         } else {
             app.press(open).unwrap();
@@ -252,6 +310,8 @@ fn the_headers_plus_and_new_session_here_open_the_dialog() {
     }
 }
 
+/// The caret beside `+` offers Shell in ~ first (made at once, no folder named: the host puts it in `home`) and New
+/// folder after it.
 #[test]
 fn the_caret_offers_a_shell_in_home_and_a_new_folder() {
     let node = Node::new();
@@ -272,64 +332,35 @@ fn the_caret_offers_a_shell_in_home_and_a_new_folder() {
     app.wait_for("label:The new folder's name").unwrap();
 }
 
-// ── Drags ────────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Drags: folders only (a session is moved from its tab's menu) ───────────────────────────────────────────────
 
-#[test]
-fn a_session_dragged_onto_a_folder_goes_in_last() {
-    let node = Node::new();
-    let (store, mut app) = opened(&node);
-    let (fx, fy) = mid(&app, "text:docs");
-    let (tx, ty) = mid(&app, "text:infra");
-    app.drag_and_hold("text:docs", point(Points(tx - fx), Points(ty - fy))).unwrap();
-    // Its ghost follows the pointer and says where it lands.
-    app.wait_for("text:into infra").unwrap();
-    app.drop_held().unwrap();
-    assert_eq!(store.wait(&mut app, "sessionMove", |_| true), json!({ "name": "docs", "folder": "infra", "before": null }));
-}
-
-#[test]
-fn a_session_dragged_onto_the_top_leaves_its_folder() {
-    let node = Node::new();
-    let (store, mut app) = opened(&node);
-    drag_onto(&mut app, "text:api", "text:SESSIONS");
-    assert_eq!(store.wait(&mut app, "sessionMove", |_| true), json!({ "name": "api", "folder": null, "before": null }));
-}
-
-#[test]
-fn a_session_dragged_between_rows_lands_above_the_row() {
-    let node = Node::new();
-    let (store, mut app) = opened(&node);
-    drag_onto(&mut app, "text:tf", "text:docs");
-    assert_eq!(store.wait(&mut app, "sessionMove", |_| true), json!({ "name": "tf", "folder": null, "before": "docs" }));
-    drag_onto(&mut app, "text:shell", "text:api");
-    store.wait(&mut app, "sessionMove", |d| *d == json!({ "name": "shell", "folder": "payments", "before": "api" }));
-}
-
+/// A folder dragged onto another lands above it, in the sidebar and in the file.
 #[test]
 fn a_folder_dragged_onto_another_lands_above_it() {
     let node = Node::new();
     let (store, mut app) = opened(&node);
-    drag_onto(&mut app, "text:infra", "text:payments");
+    drag_onto(&mut app, "id:rail >> text:infra", "id:rail >> text:payments");
     assert_eq!(store.wait(&mut app, "folderMove", |_| true), json!({ "name": "infra", "before": "payments" }));
-    let (i, p) = (rect(&app, "text:infra").y, rect(&app, "text:payments").y);
+    let (i, p) = (rect(&app, "id:rail >> text:infra").y, rect(&app, "id:rail >> text:payments").y);
     assert!(i < p, "infra {i} above payments {p}");
 }
 
+/// A press without a move, a release outside the rail and Esc during a drag all move nothing.
 #[test]
 fn a_press_without_a_move_a_release_outside_and_esc_move_nothing() {
     let node = Node::new();
     let (store, mut app) = opened(&node);
-    // A press: it opens; its tab names it too, so the drags are the rail's.
-    app.drag("id:rail >> text:docs", point(Points(3.0), Points(2.0))).unwrap();
-    let docs = "id:rail >> text:docs";
+    // A press: it brings the folder in front, and moves nothing.
+    let infra = "id:rail >> text:infra";
+    app.drag(infra, point(Points(3.0), Points(2.0))).unwrap();
     // Out over the centre: nothing there to land on.
-    app.drag(docs, point(Points(600.0), Points(0.0))).unwrap();
-    let (fx, fy) = mid(&app, docs);
-    let (tx, ty) = mid(&app, "text:infra");
-    app.drag_and_hold(docs, point(Points(tx - fx), Points(ty - fy))).unwrap();
+    app.drag(infra, point(Points(600.0), Points(0.0))).unwrap();
+    let (fx, fy) = mid(&app, infra);
+    let (tx, ty) = mid(&app, "id:rail >> text:payments");
+    app.drag_and_hold(infra, point(Points(tx - fx), Points(ty - fy))).unwrap();
     app.press_key("escape").unwrap();
     app.drop_held().unwrap();
-    store.never(&mut app, "sessionMove");
+    store.never(&mut app, "folderMove");
 }
 
 // ── Icons only ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -339,63 +370,43 @@ fn icons(node: &Node) -> (Store, Headless) {
     let mut a = about();
     a["layout"]["rail"] = json!("icons");
     node.answer("about", a);
-    let store = fixture(node);
+    let store = homed(node);
     let mut app = start_desktop(node);
-    app.wait_for("label:Folder infra").unwrap();
+    app.wait_for("id:rail >> label:Folder infra").unwrap();
     (store, app)
 }
 
+/// Icons only: one plate per folder, 48 wide, with no header text, filter, caret or session; nothing is written back.
 #[test]
-fn icons_only_lists_the_root_items_48_wide() {
+fn icons_only_lists_the_folders_48_wide() {
     let node = Node::new();
     let (_store, mut app) = icons(&node);
-    app.wait_for("label:shell").unwrap();
-    app.wait_for("label:docs").unwrap();
-    app.wait_for("label:Folder payments").unwrap();
-    // A folder never opens in place, and there is no header text, filter or caret.
-    for gone in ["text:api", "text:tf", "text:SESSIONS", "label:Filter sessions", "label:More ways to start"] {
+    app.wait_for("id:rail >> label:Folder home").unwrap();
+    app.wait_for("id:rail >> label:Folder payments").unwrap();
+    // No session, no popover, no header text, filter or caret.
+    for gone in ["text:api", "text:tf", "text:FOLDERS", "label:Filter sessions", "label:More ways to start"] {
         assert!(app.screen().id(gone).is_err(), "{gone} is drawn in icons only");
     }
     app.wait_for("id:rail >> label:New session").unwrap();
-    assert!(rect(&app, "label:Folder payments").x + rect(&app, "label:Folder payments").w <= 48.0);
+    assert!(rect(&app, "id:rail >> label:Folder payments").x + rect(&app, "id:rail >> label:Folder payments").w <= 48.0);
     // Nothing is written back: the form is the file's.
     node.never(&mut app, "setting", |d| d["key"] == json!(["layout", "rail"]));
 }
 
+/// A press on a plate brings its folder in front: the plate is selected and the strip lists that folder's sessions.
 #[test]
-fn hovering_a_folder_opens_its_popover_and_a_press_opens_the_session() {
+fn a_press_on_a_plate_brings_the_folder_in_front() {
     let node = Node::new();
     let (_store, mut app) = icons(&node);
-    app.hover("label:Folder payments").unwrap();
-    app.wait_for("text:api").unwrap();
-    app.wait_for("text:New session here").unwrap();
-    app.press("text:api").unwrap();
-    let open = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "api");
-    assert_eq!(open["cwd"], "C:\\Users\\me\\code\\payments-service");
-    app.wait_for_gone("text:New session here", GONE).unwrap();
+    app.wait_for("label:2 more sessions").unwrap();
+    assert!(app.screen().accessibility_state("id:rail >> label:Folder home").unwrap().selected);
+    app.press("id:rail >> label:Folder payments").unwrap();
+    app.wait_for("label:1 more sessions").unwrap();
+    assert!(app.screen().accessibility_state("id:rail >> label:Folder payments").unwrap().selected);
+    assert!(!app.screen().accessibility_state("id:rail >> label:Folder home").unwrap().selected);
 }
 
-#[test]
-fn esc_closes_the_popover() {
-    let node = Node::new();
-    let (_store, mut app) = icons(&node);
-    app.press("label:Folder infra").unwrap();
-    app.wait_for("text:tf").unwrap();
-    app.press_key("escape").unwrap();
-    app.wait_for_gone("text:tf", GONE).unwrap();
-}
-
-#[test]
-fn new_session_here_in_the_popover_opens_the_dialog_in_that_folder() {
-    let node = Node::new();
-    let (store, mut app) = icons(&node);
-    app.hover("label:Folder infra").unwrap();
-    app.press("text:New session here").unwrap();
-    app.wait_for("text:/^New session$/").unwrap();
-    app.press("text:Create").unwrap();
-    store.wait(&mut app, "sessionSave", |d| d["session"]["folder"] == "infra");
-}
-
+/// The rail's form is written to `[layout] rail` when it changes, not before, and read at start.
 #[test]
 fn the_rails_form_is_saved_when_it_changes_and_read_at_start() {
     let node = Node::new();
@@ -403,8 +414,8 @@ fn the_rails_form_is_saved_when_it_changes_and_read_at_start() {
     node.never(&mut app, "setting", |d| d["key"] == json!(["layout", "rail"]));
     app.press(&bar_icon(&app, SIDEBAR)).unwrap();
     node.wait_call(&mut app, "setting", |d| d["key"] == json!(["layout", "rail"]) && d["value"] == "icons");
-    app.wait_for("label:Folder payments").unwrap();
+    app.wait_for("id:rail >> label:Folder payments").unwrap();
     app.press("label:Open the sidebar").unwrap();
     node.wait_call(&mut app, "setting", |d| d["key"] == json!(["layout", "rail"]) && d["value"] == "full");
-    app.wait_for("text:SESSIONS").unwrap();
+    app.wait_for("text:FOLDERS").unwrap();
 }

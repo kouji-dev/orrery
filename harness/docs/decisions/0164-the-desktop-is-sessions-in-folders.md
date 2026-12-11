@@ -5,6 +5,7 @@ instead of agents. Agents will become just optional"; "a project is a folder …
 sessions, and each session can have any directory"; "the left sidebar of managing the files will disappear";
 "I'm talking about Orrery desktop"; on the board: "those requirements are good enough … start implementing")
 **Date.** 2026-12-05
+**Amended by.** decision [0179](0179-folders-are-the-top-tabs-sessions-are-tabs-under-them.md) (folders are the top bar's tabs, a folder's sessions tabs under it; every session is in a folder).
 **Amends.** decision [0163](0163-the-desktop-client.md) (what the desktop's shell shows);
 [0146](0146-the-app-shell-tabs-layout-keys-machines.md) (`config-ade.toml` gains keys, and the desktop ignores
 `[layout] left`); [0140](0140-one-product-the-agent-workspace.md) §"agents in tabs" for the desktop only. The

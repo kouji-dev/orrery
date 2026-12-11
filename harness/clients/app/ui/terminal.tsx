@@ -94,6 +94,9 @@ export function AgentTerminal(p: {
   focused?: () => boolean;
   /** Sees what is typed first; `true` keeps it from the program (an exited shell's Enter restarts it). */
   onInput?: (data: string) => boolean | void;
+  /** A press on it while its program reads the mouse (the desktop gives its pane the focus back from a web pane beside it);
+   *  nsh 0.6.1's Terminal reports no press of its own, so otherwise the first thing typed says so (`onInput`). */
+  onPressed?: () => void;
 }) {
   const [uw, uh] = p.unit ?? [CW, CH];
   const tab = p.tab();
@@ -291,7 +294,7 @@ export function AgentTerminal(p: {
         onPressDown={(e: any) => send("down", e)}
         onPressUp={(e: any) => send("up", e)}
         // The keys come with the press, as a press on the terminal itself gives them.
-        onPress={() => term?.focus()}
+        onPress={() => (p.onPressed?.(), term?.focus())}
         // The right button opens no menu here: the program has it, pressed and let go.
         onContextMenu={(e: any) => {
           if (copySelection()) return;

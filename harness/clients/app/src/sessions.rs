@@ -22,7 +22,7 @@ use crate::host::Core;
 
 /// Every call the shell makes (`orrery.<name>`).
 const CALLS: &[&str] = &[
-    "sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove",
+    "sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove", "folderOpen",
     "shellSave", "shellRemove", "shellDefault", "newSessionDefaults",
 ];
 /// What the desktop has open (decision 0167): `tabs` reads `[[tabs]]`, `tabsSave { tabs }` writes the whole list.
@@ -96,17 +96,111 @@ pub fn serve(core: &Core) {
 ///
 /// What stops it, with what to do; nothing is written then.
 pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+    // Before the import too: the file refuses a session naming a folder that is not there, so it is mended first.
+    normalize_file(file)?;
     import_once(file)?;
+    normalize_file(file)?;
     if op != "sessions" {
         let s = |k: &str| data[k].as_str().map(str::to_owned);
         ade::edit(file, |doc| {
             change(doc, op, data, &s)?;
             mark(doc);
+            normalize(doc)?;
             Ok(())
         })
         .map_err(|e| format!("{}: {}", e.file, e.message))?;
     }
     list(file, workspace)
+}
+
+/// [`normalize`] on the file, written only when a session was loose (the migration of files from before decision 0179).
+fn normalize_file(file: &Path) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Ok(());
+    };
+    let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| format!("{}: {e}: fix the file, then try again", file.display()))?;
+    if normalize(&mut doc)? {
+        ade::edit(file, |doc| normalize(doc).map(drop)).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    }
+    Ok(())
+}
+
+/// Every session in a folder (decision 0179): a loose one, or one naming a folder that is not there, goes to `home`,
+/// which is added first when missing. Answers whether it changed anything.
+fn normalize(doc: &mut DocumentMut) -> Result<bool, String> {
+    let have: Vec<String> = doc
+        .get("folders")
+        .and_then(Item::as_array_of_tables)
+        .map(|l| l.iter().filter_map(|t| t.get("name").and_then(Item::as_str).map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let mut moved = false;
+    if let Some(list) = doc.get_mut("sessions").and_then(Item::as_array_of_tables_mut) {
+        for t in list.iter_mut() {
+            if !t.get("folder").and_then(Item::as_str).is_some_and(|f| have.iter().any(|h| h == f)) {
+                t.insert("folder", toml_edit::value("home"));
+                moved = true;
+            }
+        }
+    }
+    if moved && !have.iter().any(|h| h == "home") {
+        add_home(doc)?;
+    }
+    Ok(migrate_open(doc) || moved)
+}
+
+/// Files from before the open flag: no folder has `open`, so the folders the tabs show are opened (else the first),
+/// and the folder in front is the shown tab's (else the first open one). Answers whether it wrote.
+fn migrate_open(doc: &mut DocumentMut) -> bool {
+    let Some(folders) = doc.get("folders").and_then(Item::as_array_of_tables) else {
+        return false;
+    };
+    if folders.is_empty() || folders.iter().any(|f| f.contains_key("open")) {
+        return false;
+    }
+    let names: Vec<String> = folders.iter().filter_map(|f| f.get("name").and_then(Item::as_str).map(str::to_owned)).collect();
+    let folder_of = |session: &str| -> Option<String> {
+        doc.get("sessions")?.as_array_of_tables()?.iter().find(|s| s.get("name").and_then(Item::as_str) == Some(session))?.get("folder")?.as_str().map(str::to_owned)
+    };
+    let (mut opened, mut front): (Vec<String>, Option<String>) = (Vec::new(), None);
+    for t in doc.get("tabs").and_then(Item::as_array_of_tables).into_iter().flatten() {
+        let mut mine: Vec<String> = t.get("folder").and_then(Item::as_str).map(str::to_owned).into_iter().collect();
+        let sessions = t.get("panes").and_then(Item::as_array).into_iter().flatten().filter_map(toml_edit::Value::as_str).chain(t.get("from").and_then(Item::as_str));
+        mine.extend(sessions.filter_map(folder_of));
+        if front.is_none() && t.get("shown").and_then(Item::as_bool) == Some(true) {
+            front = mine.first().cloned();
+        }
+        opened.extend(mine);
+    }
+    opened.retain(|f| names.contains(f));
+    if opened.is_empty() {
+        opened.push(names[0].clone());
+    }
+    let shown = folders.iter().any(|f| f.get("shown").and_then(Item::as_bool) == Some(true));
+    let front = front.filter(|f| opened.contains(f)).or_else(|| names.iter().find(|n| opened.contains(n)).cloned());
+    if let Some(list) = doc.get_mut("folders").and_then(Item::as_array_of_tables_mut) {
+        for f in list.iter_mut() {
+            let name = f.get("name").and_then(Item::as_str).unwrap_or_default().to_owned();
+            if opened.contains(&name) {
+                f.insert("open", toml_edit::value(true));
+            }
+            if !shown && front.as_deref() == Some(name.as_str()) {
+                f.insert("shown", toml_edit::value(true));
+            }
+        }
+    }
+    true
+}
+
+/// A `[[folders]] name = "home"` row, first.
+fn add_home(doc: &mut DocumentMut) -> Result<(), String> {
+    let mut t = Table::new();
+    t.insert("name", toml_edit::value("home"));
+    let first = rows(doc, "folders")?.iter().next().and_then(|f| f.get("name").and_then(Item::as_str)).map(str::to_owned);
+    if first.is_none() {
+        rows(doc, "folders")?.push(t);
+        return Ok(());
+    }
+    place(doc, "folders", "folder", t, first.as_deref())
 }
 
 /// `tabs`: `{ tabs, dropped }`, a pane whose session is gone left out and said in `dropped` (never a refusal).
@@ -121,7 +215,7 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
         let mut rows = ArrayOfTables::new();
         for t in list {
             let mut row = Table::new();
-            for k in ["name", "split", "file", "from"] {
+            for k in ["name", "split", "file", "from", "folder"] {
                 if let Some(v) = t[k].as_str().filter(|v| !v.trim().is_empty()) {
                     row.insert(k, toml_edit::value(v));
                 }
@@ -139,6 +233,19 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
             doc.remove("tabs");
             if !rows.is_empty() {
                 doc.insert("tabs", Item::ArrayOfTables(rows));
+            }
+            // `folder` given (a name, or null for none): it is the folder in front, the others are not.
+            if let Some(front) = data.get("folder").filter(|f| f.is_null() || f.is_string()) {
+                if let Some(f) = front.as_str() {
+                    no_such_folder(doc, f)?;
+                }
+                for t in doc.get_mut("folders").and_then(Item::as_array_of_tables_mut).into_iter().flat_map(|l| l.iter_mut()) {
+                    if front.as_str().is_some() && t.get("name").and_then(Item::as_str) == front.as_str() {
+                        t.insert("shown", toml_edit::value(true));
+                    } else {
+                        t.remove("shown");
+                    }
+                }
             }
             Ok(())
         })
@@ -167,6 +274,9 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
                     t.insert(k, toml_edit::value(if k == "name" { name.as_str() } else { v }));
                 }
             }
+            if let Some(f) = row["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()) {
+                no_such_folder(doc, f)?;
+            }
             save(doc, "sessions", "session", s("was").as_deref(), &name, t)?;
         }
         "sessionRemove" => {
@@ -176,7 +286,10 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
             let name = need("name")?;
             let mut t = take(doc, "sessions", "session", &name)?;
             match s("folder") {
-                Some(f) => t.insert("folder", toml_edit::value(f)),
+                Some(f) => {
+                    no_such_folder(doc, &f)?;
+                    t.insert("folder", toml_edit::value(f))
+                }
                 None => t.remove("folder"),
             };
             place(doc, "sessions", "session", t, s("before").as_deref())?;
@@ -186,15 +299,38 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
             let was = s("was");
             let mut t = Table::new();
             t.insert("name", toml_edit::value(name.as_str()));
+            // A rename keeps the row's other keys (open, shown).
+            if let Some(old) = rows(doc, "folders")?.iter().find(|r| r.get("name").and_then(Item::as_str) == Some(was.as_deref().unwrap_or(&name))) {
+                for (k, v) in old.iter().filter(|(k, _)| *k != "name") {
+                    t.insert(k, v.clone());
+                }
+            }
+            if was.is_none() {
+                t.insert("open", toml_edit::value(true));
+            }
             save(doc, "folders", "folder", was.as_deref(), &name, t)?;
             if let Some(was) = was.filter(|w| *w != name) {
                 refs(doc, "sessions", "folder", &was, Some(&name));
+                refs(doc, "tabs", "folder", &was, Some(&name));
+            }
+        }
+        "folderOpen" => {
+            let name = need("name")?;
+            let open = data["open"].as_bool().ok_or("`folderOpen` needs `open`: true or false")?;
+            let list = rows(doc, "folders")?;
+            let i = index(list, &name).ok_or_else(|| gone("folder", &name))?;
+            let t = list.get_mut(i).ok_or_else(|| gone("folder", &name))?;
+            if open {
+                t.insert("open", toml_edit::value(true));
+            } else {
+                t.remove("open");
             }
         }
         "folderRemove" => {
             let name = need("name")?;
             take(doc, "folders", "folder", &name)?;
             refs(doc, "sessions", "folder", &name, None);
+            refs(doc, "tabs", "folder", &name, None);
         }
         "folderMove" => {
             let name = need("name")?;
@@ -361,6 +497,12 @@ fn mark(doc: &mut DocumentMut) {
     if let Some(t) = doc.entry("welcome").or_insert(toml_edit::table()).as_table_mut() {
         t.insert("sessions", toml_edit::value(true));
     }
+}
+
+/// A session cannot name a folder the file lacks (the normalizer would hide the mistake in `home`).
+fn no_such_folder(doc: &DocumentMut, name: &str) -> Result<(), String> {
+    let there = doc.get("folders").and_then(Item::as_array_of_tables).is_some_and(|l| index(l, name).is_some());
+    if there { Ok(()) } else { Err(format!("no [[folders]] named `{name}`: add the folder first, or pick one that is there")) }
 }
 
 fn gone(what: &str, name: &str) -> String {
@@ -532,7 +674,14 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
     // A folder there already with nothing new under it has nothing to bring.
     folders.retain(|f| f["exists"] == false || f["sessions"].as_array().is_some_and(|s| !s.is_empty()));
     if !loose.is_empty() {
-        folders.push(json!({ "name": null, "exists": true, "sessions": loose }));
+        // No project: into `home`, where every loose session lives (decision 0179).
+        for s in &mut loose {
+            s["folder"] = json!("home");
+        }
+        match folders.iter_mut().find(|f| f["name"] == "home") {
+            Some(f) => f["sessions"].as_array_mut().expect("sessions").extend(loose),
+            None => folders.push(json!({ "name": "home", "exists": config.folders.iter().any(|f| f.name == "home"), "sessions": loose })),
+        }
     }
     let mut v = json!({
         "source": if cmux { "cmux" } else { "old-ade" },
@@ -674,9 +823,13 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
                 && f["exists"] == false
                 && (!picked.is_empty() || keep.iter().any(|k| k == name))
             {
-                let mut t = Table::new();
-                t.insert("name", toml_edit::value(name));
-                rows(doc, "folders")?.push(t);
+                if name == "home" {
+                    add_home(doc)?;
+                } else {
+                    let mut t = Table::new();
+                    t.insert("name", toml_edit::value(name));
+                    rows(doc, "folders")?.push(t);
+                }
                 n.0 += 1;
             }
             for s in &picked {
@@ -703,6 +856,7 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
                 n.2 += 1;
             }
         }
+        normalize(doc)?;
         mark(doc);
         doc.entry("migration")
             .or_insert(toml_edit::table())
@@ -728,7 +882,16 @@ fn list(file: &Path, workspace: &Path) -> Result<Value, String> {
         .map(|(name, command, args)| json!({ "name": name, "command": command, "args": args }))
         .collect();
     Ok(json!({
-        "folders": c.folders.iter().map(|f| json!({ "name": f.name })).collect::<Vec<_>>(),
+        "folders": c.folders.iter().map(|f| {
+            let mut v = json!({ "name": f.name });
+            if f.open == Some(true) {
+                v["open"] = json!(true);
+            }
+            if f.shown {
+                v["shown"] = json!(true);
+            }
+            v
+        }).collect::<Vec<_>>(),
         "sessions": serde_json::to_value(&c.sessions).unwrap_or_default(),
         "shells": shells,
         "shell": c.terminal.shell,
@@ -872,7 +1035,7 @@ mod tests {
         assert_eq!(v["sessions"][0]["folder"], "payments");
         let v = call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": null, "before": null })).unwrap();
         assert_eq!(names(&v, "sessions"), ["a2", "b", "c"]);
-        assert!(v["sessions"][2].get("folder").is_none());
+        assert_eq!(v["sessions"][2]["folder"], "home", "out of a folder: home");
         assert!(call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": "nope", "before": null })).unwrap_err().contains("no [[folders]]"));
         let v = call(&file, &ws, "sessionRemove", json!({ "name": "b" })).unwrap();
         assert_eq!(names(&v, "sessions"), ["a2", "c"]);
@@ -902,9 +1065,9 @@ mod tests {
         let v = call(&file, &ws, "folderMove", json!({ "name": "z", "before": null })).unwrap();
         assert_eq!(names(&v, "folders"), ["x2", "y", "z"]);
         let v = call(&file, &ws, "folderRemove", json!({ "name": "x2" })).unwrap();
-        assert_eq!(names(&v, "folders"), ["y", "z"]);
+        assert_eq!(names(&v, "folders"), ["home", "y", "z"]);
         assert_eq!(names(&v, "sessions"), ["s"], "its sessions stay");
-        assert!(v["sessions"][0].get("folder").is_none());
+        assert_eq!(v["sessions"][0]["folder"], "home", "it falls to home");
     }
 
     #[test]
@@ -971,12 +1134,12 @@ worktrees = \"~/wt\"
         )
         .unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
-        assert_eq!(names(&v, "folders"), ["shop"]);
+        assert_eq!(names(&v, "folders"), ["home", "shop"]);
         assert_eq!(
             v["sessions"],
             json!([
                 { "name": "fix", "folder": "shop", "dir": "/w/fix", "branch": "feat/x", "run": "claude", "session": "s1" },
-                { "name": "loose", "dir": "/w/l", "run": "codex" },
+                { "name": "loose", "folder": "home", "dir": "/w/l", "run": "codex" },
             ])
         );
         let c = ade::AdeConfig::read(&file).unwrap();
@@ -987,11 +1150,113 @@ worktrees = \"~/wt\"
         }
         call(&file, &ws, "folderRemove", json!({ "name": "shop" })).unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
-        assert!(v["sessions"].as_array().unwrap().is_empty() && v["folders"].as_array().unwrap().is_empty());
+        assert!(v["sessions"].as_array().unwrap().is_empty() && names(&v, "folders") == ["home"], "home stays, nothing else");
         // A file with nothing to import is not written.
         let empty = dir.path().join("empty.toml");
         call(&empty, &ws, "sessions", Value::Null).unwrap();
         assert!(!empty.exists());
+    }
+
+    #[test]
+    fn a_loose_session_goes_to_home_once_and_keeps_the_files_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::write(&file, "# mine\n[[folders]]\nname = \"a\"\n[[sessions]]\nname = \"x\"\n[[sessions]]\nname = \"y\"\nfolder = \"a\"\n[[sessions]]\nname = \"z\"\nfolder = \"nope\"\n").unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(names(&v, "folders"), ["home", "a"], "home first");
+        let of: Vec<&str> = v["sessions"].as_array().unwrap().iter().map(|s| s["folder"].as_str().unwrap()).collect();
+        assert_eq!(of, ["home", "a", "home"]);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("# mine\n"), "{text}");
+        // Idempotent: a second answer writes nothing.
+        call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        // A home that is there is reused, never added twice.
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "w" } })).unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(names(&v, "folders"), ["home", "a"]);
+        assert_eq!(v["sessions"][3]["folder"], "home");
+    }
+
+    #[test]
+    fn folders_open_and_shown_round_trip_and_survive_a_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        for f in ["a", "b"] {
+            call(&file, &ws, "folderSave", json!({ "name": f })).unwrap();
+        }
+        let v = call(&file, &ws, "folderOpen", json!({ "name": "a", "open": false })).unwrap();
+        assert_eq!(v["folders"], json!([{ "name": "a" }, { "name": "b", "open": true }]), "a new folder is open; closed: no key");
+        assert!(call(&file, &ws, "folderOpen", json!({ "name": "zz", "open": true })).unwrap_err().contains("gone already"));
+        tabs(&file, &ws, "tabsSave", &json!({ "tabs": [], "folder": "a" })).unwrap();
+        let v = call(&file, &ws, "folderSave", json!({ "was": "a", "name": "c" })).unwrap();
+        assert_eq!(v["folders"][0], json!({ "name": "c", "shown": true }), "rename keeps the other keys");
+        let v = call(&file, &ws, "folderOpen", json!({ "name": "c", "open": true })).unwrap();
+        assert_eq!(v["folders"][0], json!({ "name": "c", "open": true, "shown": true }));
+        // The file alone says the same.
+        let by_hand = dir.path().join("hand.toml");
+        std::fs::write(&by_hand, "[[folders]]\nname = \"c\"\nopen = true\nshown = true\n[[folders]]\nname = \"b\"\nopen = true\n").unwrap();
+        assert_eq!(call(&by_hand, &ws, "sessions", Value::Null).unwrap()["folders"], v["folders"]);
+    }
+
+    #[test]
+    fn tabs_name_a_folder_and_each_folder_has_a_tab_in_front() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        call(&file, &ws, "folderSave", json!({ "name": "a" })).unwrap();
+        call(&file, &ws, "folderSave", json!({ "name": "b" })).unwrap();
+        for n in ["s1", "s2"] {
+            call(&file, &ws, "sessionSave", json!({ "session": { "name": n, "folder": if n == "s1" { "a" } else { "b" } } })).unwrap();
+        }
+        let list = json!([
+            { "panes": ["s1"], "shown": true, "folder": "a" },
+            { "panes": ["s2"], "shown": true, "folder": "b" },
+        ]);
+        let v = tabs(&file, &ws, "tabsSave", &json!({ "tabs": list, "folder": "b" })).unwrap();
+        assert_eq!(v["tabs"], list, "two shown tabs, one per folder");
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(v["folders"], json!([{ "name": "a", "open": true }, { "name": "b", "open": true, "shown": true }]));
+        let v = tabs(&file, &ws, "tabsSave", &json!({ "tabs": list, "folder": null })).unwrap();
+        assert_eq!(v["tabs"], list);
+        assert!(call(&file, &ws, "sessions", Value::Null).unwrap()["folders"].as_array().unwrap().iter().all(|f| f.get("shown").is_none()));
+        assert!(tabs(&file, &ws, "tabsSave", &json!({ "tabs": [], "folder": "nope" })).unwrap_err().contains("no [[folders]]"));
+    }
+
+
+    #[test]
+    fn a_file_from_before_the_open_flag_opens_the_folders_its_tabs_use_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let mut text = String::new();
+        for i in 0..25 {
+            text += &format!("[[folders]]\nname = \"f{i}\"\n[[sessions]]\nname = \"s{i}\"\nfolder = \"f{i}\"\n");
+        }
+        text += "[[tabs]]\npanes = [\"s3\"]\n[[tabs]]\npanes = [\"s7\"]\nshown = true\n";
+        std::fs::write(&file, &text).unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        let open: Vec<&str> = v["folders"].as_array().unwrap().iter().filter(|f| f["open"] == true).map(|f| f["name"].as_str().unwrap()).collect();
+        assert_eq!(open, ["f3", "f7"]);
+        let shown: Vec<&str> = v["folders"].as_array().unwrap().iter().filter(|f| f["shown"] == true).map(|f| f["name"].as_str().unwrap()).collect();
+        assert_eq!(shown, ["f7"]);
+        let after = std::fs::read_to_string(&file).unwrap();
+        call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), after, "idempotent");
+    }
+    #[test]
+    fn an_import_with_no_project_lands_in_home_and_the_preview_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let mut found = old_ade(dir.path());
+        found["old"]["agents"].as_array_mut().unwrap().push(json!({ "name": "free", "project": "gone", "launcher": "claude", "folder": dir.path().join("wt9").display().to_string() }));
+        let launchers: HashSet<String> = ["claude".to_owned(), "codex".to_owned()].into();
+        let p = preview(&file, &found, &launchers).unwrap();
+        let home = p["folders"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!((home["name"].as_str(), home["exists"].as_bool()), (Some("home"), Some(false)));
+        assert_eq!(home["sessions"][0]["folder"], "home");
+        let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": [home["sessions"][0]["id"]], "folders": [] })).unwrap();
+        assert_eq!(names(&v, "folders"), ["home"]);
+        assert_eq!(v["sessions"][0]["folder"], "home");
+        assert_eq!(v["imported"]["folders"], 1);
     }
 
     /// `orrery ade import --check --json` over an old database of 2 projects and 3 worktrees, one whose folder is gone
@@ -1038,7 +1303,7 @@ worktrees = \"~/wt\"
         let pick = json!({ "pick": [shop[0]["id"], odd["id"]], "folders": ["shop", "infra"] });
         let v = migrate(&file, &ws, &found, &launchers, &pick).unwrap();
         assert_eq!(v["imported"], json!({ "folders": 1, "sessions": 2, "tabs": 0 }));
-        assert_eq!(names(&v, "folders"), ["shop", "infra"]);
+        assert_eq!(names(&v, "folders"), ["home", "shop", "infra"]);
         assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd"]);
         let wt1 = dir.path().join("wt1").display().to_string();
         assert_eq!(v["sessions"][1], json!({ "name": "fix-2", "folder": "shop", "dir": wt1, "branch": "agent/fix", "run": "claude", "session": "s-1" }));
@@ -1142,7 +1407,7 @@ worktrees = \"~/wt\"
         // The file alone gives the same list.
         let (wt, shop, infra) = (dir.path().join("shop/wt"), dir.path().join("shop"), dir.path().join("infra"));
         let by_hand = format!(
-            "[[folders]]\nname = \"payments\"\n[[folders]]\nname = \"shop\"\n[[folders]]\nname = \"shop-2\"\n\
+            "[[folders]]\nname = \"payments\"\nopen = true\nshown = true\n[[folders]]\nname = \"shop\"\n[[folders]]\nname = \"shop-2\"\n\
              [[sessions]]\nname = \"api\"\nfolder = \"payments\"\ndir = {:?}\nbranch = \"feat/retry\"\nrun = \"claude\"\nsession = \"c-1\"\n\
              [[sessions]]\nname = \"codex\"\nfolder = \"payments\"\ndir = {:?}\nbranch = \"feat/retry\"\nrun = \"codex\"\n\
              [[sessions]]\nname = \"shell\"\nfolder = \"shop\"\ndir = {:?}\n\

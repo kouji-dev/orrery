@@ -12,11 +12,12 @@ use serde_json::{Value, json};
 
 const ASKED: &str = "Claude needs your permission to use Bash";
 
-/// `orrery.sessions`: these sessions, each a Claude Code agent, each in its own tab, the first in front.
+/// `orrery.sessions`: these sessions in the open folder `home`, each a Claude Code agent, each in its own tab, the
+/// first in front.
 fn sessions(node: &Node, names: &[&str]) {
-    let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "run": "claude" })).collect();
+    let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "folder": "home", "run": "claude" })).collect();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true, "shown": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     let saved: Vec<Value> = names.iter().enumerate().map(|(i, n)| if i == 0 { json!({ "panes": [n], "shown": true }) } else { json!({ "panes": [n] }) }).collect();
     node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
@@ -58,8 +59,8 @@ fn answers(node: &Node, reply: impl Fn(&Value) -> Result<Value, String> + Send +
 fn opened(node: &Node) -> nsh_testing::Headless {
     let mut app = start(node);
     app.wait_for("label:Pane claude · beta").unwrap();
-    // By the sidebar, not Next session: with one tab open, Next is off.
-    app.press("id:rail >> text:claude · alpha").unwrap();
+    // By its tab in the strip, not Next session: with one tab open, Next is off.
+    app.press("label:Tab claude · alpha").unwrap();
     app.wait_for("label:Pane claude · alpha").unwrap();
     app.press(&bar_icon(&app, BELL)).unwrap();
     app.wait_for("text:NEEDS YOU").unwrap();

@@ -1,5 +1,5 @@
 //! The mouse wheel over the lists that scroll (`Headless::wheel` on a Windows desktop: the wheel goes to the scroll
-//! view the platform's rule picks under the pointer): the rail, Go to (a windowed list), Add-ons and Commands.
+//! view the platform's rule picks under the pointer): the rail of folders, Go to (a windowed list), Add-ons and Commands.
 
 mod common;
 
@@ -33,27 +33,34 @@ fn wait_showing(app: &mut Headless, part: &str) {
     app.wait_until(part, std::time::Duration::from_secs(5), |s| showing(s, part)).unwrap();
 }
 
+/// The host's list: forty folders (the sidebar lists folders only), none holding a session of its own; the first is open (a tab opened under a closed folder would ask the host's `folderOpen`, which the fake does not answer).
+fn forty_folders(node: &Node) {
+    let list: Vec<_> = (0..40).map(|i| json!({ "name": format!("folder-{i:02}"), "open": i == 0 })).collect();
+    node.answer("sessions", json!({ "folders": list, "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+}
+
+/// The wheel over the sidebar moves its forty folders by the notch, and past the end stops with the last row at the foot.
 #[test]
-fn the_wheel_scrolls_the_rail_of_forty_sessions() {
+fn the_wheel_scrolls_the_rail_of_forty_folders() {
     let node = Node::new();
-    let list: Vec<_> = (0..40).map(|i| json!({ "name": format!("session-{i:02}"), "dir": format!("C:/p/a{i:02}") })).collect();
-    node.answer("sessions", json!({ "folders": [], "sessions": list, "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    forty_folders(&node);
     // One open agent: with none, Start is over the window.
     node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
     let mut app = start_desktop(&node);
-    app.wait_for("text:session-39").unwrap();
-    let last = rect(&app, "text:session-39");
+    app.wait_for("id:rail >> text:folder-39").unwrap();
+    let last = rect(&app, "id:rail >> text:folder-39");
     // 40 rows: the last is far under the window.
-    assert!(last.y > 800.0, "session-39 is at {last:?}");
+    assert!(last.y > 800.0, "folder-39 is at {last:?}");
 
-    down(&mut app, "text:session-02", 100.0);
-    assert_eq!(rect(&app, "text:session-39").y, last.y - 100.0);
+    down(&mut app, "id:rail >> text:folder-02", 100.0);
+    assert_eq!(rect(&app, "id:rail >> text:folder-39").y, last.y - 100.0);
     // Past the end: the last row comes to rest at the rail's foot, above the 22-point bottom strip.
-    down(&mut app, "text:session-10", 5000.0);
-    let end = rect(&app, "text:session-39");
-    assert!(end.y + end.h <= 800.0 - 22.0 && end.y > 800.0 - 22.0 - 100.0, "session-39 at {end:?}");
+    down(&mut app, "id:rail >> text:folder-10", 5000.0);
+    let end = rect(&app, "id:rail >> text:folder-39");
+    assert!(end.y + end.h <= 800.0 - 22.0 && end.y > 800.0 - 22.0 - 100.0, "folder-39 at {end:?}");
 }
 
+/// The wheel moves Go to's window of rows over two hundred files: only the rows near the view are made.
 #[test]
 fn the_wheel_moves_go_tos_window_over_two_hundred_files() {
     let node = Node::new();
@@ -81,6 +88,7 @@ fn the_wheel_moves_go_tos_window_over_two_hundred_files() {
     wait_showing(&mut app, "row-199");
 }
 
+/// The wheel scrolls the Add-ons list.
 #[test]
 fn the_wheel_scrolls_add_ons() {
     let node = Node::new();
@@ -98,6 +106,7 @@ fn the_wheel_scrolls_add_ons() {
     assert_eq!(rect(&app, "text:Ext 39").y, last.y - 200.0);
 }
 
+/// The wheel scrolls the Commands palette, whose list is taller than it.
 #[test]
 fn the_wheel_scrolls_the_commands_palette() {
     let node = Node::new();
@@ -119,8 +128,7 @@ fn the_wheel_scrolls_the_commands_palette() {
 #[test]
 fn the_wheel_scrolls_whats_new_and_not_the_rail_behind() {
     let node = Node::new();
-    let list: Vec<_> = (0..40).map(|i| json!({ "name": format!("session-{i:02}"), "dir": format!("C:/p/a{i:02}") })).collect();
-    node.answer("sessions", json!({ "folders": [], "sessions": list, "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    forty_folders(&node);
     node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
     let lines = [("fix", "One"), ("fix", "Two"), ("fix", "Three"), ("fix", "Four")];
     let rels: Vec<_> = (0..12).rev().map(|i| release(&format!("v0.30.{i}"), "2026-12-07", "A summary.", &lines)).collect();
@@ -130,8 +138,8 @@ fn the_wheel_scrolls_whats_new_and_not_the_rail_behind() {
     app.press("label:What's new").unwrap();
     app.press("text:/^Load older releases/").unwrap();
     app.wait_for("text:/^v0.30.5$/").unwrap();
-    let (tag, row) = (rect(&app, "text:/^v0.30.5$/"), rect(&app, "text:session-03"));
+    let (tag, row) = (rect(&app, "text:/^v0.30.5$/"), rect(&app, "id:rail >> text:folder-03"));
     down(&mut app, "text:A summary. >> nth=0", 200.0);
     assert_eq!(rect(&app, "text:/^v0.30.5$/").y, tag.y - 200.0);
-    assert_eq!(rect(&app, "text:session-03").y, row.y, "the rail behind the dialog moved");
+    assert_eq!(rect(&app, "id:rail >> text:folder-03").y, row.y, "the rail behind the dialog moved");
 }

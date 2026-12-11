@@ -190,6 +190,14 @@ export function remove(session: string): Promise<void>;        // asks; stops; d
   Commands open it again. Not built: the header's download icon (the kit's Modal has no icon slot); no `--from`
   in the dialog; the old ADE's layouts, settings, tickets, extensions and models are not carried over.
 - [x] **Send feedback ([0170](../decisions/0170-feedback-goes-through-a-form-to-mail-service.md)):** the footer's entry, the dialog (`feedback-dialog.tsx`, state in `feedback.ts`), `orrery.feedback` posting to `[feedback] url` (`src/feedback.rs`); FormSubmit, the first service, answered 521 when tried; Web3Forms since [0171](../decisions/0171-feedback-is-posted-to-web3forms.md), with `[feedback] key`; no key yet, so the real service is not yet tried and Send opens the mail app.
+- [ ] **Folders as the top tabs ([0179](../decisions/0179-folders-are-the-top-tabs-sessions-are-tabs-under-them.md)):**
+  the model in `tabs.ts` (`tabFolder`, `shownFolder`, `showFolder`, `closeFolder`, a front tab per folder); the
+  host (`sessions.rs`: sessions with no folder go to `home`, `[[folders]] open` / `shown`, `[[tabs]] folder`,
+  `folderOpen`, imports into `home`); the sidebar as folders only (`rail.tsx`); the folders' tabs in the top bar
+  and the session strip under it (`topbar.tsx`, `strip.tsx`, `session-menu.tsx`). Proved by `tests/folders.rs`
+  and the rewritten specs, and seen in the dev window on Windows. Open: a Mac; in the real window, the
+  `strip-more` menu and a folder tab's close; closing the last open folder reopens the folders with tabs at the
+  next start.
 - [ ] Integration: the suites, the real window, docs (`use/desktop.md`, `extend/launchers.md`,
   `reference/config-keys.md`), the board's "not built" marks.
 

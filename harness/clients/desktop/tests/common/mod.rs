@@ -72,6 +72,7 @@ const CALLS: &[&str] = &[
     "sessionSave",
     "sessions",
     "folderMove",
+    "folderOpen",
     "folderRemove",
     "folderSave",
     "shellDefault",
@@ -305,7 +306,7 @@ impl Node {
             // The open tabs (plan 61): none saved, and a save answers what it was given.
             "tabs" => json!({ "tabs": [], "dropped": [] }),
             "tabsSave" => json!({ "tabs": d["tabs"], "dropped": [] }),
-            "sessions" | "sessionSave" | "sessionRemove" | "sessionMove" | "folderSave" | "folderRemove" | "folderMove"
+            "sessions" | "sessionSave" | "sessionRemove" | "sessionMove" | "folderSave" | "folderRemove" | "folderMove" | "folderOpen"
             | "shellSave" | "shellRemove" | "shellDefault" | "newSessionDefaults" => {
                 json!({ "folders": [], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] })
             }
@@ -372,6 +373,17 @@ impl Node {
         let sent: Vec<Value> = self.calls(name).into_iter().filter(|v| pred(v)).collect();
         assert!(sent.is_empty(), "the shell sent `{name}` it must not have: {sent:?}");
     }
+}
+
+/// Sessions as the host lists them since decision 0179 (every one in a folder): `list` goes into the open folder `home`,
+/// in front; an empty list is no folder at all (the first-run empty state). Returns `(folders, sessions)`.
+pub fn homed(list: Value) -> (Value, Value) {
+    let list: Vec<Value> = list.as_array().cloned().unwrap_or_default();
+    if list.is_empty() {
+        return (json!([]), json!([]));
+    }
+    let sessions = list.into_iter().map(|mut s| (s["folder"] = json!("home"), s).1).collect::<Vec<_>>();
+    (json!([{ "name": "home", "open": true, "shown": true }]), json!(sessions))
 }
 
 /// The shell built into the binary, headless, at the board's 1280 by 800 points, over `node`.

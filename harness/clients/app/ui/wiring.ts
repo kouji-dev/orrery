@@ -147,8 +147,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
         // A plain terminal (the desktop's old Terminal dock, gone) is the person's shell: never a tab, never listed.
         for (const t of answer?.terminals ?? [])
           if (!String(t.name ?? "").startsWith(PLAIN)) {
-            const tab = addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, ask: t.ask });
-            if (typeof t.started === "number") tab.started = t.started;
+            addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, ask: t.ask, started: t.started });
           }
         if (!tabs().length) startScreen();
         else {

@@ -51,7 +51,7 @@ fn fake_node(terminals: Value, log: Log) -> HostChannel {
         .map(|t| json!({ "name": t["name"], "dir": t["cwd"], "run": t["command"] }))
         .collect();
     channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": sessions.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": sessions.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     // `[[tabs]]` (`sessions.rs`): nothing saved; what the shell writes is answered as written.
     channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [], "dropped": [] })));
@@ -84,12 +84,13 @@ fn one_agent() -> Value {
 #[test]
 fn the_shell_draws_what_the_node_holds() {
     let mut app = shell(orrery_desktop::shell(), one_agent());
-    // The rail's row and the session's header name the agent the node holds; the status bar counts it.
+    // The tab and the session's header name the agent the node holds; the status bar counts it.
     app.wait_for("text:/claude · shop/").unwrap();
     app.wait_for("text:/· 1 session$/").unwrap();
     app.wait_for("text:1 need attention").unwrap();
-    // The rail's row of that session, and the top bar's Commands.
-    app.wait_for("id:rail >> text:claude · shop").unwrap();
+    // The sidebar lists folders only (0179): `home` with its one session; the session's tab is in the strip.
+    app.wait_for("id:rail >> text:home").unwrap();
+    app.wait_for("label:Tab claude · shop").unwrap();
     app.wait_for("text:Commands").unwrap();
 }
 

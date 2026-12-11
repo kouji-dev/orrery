@@ -1,5 +1,5 @@
 //! The agents' real marks and Orrery's Monogram (the kit's `AgentIcon` with a `brand`, and `Logo`): a session
-//! running Claude Code shows its mark, not its text glyph, in the rail, the pane's chip and the New session card;
+//! running Claude Code shows its mark, not its text glyph, in its tab of the strip, the pane's chip and the New session card;
 //! a launcher with no known mark keeps its glyph; the top bar has the Logo. Against the fake node.
 
 mod common;
@@ -27,11 +27,11 @@ fn open() -> (Node, nsh_testing::Headless) {
     let node = Node::new();
     launchers(&node);
     let list = json!([
-        { "name": "stripe-retry", "dir": "C:/p/pay", "run": "claude" },
-        { "name": "helper", "dir": "C:/p/pay", "run": "aider" },
+        { "name": "stripe-retry", "folder": "home", "dir": "C:/p/pay", "run": "claude" },
+        { "name": "helper", "folder": "home", "dir": "C:/p/pay", "run": "aider" },
     ]);
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.terminals(json!([term("t-01", "stripe-retry", "claude"), term("t-02", "helper", "aider")]));
     let app = start(&node);
@@ -39,13 +39,14 @@ fn open() -> (Node, nsh_testing::Headless) {
 }
 
 #[test]
-fn claude_code_shows_its_mark_in_the_rail_and_the_pane_chip_not_its_glyph() {
+fn claude_code_shows_its_mark_in_its_tab_and_the_pane_chip_not_its_glyph() {
     let (_node, mut app) = open();
     app.wait_for("label:Pane stripe-retry").unwrap();
     // The pane's chip draws the mark, named for a screen reader.
     app.wait_for("label:Pane stripe-retry >> label:Claude Code").unwrap();
-    // The rail's row draws it too.
-    assert_eq!(app.screen().count("id:rail >> label:Claude Code").unwrap(), 1, "the rail's row draws the mark");
+    // Its tab in the strip under the top bar draws it too (the sidebar lists folders only, no marks).
+    app.wait_for("id:tabstrip >> label:Claude Code").unwrap();
+    assert_eq!(app.screen().count("id:tabstrip >> label:Claude Code").unwrap(), 1, "the strip tab draws the mark");
     assert!(!app.screen().shows("✻"), "Claude Code's text glyph is drawn: {:?}", app.screen().texts());
 }
 
@@ -53,6 +54,9 @@ fn claude_code_shows_its_mark_in_the_rail_and_the_pane_chip_not_its_glyph() {
 fn a_launcher_with_no_known_mark_keeps_its_glyph() {
     let (_node, mut app) = open();
     app.wait_for("label:Pane stripe-retry").unwrap();
+    // helper has no tab yet (one running terminal is shown at start): open it from the strip's list, its tab draws the glyph.
+    app.press("id:strip-more").unwrap();
+    app.press("id:menu >> label:helper · running").unwrap();
     app.wait_for("text:Ⓐ").unwrap();
 }
 
@@ -71,7 +75,7 @@ fn the_new_session_card_shows_the_mark() {
     }
     assert!(!app.screen().shows("✻"), "Claude Code's text glyph is drawn in the dialog");
     // Aider's card keeps its glyph.
-    assert!(app.screen().count("text:Ⓐ").unwrap() >= 2, "Aider's card lost its glyph");
+    assert!(app.screen().count("text:Ⓐ").unwrap() >= 1, "Aider's card lost its glyph");
 }
 
 #[test]

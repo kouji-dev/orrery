@@ -86,12 +86,14 @@ function Choice(p: { on: boolean; title: string; tail?: string; badge?: { text: 
   );
 }
 
-export function addTab(t: { terminal: string; name: string; command: string; cwd: string; state?: string; ask?: unknown; machine?: string }) {
+export function addTab(t: { terminal: string; name: string; command: string; cwd: string; state?: string; ask?: unknown; machine?: string; started?: number }) {
   const status = signal<Status>(fromNode(t.state));
   const machine = t.machine ?? LOCAL;
   // Another machine's frames reach the shell as `<machine>/<terminal>` (machines.rs).
   const id = machine === LOCAL ? t.terminal : `${machine}/${t.terminal}`;
-  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), gen: signal(0) };
+  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), gen: signal(0) }
+  // Before the tab is listed: what follows the list reads it at once (a kept terminal must not take the front).
+  if (typeof t.started === "number") tab.started = t.started;
   tabs.update((list) => [...list, tab]);
   // An agent to show ends the first run's question: one found on another machine arrives after it opened, and
   // the panel has no esc, so it stayed over those agents.

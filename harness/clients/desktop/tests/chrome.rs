@@ -1,4 +1,4 @@
-//! The window's chrome, pressed: the mode, the rail, previous and next tab, the tabs, closing a tab or a pane (never
+//! The window's chrome, pressed: the mode, the rail, previous and next tab (inside the folder), the strip's tabs, closing a tab or a pane (never
 //! the session), the Needs-you bell and the bars' counts, against the fake node (`common`). A pane's header names its
 //! session (`label:Pane <name>`). The tabs and groups themselves: `tabs.rs`.
 
@@ -7,11 +7,11 @@ mod common;
 use common::*;
 use serde_json::{Value, json};
 
-/// `orrery.sessions`: these sessions, each an agent (`run`), no folder.
+/// `orrery.sessions`: these sessions, each an agent (`run`), in `home`, the one open folder.
 fn sessions(node: &Node, names: &[&str]) {
     let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "run": "claude" })).collect();
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     // `[[tabs]]`: each session in its own tab, the first in front; what the shell writes back is answered.
     let saved: Vec<Value> = names.iter().enumerate().map(|(i, n)| if i == 0 { json!({ "panes": [n], "shown": true }) } else { json!({ "panes": [n] }) }).collect();
@@ -40,7 +40,7 @@ fn ide_mode_is_the_default_and_the_switch_saves_the_mode() {
     let node = Node::new();
     two(&node, "running");
     let mut app = start(&node);
-    // No `[layout] mode`: IDE mode, its tabs in the top bar.
+    // No `[layout] mode`: IDE mode, its tabs in the strip under the top bar.
     app.wait_for("label:Tab claude · alpha").unwrap();
     app.wait_for_gone("text:Agent mode", GONE).unwrap();
     // Both modes draw the session's pane and its header.
@@ -123,17 +123,17 @@ fn the_top_bar_is_32_high_and_the_brand_one_line() {
     two(&node, "running");
     let mut app = start(&node);
     app.wait_for("label:Pane claude · alpha").unwrap();
-    // The pane's card starts 4 under the bar's 32; its header is the 28 inside its border (36 + 1 to 65).
+    // The strip (28) is under the bar's 32; the pane's card starts 4 under it; its header is the 28 inside its border (65 to 93).
     let pane = rect(&app, "label:Pane claude · alpha");
-    assert!(pane.y >= 37.0 && pane.y + pane.h <= 65.0, "the pane's header is not under a 32-point bar: {pane:?}");
+    assert!(pane.y >= 65.0 && pane.y + pane.h <= 93.0, "the pane's header is not under a 32-point bar and a 28-point strip: {pane:?}");
     // Every control of the bar fits it, and none of its press areas is under 24.
     for b in [SIDEBAR, NEXT, PREVIOUS, BELL, SETTINGS, ADDONS, MACHINES] {
         let r = rect(&app, &bar_icon(&app, b));
         assert!(r.y >= 0.0 && r.y + r.h <= 32.0 && r.h >= 24.0 && r.w >= 24.0, "{b}: {r:?}");
     }
     // The counts line under the name is gone: the folders and sessions are said once, in the bottom strip.
-    app.wait_for("text:0 folders · 2 sessions").unwrap();
-    let said = app.screen().texts().iter().filter(|t| t.contains("folders ·")).count();
+    app.wait_for("text:1 folder · 2 sessions").unwrap();
+    let said = app.screen().texts().iter().filter(|t| t.contains("folder · ") || t.contains("folders · ")).count();
     assert_eq!(said, 1, "the folders and sessions are said {said} times");
 }
 
@@ -184,8 +184,8 @@ fn a_tab_pressed_is_shown() {
     two(&node, "running");
     let mut app = start(&node);
     app.wait_for("label:Pane claude · alpha").unwrap();
-    // The top bar's tab (IDE mode, the default: the first of the places that name it).
-    app.press("text:claude · beta >> nth=0").unwrap();
+    // The strip's tab (IDE mode, the default).
+    app.press("label:Tab claude · beta").unwrap();
     app.wait_for("label:Pane claude · beta").unwrap();
     app.wait_for_gone("label:Pane claude · alpha", GONE).unwrap();
 }
@@ -235,7 +235,7 @@ fn the_bars_count_what_runs_and_what_waits() {
     // The status bar: running (not counting the one that waits), waiting, the folders and sessions, the machines.
     app.wait_for("text:1 running").unwrap();
     app.wait_for("text:1 need attention").unwrap();
-    app.wait_for("text:0 folders · 3 sessions").unwrap();
+    app.wait_for("text:1 folder · 3 sessions").unwrap();
     app.wait_for("text:1/1 machine").unwrap();
     // The top bar (Agent mode): the sessions, and the agent that waits. Three tabs squeeze the bar: the mode
     // switch is its icons, named by their labels.

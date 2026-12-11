@@ -9,7 +9,7 @@ import { leaderKey } from "app/wiring.js";
 import { catchNow, COMMANDS, ctrlByte, IN_TERMINAL, LEADER, resolve, TERMINAL_DEFAULT, type Preset } from "./keys.js";
 import { changesFor, openChanges } from "./pane.js";
 import { mode, overlays, railOpen, setMode, toggleSplit } from "./shell.js";
-import { closePane, closeTab, cycleTab, deskTabs, focusPane, focusToward, focusedPane, shownTab, showTab } from "./tabs.js";
+import { closePane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, shownTab, showTab } from "./tabs.js";
 import { NO_HIST, remember, travel, type Spot } from "./nav.js";
 import { showNextWaiting } from "./needs.js";
 
@@ -67,6 +67,8 @@ export let runOwn: (what: string) => boolean = () => false;
 function runChord(what: string, run: (what: string) => void, open?: (key: string) => unknown) {
   if (what === "next-tab") return leaderKey("n", run);
   if (what === "previous-tab") return leaderKey("p", run);
+  if (what === "next-folder") return cycleFolder(1);
+  if (what === "previous-folder") return cycleFolder(-1);
   if (what.startsWith("tab-")) return leaderKey(what.slice(4), run);
   if (what === "sidebar") return railOpen.update((o) => !o);
   if (what === "mode") return setMode(mode() === "ide" ? "agent" : "ide");

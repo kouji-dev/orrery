@@ -10,8 +10,8 @@ use serde_json::json;
 /// Two agent sessions running, a shell session running, and a plain terminal of the dock.
 fn three(node: &Node) -> nsh_testing::Headless {
     let sessions = json!({
-        "folders": [],
-        "sessions": [{ "name": "alpha", "dir": "C:/p/alpha", "run": "claude" }, { "name": "beta", "dir": "C:/p/beta", "run": "claude" }, { "name": "shop", "dir": "C:/p/shop" }],
+        "folders": [{ "name": "home", "open": true, "shown": true }],
+        "sessions": [{ "name": "alpha", "folder": "home", "dir": "C:/p/alpha", "run": "claude" }, { "name": "beta", "folder": "home", "dir": "C:/p/beta", "run": "claude" }, { "name": "shop", "folder": "home", "dir": "C:/p/shop" }],
         "shells": [], "shell": null, "home": "C:/Users/me", "found": [],
     });
     node.channel.handle("orrery.sessions", move |call| call.reply(Ok(sessions.clone())));
@@ -22,7 +22,8 @@ fn three(node: &Node) -> nsh_testing::Headless {
         { "terminal": "t-04", "name": "terminal:pwsh", "command": "pwsh", "cwd": "C:/p/shop", "state": "running" },
     ]));
     let mut app = start(node);
-    app.wait_for("text:beta").unwrap();
+    // The sidebar lists folders only (decision 0179): the session with a tab says the list is in.
+    app.wait_for("label:Tab alpha").unwrap();
     app
 }
 

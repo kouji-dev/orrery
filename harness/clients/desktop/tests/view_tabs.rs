@@ -18,7 +18,7 @@ const GRAPH: &str = "git-graph:graph";
 fn opened() -> (Node, Headless) {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
-        call.resolve(json!({ "folders": [], "sessions": [{ "name": "api", "dir": "C:/p/pay" }, { "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "api", "dir": "C:/p/pay" }, { "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["api"], "shown": true }, { "panes": ["sh"] }], "dropped": [] })));
     node.channel.handle("orrery.tabsSave", |call| call.resolve(json!({})));
@@ -142,7 +142,7 @@ fn the_pane_menu_opens_the_tab_views_that_apply_to_its_session() {
 fn file_block(terminals: Value) -> Value {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
-        call.resolve(json!({ "folders": [], "sessions": [{ "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["sh"], "shown": true }], "dropped": [] })));
     node.channel.handle("orrery.tabsSave", |call| call.resolve(json!({})));
@@ -171,7 +171,7 @@ fn a_file_tab_shows_its_file_with_no_session_running() {
 fn refused_file_tab(detail: Value) -> (Node, Headless) {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
-        call.resolve(json!({ "folders": [], "sessions": [{ "name": "sh", "dir": "C:/else" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "sh", "dir": "C:/else" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["sh"], "shown": true }], "dropped": [] })));
     node.channel.handle("orrery.tabsSave", |call| call.resolve(json!({})));

@@ -12,9 +12,9 @@ const LOGO: &str = "label:Orrery >> nth=0";
 
 /// One session running, the rail as `[layout] rail` says (`icons` or `full`).
 fn with_rail(node: &Node, rail: &str) -> Headless {
-    let list = vec![json!({ "name": "claude · alpha", "run": "claude" })];
+    let list = vec![json!({ "name": "claude · alpha", "run": "claude", "folder": "home" })];
     node.channel.handle("orrery.sessions", move |call| {
-        call.resolve(json!({ "folders": [], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "running")]));
     let mut a = about();
@@ -69,8 +69,8 @@ fn a_press_opens_the_rail_the_logo_stays_put_and_the_terminal_is_resized_once() 
     app.press(OPEN).unwrap();
     app.wait(GONE / 2).unwrap();
     // The full rail: its rows, the wordmark back, the logo where it was.
-    app.wait_for("text:SESSIONS").unwrap();
-    app.wait_for("id:rail >> text:claude · alpha").unwrap();
+    app.wait_for("text:FOLDERS").unwrap();
+    app.wait_for("id:rail >> text:home").unwrap();
     app.wait_for("text:rrery").unwrap();
     assert_eq!(rect(&app, LOGO).x, logo.x, "the logo moved as the rail opened");
     assert_eq!(rect(&app, "label:Pane claude · alpha").x - pane, 256.0 - 48.0);
@@ -101,7 +101,7 @@ fn ctrl_b_runs_the_same_motion_with_one_resize_each_way() {
     assert_eq!(resizes(&node).len() - before, 1, "{:?}", resizes(&node));
     app.send_host_event("chord", json!({ "chord": "ctrl+b" })).unwrap();
     app.wait(GONE / 2).unwrap();
-    app.wait_for("text:SESSIONS").unwrap();
+    app.wait_for("text:FOLDERS").unwrap();
     assert_eq!(resizes(&node).len() - before, 2, "{:?}", resizes(&node));
     assert_eq!(rail_saved(&node), 2);
 }

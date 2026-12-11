@@ -47,21 +47,42 @@ fn num(v: &Value, k: &str) -> f32 {
     v[k].as_f64().unwrap_or(-1.0) as f32
 }
 
-fn opened(node: &Node) -> (Store, nsh_testing::Headless) {
-    node.terminals(json!([agent("t-01", "api", "C:/Users/me/code/payments-service", "running")]));
-    let store = fixture(node);
-    let mut app = start_desktop(node);
-    app.wait_for("text:tf").unwrap();
-    (store, app)
+/// Every session is in a folder (decision 0179): home (shell), payments (api), infra (tf, ci); all open in the top bar.
+fn homed(node: &Node) -> Store {
+    Store::new(
+        node,
+        json!([{ "name": "home", "open": true }, { "name": "payments", "open": true }, { "name": "infra", "open": true }]),
+        json!([
+            { "name": "shell", "folder": "home" },
+            { "name": "api", "folder": "payments", "dir": "C:/Users/me/code/payments-service", "run": "claude" },
+            { "name": "tf", "folder": "infra", "dir": "C:/Users/me/code/infra" },
+            { "name": "ci", "folder": "infra" },
+        ]),
+    )
 }
 
+/// The fixture with infra in front and two stopped session tabs in it, tf first (a menu on it has every item enabled).
+fn opened(node: &Node) -> (Store, nsh_testing::Headless) {
+    node.answer("tabs", json!({ "tabs": [{ "panes": ["tf"], "shown": true }, { "panes": ["ci"] }], "dropped": [] }));
+    let store = homed(node);
+    let mut app = start_desktop(node);
+    // Home is in front at start: bring infra in front, where the two tabs are.
+    app.wait_for("id:rail >> text:infra").unwrap();
+    app.press("id:rail >> text:infra").unwrap();
+    app.wait_for("id:tabstrip >> label:Tab tf").unwrap();
+    (store, app)
+}
+/// The session tab the menus open on.
+const TAB: &str = "id:tabstrip >> label:Tab tf";
+
+/// A session tab's menu opens at the pointer, every item an icon then its words (24 high, 13 point text), the removing item in the error colour, and tells the host where it is so the views' windows let it show.
 #[test]
 fn it_opens_at_the_pointer_each_item_an_icon_then_its_text_and_tells_the_host_where() {
     let node = Node::new();
     let log = holes(&node);
     let (_store, mut app) = opened(&node);
-    let row = rect(&app, "text:tf");
-    app.right_click("text:tf").unwrap();
+    let row = rect(&app, TAB);
+    app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
     // The host is told where it is, in the window's points: its corner at the pointer (a box of 1 under it).
     let r = holes_now(&mut app, &log, 1);
@@ -72,7 +93,7 @@ fn it_opens_at_the_pointer_each_item_an_icon_then_its_text_and_tells_the_host_wh
     let m = rect(&app, "id:menu");
     assert!(num(&r[0], "w") >= 180.0 && (m.w + 10.0 - num(&r[0], "w")).abs() <= 1.0, "{m:?} in {r:?}");
     // Compact: 24 high, text 13, the words after the icon's room (8, 14, 8): `menus.ts` checks each has an icon.
-    for l in ["Open in a new tab", "Rename", "Edit session…", "Move to folder", "Start session", "Delete session…"] {
+    for l in ["Close tab", "Rename", "Edit session…", "Move to folder", "Start session", "Delete session…"] {
         let it = rect(&app, &item(l));
         assert_eq!(it.h, 24.0, "{l} is 24 high");
         let words = format!("{} >> text:{l}", item(l));
@@ -87,36 +108,39 @@ fn it_opens_at_the_pointer_each_item_an_icon_then_its_text_and_tells_the_host_wh
     holes_now(&mut app, &log, 0);
 }
 
+/// Esc, a press outside the menu (on the sidebar) and the host's close message each close the menu.
 #[test]
 fn esc_a_press_outside_and_the_hosts_close_each_close_it() {
     let node = Node::new();
     let (_store, mut app) = opened(&node);
-    app.right_click("text:tf").unwrap();
+    app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
     app.press_key("escape").unwrap();
     app.wait_for_gone(&item("Rename"), GONE).unwrap();
 
-    app.right_click("text:tf").unwrap();
+    app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
-    app.press("text:infra").unwrap();
+    app.wait_for("id:rail >> text:infra").unwrap();
+    app.press("id:rail >> text:infra").unwrap();
     app.wait_for_gone(&item("Rename"), GONE).unwrap();
 
-    // A press on a view's window, or the window losing the focus: the host says so (infra folded: api's menu).
-    app.right_click("id:rail >> text:api").unwrap();
+    // A press on a view's window, or the window losing the focus: the host says so (the folder pressed is the one in front).
+    app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
     app.send_host_event("menu.close", json!({})).unwrap();
     app.wait_for_gone(&item("Rename"), GONE).unwrap();
 }
 
+/// Home and End go to the first and last item, the arrows move between them, and Enter picks the one reached (Edit session opens its dialog, Delete session asks first).
 #[test]
 fn home_end_arrows_and_enter_pick() {
     let node = Node::new();
     let (store, mut app) = opened(&node);
-    app.right_click("text:tf").unwrap();
+    app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
-    // Home, three Down: Edit session… (after Open in a new tab, Open beside, Rename).
+    // Home, four Down: Edit session… (after Close tab, Close others, Close to the right, Rename).
     app.press_key("home").unwrap();
-    for _ in 0..3 {
+    for _ in 0..4 {
         app.press_key("down").unwrap();
     }
     app.press_key("enter").unwrap();
@@ -124,7 +148,7 @@ fn home_end_arrows_and_enter_pick() {
     app.press_key("escape").unwrap();
     app.wait_for_gone("text:Edit session", GONE).unwrap();
     // End: Delete session… (it asks first, decision 0167).
-    app.right_click("text:tf").unwrap();
+    app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
     app.press_key("end").unwrap();
     app.press_key("enter").unwrap();
@@ -133,28 +157,29 @@ fn home_end_arrows_and_enter_pick() {
     store.wait(&mut app, "sessionRemove", |d| *d == json!({ "name": "tf" }));
 }
 
+/// Move to folder opens its folders by the Right key and by hover, beside its item and as tall as its three folders; Left closes it, a press on a folder moves the session there, and the host hears both menus.
 #[test]
 fn a_submenu_opens_by_right_and_by_hover_beside_its_item_and_the_host_hears_both() {
     let node = Node::new();
     let log = holes(&node);
     let (store, mut app) = opened(&node);
-    app.right_click("text:tf").unwrap();
+    app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
     app.press_key("home").unwrap();
-    for _ in 0..4 {
+    for _ in 0..5 {
         app.press_key("down").unwrap();
     }
     app.press_key("right").unwrap();
     app.wait_for(&sub("payments")).unwrap();
     // The host cuts both out: the submenu right of the menu, its first item level with Move to folder (the
-    // menu's third, under its hairline and padding), as tall as its four items and a rule.
+    // menu's third, under its hairline and padding), as tall as its three folders.
     let r = holes_now(&mut app, &log, 2);
     assert!((num(&r[1], "x") - num(&r[0], "x") - num(&r[0], "w")).abs() <= 1.0, "on the right of the menu: {r:?}");
     let (trigger, inner) = (rect(&app, &item("Move to folder")), rect(&app, "id:submenu"));
     assert!((inner.y - trigger.y).abs() <= 1.0, "level with its item: {trigger:?} {inner:?}");
     // The hole is where nsh drew it: its items inside its hairline and padding.
     assert!((num(&r[1], "x") + 5.0 - inner.x).abs() <= 1.0 && (num(&r[1], "y") + 5.0 - inner.y).abs() <= 1.0, "{r:?} vs {inner:?}");
-    assert_eq!((num(&r[1], "h"), inner.h), (4.0 * 24.0 + 9.0 + 10.0, 4.0 * 24.0 + 9.0));
+    assert_eq!((num(&r[1], "h"), inner.h), (3.0 * 24.0 + 10.0, 3.0 * 24.0));
     // Left closes it, the menu stays.
     app.press_key("left").unwrap();
     app.wait_for_gone(&sub("payments"), GONE).unwrap();
@@ -167,17 +192,18 @@ fn a_submenu_opens_by_right_and_by_hover_beside_its_item_and_the_host_hears_both
     app.wait_for_gone(&sub("payments"), GONE).unwrap();
 }
 
+/// A menu opened near the window's foot opens above the pointer and stays inside the window.
 #[test]
 fn near_the_windows_foot_it_opens_above_and_stays_inside() {
     let node = Node::new();
     let log = holes(&node);
     let (_store, mut app) = opened(&node);
-    let r = rect(&app, "text:infra");
+    let r = rect(&app, "id:rail >> text:infra");
     let h = (r.y + r.h + 40.0).round();
     app.set_viewport(Size::new(Points(1280.0), Points(h))).unwrap();
     app.wait(Duration::from_millis(200)).unwrap();
-    let row = rect(&app, "text:infra");
-    app.right_click("text:infra").unwrap();
+    let row = rect(&app, "id:rail >> text:infra");
+    app.right_click("id:rail >> text:infra").unwrap();
     app.wait_for(&item("Delete folder")).unwrap();
     let m = &holes_now(&mut app, &log, 1)[0];
     let (top, foot) = (num(m, "y"), num(m, "y") + num(m, "h"));
@@ -185,6 +211,7 @@ fn near_the_windows_foot_it_opens_above_and_stays_inside() {
     assert!(foot <= row.y + row.h / 2.0 + 1.0, "above the pointer: row {row:?}, menu {m}");
 }
 
+/// A dropdown lists its choices under the control, marks the one set and sends the one pressed.
 #[test]
 fn a_pick_lists_its_choices_marks_the_one_set_and_sends_the_one_pressed() {
     let node = Node::new();

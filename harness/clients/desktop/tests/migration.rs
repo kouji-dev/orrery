@@ -180,3 +180,29 @@ fn an_agent_with_no_launcher_installed_imports_as_that_agent() {
     let sent = node.wait_call(&mut app, "migrationImport", |_| true);
     assert_eq!(sent["pick"], json!(["claude@C:/w/fix"]));
 }
+
+/// Decision 0179: an old agent with no project is planned into the folder `home` (never "No folder"): it is listed
+/// there, `adds to your folder` when `home` is already there, and Import sends `home` among the folders.
+#[test]
+fn an_agent_with_no_project_is_listed_in_home() {
+    let node = Node::new();
+    node.answer(
+        "migrationPreview",
+        json!({
+            "found": true, "file": "C:/old/orrery.db", "projects": 0, "worktrees": 1, "agents": ["claude"], "skipped": [],
+            "folders": [{ "name": "home", "exists": true, "sessions": [
+                { "id": "claude@C:/w/free", "name": "free", "folder": "home", "dir": "C:/w/free", "run": "claude", "session": "s-1", "tool": "claude" },
+            ] }],
+        }),
+    );
+    node.answer("migration", json!({ "found": true, "projects": 0, "agents": 1, "skipped": [], "migration": null }));
+    let mut app = start(&node);
+    app.wait_for(TITLE).unwrap();
+    app.wait_for("text:home").unwrap();
+    app.wait_for("text:adds to your folder").unwrap();
+    assert!(app.screen().id("text:No folder").is_err(), "a session with no project is in home, not in no folder");
+    app.press("text:Import 1 session").unwrap();
+    let sent = node.wait_call(&mut app, "migrationImport", |_| true);
+    assert_eq!(sent["pick"], json!(["claude@C:/w/free"]));
+    assert_eq!(sent["folders"], json!(["home"]));
+}
