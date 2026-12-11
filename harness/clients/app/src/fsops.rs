@@ -89,12 +89,13 @@ pub fn git_allowed(args: &[String]) -> Result<bool, String> {
     let plain = |s: &str| !s.is_empty() && !s.starts_with('-');
     match a.as_slice() {
         ["branch", "--list", "--format=%(refname:short)"]
+        | ["branch", "--list", "--remotes", "--format=%(refname:short)"]
         | ["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"]
         | ["diff", "--shortstat", "HEAD"] => Ok(true),
         ["worktree", "add", dir, branch] if plain(dir) && plain(branch) => Ok(false),
         ["worktree", "add", "-b", branch, dir] if plain(dir) && plain(branch) => Ok(false),
         _ => Err(error(
-            "the shell asks git only for `branch --list`, `rev-parse`, `diff --shortstat HEAD` and `worktree add <folder> <branch>`: anything else is run in a terminal",
+            "the shell asks git only for `branch --list` (with `--remotes` or not), `rev-parse`, `diff --shortstat HEAD` and `worktree add <folder> <branch>`: anything else is run in a terminal",
         )),
     }
 }
@@ -284,6 +285,7 @@ mod tests {
     #[test]
     fn the_shell_asks_git_for_five_things_and_no_other() {
         assert_eq!(git_allowed(&s(&["branch", "--list", "--format=%(refname:short)"])), Ok(true));
+        assert_eq!(git_allowed(&s(&["branch", "--list", "--remotes", "--format=%(refname:short)"])), Ok(true));
         assert_eq!(git_allowed(&s(&["diff", "--shortstat", "HEAD"])), Ok(true));
         assert_eq!(git_allowed(&s(&["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"])), Ok(true));
         assert_eq!(git_allowed(&s(&["worktree", "add", "C:/w/fix", "fix"])), Ok(false));

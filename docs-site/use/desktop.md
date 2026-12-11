@@ -115,7 +115,12 @@ the window closes at once. On macOS the system's traffic lights stay at the bar'
   path](#choosing-a-path)). Any directory; the session's folder has none.
 - **Branch** and **In a new worktree**: only when the directory is a git repository. The worktree is made beside
   the repository (`<repo>-worktrees/<branch>`, or your **Worktrees folder**) and the session starts in it.
-  **+ New branch…** proposes your **Branch template** until you type in it.
+  **+ New branch…** proposes your **Branch template** until you type in it. The list has two groups: **Local**, the
+  branches in the repository, and **Origin**, the branches of `origin` that are not here yet. One from Origin needs
+  **In a new worktree**: git makes the branch there, following origin's.
+- While Orrery checks which agent CLIs are on your computer, every agent's card in **Run** is dimmed with a turning
+  ring and cannot be picked; the shells can. When the check ends each card says its own state: a card to pick, or
+  dashed with "not installed". The cards all settle together: the check answers once, for every agent.
 - **Run**: your shells first (the default one picked, or your default **Run**), then the agents installed. With an
   agent: **Model**, **Effort** and an optional **First prompt** (Orrery asks before typing it into the agent).
 
@@ -146,6 +151,9 @@ and nothing is written.
 - **Model** and **Effort** apply only while New session runs **Run**'s agent: pick another card and it starts on that
   CLI's default. There is one model and one effort, not one per agent.
 - A resumed or continued agent, and **Edit session**, pick again: nothing of them is saved with the session.
+- **Origin** lists what git already knows: nothing is fetched, so a branch pushed since your last fetch is missing. Only
+  the remote named `origin` is listed, and a branch that is also local shows under Local only.
+- An Origin branch with the same name on two remotes is refused by git: make it in a terminal.
 - A relative **Worktrees folder** (`wt`) is refused: start it with `{repo}`, `~` or a drive.
 - A branch template that is no branch name once `{name}` is put in (a space, `..`, a trailing `/`) is refused.
 

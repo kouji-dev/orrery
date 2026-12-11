@@ -87,6 +87,40 @@ fn dialog(node: &Node, state: Value) -> (nsh_testing::Headless, Store) {
     (app, store)
 }
 
+/// While the agents are checked, each one's card is there with "checking" and takes no press; then each says its
+/// own state: installed (a card to pick) or not installed.
+#[test]
+fn each_agent_card_says_checking_then_its_own_state() {
+    let node = Node::new();
+    let list = |found: Value| json!([
+        { "ext": "codex", "id": "codex", "title": "Codex", "command": "codex", "args": [], "install": null, "glyph": "X", "found": found },
+        { "ext": "pi", "id": "pi", "title": "Pi", "command": "pi", "args": [], "install": "https://example.test/pi", "found": if found.is_null() { Value::Null } else { json!(false) } },
+    ]);
+    node.channel.handle("orrery.launchers", move |call| {
+        if call.data()["probe"] == false {
+            return call.reply(Ok(list(Value::Null)));
+        }
+        // The check takes its time, as the host's does: answered from its own thread.
+        let found = list(json!(true));
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            call.reply(Ok(found));
+        });
+    });
+    let _store = Store::new(&node, json!({}));
+    let mut app = start(&node);
+    app.wait_for("text:No session open").unwrap();
+    app.press("id:rail >> label:New session").unwrap();
+    app.wait_for("label:Codex, checking").unwrap();
+    app.wait_for("label:Pi, checking").unwrap();
+    app.wait_for("text:Checking which agent CLIs are installed…").unwrap();
+    app.wait_for("label:Pi, not installed").unwrap();
+    assert!(app.wait_for_gone("label:Codex, checking", GONE).is_ok());
+    assert!(app.wait_for_gone("text:Checking which agent CLIs are installed…", GONE).is_ok());
+    app.press("label:Codex").unwrap();
+    app.wait_for("text:/Runs Codex in/").unwrap();
+}
+
 #[test]
 fn the_defaults_are_the_system_shell_the_home_folder_and_the_home_directory() {
     let node = Node::new();
@@ -194,8 +228,12 @@ fn shop_repo(node: &Node) {
     node.on("git", |d: &Value| {
         let args: Vec<&str> = d["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
         let shop = d["folder"].as_str().unwrap_or_default().starts_with("C:/p/shop");
+        let big = d["folder"].as_str().unwrap_or_default().starts_with("C:/p/big");
         Ok(match args.first().copied() {
+            Some("rev-parse") if big => json!({ "code": 0, "out": "C:/p/big\nmain\n", "err": "" }),
+            Some("branch") if big && !args.contains(&"--remotes") => json!({ "code": 0, "out": format!("main\n{}", (1..=12).map(|i| format!("b{i:02}\n")).collect::<String>()), "err": "" }),
             Some("rev-parse") if shop => json!({ "code": 0, "out": "C:/p/shop\nmain\n", "err": "" }),
+            Some("branch") if args.contains(&"--remotes") => json!({ "code": 0, "out": "origin/HEAD\norigin/main\norigin/feat/pay\n", "err": "" }),
             Some("branch") => json!({ "code": 0, "out": "main\nfix/login\n", "err": "" }),
             Some("worktree") => json!({ "code": 0, "out": "Preparing worktree (checking out 'fix/login')\n", "err": "" }),
             _ => json!({ "code": 128, "out": "", "err": "fatal: not a git repository" }),
@@ -244,6 +282,51 @@ fn in_a_new_worktree_adds_it_then_saves_and_starts_the_session_there() {
     let saved = store.wait(&mut app, "sessionSave", |_| true);
     assert_eq!(saved["session"], json!({ "name": "shop", "dir": "C:/p/shop-worktrees/fix-login", "branch": "fix/login" }));
     assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["cwd"], "C:/p/shop-worktrees/fix-login");
+}
+
+/// The branch list has two groups: the branches here under Local, origin's that are not here yet under Origin (never
+/// its HEAD, never one that is here already). One from Origin is added as a worktree by its own name: git makes the
+/// branch, tracking origin's.
+#[test]
+fn the_branches_are_grouped_local_and_origin_and_an_origin_one_is_added_by_its_name() {
+    let node = Node::new();
+    shop_repo(&node);
+    let (mut app, store) = dialog(&node, json!({}));
+    type_dir(&mut app, "C:/p/shop");
+    app.wait_for("text:checked out: main").unwrap();
+    node.wait_call(&mut app, "git", |d| d["args"][2] == "--remotes");
+    app.press("text:main").unwrap();
+    app.wait_for("id:menu >> text:LOCAL").unwrap();
+    app.wait_for("id:menu >> text:ORIGIN").unwrap();
+    app.wait_for("id:menu >> text:fix/login").unwrap();
+    assert!(app.screen().id("id:menu >> text:origin/main").is_err(), "main is here already");
+    assert!(app.screen().id("id:menu >> text:origin/HEAD").is_err());
+    app.press("id:menu >> text:origin/feat/pay").unwrap();
+    app.press("text:In a new worktree").unwrap();
+    app.wait_for("text:→ C:/p/shop-worktrees/feat-pay").unwrap();
+    app.press("text:Create").unwrap();
+    let add = node.wait_call(&mut app, "git", |d| d["args"][0] == "worktree");
+    assert_eq!(add["args"], json!(["worktree", "add", "C:/p/shop-worktrees/feat-pay", "feat/pay"]));
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"]["branch"], "feat/pay");
+}
+
+/// More than ten branches: the list has a filter field over it, and the one picked is still the session's.
+#[test]
+fn a_branch_picked_from_a_long_list_is_the_sessions() {
+    let node = Node::new();
+    shop_repo(&node);
+    let (mut app, store) = dialog(&node, json!({}));
+    type_dir(&mut app, "C:/p/big");
+    app.wait_for("text:checked out: main").unwrap();
+    node.wait_call(&mut app, "git", |d| d["args"][2] == "--remotes");
+    app.press("text:main").unwrap();
+    app.wait_for("id:menu >> text:b07").unwrap();
+    app.press("id:menu >> text:b07").unwrap();
+    app.wait_for("text:b07").unwrap();
+    assert!(app.wait_for_gone("id:menu", GONE).is_ok());
+    app.press("text:In a new worktree").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"]["branch"], "b07");
 }
 
 #[test]

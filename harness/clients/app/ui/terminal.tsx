@@ -219,6 +219,13 @@ export function AgentTerminal(p: {
   let grid = { cols: 0, rows: 0 };
   const lineHeight = Number(p.look?.lineHeight ?? 18);
   const shift = signal(false);
+  // On a Mac, Shift pressed or let go arrives as a mouse move where the pointer rests, and the terminal lost the
+  // keys there (not seen on Windows): it takes them back on every change of Shift.
+  const shiftNow = (on: boolean) => {
+    if (on === untracked(shift)) return;
+    shift.set(on);
+    focusSoon();
+  };
   let lastMove = "";
   let wheel = 0;
   const send = (kind: string, e: any, button = "left") => {
@@ -302,7 +309,7 @@ export function AgentTerminal(p: {
           send("up", e, "right");
         }}
         onMouseMove={(e: any) => {
-          if (!e.pressedButton) shift.set(!!e.modifiers?.shift);
+          if (!e.pressedButton) shiftNow(!!e.modifiers?.shift);
           send(e.pressedButton ? "drag" : "move", e, e.pressedButton ?? "left");
         }}
         // A notch is a line; a touchpad's points add up to one. At most 10 reports a turn.
@@ -502,7 +509,7 @@ export function AgentTerminal(p: {
     <Terminal
       // Shift let go over the terminal: the mouse layer comes back.
       // Ctrl (cmd) held over a link: `linkLayer` underlines it.
-      {...(params.window ? { onMouseMove: (e: any) => (shift() && !e.modifiers?.shift && shift.set(false), hoverLink(e)) } : {})}
+      {...(params.window ? { onMouseMove: (e: any) => (shiftNow(!!e.modifiers?.shift), hoverLink(e)) } : {})}
       ref={(r: any) => {
         term = r;
         if (wants()) focusSoon();

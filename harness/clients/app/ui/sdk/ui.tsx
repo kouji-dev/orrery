@@ -1600,7 +1600,9 @@ export function Tip(p: Kids & { text: string }) {
 
 // ── Choices ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type PickOption = string | { value: string; label?: string; icon?: IconName | string };
+/** `group`: a heading drawn over the first option of each run that names it (the window only). */
+export type PickOption = string | { value: string; label?: string; icon?: IconName | string; group?: string };
+const optGroup = (o: PickOption | undefined) => (o && typeof o !== "string" ? o.group : undefined);
 const optValue = (o: PickOption) => (typeof o === "string" ? o : o.value);
 const optLabel = (o: PickOption) => (typeof o === "string" ? o : (o.label ?? o.value));
 /**
@@ -1681,7 +1683,9 @@ export function Pick(p: { options: PickOption[]; value: string; onChange?: (valu
               style={{ height: 24, marginBottom: 4, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: 13, placeholderColor: palette.dd }}
             />
           ) : null}
-          {listed().map((o) => (
+          {listed().map((o, i, all) => (
+            <>
+            {optGroup(o) && optGroup(o) !== optGroup(all[i - 1]) ? <Text style={{ height: 22, paddingHorizontal: 8, paddingTop: 5, fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: palette.d }}>{optGroup(o)!.toUpperCase()}</Text> : null}
             <NshMenuItem
               checked={optValue(o) === p.value}
               accessibilityLabel={optLabel(o)}
@@ -1692,6 +1696,7 @@ export function Pick(p: { options: PickOption[]; value: string; onChange?: (valu
             >
               <ItemLine text={optLabel(o)} icon={typeof o === "string" ? undefined : o.icon} checked={optValue(o) === p.value} />
             </NshMenuItem>
+            </>
           ))}
           {many() && !listed().length ? <Text style={{ height: 24, paddingHorizontal: 8, paddingTop: 4, fontSize: 13, color: palette.d }}>No match</Text> : null}
         </View>

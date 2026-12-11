@@ -5,6 +5,8 @@
 
 /** What `git branch --list`, `rev-parse` and `worktree add` may be asked through the host (`orrery.git`). */
 export const BRANCHES = ["branch", "--list", "--format=%(refname:short)"];
+/** The remotes' branches (`origin/main`, one a line). A host from before it refuses: no Origin group then. */
+export const REMOTES = ["branch", "--list", "--remotes", "--format=%(refname:short)"];
 /** Answers two lines: the repository's top folder, then the branch checked out (`HEAD` when detached). */
 export const HEAD = ["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"];
 
@@ -70,6 +72,14 @@ export function parseHead(out: string): { top: string; branch: string } | null {
 /** `branch --list`'s answer: one name a line, blanks dropped. */
 export function parseBranches(out: string): string[] {
   return out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+}
+
+/** `REMOTES`' answer as origin's branch names with no `origin/`: never its `HEAD`, another remote's, or one in `local`. */
+export function parseOrigin(out: string, local: string[]): string[] {
+  return parseBranches(out)
+    .filter((l) => l.startsWith("origin/") && l !== "origin/HEAD")
+    .map((l) => l.slice(7))
+    .filter((b) => !local.includes(b));
 }
 
 /** git's refusal to add a worktree, said with what to do; git's own words when it is none of these. */
@@ -194,6 +204,7 @@ export function selfCheck(): void {
   eq(parseHead("C:/p/shop\nmain\n"), { top: "C:/p/shop", branch: "main" }, "head");
   eq(parseHead(""), null, "not a repository");
   eq(parseBranches("main\r\n  fix/a\n\n"), ["main", "fix/a"], "branches");
+  eq(parseOrigin("origin\norigin/HEAD\norigin/main\norigin/fix/b\nfork/x\n", ["main"]), ["fix/b"], "origin's branches not here yet");
   if (!worktreeRefusal("fatal: 'main' is already checked out at 'C:/p/shop'", "D", "main").includes("checked out in another folder")) throw new Error("checked out");
   if (!worktreeRefusal("fatal: a branch named 'x' already exists", "D", "x").includes("pick it from the list")) throw new Error("branch exists");
   if (!worktreeRefusal("fatal: 'D' already exists", "D", "x").includes("remove that folder")) throw new Error("path exists");

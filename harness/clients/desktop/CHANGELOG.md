@@ -3,6 +3,12 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.14
+
+- New session lists a repository's branches in two groups, Local and Origin. An Origin branch you do not have yet is added as a new worktree under its own name.
+- While New session checks which agent CLIs are installed, each agent card shows a turning ring; then it shows whether that agent is installed.
+- On a Mac, a terminal takes the keyboard back when you press or let go of Shift while the pointer is over it.
+
 ## 0.30.13
 
 - The top bar's tabs are now your open folders, and a strip under it holds the session tabs of the folder in front. A press on a folder tab shows only that folder's sessions.

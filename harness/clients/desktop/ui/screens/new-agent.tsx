@@ -19,6 +19,8 @@ import {
   defaultName,
   needsRestart,
   parseBranches,
+  parseOrigin,
+  REMOTES,
   parseHead,
   runFor,
   uniqueName,
@@ -58,7 +60,7 @@ const git = (machine: string, folder: string, args: string[]) => call<Ran>("git"
 type Repo =
   | { s: "asking" | "none" | "nohost" }
   | { s: "failed"; why: string }
-  | { s: "repo"; top: string; current: string; branches: string[] };
+  | { s: "repo"; top: string; current: string; branches: string[]; origin: string[] };
 const NEW = "\u0000new";
 const NEW_FOLDER = "\u0000folder";
 
@@ -74,14 +76,15 @@ const half = { gap: 4, flexGrow: 1, flexBasis: 0, minWidth: 0 };
 /** A Run card (`.ss-tile`): 32 high, its launcher's mark (`AgentIcon`; a shell's prompt sign), its title. One that is
  *  not installed is drawn too, dashed and dimmed, "not installed" at its right, and cannot be picked: its tip says how
  *  to install it. */
-function Tile(p: { on: boolean; brand?: string; glyph?: string; color?: string | null; title: string; missing?: string; onPress?: () => void }) {
-  const off = p.missing !== undefined;
+/** `checking`: whether its CLI is here is not known yet: dimmed, a turning ring at its end, no press. */
+function Tile(p: { on: boolean; brand?: string; glyph?: string; color?: string | null; title: string; missing?: string; checking?: () => number; onPress?: () => void }) {
+  const off = p.missing !== undefined || !!p.checking;
   return (
     <View
       focusable={false}
       onPress={off ? undefined : p.onPress}
-      tooltip={off ? (p.missing ? `Not installed · ${p.missing}` : "Not installed") : undefined}
-      accessibilityLabel={off ? `${p.title}, not installed` : p.title}
+      tooltip={p.checking ? "Checking whether it is installed" : off ? (p.missing ? `Not installed · ${p.missing}` : "Not installed") : undefined}
+      accessibilityLabel={p.checking ? `${p.title}, checking` : off ? `${p.title}, not installed` : p.title}
       hoverStyle={off ? undefined : { borderColor: p.on ? ds.onRing : ds.hair2 }}
       style={{ height: 32, flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderStyle: off ? "dashed" : "solid", borderColor: p.on ? ds.onRing : ds.hair, backgroundColor: off ? "transparent" : palette.bar, cursor: off ? "default" : "pointer" }}
     >
@@ -96,7 +99,11 @@ function Tile(p: { on: boolean; brand?: string; glyph?: string; color?: string |
       )}
       {/* The name gives way first: "not installed" stays whole at the right. */}
       <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 13, color: off ? palette.d : palette.ink }}>{p.title}</Text>
-      {off ? <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 11, color: palette.d }}>not installed</Text> : null}
+      {p.checking ? (
+        <View style={{ width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: palette.d, borderRightColor: "transparent", flexShrink: 0, transform: [{ rotate: `${p.checking()}deg` }] }} />
+      ) : off ? (
+        <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 11, color: palette.d }}>not installed</Text>
+      ) : null}
     </View>
   );
 }
@@ -146,7 +153,8 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const proposal = () => (editing ? "" : branchFor(defaults().branch, name()));
   const typedNow = () => (touched() ? typed() : proposal());
   const making = () => branch() === NEW;
-  const chosen = () => (making() ? typedNow().trim() : branch());
+  // An origin branch not here yet is `origin:<name>` in the list (`:` is in no branch name): git makes it, tracking origin's, when its worktree is added.
+  const chosen = () => (making() ? typedNow().trim() : branch().replace(/^origin:/, ""));
   const where = () => (editing ? undefined : defaults().worktrees);
   const worktree = signal(false);
   const machine = editing?.machine ?? LOCAL;
@@ -166,8 +174,16 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
           git(machine, head.top, BRANCHES).then(
             late((b: Ran) => {
               const branches = b.code === 0 ? parseBranches(b.out) : [head.branch];
-              repo.set({ s: "repo", top: head.top, current: head.branch, branches });
+              repo.set({ s: "repo", top: head.top, current: head.branch, branches, origin: [] });
               branch.set(editing?.branch && branches.includes(editing.branch) ? editing.branch : head.branch);
+              // Origin's branches arrive after: what git already knows of them, nothing is fetched. A refusal (an older host, no remote) leaves the list local.
+              git(machine, head.top, REMOTES).then(
+                late((o: Ran) => {
+                  const r = repo();
+                  if (o.code === 0 && r.s === "repo") repo.set({ ...r, origin: parseOrigin(o.out, branches) });
+                }),
+                () => undefined,
+              );
             }),
             lost,
           );
@@ -315,9 +331,23 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     );
   });
   // Every choice as a card, in rows of three: the shells, the agents found, then the agents not installed (dimmed).
-  type Run = { title: string; shell?: string | null; l?: Launcher; off?: boolean };
+  // While the agents are checked: the same list with nothing run (`probe: false`), each card with a turning ring until
+  // the checked list says installed or not. A host from before it answers the checked list here too, or nothing.
+  const listed = signal<Launcher[]>([]);
+  const turn = signal(0);
+  call<Launcher[]>("launchers", { probe: false }).then((l) => launchers() === null && listed.set(l ?? []), () => undefined);
+  let turning: any = null;
+  const step = () => {
+    turning = null;
+    if (launchers() !== null || failed()) return;
+    turn.update((d) => (d + 30) % 360);
+    turning = setTimeout(step, 100);
+  };
+  turning = setTimeout(step, 100);
+  cleanup(() => clearTimeout(turning));
+  type Run = { title: string; shell?: string | null; l?: Launcher; off?: boolean; checking?: boolean };
   const runRows = computed(() => {
-    const all: Run[] = [...runs().map((r) => ({ title: r.title, shell: r.shell })), ...agents().map((l) => ({ title: l.title, l })), ...missing().map((l) => ({ title: l.title, l, off: true }))];
+    const all: Run[] = [...runs().map((r) => ({ title: r.title, shell: r.shell })), ...agents().map((l) => ({ title: l.title, l })), ...missing().map((l) => ({ title: l.title, l, off: true })), ...(launchers() === null ? listed() : []).map((l) => ({ title: l.title, l, checking: true }))];
     const rows: Run[][] = [];
     for (let i = 0; i < all.length; i += PER_ROW) rows.push(all.slice(i, i + PER_ROW));
     return rows;
@@ -400,7 +430,15 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
           <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-end" }}>
             <View style={half}>
               {label("Branch")}
-              <Pick options={[...(repo() as { branches: string[] }).branches, { value: NEW, label: "+ New branch…" }]} value={branch()} onChange={(v) => branch.set(v)} />
+              <Pick
+                options={[
+                  ...(repo() as { branches: string[] }).branches.map((b) => ({ value: b, group: "Local" })),
+                  ...(repo() as { origin: string[] }).origin.map((b) => ({ value: `origin:${b}`, label: `origin/${b}`, group: "Origin" })),
+                  { value: NEW, label: "+ New branch…" },
+                ]}
+                value={branch()}
+                onChange={(v) => branch.set(v)}
+              />
             </View>
             <View style={half}>
               {label("Worktree")}
@@ -432,6 +470,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
               {[0, 1, 2].map((i) => {
                 const r = row()[i];
                 if (!r) return <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, paddingHorizontal: 8, borderWidth: 1, borderColor: "transparent" }} />;
+                if (r.l && r.checking) return <Tile on={false} brand={r.l.id} glyph={r.l.glyph ?? r.l.title.slice(0, 1).toUpperCase()} color={r.l.color} title={r.l.title} checking={turn} />;
                 if (r.l && r.off) return <Tile on={false} brand={r.l.id} glyph={r.l.glyph ?? r.l.title.slice(0, 1).toUpperCase()} color={r.l.color} title={r.l.title} missing={r.l.install ?? ""} />;
                 if (r.l) return <Tile on={agent() === r.l.id} brand={r.l.id} glyph={r.l.glyph ?? r.l.title.slice(0, 1).toUpperCase()} color={r.l.color} title={r.l.title} onPress={() => agent.set(r.l!.id)} />;
                 return (
@@ -449,7 +488,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
           )}
         </Each>
         </View>
-        {launchers() === null ? hint("Looking for agent CLIs…") : null}
+        {launchers() === null && !failed() ? hint("Checking which agent CLIs are installed…") : null}
       </View>
       {agent() && (models().length || efforts().length) ? (
         <View style={{ flexDirection: "row", gap: 12 }}>

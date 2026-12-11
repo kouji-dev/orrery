@@ -245,6 +245,12 @@ pub fn title_case(id: &str) -> String {
 /// the same id), with whether its `detect` succeeded within 2 s, found ones
 /// first.
 pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
+    launchers_as(installed, shipped, true)
+}
+
+/// [`launchers`]; with `probe` off nothing is run and every `found` is null: the list to draw at once, each one
+/// marked as being checked, while the probing call is out.
+pub fn launchers_as(installed: &[Installed], shipped: &[Installed], probe: bool) -> Vec<Value> {
     let shipped = shipped
         .iter()
         // An installed one of the same id with no launcher (the harness's own `claude-code` provider, installed
@@ -265,7 +271,7 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
             let dir = ext.dir.clone();
             let id = ext.id.clone();
             std::thread::spawn(move || {
-                let found = detect(&l, &dir);
+                let found = probe.then(|| detect(&l, &dir));
                 json!({
                     "ext": id,
                     "id": l.id,
@@ -461,6 +467,9 @@ mod tests {
         assert_eq!(ids(super::launchers(&provider_only, &shipped)), [("claude".to_owned(), true)]);
         let mine = [ext("claude-code", &launcher("claude", ""))];
         assert_eq!(ids(super::launchers(&mine, &shipped)), [("claude".to_owned(), false)], "an installed launcher still wins");
+        // Not probed: the same list, nothing run, no answer yet on whether it is here.
+        let listed = super::launchers_as(&mine, &shipped, false);
+        assert_eq!((listed.len(), &listed[0]["found"]), (1, &serde_json::Value::Null));
     }
 
     #[test]

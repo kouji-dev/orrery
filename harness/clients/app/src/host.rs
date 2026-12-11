@@ -413,11 +413,14 @@ impl Core {
         let core = self.clone();
         ch.handle("orrery.launchers", move |call| {
             let workspace = core.workspace.clone();
+            // `{ probe: false }`: the list as it is declared, nothing run (New session draws it while it checks).
+            let probe = call.data()["probe"] != false;
             std::thread::spawn(move || {
                 let (list, _) = crate::extensions::scan(&workspace);
-                call.resolve(Value::Array(crate::extensions::launchers(
+                call.resolve(Value::Array(crate::extensions::launchers_as(
                     &list,
                     &crate::extensions::shipped(),
+                    probe,
                 )));
             });
         });
