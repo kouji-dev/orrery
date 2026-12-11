@@ -160,3 +160,36 @@ fn see_what_changed_opens_the_changelog() {
     app.press("text:See what changed").unwrap();
     node.wait_call(&mut app, "update", |d| d["op"] == "changelog");
 }
+
+/// The popup at the bottom centre (board `#updates-popup`): What's new, Later, Update now; the chip and the popup
+/// say the same download, then Restarting; Later takes the popup away and leaves the chip.
+#[test]
+fn the_popup_offers_the_update_shows_the_download_and_later_closes_it() {
+    let node = Node::new();
+    host(&node, serde_json::from_str(OUT).unwrap());
+    node.answer("update:install", json!({ "state": "downloading", "version": "0.31.0", "current": "0.30.0" }));
+    let mut app = start(&node);
+    app.wait_for("text:Orrery 0.31.0 is out").unwrap();
+    app.wait_for("text:Update to 0.31.0").unwrap();
+    let pop = rect(&app, "label:Update");
+    assert!(pop.y > 300.0, "the popup is at the bottom: {pop:?}");
+    app.wait_for("text:What's new").unwrap();
+    app.wait_for("text:Later").unwrap();
+    app.press("text:Update now").unwrap();
+    node.wait_call(&mut app, "update", |d| d["op"] == "install");
+    app.wait_for("text:Downloading Orrery 0.31.0…").unwrap();
+    assert!(!app.shows("text:Later"), "no buttons while it downloads");
+    node.channel.send("update", json!({ "state": "downloading", "version": "0.31.0", "percent": 42, "current": "0.30.0" })).unwrap();
+    app.wait_for("text:Downloading 42%").unwrap();
+    app.wait_for("text:42%").unwrap();
+    node.channel.send("update", json!({ "state": "ready", "version": "0.31.0", "current": "0.30.0" })).unwrap();
+    app.wait_for("text:Restarting to finish the update…").unwrap();
+    app.wait_for("text:Restarting…").unwrap();
+    // A failed install names no version: the popup keeps the one it offered, and Later closes it; the chip stays.
+    node.channel.send("update", json!({ "state": "failed", "error": "The download stopped: try again.", "current": "0.30.0" })).unwrap();
+    app.wait_for("text:The update did not install").unwrap();
+    app.wait_for("text:Try again").unwrap();
+    app.press("text:Later").unwrap();
+    app.wait_for_gone("text:The update did not install", Duration::from_secs(5)).unwrap();
+    app.wait_for("text:Update failed").unwrap();
+}

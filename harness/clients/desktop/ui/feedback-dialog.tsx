@@ -2,9 +2,10 @@
 // Settings › About open this one dialog. The host sends (`orrery.feedback`); with sending off (`[feedback] url = ""`, or no `key` for the default service: decision 0171) the mail app
 // opens instead. The text typed waits in `draft` until it is sent or Orrery closes. (Not `feedback.tsx`: the shell's
 // modules are named by stem, and `feedback.ts` holds the state.)
+import { escCloses } from "./bits.js";
 import * as nsh from "nsh";
 import { cleanup, signal, Text, View } from "nsh";
-import { Button, Field, Icon, Modal, Muted, Notice, Toggle, ds, keymap, palette } from "@getorrery/app/ui";import { call, explain } from "app/orrery.js";
+import { Button, Field, Icon, Modal, Muted, Notice, Toggle, ds, keymap, palette, tip } from "@getorrery/app/ui";import { call, explain } from "app/orrery.js";
 import { say, screen } from "app/state.js";
 import { overlay } from "./shell.js";
 import { KINDS, SENT_MS, after, counter, emptyDraft, mailto, missing, onSend, plain, request, type Answer, type Draft, type Failure, type Phase } from "./feedback.js";
@@ -55,6 +56,7 @@ const Label = (p: { text: string }) => <Text style={{ fontSize: 12, fontWeight: 
 
 export function Feedback() {
   cleanup(overlay());
+  cleanup(escCloses(() => close()));
   const phase = signal<Phase>("editing");
   const failure = signal<Failure | null>(null);
   // A send's answer after Cancel (or a newer send) is not this dialog's any more.
@@ -163,7 +165,7 @@ export function Feedback() {
           {phase() === "sent" ? null : locked() ? (
             <Button text="Sending…" kind="primary" disabled />
           ) : (
-            <View tooltip={why() ?? undefined}>
+            <View tooltip={tip(why() ?? undefined)}>
               <Button text={out() ? "Try again" : "Send"} icon={out() ? "refresh" : "send"} kind="primary" disabled={!!why()} onPress={send} />
             </View>
           )}

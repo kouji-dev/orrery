@@ -3,7 +3,7 @@
 // folder. A session's state is `lifecycle.ts`'s. Every change goes through the store (`sessions.ts`); where a drag
 // lands is `raildata.ts`'s.
 import { cleanup, computed, effect, signal, untracked, Scroll, Text, View } from "nsh";
-import { Button, Icon, IconButton, Input, Tip, ds, keymap, palette } from "@getorrery/app/ui";
+import { Button, Icon, IconButton, Input, Tip, ds, keymap, palette, tip } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { say, screen, statusColor } from "app/state.js";
 import { RAIL_HEAD, RAIL_ICONS, TOP, body, followRail, motion, overlay, railDraw, railFullW, railIcons as icons, railOpen, railShownW, railW, settleRail } from "./shell.js";
@@ -287,7 +287,7 @@ function Plate(p: { name: string; at: number }) {
 const More = (p: { label: string; bg: () => string | undefined; onPress: (e?: any) => void }) => (
   <View
     accessibilityLabel={p.label}
-    tooltip={p.label}
+    tooltip={tip(p.label)}
     onPress={p.onPress}
     hoverStyle={{ backgroundColor: ds.elevHover }}
     style={{ position: "absolute", right: 1, top: 1, width: 24, height: 24, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", backgroundColor: p.bg() }}
@@ -469,7 +469,7 @@ function Start(p: { caret: boolean }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
       <View
-        tooltip="New session…"
+        tooltip={tip("New session…")}
         accessibilityLabel="New session"
         onPress={() => dialog({ folder: shownFolder() ?? undefined })}
         hoverStyle={{ backgroundColor: ds.priHover }}
@@ -534,7 +534,7 @@ function Filter() {
 /** Deleted a folder: what happened, and Undo, for 8 seconds. */
 function Toast() {
   return (
-    <View style={{ marginHorizontal: 8, marginBottom: 6, paddingLeft: 10, paddingRight: 4, paddingVertical: 4, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, flexShrink: 0 }}>
+    <View style={{ marginHorizontal: 8, marginBottom: 6, paddingLeft: 10, paddingRight: 4, paddingVertical: 4, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow, flexShrink: 0 }}>
       <Icon name="check" size={13} tone="ok" />
       <Text style={{ numberOfLines: 2, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d2 }}>{toast()?.text ?? ""}</Text>
       <Button text="Undo" size="sm" kind="ghost" onPress={() => toast()?.undo()} />

@@ -50,11 +50,12 @@ export const ds = {
   priHover: "#bd94fa", // a primary fill under the pointer
   erHover: "#e67f8b", // a danger fill under the pointer
   onRing: "#a855f773", // --accent at 45%: a chip that is on
-  scrim: "#04050994", // --scrim: under a dialog
-  scrimDim: "#00000080", // under the palette and Go to
-  scrimPane: "#00000088", // under a pane opened over the body
+  scrim: "#04050994", // --scrim: under a dialog, the palette, Go to and a view's dialog
   shadow: "0 8px 24px -10px #000000a6", // --shadow: menus, tooltips, dialogs
-  shadowLg: "0 16px 48px #000000a0", // the palette and Go to
+  // Kept for the views that read them: one scrim and one shadow now (board `#overlays`).
+  scrimDim: "#04050994",
+  scrimPane: "#04050994",
+  shadowLg: "0 8px 24px -10px #000000a6",
   knob: "0 1px 3px #00000059", // --shadow-knob
   panel: "#17181a", // --panel
   well: "#0d0e10", // --well
@@ -127,10 +128,10 @@ const LIGHT_DS: typeof ds = {
   erHover: "#cc4d4a",
   onRing: "#8d4dcc73",
   scrim: "#1e1e1e57",
+  shadow: "0 6px 18px -10px #00000047",
   scrimDim: "#1e1e1e57",
   scrimPane: "#1e1e1e57",
-  shadow: "0 6px 18px -10px #00000047",
-  shadowLg: "0 16px 48px #00000040",
+  shadowLg: "0 6px 18px -10px #00000047",
   panel: "#e8e8e8",
   well: "#e9e9e9",
   hair: "#d1d1d1",
@@ -319,6 +320,8 @@ export function Button(p: Kids & { text?: string; kind?: ButtonKind; icon?: Icon
   );
 }
 
+/** A tooltip in the kit's look for any view's `tooltip` (a plain string there draws the system's): nothing for no text. */
+export const tip = (text?: string | null) => (text ? tipBody(text) : undefined);
 /** The tooltip's box (`.o-tip`): small text on the raised surface. */
 const tipBody = (text: string) => (
   <View style={{ maxWidth: 280, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>

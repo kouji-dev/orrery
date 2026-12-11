@@ -112,6 +112,19 @@ export function takeKeys(f: (key: string) => void): () => void {
   };
 }
 
+const escs: (() => void)[] = [];
+/**
+ * A layer of the shell that is not a screen (Needs you, a view's dialog, the pane's switcher, Feedback, a drag) says
+ * how Esc closes it: a terminal that kept the keys hands Esc to the newest (`keptBehind`). Returns what takes it back.
+ */
+export function escCloses(close: () => void): () => void {
+  escs.push(close);
+  return () => {
+    const i = escs.lastIndexOf(close);
+    if (i >= 0) escs.splice(i, 1);
+  };
+}
+
 /**
  * A dialog open over a terminal that kept the keys (nsh drops the catcher's focus outside a dialog's own scope):
  * nothing typed reaches the program behind it, and Esc closes the innermost dialog (a question inside a screen
@@ -120,7 +133,7 @@ export function takeKeys(f: (key: string) => void): () => void {
 export function keptBehind(data: string): boolean {
   // A menu open: what was typed walks it (the terminal kept the keys), and none of it reaches the program.
   if (menuOpen()) return menuKey(TYPED[data] ?? (data.length === 1 && data >= " " ? data : "")), true;
-  if (!screen() && !question()) return false;
+  if (!screen() && !question()) return data === "\x1b" && escs.length ? (escs[escs.length - 1](), true) : false;
   // The keys the keymap never hears while the terminal keeps them (the arrows, Enter, Tab) go to the screen or
   // dialog that took them (`takeKeys`), the newest first.
   const key = TYPED[data] ?? (data === "\t" ? "tab" : data === "\x1b[Z" ? "shift+tab" : "");

@@ -2,7 +2,7 @@
 // in front: a session, a group, a file, a view, a web page. `+` is New session in this folder; the button before it
 // lists the folder's sessions that no tab shows. Each session's mark carries its state.
 import { cleanup, effect, signal, untracked, Text, View } from "nsh";
-import { AgentIcon, Icon, ds, palette } from "@getorrery/app/ui";
+import { AgentIcon, Icon, ds, palette, tip } from "@getorrery/app/ui";
 import { screen, statusColor, views } from "app/state.js";
 import { STRIP, TOP, centre, motion, unsavedFiles, viewSession } from "./shell.js";
 import { NameField, launchers, loadLaunchers, popup } from "./bits.js";
@@ -244,7 +244,7 @@ export function Strip() {
               onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
               onLayout={(e: any) => laid(t().id, e?.bounds)}
               accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={t().file ? t().file!.path : t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : undefined}
+              tooltip={tip(t().file ? t().file!.path : t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : undefined)}
               hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
               {...drag(t)}
               // `.ss-tab`: 10 in on the left, 2 on the right (the ✕'s press area ends it), 6 between.
@@ -281,7 +281,7 @@ export function Strip() {
               ) : null}
               {/* No hover of the tab reaches its children in nsh: the others' ✕ is dimmed, full under the pointer. */}
               <View
-                tooltip="Close the tab: what runs in it keeps running"
+                tooltip={tip("Close the tab: what runs in it keeps running")}
                 accessibilityLabel={`Close tab ${tabName(t())}`}
                 onPress={() => closeDeskTab(t().id)}
                 hoverStyle={{ backgroundColor: palette.chip, opacity: 1 }}
@@ -298,7 +298,7 @@ export function Strip() {
       {closed().length ? (
         <View
           testID="strip-more"
-          tooltip="Sessions of this folder with no tab"
+          tooltip={tip("Sessions of this folder with no tab")}
           accessibilityLabel={`${closed().length} more sessions`}
           onPress={unopened}
           hoverStyle={{ backgroundColor: palette.chip }}
@@ -311,7 +311,7 @@ export function Strip() {
       {/* `.ss-tnew`: New session in this folder; a drop past the last tab lands here. */}
       <View
         testID="strip-new"
-        tooltip="New session"
+        tooltip={tip("New session")}
         accessibilityLabel="New session"
         onPress={newSession}
         hoverStyle={{ backgroundColor: palette.chip }}
@@ -323,7 +323,7 @@ export function Strip() {
       <View style={{ flexGrow: 1 }} />
       {crowded() ? (
         <View
-          tooltip="Every tab"
+          tooltip={tip("Every tab")}
           accessibilityLabel={`Every tab: ${tabs().length - inView().length} not shown`}
           onPress={more}
           hoverStyle={{ backgroundColor: palette.chip }}

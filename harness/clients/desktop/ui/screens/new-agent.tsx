@@ -2,7 +2,7 @@
 // rail's hooks (`act`: open, delete, "Shell in ~"). Starting a terminal is `lifecycle.ts`'s. The screen keeps the name
 // `new-agent`. A session and its terminal are matched by name. The launchers, model and effort are `startModel`'s.
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
-import { AgentIcon, Button, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Toggle, ds, keymap, palette } from "@getorrery/app/ui";
+import { AgentIcon, Button, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Toggle, ds, keymap, palette, tip } from "@getorrery/app/ui";
 import { askToSend, closeTab, nameProblem, renameAgent, startModel, type Launcher } from "app/panels.js";
 import { call, explain, typeTo } from "app/orrery.js";
 import { LOCAL, active, newFolder, say, screen, tabs } from "app/state.js";
@@ -83,7 +83,7 @@ function Tile(p: { on: boolean; brand?: string; glyph?: string; color?: string |
     <View
       focusable={false}
       onPress={off ? undefined : p.onPress}
-      tooltip={p.checking ? "Checking whether it is installed" : off ? (p.missing ? `Not installed · ${p.missing}` : "Not installed") : undefined}
+      tooltip={tip(p.checking ? "Checking whether it is installed" : off ? (p.missing ? `Not installed · ${p.missing}` : "Not installed") : undefined)}
       accessibilityLabel={p.checking ? `${p.title}, checking` : off ? `${p.title}, not installed` : p.title}
       hoverStyle={off ? undefined : { borderColor: p.on ? ds.onRing : ds.hair2 }}
       style={{ height: 32, flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderStyle: off ? "dashed" : "solid", borderColor: p.on ? ds.onRing : ds.hair, backgroundColor: off ? "transparent" : palette.bar, cursor: off ? "default" : "pointer" }}

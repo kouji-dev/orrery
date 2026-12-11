@@ -5,7 +5,8 @@
 //!
 //! The shell asks over `core.shell`: call `orrery.update { op: "state" | "check"
 //! | "install" }`; every change comes as the `update` event, `{ state: "none" |
-//! "available" | "downloading" | "ready" | "failed", version?, notes?, error?, current, checked?, checkError? }`
+//! "available" | "downloading" | "ready" | "failed", version?, notes?, error?, percent?, current, checked?, checkError? }`
+//! (`percent`: how much of the download is here, 0 to 100, once the server said its size; `ready` is "restarting").
 //! (`checked`: RFC 3339 UTC of the last finished check; `checkError`: why it failed, cleared by a good one).
 //! `op: "changelog"` answers `{ current, releases: [{ tag, date, summary, commits: [{ type, scope?, msg }] }] }`,
 //! newest first, from `changelog.json` on `orrery-releases` (kept 10 minutes), in every mode and build.
@@ -204,7 +205,8 @@ enum State {
     #[default]
     None,
     Available(Offer),
-    Downloading(Offer),
+    /// How much is here, in percent: `None` until the server says the size.
+    Downloading(Offer, Option<u8>),
     Ready(Offer, PathBuf),
     Failed(String),
 }
@@ -215,7 +217,9 @@ fn event(state: &State) -> Value {
         State::Available(o) => {
             json!({ "state": "available", "version": o.version, "notes": o.notes })
         }
-        State::Downloading(o) => json!({ "state": "downloading", "version": o.version }),
+        State::Downloading(o, percent) => {
+            json!({ "state": "downloading", "version": o.version, "percent": percent })
+        }
         State::Ready(o, _) => json!({ "state": "ready", "version": o.version, "notes": o.notes }),
         State::Failed(e) => json!({ "state": "failed", "error": e }),
     }
@@ -319,7 +323,7 @@ pub fn parse_changelog(text: &str) -> Result<Vec<Value>, String> {
 ///
 /// The file unreachable, refused, too large or unreadable, said with what to do.
 pub fn changelog(rt: &tokio::runtime::Handle, url: &str) -> Result<Value, String> {
-    let releases = fetch_bytes(rt, url, MAX_FEED)
+    let releases = fetch_bytes(rt, url, MAX_FEED, &|_, _| {})
         .map_err(|f| f.cause())
         .and_then(|body| parse_changelog(&String::from_utf8_lossy(&body)))
         .map_err(|why| {
@@ -442,7 +446,7 @@ impl Updater {
     fn check(&self, asked: bool) {
         if matches!(
             *self.state.lock().expect("update state"),
-            State::Downloading(_) | State::Ready(..)
+            State::Downloading(..) | State::Ready(..)
         ) {
             return;
         }
@@ -507,7 +511,7 @@ impl Updater {
                 }
                 return;
             }
-            State::Downloading(_) => return,
+            State::Downloading(..) => return,
         };
         let Some(target) = &self.target else {
             return self.set(State::Failed(NOT_INSTALLED.to_owned()));
@@ -526,8 +530,16 @@ impl Updater {
     }
 
     fn download(&self, offer: &Offer) -> Result<PathBuf, String> {
-        self.set(State::Downloading(offer.clone()));
-        let file = fetch(&self.core.rt, offer, PUBKEY, &scratch())?;
+        self.set(State::Downloading(offer.clone(), None));
+        // One event per percent, at most: the window draws each.
+        let said = std::cell::Cell::new(None);
+        let progress = |got: u64, of: Option<u64>| {
+            let percent = of.filter(|n| *n > 0).map(|n| (got.min(n) * 100 / n) as u8);
+            if percent.is_some() && percent != said.replace(percent) {
+                self.set(State::Downloading(offer.clone(), percent));
+            }
+        };
+        let file = fetch(&self.core.rt, offer, PUBKEY, &scratch(), &progress)?;
         self.set(State::Ready(offer.clone(), file.clone()));
         Ok(file)
     }
@@ -554,12 +566,12 @@ pub fn find(
     running: &str,
     platform: &str,
 ) -> Result<Option<Offer>, String> {
-    let body = get(rt, feed, MAX_FEED)?;
+    let body = get(rt, feed, MAX_FEED, &|_, _| {})?;
     offer(&String::from_utf8_lossy(&body), running, platform)
 }
 
 /// Downloads `offer`, checks it against `pubkey`, and only then saves it in `into`. `serve` passes [`PUBKEY`]; a test
-/// passes a key of its own.
+/// passes a key of its own. `progress` hears the bytes here and the size the server said, as each part comes.
 ///
 /// # Errors
 ///
@@ -569,8 +581,9 @@ pub fn fetch(
     offer: &Offer,
     pubkey: &str,
     into: &Path,
+    progress: &dyn Fn(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
-    let body = get(rt, &offer.asset.url, MAX_SETUP)?;
+    let body = get(rt, &offer.asset.url, MAX_SETUP, progress)?;
     verify(&body, &offer.asset.signature, pubkey)?;
     let name = if cfg!(target_os = "macos") {
         format!("Orrery_{}.app.tar.gz", offer.version)
@@ -605,8 +618,8 @@ impl Fail {
 }
 
 /// One GET of at most `cap` bytes, said as an update's failure.
-fn get(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u8>, String> {
-    fetch_bytes(rt, url, cap).map_err(|f| match f {
+fn get(rt: &tokio::runtime::Handle, url: &str, cap: u64, progress: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>, String> {
+    fetch_bytes(rt, url, cap, progress).map_err(|f| match f {
         Fail::Offline(e) => {
             format!("could not reach the update server ({e}): check the connection, then check again")
         }
@@ -619,7 +632,12 @@ fn get(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u8>, Stri
 }
 
 /// One GET of at most `cap` bytes. Https only outside tests, so a release never fetches over plain http.
-fn fetch_bytes(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u8>, Fail> {
+fn fetch_bytes(
+    rt: &tokio::runtime::Handle,
+    url: &str,
+    cap: u64,
+    progress: &dyn Fn(u64, Option<u64>),
+) -> Result<Vec<u8>, Fail> {
     static CRYPTO: std::sync::Once = std::sync::Once::new();
     // The workspace's one provider (as `orrery-harness`'s `net.rs`): failing means another crate installed it.
     CRYPTO.call_once(|| {
@@ -640,7 +658,8 @@ fn fetch_bytes(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u
         if !status.is_success() {
             return Err(Fail::Status(status));
         }
-        if response.content_length().is_some_and(|n| n > cap) {
+        let size = response.content_length();
+        if size.is_some_and(|n| n > cap) {
             return Err(too_big());
         }
         let mut body = Vec::new();
@@ -649,6 +668,7 @@ fn fetch_bytes(rt: &tokio::runtime::Handle, url: &str, cap: u64) -> Result<Vec<u
             if body.len() as u64 > cap {
                 return Err(too_big());
             }
+            progress(body.len() as u64, size);
         }
         Ok(body)
     })

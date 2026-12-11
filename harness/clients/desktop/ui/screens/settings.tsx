@@ -2,7 +2,7 @@
 // Only what the host can write is editable (layout sizes, hidden views); the rest is shown with where to set it.
 import * as nsh from "nsh";
 import { cleanup, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Field, Icon, Kbd, Muted, Notice, OnOff, Pick, Scroll, Seg, ds, palette, setLook } from "@getorrery/app/ui";
+import { Badge, Button, Field, Icon, Kbd, Muted, Notice, OnOff, Pick, Scroll, Seg, ds, palette, setLook, tip } from "@getorrery/app/ui";
 import { call, explain, params } from "app/orrery.js";
 import { hideView, region, save as saveLayout, showView } from "app/layout.js";
 import { hiddenViews, machines, say, screen, sizes, views } from "app/state.js";
@@ -13,7 +13,7 @@ import { motionSetting } from "../shell.js";
 import { CUES, playCue } from "app/cue.js";
 import { openFeedback } from "../feedback-dialog.js";
 import { PathField } from "../path-field.js";
-import { checkNow, installUpdate, updateState } from "../update.js";
+import { checkNow, installLabel, installUpdate, updateState } from "../update.js";
 import { openChangelog } from "./changelog.js";
 import { openMigration } from "./migrate.js";
 import { defaultShell, defaults, foundShells, home, load as loadSessions, migrationSources, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type MigrationSource, type Shell } from "../sessions.js";
@@ -98,7 +98,7 @@ const Group = (p: { text: string }) => (
 
 /** A value at the row's right: a long one (a path) is cut with an ellipsis, its whole text in the tooltip. */
 const Value = (p: { text: string }) => (
-  <View tooltip={p.text} style={{ flexShrink: 1, minWidth: 0 }}>
+  <View tooltip={tip(p.text)} style={{ flexShrink: 1, minWidth: 0 }}>
     <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{p.text}</Text>
   </View>
 );
@@ -204,7 +204,7 @@ function ChordRow(p: { what: string; title: string; failed: (why: string | null)
       {/* `find` has none: it already runs only in a terminal. Off = `[keys] terminal` lists it; unset reads as
           `TERMINAL_DEFAULT`, and a change writes the whole list (`terminal = []` when it is empty). */}
       {chords()[p.what] && p.what !== "find" ? (
-        <View tooltip="Off: while a terminal has the keys, this chord goes to the program in it. It still runs everywhere else.">
+        <View tooltip={tip("Off: while a terminal has the keys, this chord goes to the program in it. It still runs everywhere else.")}>
           <OnOff
             on={!keyConfig().terminal.includes(p.what)}
             label="In a terminal"
@@ -468,7 +468,7 @@ function Updates() {
           </View>
           {u().state === "failed" ? <Notice kind="er" text={u().error ?? "The update could not be installed. Try again."} /> : null}
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button text={u().state === "ready" ? "Restarting…" : busy() ? "Downloading…" : "Install and restart"} icon="stage" kind="primary" size="sm" disabled={busy()} onPress={() => void installUpdate()} />
+            <Button text={installLabel()} icon="stage" kind="primary" size="sm" disabled={busy()} onPress={() => void installUpdate()} />
             <Button text="What's new" kind="ghost" size="sm" onPress={() => openChangelog("update")} />
           </View>
         </View>
@@ -691,7 +691,7 @@ function Migrations() {
           {s.canImport ? (
             <Button text="Import…" size="sm" onPress={() => openMigration(s.id)} />
           ) : (
-            <View tooltip={s.why} accessibilityLabel={s.why ? `Import… · ${s.why}` : "Import…"}>
+            <View tooltip={tip(s.why)} accessibilityLabel={s.why ? `Import… · ${s.why}` : "Import…"}>
               <Button text="Import…" size="sm" disabled />
             </View>
           )}

@@ -221,10 +221,14 @@ export function AgentTerminal(p: {
   const shift = signal(false);
   // On a Mac, Shift pressed or let go arrives as a mouse move where the pointer rests, and the terminal lost the
   // keys there (not seen on Windows): it takes them back on every change of Shift.
-  const shiftNow = (on: boolean) => {
-    if (on === untracked(shift)) return;
+  // Never while a button is down: a selection is being dragged, and taking the keys again (or putting the mouse
+  // layer back under the pointer) ended it.
+  let dragging = false;
+  const shiftNow = (on: boolean, pressed = false) => {
+    dragging = pressed;
+    if (pressed || on === untracked(shift)) return;
     shift.set(on);
-    focusSoon();
+    for (const ms of [0, 50, 200]) setTimeout(() => !dragging && wants() && term?.focus(), ms);
   };
   let lastMove = "";
   let wheel = 0;
@@ -374,7 +378,7 @@ export function AgentTerminal(p: {
   const findRow = () => (
     <View
       testID={`find:${id}`}
-      style={{ position: "absolute", top: p.box().y * uh + 8, left: Math.max(p.box().x * uw, p.box().x * uw + size().w - FIND_W - 14), width: FIND_W, height: 38, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 6, paddingRight: 4, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair, borderRadius: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.35)" }}
+      style={{ position: "absolute", top: p.box().y * uh + 8, left: Math.max(p.box().x * uw, p.box().x * uw + size().w - FIND_W - 14), width: FIND_W, height: 38, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 6, paddingRight: 4, backgroundColor: ds.elev, borderWidth: 1, borderColor: ds.hair2, borderRadius: 6, boxShadow: ds.shadow }}
     >
       <SearchField
         autoFocus
@@ -509,7 +513,7 @@ export function AgentTerminal(p: {
     <Terminal
       // Shift let go over the terminal: the mouse layer comes back.
       // Ctrl (cmd) held over a link: `linkLayer` underlines it.
-      {...(params.window ? { onMouseMove: (e: any) => (shiftNow(!!e.modifiers?.shift), hoverLink(e)) } : {})}
+      {...(params.window ? { onMouseMove: (e: any) => (shiftNow(!!e.modifiers?.shift, !!e.pressedButton), hoverLink(e)) } : {})}
       ref={(r: any) => {
         term = r;
         if (wants()) focusSoon();

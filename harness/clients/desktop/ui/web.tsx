@@ -11,9 +11,9 @@
 // pane's, for the run (12 pages); no downloads, no developer tools, no find in page. On Linux the app is built without a web view: the pane says so in the page's place.
 import * as nsh from "nsh";
 import { cleanup, effect, keymap, signal, Text, untracked, View, WebView, type Signal } from "nsh";
-import { Button, Empty, Icon, IconButton, Input, ds, palette } from "@getorrery/app/ui";
-import { say } from "app/state.js";
-import { EDGE, PANE_HEAD } from "./shell.js";
+import { Button, Empty, Icon, IconButton, Input, ds, menuOpen, palette } from "@getorrery/app/ui";
+import { popup, say, screen } from "app/state.js";
+import { EDGE, PANE_HEAD, overlays } from "./shell.js";
 import { toUrl } from "./arrange.js";
 import { headerDrag } from "./groups.js";
 import { closePane, focusPane, focusedPane, webNavigated, type DeskTab, type Pane } from "./tabs.js";
@@ -67,6 +67,9 @@ export const matching = (hist: Seen[], typed: string) => {
   return q ? hist.filter((h) => h.url.toLowerCase().includes(q) || h.title.toLowerCase().includes(q)).slice(0, 6) : [];
 };
 const host = (u: string) => u.replace(/^https?:\/\//i, "").split("/")[0];
+
+/** One of the shell's layers is over the body: a screen, a dialog, a view's dialog, a menu. */
+const under = () => !!screen() || overlays() > 0 || !!popup() || menuOpen();
 
 export function WebPane(p: { pane: () => Pane; tab: () => DeskTab }) {
   const id = untracked(() => p.pane().id);
@@ -185,13 +188,15 @@ export function WebPane(p: { pane: () => Pane; tab: () => DeskTab }) {
             onLoad={() => w.loading.set(false)}
             onError={(e: any) => (w.loading.set(false), w.failed.set(String(payload(e).description ?? payload(e).message ?? "The page did not load")))}
             onNavigationStateChange={moved}
-            style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: "#ffffff" }}
+            // The page is a window of its own, over all the shell draws: under a dialog, a screen or a menu it would
+            // stay lit and take the pointer. Moved out of sight then, at the same size (taken out, it would load again).
+            style={{ position: "absolute", left: under() ? -20000 : 0, top: 0, right: under() ? 20000 : 0, bottom: 0, backgroundColor: "#ffffff" }}
           />
         ) : (
           <Empty icon="globe" text="No page yet" body="Type an address above and press Enter. A page on this computer works too: localhost:3000." />
         )}
         {/* The last page, dimmed while the next one loads (`.ss-webpage[data-loading]`). */}
-        {w.loading() && w.first() ? <View focusable={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.scrimDim }} /> : null}
+        {w.loading() && w.first() ? <View focusable={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.scrim }} /> : null}
         {w.failed() ? (
           <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.bg, alignItems: "center", justifyContent: "center" }}>
             <Empty icon="globe" text={`Cannot reach ${host(url())}`} body={`${w.failed().replace(/\.+$/, "")}. Start its server in the session, or check the address, then try again.`} action={<Button text="Try again" onPress={reload} />} />

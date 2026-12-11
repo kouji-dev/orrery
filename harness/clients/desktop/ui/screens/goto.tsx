@@ -179,10 +179,10 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
   };
 
   return (
-    <View onPress={shut} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", paddingTop: 72, backgroundColor: ds.scrimDim }}>
+    <View onPress={shut} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", paddingTop: 72, backgroundColor: ds.scrim }}>
       <View
         onPress={() => {}}
-        style={{ width: 640, maxHeight: 520, flexDirection: "column", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 12, overflow: "hidden", boxShadow: ds.shadowLg }}
+        style={{ width: 640, maxHeight: 520, flexDirection: "column", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 12, overflow: "hidden", boxShadow: ds.shadow }}
       >
         <View style={{ height: 46, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
           <Icon name="search" />

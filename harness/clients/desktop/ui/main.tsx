@@ -21,7 +21,8 @@ import { isChanges, toUrl } from "./arrange.js";
 import { StatusBar } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
 import { NeedsQueue, watchQueue } from "./needs.js";
-import { watchUpdates } from "./update.js";
+import { UpdatePopup, updateOffered, watchUpdates } from "./update.js";
+import { openChangelog } from "./screens/changelog.js";
 import { runOwn, watchKeys } from "./keybind.js";
 import { Screens, watchScreens } from "./screens.js";
 import { act, draft, sessions } from "./sessions.js";
@@ -38,6 +39,8 @@ import { tween } from "./shell.js";
 const covered = signal(true);
 /** The hand-over's fade, in milliseconds (none with reduced motion: `tween` lands at once). */
 const HANDOVER_MS = 320;
+/** The boot screen stays at least this long, so the Monogram plays on a start that takes no time. */
+const BOOT_MIN_MS = 1200;
 
 /** The focused pane is a web page: the address and the pane's keys have the keyboard, no terminal beside it. */
 const webFocused = () => shownDesk()?.panes.find((x) => x.id === focusedPane())?.web !== undefined;
@@ -304,6 +307,7 @@ function App() {
         <Splitter axis="y" invert style={() => ({ left: centre().x, top: centre().y + centre().h, width: centre().w, height: GRIP })} start={belowH} move={(h) => sizes.update((s) => ({ ...s, below: toSize.below(h) }))} end={saveLayout} />
       ) : null}
 
+      {updateOffered() && !screen() ? <UpdatePopup open={openChangelog} /> : null}
       {queueOpen() && !screen() ? <NeedsQueue /> : null}
       {screen() ? <Screens wired={wired} /> : null}
       {/* A question before something is removed or stopped: last, so it is over the bars and any screen. */}
@@ -369,6 +373,7 @@ function App() {
 function Root() {
   const fade = signal(1);
   let fading = false;
+  const since = Date.now();
   effect(() => {
     if (boot().phase !== "ready" || fading) return;
     fading = true;
@@ -376,7 +381,8 @@ function Root() {
       covered.set(false);
       return;
     }
-    untracked(() => tween(1, 0, HANDOVER_MS, (v) => fade.set(v), () => covered.set(false)));
+    // A start faster than the Monogram plays (a Mac's, the node already running) still shows it: `BOOT_MIN_MS`.
+    setTimeout(() => tween(1, 0, HANDOVER_MS, (v) => fade.set(v), () => covered.set(false)), Math.max(0, BOOT_MIN_MS - (Date.now() - since)));
   });
   return (
     <View style={{ width: W(), height: H(), backgroundColor: ds.bg }}>

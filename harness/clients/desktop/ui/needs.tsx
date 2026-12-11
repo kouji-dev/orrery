@@ -2,13 +2,13 @@
 // longest wait last, under the top bar's bell. A press goes to that agent: the answer is given in its own tab. A
 // permission its launcher can answer gets Allow and Deny (decision 0173, board `desktop.dc.html#session-needs-you`).
 import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Button, Icon, Scroll, ds, palette } from "@getorrery/app/ui";
+import { Button, Icon, Scroll, ds, palette, tip } from "@getorrery/app/ui";
 import { call, explain, refusal } from "app/orrery.js";
 import { active, base, current, say, tabs, type Ask, type Tab } from "app/state.js";
 import { nextAfter } from "./nav.js";
 import { openSession } from "./tabs.js";
 import { TOP, W, overlay, queueOpen } from "./shell.js";
-import { Dot, copyPath, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
+import { Dot, copyPath, escCloses, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
 import { type Entry } from "./menus.js";
 import { sessions } from "./sessions.js";
 
@@ -115,7 +115,8 @@ export function NeedsQueue() {
   const shown = overlay();
   loadLaunchers();
   const keys = keymap.bind({ escape: () => queueOpen.set(false) }, { when: "always" });
-  cleanup(() => ((live = false), shown(), keys()));
+  const esc = escCloses(() => queueOpen.set(false));
+  cleanup(() => ((live = false), shown(), keys(), esc()));
   const width = () => Math.min(560, W() - 24);
   // The board hangs it just past the bell: the bell's group and padding are 122 points from the right edge.
   const left = () => Math.max(12, W() - 104 - width());
@@ -133,7 +134,7 @@ export function NeedsQueue() {
           </View>
           <View style={{ flexGrow: 1 }} />
           <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.dd }}>answer in the conversation</Text>
-          <View tooltip="Close" onPress={() => queueOpen.set(false)} hoverStyle={{ backgroundColor: palette.chip }} style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+          <View tooltip={tip("Close")} onPress={() => queueOpen.set(false)} hoverStyle={{ backgroundColor: palette.chip }} style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
             <Icon name="close" size={13} tone="d" />
           </View>
         </View>
@@ -185,7 +186,7 @@ function Row(p: { tab: Tab; index: number; now: () => number }) {
       {asked() ? allow : null}
       {asked() ? deny : null}
       <Text style={{ fontSize: 13, color: palette.dd }}>{ago(since()[tab.id] ?? p.now(), p.now())}</Text>
-      <View tooltip="More" accessibilityLabel={`More for ${tab.name}`} onPress={(e: any) => moreOf(tab, e)} hoverStyle={{ backgroundColor: palette.chip }} style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+      <View tooltip={tip("More")} accessibilityLabel={`More for ${tab.name}`} onPress={(e: any) => moreOf(tab, e)} hoverStyle={{ backgroundColor: palette.chip }} style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
         <Icon name="more" size={15} tone="dd" />
       </View>
     </View>

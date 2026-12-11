@@ -3,6 +3,16 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.15
+
+- When an update is out, a popup at the bottom of the window offers What's new, Later and Update now, then shows the download in percent and Restarting. The top bar, What's new and Settings show the same progress.
+- On a Mac, ctrl+space and the shortcuts work while you type in a terminal or a view.
+- Esc closes Needs you, the Changes dialog, a pane's session list and Feedback even when a terminal has the keys, and cancels a tab drag.
+- A web page no longer stays lit or takes the pointer under a dialog, a screen or a menu.
+- Dialogs, the command palette, Go to, menus, tooltips and the find row share one look.
+- The loading screen always shows for a moment at start.
+- Selecting text with Shift held in a terminal is no longer cut short.
+
 ## 0.30.14
 
 - New session lists a repository's branches in two groups, Local and Origin. An Origin branch you do not have yet is added as a new worktree under its own name.

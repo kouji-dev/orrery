@@ -62,7 +62,8 @@ moving bar. The line follows the real steps, in order:
 3. **Restoring 2 of 3 sessions…**: each running session's terminal attaches again.
 4. **Loading the views…**
 
-Then the screen fades into the window. The title bar's strip and its three buttons work all along.
+Then the screen fades into the window. The title bar's strip and its three buttons work all along. The screen
+stays at least 1.2 seconds, so a start that takes no time still shows the mark.
 
 - **Slow:** after 5 seconds on one step, the line says what it waits for: **Running the daemon service…** until the
   service answers, then with the seconds ("Waiting for your sessions to come back (7 s)…"), and **Open the log file**
@@ -261,6 +262,8 @@ A pane can show a web page: the app your agent is building, its docs, a pull req
 - Only `http` and `https` addresses. No local files.
 - Sign-ins and cookies are the app's own, apart from your browser's, and shared by every web pane.
 - A page stays loaded while its tab is hidden: close the panes you no longer need.
+- The page is hidden while a dialog, a screen or a menu is open over the window, and comes back as it was when
+  that closes: it is a window of its own, and would otherwise stay lit and take the pointer under the dialog.
 - While you type in a page, the page may keep a key the app or the pane uses. Press the pane's bar to give the
   keys back.
 - The pane's keys are fixed: they are not in `[keys.bind]`. In a terminal, `Ctrl+L` and `Ctrl+R` stay the shell's.
@@ -642,8 +645,10 @@ Save is the file tab's own: `ctrl+s` saves the file, `ctrl+shift+s` every file t
 A chord two commands would share, the leader's own, and the keys the window or an agent needs (`ctrl+c`, `ctrl+v`,
 `ctrl+d`, `ctrl+q`, `alt+f4`, `f11`) are refused, with the reason.
 
-A direct chord works whichever part of the window has the keys: an agent's terminal, an extension's view or the
-shell. It does nothing while a screen or a dialog is open (New session, Commands, Settings, a question): those keep
+The leader and a direct chord work whichever part of the window has the keys: an agent's terminal, an extension's
+view or the shell, on Windows and on a Mac (the leader held down counts once; `cmd` chords stay the menu's).
+`esc` closes the open layer that has the keys, the innermost first, also when a terminal kept the keys behind it
+(Needs you, a view's dialog, the pane's session list, Feedback). It does nothing while a screen or a dialog is open (New session, Commands, Settings, a question): those keep
 their own keys.
 
 To leave a command's chord to the program in a terminal, turn off its **In a terminal** switch in **Settings → Keys**
@@ -862,7 +867,7 @@ One row a setting, in this order:
 | Row | What it shows and does |
 |---|---|
 | **Version** | *Orrery v0.30.3 · stable channel · checked 12m ago*, the version and channel (`v0.30.3 · STABLE`). **Check now** looks at once (it reads **Checking…** until the answer); **See what changed** opens What's new. Under the row, the last check: *You're up to date · checked 12m ago*, *The last check failed:* and why with the fix, or the update card. |
-| The update card | While an update is out: *Orrery x.y.z is out*, the first line of its notes, **Install and restart** (it reads **Downloading…**, then **Restarting…**; a failed install shows its error on the card) and **What's new**, which opens What's new on that update. |
+| The update card | While an update is out: *Orrery x.y.z is out*, the first line of its notes, **Install and restart** (it reads **Downloading 42%**, then **Restarting…**; a failed install shows its error on the card) and **What's new**, which opens What's new on that update. |
 | **New versions** | `[updates] mode`: **Tell me** (`notify`), **Install** (`auto`), **Never** (`off`). |
 | **Channel** | `[updates] channel`: **Stable** or **Beta**. |
 
@@ -872,7 +877,17 @@ Each choice is one switch of words: press one, or focus it and use left and righ
 
 - **The check:** at start, then every 6 hours. A check that fails is tried again after 5 minutes, then 15, then
   waits for the next 6-hour one.
-- **The chip** in the top bar says **Update to x.y.z** when one is out, and what goes wrong while it installs.
+- **The popup** at the bottom centre of the window shows when an update is out: *Orrery x.y.z is out*, with
+  **What's new** (opens What's new on that update), **Later** and **Update now**. While it installs it shows
+  **Downloading Orrery x.y.z…** with the percent and a bar, then **Restarting to finish the update…**; a failed
+  install says why, with **Try again**. With `mode = "auto"` it opens already downloading.
+- **One install, three places:** the popup's **Update now**, What's new's and the Settings card's **Install and
+  restart** run the same install, and all three and the chip show the same progress.
+- **The chip** in the top bar says **Update to x.y.z** when one is out, then **Downloading 42%**, **Restarting…**, or
+  **Update failed**. A press opens What's new on the update.
+- **Limits of the popup:** **Later** hides it until a newer version is out or the app starts again (the chip
+  stays); it never takes the keys, so `esc` stays the terminal's; it is hidden while a screen is open; the percent
+  shows only when the server says the download's size; on a Mac, a file or web view under it is hidden while it shows.
 - **The version badge** shows the version running; it is marked while a newer one is out.
 - **What's new** (the badge, the chip, **See what changed**, the card's **What's new**, Commands, and once after an
   update) is the old ADE's What's new: *What's new in Orrery* over *Release notes*, *Update available* or *Updated*;

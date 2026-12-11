@@ -1,15 +1,20 @@
-// The update chip (plan 58, Wave 5): what the host's updater says (`orrery.update`, the `update` event), in the
-// top bar, where no view's window can cover it. Nothing is drawn while there is nothing to say: a build that was
+// What the host's updater says (`orrery.update`, the `update` event): the chip in the top bar, where no view's
+// window can cover it, and the popup at the bottom centre (the old ADE's; board `#updates-popup`). Settings and
+// What's new read the same state and run the same install (`installUpdate`, `installLabel`). Nothing is drawn while there is nothing to say: a build that was
 // not installed never updates itself, and `[updates] mode = "off"` never looks.
-import { signal, Text, View } from "nsh";
-import { Icon, ds, palette } from "@getorrery/app/ui";
+import { cleanup, signal, Text, View } from "nsh";
+import { Button, Icon, ds, palette } from "@getorrery/app/ui";
 import { call, explain, on } from "app/orrery.js";
+import { flyoutAt } from "./bits.js";
+import { H, STATUS, W } from "./shell.js";
 
 export interface Update {
   state: "none" | "available" | "downloading" | "ready" | "failed";
   version?: string;
   notes?: string;
   error?: string;
+  /** While `downloading`: how much is here, 0 to 100; absent until the server says the size. */
+  percent?: number | null;
   /** The version running. */
   current?: string;
   /** When the feed was last read (RFC 3339), and why that read failed. */
@@ -23,17 +28,31 @@ const update = signal<Update>({ state: "none" });
 export const updateState = () => update();
 /** The notes of the update just installed (What's new), or null. */
 export const installed = signal<{ version: string; notes?: string } | null>(null);
+/** The popup is asked away (Later) until a newer version is out or the app starts again; the chip stays. */
+const later = signal(false);
+/** The version the popup is about: a failed install names none, so it is kept from the offer. */
+const offered = signal("");
+const take = (u: Update) => {
+  if (u.state === "none") offered.set("");
+  else if (u.version && u.version !== offered()) (offered.set(u.version), later.set(false));
+  update.set(u);
+};
+/** The install button's text, wherever it is: the popup, What's new, Settings. */
+export const installLabel = () =>
+  update().state === "ready" ? "Restarting…" : update().state === "downloading" ? (update().percent != null ? `Downloading ${update().percent}%` : "Downloading…") : "Install and restart";
+/** An install runs: its buttons wait. */
+export const installing = () => update().state === "downloading" || update().state === "ready";
 let watching = false;
 /** Asks the host once and then listens. Called by the shell. */
 export function watchUpdates() {
   if (watching) return;
   watching = true;
-  on("update", (u) => update.set((u as Update) ?? { state: "none" }));
+  on("update", (u) => take((u as Update) ?? { state: "none" }));
   // A host with no updater (the terminal ADE's window) refuses the call: then there is nothing to show.
   call<Update>("update", { op: "state" }).then(
     (u) => {
       if (!u) return;
-      update.set(u);
+      take(u);
       if (u.installed?.version) installed.set(u.installed);
     },
     () => undefined,
@@ -43,14 +62,14 @@ export function watchUpdates() {
 /** Reads the feed now; a failed read is kept as `checkError`, the update in hand stays. */
 export const checkNow = (): Promise<void> =>
   call<Update>("update", { op: "check" }).then(
-    (u) => void (u && update.set(u)),
+    (u) => void (u && take(u)),
     (e) => update.set({ ...update(), checkError: explain(e) }),
   );
 
 /** Downloads the update and restarts into it. */
 export const installUpdate = (): Promise<void> =>
   call<Update>("update", { op: "install" }).then(
-    (u) => void (u && update.set(u)),
+    (u) => void (u && take(u)),
     (e) => update.set({ ...update(), state: "failed", error: explain(e) }),
   );
 
@@ -58,7 +77,7 @@ export const installUpdate = (): Promise<void> =>
 export function UpdateChip(p: { open: (mode: "update") => void }) {
   const u = () => update();
   const text = () =>
-    u().state === "available" ? `Update to ${u().version ?? "the new version"}` : u().state === "downloading" ? "Downloading the update…" : u().state === "ready" ? "Restarting to update…" : "Update failed";
+    u().state === "available" ? `Update to ${u().version ?? "the new version"}` : installing() ? installLabel() : "Update failed";
   const tip = () =>
     u().state === "available"
       ? `${(u().notes ?? "").split("\n")[0] || "A new version of Orrery is out."} Press to see what changed and install it.`
@@ -80,5 +99,53 @@ export function UpdateChip(p: { open: (mode: "update") => void }) {
         </View>
       )}
     </>
+  );
+}
+
+/** The popup shows: an update of a version is out, being installed or failed to install, and was not asked away. */
+export const updateOffered = () => !!offered() && !later() && update().state !== "none";
+
+/**
+ * The popup at the bottom centre (the old ADE's): What's new, Later, Update now; then the download's progress, then
+ * Restarting. It never takes the keys. `open`: What's new (`openChangelog`).
+ */
+export function UpdatePopup(p: { open: (mode: "update") => void }) {
+  const u = () => update();
+  const width = () => Math.min(440, W() - 24);
+  const left = () => Math.round((W() - width()) / 2);
+  cleanup(() => flyoutAt("update", null));
+  const failed = () => u().state === "failed";
+  const title = () =>
+    u().state === "downloading" ? `Downloading Orrery ${offered()}…` : u().state === "ready" ? "Restarting to finish the update…" : failed() ? "The update did not install" : `Orrery ${offered()} is out`;
+  const sub = () =>
+    failed() ? (u().error ?? "Try again.") : u().state === "ready" ? "Sessions keep running." : u().state === "downloading" ? "" : `You have ${u().current ?? "an older version"}. Sessions keep running while it updates.`;
+  return (
+    <View
+      accessibilityLabel="Update"
+      // Over the views' windows, as a menu is (`watchMenus`).
+      onLayout={(e: any) => flyoutAt("update", { x: left(), y: H() - STATUS - 12 - Math.round(e?.bounds?.size?.height ?? 0), w: width(), h: Math.round(e?.bounds?.size?.height ?? 0) })}
+      style={{ position: "absolute", left: left(), bottom: STATUS + 12, width: width(), gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: failed() ? palette.er : ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}
+    >
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <Icon name={failed() ? "alert" : "download"} size={16} tone={failed() ? "er" : "ac"} />
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
+          <Text style={{ color: palette.ink, fontWeight: "500" }}>{title()}</Text>
+          {sub() ? <Text style={{ fontSize: 12, color: palette.d2 }}>{sub()}</Text> : null}
+        </View>
+        {u().state === "downloading" && u().percent != null ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{`${u().percent}%`}</Text> : null}
+      </View>
+      {installing() ? (
+        // The bar: what is here of the download; whole and faint while the size is not known and while restarting.
+        <View style={{ height: 4, borderRadius: 2, backgroundColor: ds.hair, overflow: "hidden" }}>
+          <View style={{ height: 4, borderRadius: 2, backgroundColor: palette.pri, width: `${u().state === "downloading" && u().percent != null ? u().percent : 100}%`, opacity: u().state === "downloading" && u().percent != null ? 1 : 0.4 }} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          {failed() ? null : <Button text="What's new" kind="ghost" size="sm" onPress={() => p.open("update")} />}
+          <Button text="Later" kind="ghost" size="sm" onPress={() => later.set(true)} />
+          <Button text={failed() ? "Try again" : "Update now"} kind="primary" size="sm" onPress={() => void installUpdate()} />
+        </View>
+      )}
+    </View>
   );
 }

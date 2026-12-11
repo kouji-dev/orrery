@@ -59,6 +59,8 @@ nsh-platform-windows = { workspace = true, features = ["js", "term"] }
 nsh-platform-macos = { workspace = true, features = ["js", "term"] }
 # The window's pass is asked for on the main queue (`window.rs`, `mac`): the version nsh's backend brings.
 dispatch2 = "0.3.1"
+# The key monitor that catches the leader and the chords (`window.rs`, `mac`): the version nsh's backend brings.
+block2 = "0.6.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { workspace = true, features = ["js", "term"] }
 

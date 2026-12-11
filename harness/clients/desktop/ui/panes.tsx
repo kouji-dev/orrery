@@ -104,12 +104,17 @@ export function DragTab(p: { region: Region; view: string; children: any }) {
     close = null;
     if (drop && to && to !== p.region) moveView(p.view, to);
   };
+  // Esc cancels the drag, also from a terminal that kept the keys.
+  const start = () => {
+    const stops = [overlay(), keymap.bind({ escape: () => end(false) }, { when: "always" }), escCloses(() => end(false))];
+    close = () => stops.forEach((s) => s());
+  };
   return (
     <View
       onMoveShouldSetResponder={(_e: any, g: any) => Math.hypot(g.dx, g.dy) > 6}
       onResponderGrant={() => {
         dragging.set(p.view);
-        close = overlay();
+        start();
       }}
       // A move brings its event only: the pointer's place in the window is on it.
       onResponderMove={(e: any) => dropOn.set(dropAt(tabRows(), Number(e?.pageX ?? e?.nativeEvent?.pageX ?? 0), Number(e?.pageY ?? e?.nativeEvent?.pageY ?? 0)))}
@@ -125,7 +130,7 @@ export function DragTab(p: { region: Region; view: string; children: any }) {
 /** A tab row's tint while a tab drags: a target, and stronger under the pointer. */
 export const dropTint = (r: Region) => (dragging() ? (dropOn() === r ? palette.pri + "40" : palette.pri + "14") : ds.panel);
 import { hideView } from "app/layout.js";
-import { popup, Splitter } from "./bits.js";
+import { escCloses, popup, Splitter } from "./bits.js";
 import { paneTabMenu, type Entry } from "./menus.js";
 
 /** What a view's block says while it does not run (as the terminal's block frame): why, and the fix. */
@@ -203,11 +208,12 @@ export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => str
   // Read once: a handle built again at each size it gives would lose the drag after its first move.
   const sizable = untracked(f).view.place !== "popup";
   cleanup(keymap.bind({ escape: p.onClose }, { when: "always" }));
+  cleanup(escCloses(p.onClose));
   return (
     // The edges' handles are beside the scrim, not in it: a press on one must not close the dialog.
     <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H() }}>
-    <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H(), backgroundColor: ds.scrimPane }} onPress={p.onClose}>
-      <View onPress={() => undefined} focusable={false} style={{ position: "absolute", left: f().x, top: f().y, width: f().w, height: f().h, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, overflow: "hidden" }}>
+    <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H(), backgroundColor: ds.scrim }} onPress={p.onClose}>
+      <View onPress={() => undefined} focusable={false} style={{ position: "absolute", left: f().x, top: f().y, width: f().w, height: f().h, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, boxShadow: ds.shadow, overflow: "hidden" }}>
         {/* `.ss-dhdr`: 40 high, 14 in on the left, 8 on the right; its icon chip, the title 14, the directory in 12 mono,
             the branch as a pill, Esc, a 24-point ✕. */}
         <View style={{ height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 8, borderBottomWidth: 1, borderColor: ds.hair }}>

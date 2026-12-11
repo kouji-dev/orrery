@@ -144,7 +144,10 @@ impl Run {
         let Some(offer) = find(self.rt.handle(), feed_url, running, PLATFORM)? else {
             return Ok(None);
         };
-        let file = fetch(self.rt.handle(), &offer, key, &self.dir)?;
+        // The progress the popup draws: the last report is the whole file.
+        let got = std::cell::Cell::new(0);
+        let file = fetch(self.rt.handle(), &offer, key, &self.dir, &|here, _| got.set(here))?;
+        assert_eq!(got.get(), std::fs::metadata(&file).unwrap().len(), "the last progress is the file's size");
         Ok(Some((offer, file)))
     }
 

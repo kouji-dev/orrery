@@ -31,10 +31,10 @@ const HISTORY = () => (["back", "forward"] as const).map((what): ListEntry => ({
 /** The board's palette box, near the top of the window over a scrim; a press outside closes it. */
 function Frame(p: { children?: any; foot: string }) {
   return (
-    <View onPress={shut} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", paddingTop: 72, backgroundColor: ds.scrimDim }}>
+    <View onPress={shut} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", paddingTop: 72, backgroundColor: ds.scrim }}>
       <View
         onPress={() => {}}
-        style={{ width: 620, maxHeight: 460, flexDirection: "column", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 12, overflow: "hidden", boxShadow: ds.shadowLg }}
+        style={{ width: 620, maxHeight: 460, flexDirection: "column", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 12, overflow: "hidden", boxShadow: ds.shadow }}
       >
         {p.children}
         <View style={{ height: 30, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>

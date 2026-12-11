@@ -3,7 +3,7 @@
 // views, each a child window the host draws right of these items to the strip's end (`footerBlocks`), which ends its
 // words at the right (Performance) in these items' type: 12 points, `--ink-3`, the UI font, 14 apart.
 import { Text, View } from "nsh";
-import { Icon, Kbd, ds, palette } from "@getorrery/app/ui";
+import { Icon, Kbd, ds, palette, tip } from "@getorrery/app/ui";
 import { params } from "app/orrery.js";
 import { current, leaderPending, machines, notice, statusColor } from "app/state.js";
 import { STATUS, footerViews, narrow, statusEnd, statusRoom } from "./shell.js";
@@ -47,7 +47,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
         {narrow() ? null : (
           <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d, flexShrink: 1, minWidth: 0 }}>{`${folders().length} ${folders().length === 1 ? "folder" : "folders"} · ${sessionsWord(sessions().length)}`}</Text>
         )}
-        <View tooltip="Machines" onPress={() => p.run("machines")} style={{ flexDirection: "row", alignItems: "center", gap: 6, cursor: "pointer", flexShrink: 0 }}>
+        <View tooltip={tip("Machines")} onPress={() => p.run("machines")} style={{ flexDirection: "row", alignItems: "center", gap: 6, cursor: "pointer", flexShrink: 0 }}>
           <Icon name="machines" size={13} tone="d" />
           <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: connected() === machines().length ? palette.ok : palette.at }} />
           <Text style={{ fontSize: 12, color: palette.d }}>{`${connected()}/${machines().length} ${machines().length === 1 ? "machine" : "machines"}`}</Text>
@@ -73,7 +73,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
         {/* Send feedback (board `#feedback`): the send arrow then its words; a narrow window keeps the arrow, and so
             does a strip shared with footer views (the items have 55% of it: the words pushed the keys hint out). */}
         <View
-          tooltip={narrow() || shared() ? "Send feedback" : "Send feedback to the Orrery team"}
+          tooltip={tip(narrow() || shared() ? "Send feedback" : "Send feedback to the Orrery team")}
           accessibilityLabel="Send feedback"
           onPress={openFeedback}
           hoverStyle={{ backgroundColor: palette.chip }}
@@ -83,7 +83,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
           <Icon name="send" size={13} tone="d" />
           {narrow() || shared() ? null : <Text style={{ fontSize: 12, color: palette.d }}>Send feedback</Text>}
         </View>
-        <View tooltip="Keys" onPress={() => p.run("keys")} style={{ flexDirection: "row", alignItems: "center", gap: 6, cursor: "pointer", flexShrink: 0 }}>
+        <View tooltip={tip("Keys")} onPress={() => p.run("keys")} style={{ flexDirection: "row", alignItems: "center", gap: 6, cursor: "pointer", flexShrink: 0 }}>
           <Kbd k={params.leader} />
           <Text style={{ fontSize: 12, color: palette.d }}>keys</Text>
         </View>

@@ -5,7 +5,7 @@ import { cleanup, computed, signal, Text, View } from "nsh";
 import { AgentIcon, Icon, Input, MenuList, MenuRule, MenuRow, ds, keymap, palette, type MenuAt } from "@getorrery/app/ui";
 import { screen, statusColor, type Status } from "app/state.js";
 import { draft, folderOf, folders, sessions, type Session } from "./sessions.js";
-import { launchers, loadLaunchers, flyoutAt } from "./bits.js";
+import { escCloses, launchers, loadLaunchers, flyoutAt } from "./bits.js";
 import { stateOf, type Run } from "./lifecycle.js";
 import { deskTabs, splitAsk, splitPane, swapPane, tabName, whereOpen } from "./tabs.js";
 import { H, W } from "./shell.js";
@@ -116,6 +116,7 @@ function Switcher(p: { pane: () => string; session: () => string; at: () => Menu
   const move = (by: number) => sel.set(Math.max(0, Math.min(flat().length, sel() + by)));
   const enter = () => (sel() < flat().length ? pick(flat()[sel()]) : fresh());
   cleanup(keymap.bind({ escape: shut, up: () => move(-1), down: () => move(1), enter }, { when: "always" }));
+  cleanup(escCloses(shut));
   cleanup(() => flyoutAt("switcher", null));
 
   return (

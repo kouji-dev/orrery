@@ -3,7 +3,7 @@
 // / Stop, its menu, its close), the stopped placeholder, and its view panel on the right, one view at a time. The
 // layout (`main.tsx`) gives each pane its box and draws a running session's terminal in it.
 import { signal, Text, View } from "nsh";
-import { AgentIcon, Icon, IconButton, Muted, ds, palette, type IconName } from "@getorrery/app/ui";
+import { AgentIcon, Icon, IconButton, Muted, ds, palette, type IconName, tip } from "@getorrery/app/ui";
 import { call, on, post } from "app/orrery.js";
 import { LOCAL, active, alive, popup as popupKey, say, statusWord, tabs, viewFocus, type Tab, type ViewInfo } from "app/state.js";
 import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
@@ -62,7 +62,7 @@ import { sessionTab } from "./shell.js";
 function ViewButton(p: { view: ViewInfo; on: boolean; count?: number; onPress: () => void }) {
   return (
     <View
-      tooltip={isChanges(p.view) ? "Opens the session's changes" : `${p.view.title} beside the session`}
+      tooltip={tip(isChanges(p.view) ? "Opens the session's changes" : `${p.view.title} beside the session`)}
       accessibilityLabel={p.view.title}
       onPress={p.onPress}
       hoverStyle={{ backgroundColor: palette.chip }}
@@ -99,7 +99,7 @@ function SwitchButton(p: { pane: () => Pane; open: () => boolean; onPress: (e?: 
   const s = () => sessions().find((x) => x.name === p.pane().session) ?? { name: p.pane().session };
   return (
     <View
-      tooltip="Show another session in this pane"
+      tooltip={tip("Show another session in this pane")}
       accessibilityLabel={`Pane ${p.pane().session}`}
       onPress={p.onPress}
       hoverStyle={{ backgroundColor: ds.elevHover, borderColor: ds.hair }}

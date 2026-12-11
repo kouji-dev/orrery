@@ -9,7 +9,7 @@ import { signal, Text, untracked, View, Scroll } from "nsh";
 import { Button, Icon, IconButton, Modal, Muted, Notice, ds, palette } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { say, screen } from "app/state.js";
-import { installUpdate, installed, updateState } from "../update.js";
+import { installLabel, installUpdate, installed, updateState } from "../update.js";
 import { cmpVersion } from "./notes.js";
 import { Notes, RELEASES, markSeen, seen } from "./whats-new.js";
 
@@ -159,7 +159,7 @@ export function Changelog() {
           <Icon name="spark" size={14} color={palette.ac} />
         </View>
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-          <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "600", color: palette.ink }}>What's new in Orrery</Text>
+          <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600", color: palette.ink }}>What's new in Orrery</Text>
           <Text style={{ fontSize: 13, color: palette.dd }}>{sub()}</Text>
         </View>
         <IconButton icon="close" size={24} title="Close" onPress={close} />
@@ -213,7 +213,7 @@ export function Changelog() {
         {offered() ? (
           <>
             <Button text="Continue" onPress={close} />
-            <Button text={u().state === "ready" ? "Restarting…" : busy() ? "Downloading…" : "Install and restart"} icon="stage" kind="primary" disabled={busy()} onPress={() => void installUpdate()} />
+            <Button text={installLabel()} icon="stage" kind="primary" disabled={busy()} onPress={() => void installUpdate()} />
           </>
         ) : (
           <Button text="Continue" icon="check" kind="primary" onPress={close} />

@@ -1,7 +1,7 @@
 // The top bar (board: `design/ade/ade.dc.html`, the window's first row): the brand over the rail, the mode's
 // counts (Agent mode) or the open tabs (IDE mode), previous and next session, Commands, the mode, the screens.
 import { cleanup, computed, effect, signal, untracked, Text, View } from "nsh";
-import { Icon, Kbd, Logo, MenuHost, ds, lookName, palette, setLook, type IconName } from "@getorrery/app/ui";
+import { Icon, Kbd, Logo, MenuHost, ds, lookName, palette, setLook, type IconName, tip } from "@getorrery/app/ui";
 import { call, explain, on, params } from "app/orrery.js";
 import { machines, say, statusColor, type Status } from "app/state.js";
 import { TOP, W, mode, narrow, queueOpen, railIcons, railOpen, railOpenness, railShownW, railW, setMode, tween } from "./shell.js";
@@ -23,7 +23,7 @@ import { overflowMenu } from "./menus.js";
 function BarIcon(p: { name: IconName; tip: string; label?: string; onPress?: () => void; disabled?: boolean; tone?: "ac" | "d" | "er" | "at"; w?: number; h?: number }) {
   return (
     <View
-      tooltip={p.tip}
+      tooltip={tip(p.tip)}
       // What a screen reader says, and what a test presses: an icon alone has no words.
       accessibilityLabel={p.label ?? p.tip}
       onPress={() => (p.disabled ? undefined : p.onPress?.())}
@@ -47,7 +47,7 @@ function LogoToggle(p: { tip: string }) {
   cleanup(() => stop());
   return (
     <View
-      tooltip={p.tip}
+      tooltip={tip(p.tip)}
       accessibilityLabel="Open the sidebar"
       onPress={() => railOpen.set(true)}
       onMouseEnter={() => to(1)}
@@ -76,7 +76,7 @@ function Group(p: { children: any; h?: number }) {
 function ModeSeg() {
   const opt = (m: "agent" | "ide", text: string, icon: "layers" | "columns") => (
     <View
-      tooltip={squeeze() ? `${text} mode` : undefined}
+      tooltip={tip(squeeze() ? `${text} mode` : undefined)}
       accessibilityLabel={`${text} mode`}
       onPress={() => setMode(m)}
       hoverStyle={{ backgroundColor: palette.chip }}
@@ -175,7 +175,7 @@ function FolderStrip() {
                 style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0, backgroundColor: run() === "stopped" ? "transparent" : (statusColor(run() as Status) ?? palette.d) }}
               />
               <View
-                tooltip="Close · the folder and its sessions stay"
+                tooltip={tip("Close · the folder and its sessions stay")}
                 accessibilityLabel={`Close folder ${f()}`}
                 onPress={() => closeFolder(f())}
                 hoverStyle={{ backgroundColor: palette.chip, opacity: 1 }}
@@ -191,7 +191,7 @@ function FolderStrip() {
       {crowded() ? <View style={{ flexGrow: 1 }} /> : null}
       {crowded() ? (
         <View
-          tooltip="Every folder"
+          tooltip={tip("Every folder")}
           accessibilityLabel={`Every folder: ${list().length - inView().length} not shown`}
           onPress={more}
           hoverStyle={{ backgroundColor: palette.chip }}
@@ -252,7 +252,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
           <Logo wordmark={16} />
           {params.version ? (
             // `--dev` (the host's `dev` param): the board's DEV after the version, on the chip tinted attention.
-            <View tooltip={`What's new in v${params.version}`} accessibilityLabel="What's new" onPress={() => openChangelog("all")} hoverStyle={{ borderColor: palette.d }} style={{ height: 17, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: 9, borderWidth: 1, borderColor: dev ? palette.at + "6b" : ds.hair2, backgroundColor: dev ? palette.at + "1f" : undefined, cursor: "pointer", flexShrink: 0 }}>
+            <View tooltip={tip(`What's new in v${params.version}`)} accessibilityLabel="What's new" onPress={() => openChangelog("all")} hoverStyle={{ borderColor: palette.d }} style={{ height: 17, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: 9, borderWidth: 1, borderColor: dev ? palette.at + "6b" : ds.hair2, backgroundColor: dev ? palette.at + "1f" : undefined, cursor: "pointer", flexShrink: 0 }}>
               <Text style={{ fontFamily: ds.mono, fontSize: 12, fontWeight: "500", color: palette.d2 }}>{`v${params.version}`}</Text>
               {dev ? <View style={{ width: 1, height: 9, backgroundColor: palette.at + "80" }} /> : null}
               {dev ? <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: palette.at }}>DEV</Text> : null}
@@ -290,7 +290,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
           </Group>
         )}
         <View
-          tooltip="Commands"
+          tooltip={tip("Commands")}
           accessibilityLabel="Commands"
           onPress={() => p.run("commands")}
           hoverStyle={{ borderColor: ds.hair2 }}
@@ -309,7 +309,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
         {/* Review's queue (the board's Feedback): shown while comments wait to be sent; a press opens Review. */}
         {queued() ? (
           <View
-            tooltip={`Feedback: ${plural(queued(), "comment")} queued for your agents`}
+            tooltip={tip(`Feedback: ${plural(queued(), "comment")} queued for your agents`)}
             accessibilityLabel="Feedback"
             onPress={() => p.open("review:review")}
             hoverStyle={{ borderColor: ds.hair2 }}

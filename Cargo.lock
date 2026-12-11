@@ -6326,6 +6326,7 @@ name = "orrery-app"
 version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "clap",
  "crossterm",
  "dispatch2",
@@ -6678,7 +6679,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-desktop"
-version = "0.30.14"
+version = "0.30.15"
 dependencies = [
  "base64 0.22.1",
  "clap",

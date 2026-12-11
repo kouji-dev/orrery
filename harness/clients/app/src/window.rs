@@ -180,6 +180,32 @@ pub fn chord_name(name: &str, ctrl: bool, alt: bool, shift: bool) -> String {
         .collect()
 }
 
+/// A key as AppKit gives its character (`charactersIgnoringModifiers`), named as [`vk_name`] names it: the arrows and
+/// the other keys that type nothing are in Unicode's private area there. `None` for a control character.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn mac_key_name(c: char) -> Option<String> {
+    let name = match u32::from(c) {
+        0x03 | 0x0D => "Enter",
+        0x09 | 0x19 => "Tab",
+        0x1B => "Escape",
+        0x7F => "Backspace",
+        0xF700 => "ArrowUp",
+        0xF701 => "ArrowDown",
+        0xF702 => "ArrowLeft",
+        0xF703 => "ArrowRight",
+        n @ 0xF704..=0xF71B => return Some(format!("F{}", n - 0xF703)),
+        0xF727 => "Insert",
+        0xF728 => "Delete",
+        0xF729 => "Home",
+        0xF72B => "End",
+        0xF72C => "PageUp",
+        0xF72D => "PageDown",
+        n if n < 0x20 => return None,
+        _ => return Some(c.to_string()),
+    };
+    Some(name.to_owned())
+}
+
 /// One key through the leader (decision 0146 §3), as the terminal does it: `Some(key)` goes to the shell as
 /// `leader` (`None` = the leader itself) and the key is swallowed; `None` lets it through.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -362,6 +388,70 @@ mod mac {
         static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
     }
 
+    /// The leader and the shell's chords, whichever view has the keys, as the Windows loop catches them: a monitor
+    /// hears a key before the view it is for, and a key it takes goes no further. Kept for the app's life.
+    fn watch_keys(core: &Core, config: &AdeConfig) {
+        use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags};
+        let leader = crate::layout::parse_leader(&config.leader);
+        if leader.is_none() {
+            crate::log::warn(
+                "host",
+                &format!("`[keys] leader = \"{}\"` in config-ade.toml is not a key: write it like `ctrl+space` or `ctrl+b`", config.leader),
+            );
+        }
+        let core = core.clone();
+        let pending = std::cell::Cell::new(false);
+        let block = block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+            // SAFETY: AppKit passes a valid event.
+            let e = unsafe { event.as_ref() };
+            let flags = e.modifierFlags();
+            // Command's keys are the menu's and nsh's.
+            if flags.contains(NSEventModifierFlags::Command) {
+                return event.as_ptr();
+            }
+            let ctrl = flags.contains(NSEventModifierFlags::Control);
+            let alt = flags.contains(NSEventModifierFlags::Option);
+            let shift = flags.contains(NSEventModifierFlags::Shift);
+            let one = |s: Option<Retained<nsh_platform_macos::objc2_foundation::NSString>>| {
+                let s = s?.to_string();
+                let mut chars = s.chars();
+                let c = chars.next()?;
+                chars.next().is_none().then(|| super::mac_key_name(c)).flatten()
+            };
+            // As typed with shift (`:` and `?` are leader keys): ctrl and alt change nothing here.
+            if let (Some(l), Some(name)) = (&leader, one(e.charactersIgnoringModifiers())) {
+                let is = ctrl == l.0 && alt == l.1 && name == l.2;
+                // The leader held down is one press.
+                if is && e.isARepeat() {
+                    return std::ptr::null_mut();
+                }
+                let mut now = pending.get();
+                let twice = now && is;
+                let step = super::leader_step(&mut now, is, &name);
+                pending.set(now);
+                if let Some(key) = step {
+                    let _ = core.shell.send("leader", serde_json::json!({ "key": key }));
+                    return std::ptr::null_mut();
+                }
+                if twice {
+                    let _ = core.shell.send("leader", serde_json::json!({ "key": "Escape" }));
+                }
+            }
+            // The key itself, whatever shift does to it: how a chord is written.
+            if let Some(name) = one(e.charactersByApplyingModifiers(NSEventModifierFlags::empty())) {
+                let chord = super::chord_name(&name, ctrl, alt, shift);
+                if core.shared.lock().expect("shared").chords.contains(&chord) {
+                    let _ = core.shell.send("chord", serde_json::json!({ "chord": chord }));
+                    return std::ptr::null_mut();
+                }
+            }
+            event.as_ptr()
+        });
+        // SAFETY: the block returns the event it got, or null (taken).
+        let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block) };
+        std::mem::forget(monitor);
+    }
+
     /// Called on the main thread, before nsh's runner takes it: a thread asks the main queue for a pass every 50 ms.
     pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
         RUN.with(|run| {
@@ -399,6 +489,7 @@ mod mac {
                 let mut sys = Sys { mtm, window, content, app_id: run.look.app_id.clone(), shell_keys: None, on_view: false };
                 let pass = pass::Pass::new(&mut sys, &run.core, &run.config, &run.look);
                 crate::log::info("host", &format!("the window's views: {}", pass.views().len()));
+                watch_keys(&run.core, &run.config);
                 run.live = Some((sys, pass));
             }
             let Run { core, config, look, live } = run;
@@ -1103,6 +1194,18 @@ mod tests {
         for chord in ["ctrl+shift+p", "alt+1", "f12", "ctrl+alt+up"] {
             assert_eq!(orrery_config::ade::parse_chord(chord).as_deref(), Ok(chord));
         }
+    }
+
+    #[test]
+    fn a_mac_key_is_named_as_the_leader_and_a_chord_write_it() {
+        assert_eq!(mac_key_name(' ').as_deref(), Some(" "));
+        assert_eq!(mac_key_name(':').as_deref(), Some(":"));
+        assert_eq!(mac_key_name('\u{F700}').as_deref(), Some("ArrowUp"));
+        assert_eq!(mac_key_name('\u{F704}').as_deref(), Some("F1"));
+        assert_eq!(mac_key_name('\u{F70F}').as_deref(), Some("F12"));
+        assert_eq!(mac_key_name('\u{1B}').as_deref(), Some("Escape"));
+        assert_eq!(mac_key_name('\u{0}'), None, "ctrl+space as a control character names nothing");
+        assert_eq!(chord_name(&mac_key_name('\u{F72D}').unwrap(), true, true, false), "ctrl+alt+pagedown");
     }
 
     #[test]

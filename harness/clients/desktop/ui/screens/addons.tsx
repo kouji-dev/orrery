@@ -2,7 +2,7 @@
 // install drawn here, never by the extension. The list, its groups and the install are the app's (`app/extensions.js`);
 // the batches, their consent and progress are `addons-run.tsx`, the details `addons-details.tsx`.
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Check, Close, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Scroll, Tab, Tabs, ds, palette } from "@getorrery/app/ui";
+import { Badge, Button, Check, Close, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Scroll, Tab, Tabs, ds, palette, tip } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { SmallIcon, question, takeKeys } from "../bits.js";
 import { AGENT, WORKSPACE, grouped, kindsOf, loadExtensions, onlyFiller, rolesOf, sortRows, switchable, tagsOf, updateLabel, type ExtFilter, type ListMeta, type Role, type ExtSort, type Row as Ext } from "app/extensions.js";
@@ -34,7 +34,7 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
         {p.navFoot ? <View style={{ flexGrow: 1 }} /> : null}
         {/* `.ad-foot`: a rule above, the machine's icon, dim 12. */}
         {p.navFoot ? (
-          <View tooltip={p.navFootTip} style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingTop: 10, paddingHorizontal: 9, paddingBottom: 4, borderTopWidth: 1, borderColor: ds.hair }}>
+          <View tooltip={tip(p.navFootTip)} style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingTop: 10, paddingHorizontal: 9, paddingBottom: 4, borderTopWidth: 1, borderColor: ds.hair }}>
             <Icon name="server" size={13} tone="dd" />
             <Text style={{ numberOfLines: 2, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.dd }}>{p.navFoot}</Text>
           </View>
@@ -43,7 +43,7 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 18, paddingVertical: 14, flexShrink: 0 }}>
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 2 }}>
-            <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", color: palette.ink }}>{p.head}</Text>
+            <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600", color: palette.ink }}>{p.head}</Text>
             {p.headSub ? <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.dd }}>{p.headSub}</Text> : null}
           </View>
           {p.right ?? null}
@@ -401,7 +401,7 @@ function RoleCard(p: { role: Role; onPress?: () => void }) {
   return (
     <View
       onPress={p.onPress}
-      tooltip={miss ? `Nothing fills ${r.title}: show the extensions that would` : undefined}
+      tooltip={tip(miss ? `Nothing fills ${r.title}: show the extensions that would` : undefined)}
       style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 2, paddingVertical: 6, paddingHorizontal: 10, borderWidth: 1, borderRadius: 8, borderColor: miss ? palette.at + "6b" : ds.hair, backgroundColor: miss ? palette.at + "1f" : undefined, cursor: miss ? "pointer" : "default" }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>

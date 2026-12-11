@@ -153,3 +153,18 @@ fn no_answers_no_buttons_and_a_done_row_is_as_before() {
     app.wait_for("label:Pane claude · beta").unwrap();
     assert!(sent.lock().unwrap().is_empty());
 }
+
+/// Esc closes the list also when the terminal behind it kept the keys (board `#overlays`): the program hears none of it.
+#[test]
+fn esc_typed_in_the_terminal_behind_closes_the_list() {
+    let node = Node::new();
+    two_with_ask(&node);
+    launchers(&node, true);
+    let mut app = opened(&node);
+    app.type_text("id:term:t-01", "\x1b").unwrap();
+    app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
+    node.never(&mut app, "input", |d| d["text"] == "\x1b");
+    // Closed: Esc is the program's again.
+    app.type_text("id:term:t-01", "\x1b").unwrap();
+    node.wait_call(&mut app, "input", |d| d["terminal"] == "t-01" && d["text"] == "\x1b");
+}
