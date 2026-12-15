@@ -27,6 +27,10 @@
 //! - Unauthenticated, GitHub allows 60 API calls an hour; a scan costs two (one
 //!   for a built-in). A token (`GITHUB_TOKEN`, else `gh auth token`) raises it
 //!   and opens private repositories; it is sent, never stored.
+//! - A list entry with a `release` downloads its zip by name and makes no API
+//!   call; when the zip is not there (a stale entry) the scan runs instead.
+//! - API answers are kept by ETag when [`GitHub::cache`] is set; a repeat costs
+//!   a 304, which GitHub does not count. Raw and download reads are not kept.
 //! - The first 100 releases only, and a recursive tree GitHub truncates (very
 //!   large repositories) may miss a manifest.
 //! - A private repository's zips are fetched by their browser URL, which a token
@@ -54,15 +58,43 @@ pub const RELEASES: (&str, &str) = ("kouji-dev", "orrery-releases");
 /// The checksum file every release carries next to its zips.
 pub const SUMS: &str = "SHA256SUMS";
 
+/// Where release assets download from, by name (no API call).
+pub const WEB: &str = "https://github.com";
+
+/// What a GET sends besides its URL.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ask<'a> {
+    /// `Authorization: Bearer <token>`.
+    pub token: Option<&'a str>,
+    /// `If-None-Match: <etag>`: a 304 then means the cached body is current.
+    pub etag: Option<&'a str>,
+}
+
+/// What a GET answered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Answer {
+    /// The HTTP status.
+    pub status: u16,
+    /// The body.
+    pub body: Vec<u8>,
+    /// The `ETag` header.
+    pub etag: Option<String>,
+    /// `x-ratelimit-remaining`.
+    pub remaining: Option<u64>,
+    /// Seconds until the limit resets: `x-ratelimit-reset` (an epoch second)
+    /// made relative by the transport, so this crate reads no clock.
+    pub reset_in: Option<u64>,
+}
+
 /// A blocking GET that reports the status, so a rate limit can be told from a
 /// missing repository. `Err` is a transport failure only.
 pub trait GitHubHttp: Send + Sync {
-    /// GET `url`, with `Authorization: Bearer <token>` when one is given.
+    /// GET `url` with what `ask` carries.
     ///
     /// # Errors
     ///
     /// A sentence saying why there was no answer at all.
-    fn get(&self, url: &str, token: Option<&str>) -> Result<(u16, Vec<u8>), String>;
+    fn get(&self, url: &str, ask: Ask<'_>) -> Result<Answer, String>;
 }
 
 /// The GitHub this install talks to. Every field is injectable: tests point
@@ -74,6 +106,11 @@ pub struct GitHub<'a> {
     pub api: String,
     /// The raw-file base, [`RAW`] by default.
     pub raw: String,
+    /// The release-download base, [`WEB`] by default.
+    pub web: String,
+    /// Where API answers are kept by ETag (`None`: not kept), so a repeat
+    /// costs a 304, which GitHub does not count against the limit.
+    pub cache: Option<std::path::PathBuf>,
     /// A token, sent and never stored.
     pub token: Option<String>,
     /// This machine's target triple, [`this_target`] by default.
@@ -188,6 +225,7 @@ pub fn builtin(id: &str, version: &str) -> Result<Source, RegistryError> {
         id: Some(id.to_owned()),
         version: Some(parsed),
         tag: Some(format!("harness-v{version}")),
+        release: None,
     })
 }
 
@@ -204,6 +242,8 @@ impl<'a> GitHub<'a> {
             http,
             api: API.to_owned(),
             raw: RAW.to_owned(),
+            web: WEB.to_owned(),
+            cache: None,
             token: token(),
             target: this_target(),
         }
@@ -217,16 +257,60 @@ impl<'a> GitHub<'a> {
             origin: url.to_owned(),
             message,
         };
-        let (status, body) = self
+        // API answers only: raw and download reads are not counted against the limit.
+        let slot = self
+            .cache
+            .as_deref()
+            .filter(|_| url.starts_with(&self.api))
+            .map(|c| crate::remote::cache_dir(c, url));
+        let cached = slot.as_ref().and_then(|d| {
+            Some((
+                std::fs::read_to_string(d.join("etag")).ok()?,
+                std::fs::read(d.join("body")).ok()?,
+            ))
+        });
+        let answer = self
             .http
-            .get(url, self.token.as_deref())
+            .get(
+                url,
+                Ask {
+                    token: self.token.as_deref(),
+                    etag: cached.as_ref().map(|(etag, _)| etag.as_str()),
+                },
+            )
             .map_err(|e| fail(format!("{e}; check the network")))?;
+        let body = answer.body;
         let text = || String::from_utf8_lossy(&body).to_lowercase();
+        let resets = answer
+            .reset_in
+            .map(|s| format!("it resets in {} min", s.div_ceil(60).max(1)));
+        let limited = answer.remaining == Some(0) || text().contains("rate limit");
+        let status = answer.status;
         match status {
-            200 => Ok(Some(body)),
+            200 => {
+                if let (Some(dir), Some(etag)) = (&slot, &answer.etag) {
+                    // Best effort: a cache that cannot be written costs the next call, nothing else.
+                    let _ = std::fs::create_dir_all(dir)
+                        .and_then(|()| std::fs::write(dir.join("body"), &body))
+                        .and_then(|()| std::fs::write(dir.join("etag"), etag));
+                }
+                Ok(Some(body))
+            }
+            304 => cached
+                .map(|(_, body)| Some(body))
+                .ok_or_else(|| fail("HTTP 304 with no cached copy; try again".to_owned())),
             404 | 409 => Ok(None),
-            429 => Err(fail(rate_limited(self.token.is_some()))),
-            403 if text().contains("rate limit") => Err(fail(rate_limited(self.token.is_some()))),
+            429 => Err(fail(rate_limited(self.token.is_some(), resets.as_deref()))),
+            403 if limited => Err(fail(rate_limited(self.token.is_some(), resets.as_deref()))),
+            // No token and no word of a limit: on a public repository that is still the limit, or a
+            // network that answers for GitHub (a proxy).
+            403 if self.token.is_none() => Err(fail(format!(
+                "HTTP 403: GitHub refused the request. Without a sign-in that is usually its limit \
+                 (60 requests an hour, {}) or a network that blocks \
+                 api.github.com; wait and try again, or set GITHUB_TOKEN or run `gh auth login` \
+                 with access to {repo}",
+                resets.as_deref().unwrap_or("it resets within the hour")
+            ))),
             401 | 403 => Err(fail(format!(
                 "HTTP {status}: GitHub refused the request; set GITHUB_TOKEN or run \
                  `gh auth login` with access to {repo}"
@@ -404,6 +488,7 @@ impl<'a> GitHub<'a> {
             id,
             version,
             tag,
+            release,
         } = source
         else {
             return Err(RegistryError::SourceSyntax {
@@ -411,6 +496,11 @@ impl<'a> GitHub<'a> {
                 message: "not a GitHub source".to_owned(),
             });
         };
+        if let (Some(release), Some(id), Some(version)) = (release, id, version)
+            && let Some(file) = self.direct(owner, repo, id, version, release, into)?
+        {
+            return Ok(file);
+        }
         let scan = self.scan(owner, repo, tag.as_deref())?;
         let found = scan.pick(id.as_deref())?;
         match found.availability(&self.target, version.as_ref())? {
@@ -431,32 +521,11 @@ impl<'a> GitHub<'a> {
     /// bad archive, or [`RegistryError::Rejected`] for a manifest that is not
     /// what the name says.
     pub fn fetch_zip(&self, repo: &str, zip: &Released, into: &Path) -> Result<(), RegistryError> {
-        let id = zip.zip.id.clone();
-        let fail = |message: String| RegistryError::Fetch {
-            id: id.clone(),
+        let (bytes, expected) = self.download(repo, zip)?.map_err(|message| RegistryError::Fetch {
+            id: zip.zip.id.clone(),
             origin: zip.url.clone(),
             message,
-        };
-        let sums_url = zip.sums.as_deref().ok_or_else(|| {
-            fail(format!(
-                "release `{}` of {repo} has no {SUMS}, so the zip cannot be checked; its \
-                 author must publish one beside the zips (decision 0104 §1)",
-                zip.tag
-            ))
         })?;
-        let sums = self
-            .get(repo, sums_url)?
-            .ok_or_else(|| fail(format!("{sums_url} is listed but not there")))?;
-        let expected =
-            expected_sha256(&String::from_utf8_lossy(&sums), &zip.file).ok_or_else(|| {
-                fail(format!(
-                    "{SUMS} of release `{}` has no line for {}; its author must regenerate it",
-                    zip.tag, zip.file
-                ))
-            })?;
-        let bytes = self
-            .get(repo, &zip.url)?
-            .ok_or_else(|| fail("the zip is listed but not there".to_owned()))?;
         unpack_checked(
             &zip.zip,
             &bytes,
@@ -465,6 +534,80 @@ impl<'a> GitHub<'a> {
             into,
             &zip.url,
         )
+    }
+
+    /// A list entry's zip, by name from its release (no API call), checked and
+    /// unpacked. `Ok(None)`: not there (no `SHA256SUMS`, no line for it, no
+    /// zip), so the list is stale and the scan decides.
+    fn direct(
+        &self,
+        owner: &str,
+        repo: &str,
+        id: &str,
+        version: &Version,
+        release: &crate::list::Release,
+        into: &Path,
+    ) -> Result<Option<String>, RegistryError> {
+        let zip = ZipName {
+            id: id.to_owned(),
+            version: version.clone(),
+            target: is_compiled(&release.lang).then(|| self.target.clone()),
+            lang: release.lang.clone(),
+        };
+        let file = zip.to_string();
+        let base = format!(
+            "{}/{owner}/{repo}/releases/download/{}",
+            self.web.trim_end_matches('/'),
+            release.tag
+        );
+        let released = Released {
+            url: format!("{base}/{file}"),
+            sums: Some(format!("{base}/{}", release.sums.as_deref().unwrap_or(SUMS))),
+            tag: release.tag.clone(),
+            zip,
+            file,
+        };
+        let Ok((bytes, expected)) = self.download(&format!("{owner}/{repo}"), &released)? else {
+            return Ok(None);
+        };
+        unpack_checked(
+            &released.zip,
+            &bytes,
+            Some(&expected),
+            &self.target,
+            into,
+            &released.url,
+        )?;
+        Ok(Some(released.file))
+    }
+
+    /// The zip's bytes and the hash its `SHA256SUMS` gives it. The inner `Err`
+    /// says what the release lacks; the outer one is the network or GitHub.
+    fn download(
+        &self,
+        repo: &str,
+        zip: &Released,
+    ) -> Result<Result<(Vec<u8>, String), String>, RegistryError> {
+        let Some(sums_url) = zip.sums.as_deref() else {
+            return Ok(Err(format!(
+                "release `{}` of {repo} has no {SUMS}, so the zip cannot be checked; its \
+                 author must publish one beside the zips (decision 0104 §1)",
+                zip.tag
+            )));
+        };
+        let Some(sums) = self.get(repo, sums_url)? else {
+            return Ok(Err(format!("{sums_url} is listed but not there")));
+        };
+        let Some(expected) = expected_sha256(&String::from_utf8_lossy(&sums), &zip.file) else {
+            return Ok(Err(format!(
+                "{SUMS} of release `{}` has no line for {}; its author must regenerate it",
+                zip.tag, zip.file
+            )));
+        };
+        let Some(bytes) = self.get(repo, &zip.url)? else {
+            return Ok(Err("the zip is listed but not there".to_owned()));
+        };
+        Ok(Ok((bytes, expected)))
     }
 }
 
@@ -504,15 +647,18 @@ pub fn unpack_checked(
     check_unpacked(name, target, into)
 }
 
-fn rate_limited(had_token: bool) -> String {
+fn rate_limited(had_token: bool, resets: Option<&str>) -> String {
+    let when = resets.map(|r| format!(", {r}")).unwrap_or_default();
     if had_token {
-        "GitHub's rate limit for this token is used up (5000 requests an hour); wait \
-         for it to reset, or use another token"
-            .to_owned()
+        format!(
+            "GitHub's rate limit for this token is used up (5000 requests an hour{when}); wait \
+             for it to reset, or use another token"
+        )
     } else {
-        "GitHub's rate limit is used up (60 requests an hour without a token); set \
-         GITHUB_TOKEN or run `gh auth login`"
-            .to_owned()
+        format!(
+            "GitHub's rate limit is used up (60 requests an hour without a token{when}); set \
+             GITHUB_TOKEN or run `gh auth login`"
+        )
     }
 }
 
@@ -536,6 +682,16 @@ fn languages(m: &ExtensionManifest) -> Vec<String> {
         RuntimeKind::Process | RuntimeKind::Native => "rust".to_owned(),
         other => other.to_string(),
     }]
+}
+
+/// The one language a release zip of `m` carries (a list entry's
+/// `release.lang`); `None` when it has several, which no one zip holds.
+#[must_use]
+pub fn zip_lang(m: &ExtensionManifest) -> Option<String> {
+    match languages(m).as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
 }
 
 /// Whether `m` is written in `lang`.

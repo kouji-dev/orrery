@@ -71,6 +71,27 @@ export function listedFolder(path: string, listings: ReadonlyMap<string, unknown
   return undefined;
 }
 
+/**
+ * The folders a refresh keeps: the root and each folder a listing reached from it names. A folder no listing names
+ * any more (deleted, moved) is left out, so a refresh never lists it again.
+ */
+export function reachable(root: string, listings: ReadonlyMap<string, Listing>): Set<string> {
+  const seen = new Set([root]);
+  const queue = [root];
+  for (const dir of queue) {
+    const l = listings.get(dir);
+    if (!l?.ok) continue;
+    for (const e of l.entries) {
+      const child = join(dir, e.name);
+      if (e.kind === "dir" && !seen.has(child)) {
+        seen.add(child);
+        queue.push(child);
+      }
+    }
+  }
+  return seen;
+}
+
 export function baseName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 }

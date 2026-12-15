@@ -22,7 +22,14 @@ export interface Update {
   checkError?: string;
   /** Only in `state`'s reply, once, right after this app updated itself: the version it updated to and its notes. */
   installed?: { version: string; notes?: string };
+  /** Terminals still running in the node when the offer was shown: they continue after the update. */
+  sessions?: number;
+  /** `[updates] service`: `restart` (default) or `ask`. */
+  service?: "restart" | "ask";
 }
+/** The popup's line about sessions: they go on after the update (decision 0180 §7). */
+const sessionsLine = (n: number) =>
+  n === 1 ? "1 session keeps running and continues after the update." : `${n} sessions keep running and continue after the update.`;
 const update = signal<Update>({ state: "none" });
 /** What the updater says now (Settings, the changelog). */
 export const updateState = () => update();
@@ -131,6 +138,7 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
           <Text style={{ color: palette.ink, fontWeight: "500" }}>{title()}</Text>
           {sub() ? <Text style={{ fontSize: 12, color: palette.d2 }}>{sub()}</Text> : null}
+          {!failed() && (u().sessions ?? 0) > 0 ? <Text style={{ fontSize: 12, color: palette.d2 }}>{sessionsLine(u().sessions!)}</Text> : null}
         </View>
         {u().state === "downloading" && u().percent != null ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{`${u().percent}%`}</Text> : null}
       </View>

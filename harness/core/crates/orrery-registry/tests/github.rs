@@ -10,12 +10,13 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Mutex;
 
-use orrery_registry::github::{Availability, GitHub, GitHubHttp, builtin};
-use orrery_registry::{InstallOptions, RegistryError, Source, Target, unpack_zip};
+use orrery_registry::github::{Answer, Ask, Availability, GitHub, GitHubHttp, builtin};
+use orrery_registry::{InstallOptions, List, RegistryError, Source, Target, unpack_zip};
 use sha2::{Digest, Sha256};
 
 const API: &str = "https://api.test";
 const RAW: &str = "https://raw.test";
+const WEB: &str = "https://web.test";
 const LINUX: &str = "x86_64-unknown-linux-musl";
 
 fn fixture(rel: &str) -> Vec<u8> {
@@ -35,22 +36,33 @@ fn sha(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// Recorded answers by URL, and every URL asked for.
+/// Recorded answers by URL, every URL asked for, and every one answered 304.
 #[derive(Default)]
 struct Fake {
-    answers: HashMap<String, (u16, Vec<u8>)>,
+    answers: HashMap<String, Answer>,
     asked: Mutex<Vec<String>>,
+    not_modified: Mutex<Vec<String>>,
 }
 
 impl Fake {
-    fn ok(mut self, url: &str, body: Vec<u8>) -> Self {
-        self.answers.insert(url.to_owned(), (200, body));
+    fn answer(mut self, url: &str, answer: Answer) -> Self {
+        self.answers.insert(url.to_owned(), answer);
         self
     }
 
-    fn status(mut self, url: &str, status: u16, body: Vec<u8>) -> Self {
-        self.answers.insert(url.to_owned(), (status, body));
-        self
+    fn ok(self, url: &str, body: Vec<u8>) -> Self {
+        self.status(url, 200, body)
+    }
+
+    fn status(self, url: &str, status: u16, body: Vec<u8>) -> Self {
+        self.answer(
+            url,
+            Answer {
+                status,
+                body,
+                ..Answer::default()
+            },
+        )
     }
 
     /// Serve zips under `base` with a `SHA256SUMS` over them; `lie` replaces
@@ -75,12 +87,22 @@ impl Fake {
 }
 
 impl GitHubHttp for Fake {
-    fn get(&self, url: &str, _token: Option<&str>) -> Result<(u16, Vec<u8>), String> {
+    fn get(&self, url: &str, ask: Ask<'_>) -> Result<Answer, String> {
         self.asked.lock().unwrap().push(url.to_owned());
-        self.answers
+        let answer = self
+            .answers
             .get(url)
             .cloned()
-            .ok_or_else(|| panic!("no recorded answer for {url}"))
+            .unwrap_or_else(|| panic!("no recorded answer for {url}"));
+        // As GitHub does: the ETag sent is the current one, so a 304 with no body.
+        if answer.etag.is_some() && ask.etag == answer.etag.as_deref() {
+            self.not_modified.lock().unwrap().push(url.to_owned());
+            return Ok(Answer {
+                status: 304,
+                ..Answer::default()
+            });
+        }
+        Ok(answer)
     }
 }
 
@@ -89,6 +111,8 @@ fn github<'a>(fake: &'a Fake, target: &str) -> GitHub<'a> {
         http: fake,
         api: API.to_owned(),
         raw: RAW.to_owned(),
+        web: WEB.to_owned(),
+        cache: None,
         token: None,
         target: target.to_owned(),
     }
@@ -335,6 +359,25 @@ fn a_rate_limit_names_the_limit_and_the_fix() {
 }
 
 #[test]
+fn a_403_with_no_token_and_no_word_of_a_limit_still_says_the_limit_and_the_network() {
+    let fake = Fake::default().status(
+        &format!("{API}/repos/acme/jira/releases?per_page=100"),
+        403,
+        b"<html>Forbidden</html>".to_vec(),
+    );
+    let err = github(&fake, LINUX)
+        .scan("acme", "jira", None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("60 requests an hour")
+            && err.contains("blocks api.github.com")
+            && err.contains("GITHUB_TOKEN"),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_hash_mismatch_refuses_before_anything_is_unpacked() {
     let fake = single(None, true);
     let dir = tempfile::tempdir().unwrap();
@@ -412,4 +455,143 @@ fn a_zip_path_that_climbs_out_refuses_the_archive() {
     unpack_zip(&zip(&[("a/b.txt", b"hi")]), dir.path()).unwrap();
     assert_eq!(std::fs::read(dir.path().join("a/b.txt")).unwrap(), b"hi");
     assert!(dir.path().join("a").is_dir());
+}
+
+/// Plan 62 wave 3: a list entry's `release`, resolved the way `orrery install <id>` does.
+fn listed(tag: &str) -> Source {
+    let list = List::parse(
+        &format!(
+            r#"{{"schema":1,"extensions":[{{"id":"jira","name":"Jira","description":"Jira issues as agent tools.",
+            "author":"acme","source":"github:acme/jira","repository":"https://github.com/acme/jira",
+            "version":"0.4.0","release":{{"tag":"{tag}","lang":"node"}}}}]}}"#
+        ),
+        "extensions.json",
+    )
+    .unwrap();
+    list.resolve(&source("jira"), "extensions.json").unwrap()
+}
+
+#[test]
+fn a_listed_release_downloads_by_name_with_no_api_call() {
+    let jira = zip(&[
+        ("orrery.toml", text("single/orrery.toml").as_bytes()),
+        ("dist/index.js", b"// jira"),
+    ]);
+    let fake = Fake::default().release(
+        &format!("{WEB}/acme/jira/releases/download/v0.4.0"),
+        &[("jira-0.4.0-node.zip", jira)],
+        None,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let staged = github(&fake, LINUX)
+        .stage(&listed("v0.4.0"), dir.path())
+        .expect("installs from the listed release");
+    assert_eq!(staged, "jira-0.4.0-node.zip");
+    assert!(dir.path().join("dist/index.js").is_file());
+    assert!(
+        !fake.asked().iter().any(|u| u.starts_with(API)),
+        "no API call: {:?}",
+        fake.asked()
+    );
+}
+
+#[test]
+fn a_listed_release_on_another_version_is_not_used() {
+    let list = List::parse(
+        r#"{"schema":1,"extensions":[{"id":"jira","name":"Jira","description":"Jira issues as agent tools.",
+        "author":"acme","source":"github:acme/jira","repository":"https://github.com/acme/jira",
+        "version":"0.4.0","release":{"tag":"v0.4.0","lang":"node"}}]}"#,
+        "extensions.json",
+    )
+    .unwrap();
+    let resolved = list.resolve(&source("jira@0.3.0"), "extensions.json").unwrap();
+    assert!(
+        matches!(resolved, Source::GitHub { release: None, .. }),
+        "{resolved:?}"
+    );
+}
+
+#[test]
+fn a_stale_listed_tag_falls_back_to_the_scan() {
+    let stale = format!("{WEB}/acme/jira/releases/download/v9.9.9/SHA256SUMS");
+    let fake = single(None, false).status(&stale, 404, Vec::new());
+    let dir = tempfile::tempdir().unwrap();
+    let staged = github(&fake, LINUX)
+        .stage(&listed("v9.9.9"), dir.path())
+        .expect("the scan finds it");
+    assert_eq!(staged, "jira-0.4.0-node.zip");
+    let asked = fake.asked();
+    assert!(asked.contains(&stale), "{asked:?}");
+    assert!(
+        asked.contains(&format!("{API}/repos/acme/jira/releases?per_page=100")),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn a_304_serves_the_cached_body() {
+    let releases = format!("{API}/repos/acme/jira/releases?per_page=100");
+    let fake = single(None, false).answer(
+        &releases,
+        Answer {
+            status: 200,
+            body: fixture("single/releases.json"),
+            etag: Some("\"r1\"".to_owned()),
+            ..Answer::default()
+        },
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let mut gh = github(&fake, LINUX);
+    gh.cache = Some(cache.path().to_owned());
+    let first = gh.scan("acme", "jira", None).unwrap();
+    assert!(fake.not_modified.lock().unwrap().is_empty());
+    let again = gh.scan("acme", "jira", None).unwrap();
+    assert_eq!(first, again, "the cached body answers the 304");
+    assert_eq!(*fake.not_modified.lock().unwrap(), [releases]);
+}
+
+#[test]
+fn a_rate_limit_says_when_it_resets() {
+    let releases = format!("{API}/repos/acme/jira/releases?per_page=100");
+    for (status, body) in [
+        (403, b"<html>Forbidden</html>".to_vec()),
+        (429, Vec::new()),
+    ] {
+        let fake = Fake::default().answer(
+            &releases,
+            Answer {
+                status,
+                body,
+                remaining: Some(0),
+                reset_in: Some(570),
+                ..Answer::default()
+            },
+        );
+        let err = github(&fake, LINUX)
+            .scan("acme", "jira", None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("it resets in 10 min") && err.contains("GITHUB_TOKEN"),
+            "{status}: {err}"
+        );
+    }
+    // No word of the limit left, only when it resets: still said.
+    let fake = Fake::default().answer(
+        &releases,
+        Answer {
+            status: 403,
+            body: b"<html>Forbidden</html>".to_vec(),
+            reset_in: Some(60),
+            ..Answer::default()
+        },
+    );
+    let err = github(&fake, LINUX)
+        .scan("acme", "jira", None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("blocks api.github.com") && err.contains("it resets in 1 min"),
+        "{err}"
+    );
 }

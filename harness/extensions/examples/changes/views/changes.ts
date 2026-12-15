@@ -163,7 +163,8 @@ export const QUIET = "--no-optional-locks";
 
 /** Run the three git reads in the folder and put them together. */
 export async function loadChanges(cwd: string): Promise<Load> {
-  const status = await exec("git", [QUIET, "status", "--porcelain=v1", "-z"], { cwd });
+  // `--untracked-files=all`: git names a new folder once (`dir/`) otherwise, and the list showed it as one file.
+  const status = await exec("git", [QUIET, "status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd });
   if (!status.ok || status.value.code !== 0) return { ok: false, ...failure(status) };
   const unstaged = await exec("git", [QUIET, "diff", "--numstat", "-z"], { cwd });
   if (!unstaged.ok || unstaged.value.code !== 0) return { ok: false, ...failure(unstaged) };
@@ -494,6 +495,7 @@ export async function changeSize(cwd: string, c: FileChange, staged: boolean): P
     return r.ok && r.value.code === 0 ? Number(r.value.stdout.trim()) || 0 : 0;
   };
   const disk = async () => {
+    if (c.path.endsWith("/")) return 0; // an untracked folder (git's `dir/`) is no file
     const at = c.path.lastIndexOf("/");
     const r = await listDir(at < 0 ? root : absolute(root, c.path.slice(0, at)));
     return (r.ok && r.value.find((e) => e.name === c.path.slice(at + 1))?.size) || 0;
@@ -574,7 +576,8 @@ export async function loadSides(cwd: string, c: FileChange, staged: boolean): Pr
     if (c.kind !== "deleted") now = await show(`:${c.path}`);
   } else {
     if (c.kind !== "untracked") old = await show(`:${c.path}`);
-    if (c.kind !== "deleted") {
+    // An untracked folder (git's `dir/`) is no file to read: it draws empty, as loadPatch shows it.
+    if (c.kind !== "deleted" && !c.path.endsWith("/")) {
       const r = await readTextFile(absolute(root, c.path));
       now = r.ok ? r.value : { ok: false, why: "refused" in r ? r.refused.why : r.error, fix: "refused" in r ? r.refused.fix : "Check that the machine is connected, then press r." };
     }

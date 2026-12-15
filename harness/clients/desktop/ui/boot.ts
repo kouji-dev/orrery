@@ -23,7 +23,8 @@ type Host =
   | { phase: "failed"; what: string; fix: string; seq: number }
   | { phase: "old"; sessions: number | null; seq: number }
   | { phase: "outdated"; seq: number }
-  | { phase: "ready"; seq: number };
+  /** `older`: this computer's node is an older build and holds running sessions (decision 0180: `heal.ts` replaces it). */
+  | { phase: "ready"; older?: boolean; seq: number };
 
 /** `undefined`: not answered yet; `null`: a host with no boot (an older one, a test's fake): the shell at once. */
 const host = signal<Host | null | undefined>(undefined);
@@ -37,8 +38,21 @@ on("boot", take);
 
 /** A host with no boot (an older one, a test's fake): no boot screen at all, the shell at once. */
 export const noBoot = computed(() => host() === null);
-/** The node is reached: the shell's own part may run (`main.tsx` mounts the app then). */
-export const nodeReady = computed(() => host() === null || host()?.phase === "ready");
+/** The node is reached: the shell's own part may run (`main.tsx` mounts the app then). Once the window was ready it
+ *  stays: a replace of the node under it (`heal.ts`) must not unmount the app nor bring the boot screen back. */
+let reached = false;
+export const nodeReady = computed(() => {
+  // Not `boot()`: it is declared below and reads this (the bundle failed with "boot is not initialized").
+  if (host() === null || host()?.phase === "ready") reached = true;
+  return reached;
+});
+/** The local node is an older build holding running sessions (decision 0180 §4). */
+export const nodeOlder = computed(() => {
+  const h = host();
+  return h?.phase === "ready" && !!h.older;
+});
+/** The host's boot state as it last said it: `heal.ts` follows a replace through it. */
+export const hostBoot = () => host();
 
 // ── The shell's part ───────────────────────────────────────────────────────────────────────────────────────────
 /** The running sessions' terminals, from `terminal.list` (`main.tsx` reports them); `null`: not listed yet. */

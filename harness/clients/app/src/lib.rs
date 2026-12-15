@@ -22,7 +22,7 @@ pub mod views;
 pub mod wasm_views;
 pub mod window;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What `orrery --ade` and the desktop client start with.
 #[derive(Default)]
@@ -75,10 +75,11 @@ pub fn start(args: &Start) -> Result<Started, String> {
         // `orrery` this app runs) sees the same home.
         unsafe { std::env::set_var("ORRERY_HOME", home) };
     }
+    let cwd = std::env::current_dir().ok();
     let workspace = args
         .workspace
         .clone()
-        .or_else(|| std::env::current_dir().ok())
+        .or_else(|| start_folder(cwd.as_deref(), cwd.as_deref().is_some_and(writable), user_home().as_deref()))
         .unwrap_or_else(|| PathBuf::from("."));
     let config = layout::AdeConfig::load(&workspace)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -146,4 +147,51 @@ pub fn start(args: &Start) -> Result<Started, String> {
     }
     core.shell.set_params(params);
     Ok(Started { core, config, runtime })
+}
+
+/// The folder a process starts in: the app's own folder when it can hold work, else the user's home. An app
+/// opened from the Finder starts in `/`, a filesystem root, which is read-only.
+///
+/// Pure, so the choice is tested without touching the disk: `writable` is whether `cwd` takes files
+/// ([`writable`]). With no home either, the app's folder stands (the caller's own fallback).
+#[must_use]
+pub fn start_folder(cwd: Option<&Path>, writable: bool, home: Option<&Path>) -> Option<PathBuf> {
+    match cwd {
+        Some(dir) if writable && dir.parent().is_some() => Some(dir.to_path_buf()),
+        _ => home.or(cwd).map(Path::to_path_buf),
+    }
+}
+
+/// Whether `dir` is an existing folder that is not read-only.
+pub fn writable(dir: &Path) -> bool {
+    std::fs::metadata(dir).is_ok_and(|m| m.is_dir() && !m.permissions().readonly())
+}
+
+/// The user's home directory (`HOME`, else `USERPROFILE`, as `orrery-platform` reads it). Not `user_dir`, which
+/// is Orrery's own folder (`ORRERY_HOME`, else `~/.orrery`).
+pub fn user_home() -> Option<PathBuf> {
+    ["HOME", "USERPROFILE"]
+        .iter()
+        .find_map(|k| std::env::var_os(k).filter(|h| !h.is_empty()))
+        .map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::start_folder;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_writable_app_folder_is_kept_and_a_root_or_read_only_one_gives_way_to_home() {
+        let dir = Path::new(if cfg!(windows) { "C:\\work" } else { "/work" });
+        let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
+        let home = Path::new("/home/me");
+        assert_eq!(start_folder(Some(dir), true, Some(home)), Some(dir.to_path_buf()));
+        assert_eq!(start_folder(Some(dir), false, Some(home)), Some(home.to_path_buf()));
+        assert_eq!(start_folder(Some(root), true, Some(home)), Some(home.to_path_buf()));
+        // No home: the app's folder stands, even a root one.
+        assert_eq!(start_folder(Some(root), true, None), Some(root.to_path_buf()));
+        assert_eq!(start_folder(None, true, Some(home)), Some(PathBuf::from(home)));
+        assert_eq!(start_folder(None, false, None), None);
+    }
 }

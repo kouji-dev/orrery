@@ -2,7 +2,7 @@
 // blocks beside them, the panels over them. The host draws each view into
 // the block posted here; the leader key reaches us as `leader` events.
 import { effect, mount, signal, Text, untracked, View } from "nsh";
-import { windowText } from "./sdk/ui.js";
+import { windowText, clamp } from "./sdk/ui.js";
 import { ask, call, explain, on, params, post, refusal, request, subscribe, typeTo } from "./orrery.js";
 import {
   C,
@@ -197,7 +197,7 @@ function App() {
       {/* The footer views' rows (decision 0160 §6): the host draws each view there, full width. */}
       {/* A footer view that is not running has no frame to say so: its row does, and a press reloads it. */}
       {footers().map((v) => (
-        <Text numberOfLines={1} style={{ color: C.er }} onPress={() => post("reload", { key: v.key })}>
+        <Text style={{ ...clamp(1), color: C.er }} onPress={() => post("reload", { key: v.key })}>
           {footerNote(v)}
         </Text>
       ))}

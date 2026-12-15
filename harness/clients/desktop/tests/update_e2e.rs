@@ -141,7 +141,7 @@ impl Run {
 
     /// `find`, then `fetch` what it offers: the path `serve` takes, with the test's key and folder.
     fn update(&self, feed_url: &str, key: &str, running: &str) -> Result<Option<(Offer, PathBuf)>, String> {
-        let Some(offer) = find(self.rt.handle(), feed_url, running, PLATFORM)? else {
+        let Found::Offer(offer) = find(self.rt.handle(), feed_url, running, PLATFORM)? else {
             return Ok(None);
         };
         // The progress the popup draws: the last report is the whole file.
@@ -275,10 +275,10 @@ fn downloads_past_the_caps_are_refused() {
 #[test]
 fn the_release_scripts_feed_reads() {
     let written = include_str!("fixtures/latest.json");
-    let o = offer(written, "0.29.1", "windows-x86_64").unwrap().unwrap();
+    let Found::Offer(o) = offer(written, "0.29.1", "windows-x86_64").unwrap() else { panic!("no windows build") };
     assert_eq!(o.version, "0.30.0");
     assert!(o.asset.url.starts_with("https://github.com/") && o.asset.url.ends_with("-setup.exe"));
-    let mac = offer(written, "0.29.1", "darwin-aarch64").unwrap().unwrap();
+    let Found::Offer(mac) = offer(written, "0.29.1", "darwin-aarch64").unwrap() else { panic!("no mac build") };
     assert!(mac.asset.url.ends_with(".app.tar.gz"));
 }
 

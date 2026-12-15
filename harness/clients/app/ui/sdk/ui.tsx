@@ -13,6 +13,7 @@
 // Rust view's block, which share no other module.
 import * as nshAll from "nsh";
 import { Canvas, cleanup, host, Image, keymap, Scroll, signal, Text, View } from "nsh";
+import { fileIconDrawing, fileIconId } from "./file-icons.js";
 import { ContextMenu as NshContextMenu, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
 
 export * from "nsh";
@@ -633,6 +634,36 @@ export function Icon(p: { name: IconName | string; size?: number; tone?: Token; 
   return <Text style={{ color: p.color ?? tone(p.tone ?? "d") }}>{glyph}</Text>;
 }
 
+/**
+ * A file's icon by its name (`file-icons.ts`: TypeScript, Rust, `Cargo.toml`, …), in its own colours. The desktop
+ * only: a terminal draws the plain file character, as `Icon`. The icon says the type, never the git state.
+ */
+export function FileIcon(p: { name: string; size?: number }) {
+  if (!desktop) return <Icon name="file" />;
+  const s = () => p.size ?? 16;
+  return (
+    <Canvas
+      style={{ width: s(), height: s(), flexShrink: 0 }}
+      draw={(cx: any, size: { width: number; height: number }) => {
+        const id = fileIconId(p.name);
+        const { box, parts } = fileIconDrawing(id);
+        const k = Math.min(size.width, size.height) / Math.max(box[2], box[3]);
+        cx.scale(k, k);
+        cx.translate(-box[0], -box[1]);
+        parts.forEach((part, i) => {
+          cx.fillStyle = part.fill;
+          const moved = part.dx !== 0 || part.dy !== 0;
+          if (moved) (cx.save(), cx.translate(part.dx, part.dy));
+          const path = path2d(`file:${id}:${i}`, part.d);
+          if (part.evenodd) cx.fill(path, "evenodd");
+          else cx.fill(path);
+          if (moved) cx.restore();
+        });
+      }}
+    />
+  );
+}
+
 /** The desktop's open Modals' closes, innermost last. */
 const modals: (() => void)[] = [];
 /**
@@ -1041,16 +1072,20 @@ export function Notice(p: Kids & { kind: NoticeKind; text?: string; panel?: bool
 
 /** nsh's Input, with a muted `label` line above it and a muted placeholder. Every Input prop passes through. */
 export function Field(p: { label?: string; [k: string]: any }) {
+  // `label` is drawn here, not by nsh's Input (it rejects the prop): unset after the spread. Never split `p` with a
+  // rest: that reads every prop once, and a value set from outside (a picked path) no longer reached the field.
+  const label = () => p.label;
   if (desktop) {
     const first = focusFirstField;
     focusFirstField = false;
     // .o-field / .o-label / .o-input: an uppercase label, the field on --panel-2; focus turns its border the accent.
     return (
       <View style={{ flexDirection: "column", gap: 4 }}>
-        {p.label ? <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{String(p.label).toUpperCase()}</Text> : null}
+        {label() ? <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{String(label()).toUpperCase()}</Text> : null}
         <Input
           autoFocus={first || undefined}
           {...p}
+          label={undefined}
           hoverStyle={{ borderColor: ds.hair2 }}
           focusStyle={{ borderColor: ds.ind, boxShadow: `0 0 0 3px ${ds.ring}` }}
           style={{ height: 28, paddingHorizontal: 10, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: 14, placeholderColor: palette.dd, ...(p.style ?? {}) }}
@@ -1060,9 +1095,9 @@ export function Field(p: { label?: string; [k: string]: any }) {
   }
   return (
     <View style={{ flexDirection: "column" }}>
-      {p.label ? <Muted>{` ${p.label}`}</Muted> : null}
+      {label() ? <Muted>{` ${label()}`}</Muted> : null}
       {/* The placeholder muted (`--ink-3`): in the ink it read as text already typed. */}
-      <Input {...p} style={{ placeholderColor: tone("d"), ...(p.style ?? {}) }} />
+      <Input {...p} label={undefined} style={{ placeholderColor: tone("d"), ...(p.style ?? {}) }} />
     </View>
   );
 }
@@ -1167,7 +1202,7 @@ export function TreeRow(p: {
         </View>
       ) : null}
       {p.folder ? <Icon name={p.open ? "chevron-down" : "chevron-right"} size={12} color={palette.dd} /> : <View style={{ width: 12, flexShrink: 0 }} />}
-      <Icon name={p.folder ? (p.open ? "folder-open" : "folder") : "file"} size={14} color={p.folder && !st() ? palette.dd : palette.d} />
+      {p.folder ? <Icon name={p.open ? "folder-open" : "folder"} size={14} color={st() ? palette.d : palette.dd} /> : <FileIcon name={p.label} size={16} />}
       <Text
         style={{
           ...clamp(1),

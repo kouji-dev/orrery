@@ -130,6 +130,10 @@ pub enum Source {
         /// for Orrery's own (`harness-v<version>`, [`crate::github::builtin`]);
         /// never typed, never displayed.
         tag: Option<String>,
+        /// Where the zip is, from a list entry ([`crate::list::Release`]):
+        /// downloaded by name with no API call, the scan only when it is not
+        /// there. Never typed, never displayed.
+        release: Option<crate::list::Release>,
     },
     /// An npm package.
     Npm {
@@ -747,6 +751,7 @@ impl SourceResolver for GitHubResolver {
             id: id.map(ToOwned::to_owned),
             version,
             tag: None,
+            release: None,
         })
     }
 

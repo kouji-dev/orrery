@@ -399,6 +399,7 @@ view names them with `el`.
 | Component | Props |
 |---|---|
 | `Icon` | `name` (one of `ICONS`: `file`, `folder`, `git`, `branch`, `commit`, `refresh`, `plus`, `trash`, …; or any one character), `size`, `tone` or `color`. A terminal draws one character |
+| `FileIcon` | A file's icon by its `name` (`a.test.ts`, `Cargo.toml`), in its own colours, `size` 16 by default. `TreeRow` draws it for a file. The desktop only: a terminal draws the plain file character. By name only, no globs; an unknown name is the plain file |
 | `IconButton` | `icon`, `title` (its tooltip), `active`, `size`, `tone`, `onPress` |
 | `Modal` | `title`, `width`, `footer` (a row of `Button`s), `onClose` (`esc` and a press outside call it), its content as children |
 | `MenuList`, `MenuRow`, `MenuRule`, `MenuLabel` | `MenuList` is a menu's box (`width`, `style`; 180 to 320 points on the desktop): it only draws, so place it. `MenuRow`: `text`, `icon` (every item leads with one), `keys` (dim at the right), `checked`, `danger`, `disabled`, `onPress`; 24 high, text 13. `MenuRule` is its divider, `MenuLabel` a group's title |

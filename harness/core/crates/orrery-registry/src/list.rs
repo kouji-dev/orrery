@@ -79,10 +79,30 @@ pub struct Listed {
     /// `YYYY-MM-DD`: when the listed version last changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated: Option<String>,
+    /// Where the listed version's zip is, for a `github:` source: the install
+    /// downloads it by name and asks the GitHub API nothing. Without it, the
+    /// repository is scanned (two API calls).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Release>,
     /// The folder an `[registry] extensionSources` entry was read from
     /// ([`crate::local::listed`]); never part of the JSON.
     #[serde(skip)]
     pub local: Option<std::path::PathBuf>,
+}
+
+/// A list entry's release: `{ "tag": "v1.2.0", "lang": "rust" }`. The zip's
+/// name is the one every release uses, `<id>-<version>[-<target>]-<lang>.zip`
+/// ([`crate::zipname::ZipName`]), filled with this machine's target when `lang`
+/// is compiled.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    /// The release tag the listed version's zips are in.
+    pub tag: String,
+    /// The zip's language (`rust`, `go`, `node`, `python`, `wasm`, `none`).
+    pub lang: String,
+    /// The checksum asset's name; `SHA256SUMS` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sums: Option<String>,
 }
 
 /// What an extension is, as a list entry's `kinds` names it (decision 0099).
@@ -246,16 +266,26 @@ impl List {
                 owner,
                 repo,
                 id,
-                version: None,
+                version,
                 tag,
-            } => Source::GitHub {
-                owner,
-                repo,
-                // A multi-extension repository: the entry's own id picks.
-                id: id.or_else(|| Some(entry.id.clone())),
-                version: wanted.parse().ok(),
-                tag,
-            },
+                ..
+            } => {
+                let version = version.or_else(|| wanted.parse().ok());
+                // The entry's release names the listed version's zip only.
+                let listed = entry.version.parse::<semver::Version>().ok();
+                Source::GitHub {
+                    owner,
+                    repo,
+                    // A multi-extension repository: the entry's own id picks.
+                    id: id.or_else(|| Some(entry.id.clone())),
+                    release: entry
+                        .release
+                        .clone()
+                        .filter(|_| version.is_some() && version == listed),
+                    version,
+                    tag,
+                }
+            }
             Source::Registry { .. } => {
                 return Err(RegistryError::SourceSyntax {
                     input: entry.source.clone(),

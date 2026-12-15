@@ -185,6 +185,11 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
             Ok(v) if v <= 100 => Ok(toml_edit::value(i64::from(v))),
             _ => Err(format!("`{value}` is not a volume: a whole number from 0 to 100")),
         },
+        ["feedback", "errors"] => match value {
+            "true" => Ok(toml_edit::value(true)),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!("`{value}` is not on or off for [feedback] errors: true or false")),
+        },
         ["log", "trace"] => match value {
             "true" => Ok(toml_edit::value(true)),
             "false" => Ok(toml_edit::value(false)),
@@ -201,6 +206,10 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
         ["updates", "channel"] if ["stable", "beta"].contains(&value) => text(),
         ["updates", "channel"] => Err(format!(
             "`{value}` is not an update channel: stable or beta"
+        )),
+        ["updates", "service"] if ["restart", "ask"].contains(&value) => text(),
+        ["updates", "service"] => Err(format!(
+            "`{value}` is not a service after an update: restart or ask"
         )),
         other => Err(format!(
             "`{}` is not a setting this screen writes: edit config-ade.toml by hand",
@@ -266,6 +275,7 @@ pub fn serve(core: &crate::host::Core) {
             "updates": {
                 "mode": file.updates.mode.unwrap_or_default(),
                 "channel": file.updates.channel.unwrap_or_default(),
+                "service": file.updates.service.unwrap_or_default(),
             },
             "notifications": {
                 "needs-you": file.notifications.needs_you.unwrap_or(true),
@@ -277,6 +287,7 @@ pub fn serve(core: &crate::host::Core) {
             },
             // What is in force: a workspace's `[log] trace` counts too.
             "log": { "trace": crate::log::tracing() },
+            "feedback": { "errors": file.feedback.errors != Some(false), "on": file.feedback.target().is_some() },
             "node": { "running": node },
         }));
     });
@@ -427,6 +438,8 @@ other = 1
         assert!(setting(&["updates", "mode"], "off").is_ok());
         assert!(setting(&["updates", "mode"], "sometimes").unwrap_err().contains("auto, notify or off"));
         assert!(setting(&["updates", "channel"], "beta").is_ok());
+        assert!(setting(&["updates", "service"], "ask").is_ok());
+        assert!(setting(&["updates", "service"], "now").unwrap_err().contains("restart or ask"));
         // A switch is written as a TOML boolean, so the file reads it back.
         assert_eq!(setting(&["notifications", "done"], "false").unwrap().as_bool(), Some(false));
         assert_eq!(setting(&["notifications", "needs-you"], "true").unwrap().as_bool(), Some(true));
@@ -438,6 +451,8 @@ other = 1
         assert_eq!(setting(&["notifications", "volume"], "40").unwrap().as_integer(), Some(40));
         assert!(setting(&["notifications", "volume"], "101").unwrap_err().contains("0 to 100"));
         assert_eq!(setting(&["log", "trace"], "true").unwrap().as_bool(), Some(true));
+        assert_eq!(setting(&["feedback", "errors"], "false").unwrap().as_bool(), Some(false));
+        assert!(setting(&["feedback", "errors"], "off").unwrap_err().contains("true or false"));
         assert!(setting(&["log", "trace"], "on").unwrap_err().contains("true or false"));
         assert!(setting(&["keys", "preset"], "intellij").is_ok());
         assert!(setting(&["keys", "preset"], "emacs").unwrap_err().contains("orrery, vscode or intellij"));

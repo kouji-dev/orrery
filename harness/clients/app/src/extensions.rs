@@ -73,7 +73,7 @@ pub fn add_shipped_views(list: &mut Vec<Installed>, shipped: Vec<Installed>) {
             continue;
         }
         if !ext.manifest.requires.is_empty() {
-            log::warn!(
+            log::info!(
                 "the shipped extension `{}` asks for [requires]: its views need a consent, so they do not start until it is installed (`orrery install {}`)",
                 ext.id, ext.id
             );
@@ -81,6 +81,17 @@ pub fn add_shipped_views(list: &mut Vec<Installed>, shipped: Vec<Installed>) {
         }
         list.push(ext);
     }
+}
+
+/// The shipped views that `add_shipped_views` leaves out for their `[requires]` and are not installed: the first
+/// run's Welcome offers them for a consent. Described as `describe` does.
+pub fn offered(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
+    shipped
+        .iter()
+        .filter(|s| !s.manifest.views.is_empty() && !s.manifest.requires.is_empty())
+        .filter(|s| installed.iter().all(|i| i.id != s.id))
+        .map(describe)
+        .collect()
 }
 
 /// The extensions of a shipped folder (`<dir>/<id>/orrery.toml`); one that
@@ -483,6 +494,17 @@ mod tests {
         assert_eq!(super::answer_keys(&mine, &shipped, "claude", "allow").as_deref(), Ok("y"));
         let bare = [ext("codex", &launcher("codex", ""))];
         assert!(super::answer_keys(&bare, &[], "codex", "allow").unwrap_err().contains("answers"));
+    }
+
+    #[test]
+    fn a_shipped_view_asking_for_requires_is_offered_until_installed() {
+        let view = ext("lsp", "[requires]\nread = [\"processes\"]\n\n[surface.line]\nentry = \"views/line.tsx\"\nplace = \"pane.left\"\ntitle = \"LSP\"\n");
+        let plain = ext("git-graph", "[surface.graph]\nentry = \"views/graph.tsx\"\nplace = \"pane.left\"\ntitle = \"Graph\"\n");
+        let shipped = [view, plain];
+        let offered = super::offered(&[], &shipped);
+        assert_eq!(offered.iter().map(|o| o["id"].as_str().unwrap()).collect::<Vec<_>>(), ["lsp"]);
+        assert_eq!(offered[0]["requires"][0]["aspect"], "read");
+        assert!(super::offered(&[ext("lsp", "")], &shipped).is_empty(), "an installed one is not offered");
     }
 
     #[test]

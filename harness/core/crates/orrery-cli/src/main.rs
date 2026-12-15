@@ -42,6 +42,7 @@ fn main() {
                 serde_json::json!({
                     "name": "orrery",
                     "version": env!("CARGO_PKG_VERSION"),
+                    "build": orrery_transport::BUILD,
                     "os": <orrery_platform::Os as orrery_platform::Target>::NAME,
                     "arch": std::env::consts::ARCH,
                     "providers": cmd::declared_providers(),

@@ -633,6 +633,9 @@ pub struct Updates {
     /// `stable` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<UpdateChannel>,
+    /// `restart` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<UpdateService>,
 }
 
 /// `[updates] mode`.
@@ -646,6 +649,17 @@ pub enum UpdateMode {
     Notify,
     /// Never looked for.
     Off,
+}
+
+/// `[updates] service`: what an update does to the node that holds the sessions (decision 0180 §8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateService {
+    /// The node restarts once its agents are idle, and each session continues.
+    #[default]
+    Restart,
+    /// Nothing restarts by itself; the window offers Restart now.
+    Ask,
 }
 
 /// `[updates] channel`.
@@ -746,13 +760,18 @@ pub struct Feedback {
     /// The service's access key, posted as `access_key` (Web3Forms's); unset: [`Feedback::DEFAULT_KEY`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// Error reports (decision 0182): the app's own error lines, sent every 30 minutes through the same service.
+    /// Unset: on. `false` sends none. Nothing is sent while [`Feedback::target`] is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<bool>,
 }
 
 impl Feedback {
     /// Web3Forms's JSON endpoint; its access key says which inbox the mail goes to.
     pub const DEFAULT_URL: &str = "https://api.web3forms.com/submit";
-    /// None is shipped (decision 0174): feedback goes by the mail app unless `[feedback] key` is set.
-    pub const DEFAULT_KEY: &str = "";
+    /// The Orrery team's Web3Forms key, shipped (decision 0183). Public by the service's own words: it only says
+    /// which inbox a post goes to. `key = ""` or `url = ""` in `[feedback]` sends nothing.
+    pub const DEFAULT_KEY: &str = "dcfeb5d7-844b-4890-8c2f-cfaec877307a";
 
     /// The configured endpoint, trimmed; `None` when it is `""`.
     fn endpoint(&self) -> Option<&str> {
@@ -765,8 +784,15 @@ impl Feedback {
     #[must_use]
     pub fn target(&self) -> Option<(&str, &str)> {
         let url = self.endpoint()?;
-        let key = self.key.as_deref().unwrap_or(Self::DEFAULT_KEY).trim();
+        // The shipped key is the default service's only: another `url` never gets it.
+        let key = self.key.as_deref().unwrap_or(if url == Self::DEFAULT_URL { Self::DEFAULT_KEY } else { "" }).trim();
         (url != Self::DEFAULT_URL || !key.is_empty()).then_some((url, key))
+    }
+
+    /// Whether error reports are sent: `errors` is not `false` and there is a service to post to.
+    #[must_use]
+    pub fn reports(&self) -> Option<(&str, &str)> {
+        self.target().filter(|_| self.errors != Some(false))
     }
 }
 
@@ -844,7 +870,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, rail, mode and motion, [layout.size] left, right and below, [keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode and channel, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, rail, mode and motion, [layout.size] left, right and below, [keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel and service, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -895,6 +921,7 @@ impl AdeConfig {
         }
         self.updates.mode = closer.updates.mode.or(self.updates.mode);
         self.updates.channel = closer.updates.channel.or(self.updates.channel);
+        self.updates.service = closer.updates.service.or(self.updates.service);
         let (n, c) = (&mut self.notifications, closer.notifications);
         n.needs_you = c.needs_you.or(n.needs_you);
         n.done = c.done.or(n.done);
@@ -1104,8 +1131,8 @@ impl AdeConfig {
             }
             let mut panes = Vec::new();
             for p in &t.panes {
-                // A web pane is its address (decision 0178): kept as written, and two may show the same one.
-                if p.starts_with("http://") || p.starts_with("https://") {
+                // A web pane is its address (decisions 0178, 0181: a file or folder is `file:///…`): kept as written, and two may show the same one.
+                if p.starts_with("http://") || p.starts_with("https://") || p.starts_with("file:///") {
                     panes.push(p.clone());
                 } else if !self.sessions.iter().any(|s| s.name == *p) {
                     warnings.push(format!("[[tabs]] names the session `{p}`, which is gone: its pane is not shown"));
@@ -1572,6 +1599,7 @@ mod tests {
         assert_eq!(c.updates.mode, Some(UpdateMode::Auto));
         assert_eq!(c.updates.channel, Some(UpdateChannel::Beta));
         assert!(AdeConfig::parse("[updates]\nmode = \"weekly\"\n", "t").is_err());
+        assert!(AdeConfig::parse("[updates]\nservice = \"now\"\n", "t").is_err());
         // Unset: the app notifies, on the stable channel.
         let unset = AdeConfig::parse("", "t").unwrap().updates;
         assert_eq!(
@@ -1584,7 +1612,7 @@ mod tests {
     fn feedback_goes_to_web3forms_once_a_key_is_set() {
         const WEB3: &str = "https://api.web3forms.com/submit";
         assert_eq!(Feedback::DEFAULT_URL, WEB3);
-        // No key shipped yet: the default url alone sends nothing (the mail app opens).
+        // The shipped key (decision 0183): the default url sends with it.
         let unset = AdeConfig::parse("", "t").unwrap().feedback;
         assert_eq!(unset.target(), (!Feedback::DEFAULT_KEY.is_empty()).then_some((WEB3, Feedback::DEFAULT_KEY)));
         let keyed = AdeConfig::parse("[feedback]\nkey = \" k1 \"\n", "t").unwrap();
@@ -2007,6 +2035,16 @@ terminal = [\"find\"]
     }
 
     #[test]
+    fn error_reports_need_a_service_and_errors_false_stops_them() {
+        let f = |t: &str| toml::from_str::<Feedback>(t).unwrap();
+        assert_eq!(f("").reports(), Some((Feedback::DEFAULT_URL, Feedback::DEFAULT_KEY)), "the shipped key: on by default");
+        assert!(f("key = \"\"").reports().is_none(), "an empty key sends nothing");
+        assert_eq!(f("key = \"k\"").reports(), Some((Feedback::DEFAULT_URL, "k")));
+        assert!(f("key = \"k\"\nerrors = false").reports().is_none());
+        assert!(f("key = \"k\"\nurl = \"\"").reports().is_none());
+    }
+
+    #[test]
     fn tabs_parse_are_checked_and_drop_gone_sessions() {
         let c = AdeConfig::parse(
             "[[sessions]]\nname = \"a\"\n[[sessions]]\nname = \"b\"\n\n[[tabs]]\nname = \"g\"\nsplit = \"column\"\n\
@@ -2022,6 +2060,9 @@ terminal = [\"find\"]
         assert!(tabs[0].shown && tabs[2].file.as_deref() == Some("C:/x/r.ts"));
         assert_eq!(warnings.len(), 2);
         assert!(warnings[0].contains("`gone`"));
+        // A file or a folder in a web pane (decision 0181) is no session: it is kept.
+        let local = AdeConfig::parse("[[sessions]]\nname = \"a\"\n[[tabs]]\npanes = [\"a\", \"file:///C:/site/index.html\"]\n", "t").unwrap().open_tabs();
+        assert!(local.0[0].panes.len() == 2 && local.1.is_empty(), "{local:?}");
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(err("[[tabs]]\npanes = []\n").contains("no panes"));
         assert!(err("[[tabs]]\npanes = [\"a\",\"b\",\"c\",\"d\"]\n").contains("3 at most"));

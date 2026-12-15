@@ -108,3 +108,12 @@ fn trace_events_writes_its_key_and_shows_what_is_in_force() {
     app.press("text:/^On$/").unwrap();
     setting(&node, &mut app, json!(["log", "trace"]), "false");
 }
+
+/// Send error reports (decision 0182): on unless the file says no; the switch writes `[feedback] errors`.
+#[test]
+fn send_error_reports_is_on_and_the_switch_writes_its_key() {
+    let node = Node::new();
+    let mut app = opened(&node, "About", "text:[feedback] errors");
+    app.press("text:Sending").unwrap();
+    setting(&node, &mut app, json!(["feedback", "errors"]), "false");
+}

@@ -82,7 +82,7 @@ vi.mock("@getorrery/app", async (load) => {
 const { controller } = await import("../views/controller");
 
 const CLEAN = {
-  "exec git --no-optional-locks status --porcelain=v1 -z": execOk(""),
+  "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all": execOk(""),
   "exec git --no-optional-locks diff --numstat -z": execOk(""),
   "exec git --no-optional-locks diff --cached --numstat -z": execOk(""),
   "exec git --no-optional-locks symbolic-ref --short -q HEAD": execOk("main\n"),
@@ -154,13 +154,13 @@ describe("an idle minute", () => {
   it("a change on disk shows within a second; an action reads at once", async () => {
     const g = controller();
     await vi.advanceTimersByTimeAsync(10);
-    app.answers["exec git --no-optional-locks status --porcelain=v1 -z"] = execOk(" M src/a.ts\0");
+    app.answers["exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all"] = execOk(" M src/a.ts\0");
     app.change("/r/src/a.ts");
     await vi.advanceTimersByTimeAsync(1100);
     expect(g.changes().unstaged).toEqual([{ path: "src/a.ts", kind: "modified" }]);
     expect(app.calls.filter((c) => c.fn === "setShared").at(-1)?.args).toEqual(["count", 1]);
 
-    app.answers["exec git --no-optional-locks status --porcelain=v1 -z"] = execOk("M  src/a.ts\0");
+    app.answers["exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all"] = execOk("M  src/a.ts\0");
     app.answers["exec git --no-optional-locks rev-parse --show-toplevel"] = execOk("/r\n");
     app.answers["exec git add -- src/a.ts"] = execOk("");
     await g.run("Staging…", async () => ({ ok: true }));
@@ -202,5 +202,35 @@ describe("an idle minute", () => {
       await vi.advanceTimersByTimeAsync(20);
     }
     expect(most).toBe(1);
+  });
+});
+
+// The controller's cwd effect: the list of the old folder must not outlive the folder change.
+describe("a folder change", () => {
+  let app: Double;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    app = createDouble({ answers: { ...CLEAN, "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all": execOk(" M src/a.ts\0") } }).install();
+  });
+  afterEach(async () => {
+    // Every controller of this file follows the folder: their reads end before the double goes.
+    r.appState.set({ cwd: "/r" });
+    await vi.advanceTimersByTimeAsync(10);
+    app.uninstall();
+    vi.useRealTimers();
+  });
+
+  it("empties the list at once, and it is filled only by the new folder's first read", async () => {
+    const g = controller();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(g.changes().unstaged).toEqual([{ path: "src/a.ts", kind: "modified" }]);
+
+    r.appState.set({ cwd: "/s" });
+    expect(g.state()).toBeUndefined();
+    expect(g.changes()).toEqual({ staged: [], unstaged: [], branch: "" });
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(g.state()).toMatchObject({ ok: true });
+    expect(g.changes().unstaged).toEqual([{ path: "src/a.ts", kind: "modified" }]);
   });
 });

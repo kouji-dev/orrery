@@ -352,11 +352,12 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | `welcome.seen` · `welcome.version` | The desktop app only, written by it: `seen = true` once the first screen was shown or skipped; `version` is the last version whose notes What's new showed. Delete either to see that screen again. |
 | `updates.mode` | The desktop app only: `"notify"` (default) says when a new version is out and installs it when you ask; `"auto"` installs it; `"off"` never looks. The terminal ADE ignores it. |
 | `updates.channel` | The desktop app only: `"stable"` (default) or `"beta"`. |
+| `updates.service` | The desktop app only: what an update does to the node that holds your sessions. `"restart"` (default) restarts it once its agents are idle, and each session continues with its agent's resume command (its screen is lost). `"ask"` never restarts by itself: the older node keeps the sessions until you restart it. A wrong word fails at load with the two it takes. Settings › Updates writes it. The terminal ADE ignores it. |
 | `notifications.needs-you` · `notifications.done` | The desktop app only: `true` (default) shows a system notification when an agent needs you, or is done; `false` does not. |
 | `notifications.sound` | The desktop app only: `true` (default) plays the system's notification sound with each notification; `false` shows it silently. See [Notifications](../use/desktop.md#notifications). |
 | `notifications.when` | The desktop app only: `"unfocused"` (default) notifies only while another window is in front; `"always"` also while Orrery is (never for the agent in view); `"never"` turns them all off. See [Notifications](../use/desktop.md#notifications). |
-| `feedback.url` | The desktop app only: where [Send feedback](../use/desktop.md#send-feedback) posts, a form-to-mail endpoint over https. Default: unset, Web3Forms, `"https://api.web3forms.com/submit"`, which sends only with a `feedback.key`. `""` turns sending off: Send feedback opens your mail app instead. Not `https://` fails at load with the fix. Read at each send, so a change needs no restart. The terminal ADE ignores it. |
-| `feedback.key` | The desktop app only: the service's access key, posted as `access_key`. Default: unset: Orrery ships none (decision 0174), so with the default `url` sending is off and Send feedback opens your mail app. With another `url`, an empty key sends none. Never shown in a message or the log. The terminal ADE ignores it. |
+| `feedback.url` | The desktop app only: where [Send feedback](../use/desktop.md#send-feedback) posts, a form-to-mail endpoint over https. Default: unset, Web3Forms, `"https://api.web3forms.com/submit"`, with the Orrery team's key. `""` turns sending off: Send feedback opens your mail app instead. Not `https://` fails at load with the fix. Read at each send, so a change needs no restart. The terminal ADE ignores it. |
+| `feedback.key` | The desktop app only: the service's access key, posted as `access_key`. Default: unset, the Orrery team's key, shipped in the app (decision 0183): feedback and error reports go to the team. `""` sends nothing with the default `url`: Send feedback opens your mail app and no error report goes. With another `url`, an empty key sends none. Never shown in a message or the log. The terminal ADE ignores it. |
 | `machines.<name>.ssh` | Reach a machine as `user@host`, with your own SSH config and keys (`ssh <host> orrery node --stdio`). No password is stored. `orrery machine add <name> <ssh-address>` writes it after checking the machine answers; `orrery machine remove <name>` removes it. |
 | `migration.old-ade` | `"imported"` or `"skipped"`: your answer to bringing over the old ADE. Set, the ADE never asks again; `orrery ade import` writes the first, `orrery ade import --skip` the second; the desktop app's **Import** and **Don't ask again** write them too. |
 | `migration.cmux` | `"imported"` or `"skipped"`: the same answer for cmux (decision 0176). Unset with cmux's saved session found (macOS), the desktop app's first start asks. `orrery ade import --source cmux` writes the first, `--skip` the second; Settings › Migrations' **Import** writes the first too. Set, cmux's row still imports what is new since. |
@@ -399,6 +400,7 @@ theme = "system"
 [updates]
 mode = "notify"
 channel = "stable"
+service = "restart"           # or "ask": nothing restarts by itself after an update
 
 [notifications]
 needs-you = true
@@ -414,6 +416,7 @@ trace = false                 # true: every event and call of the desktop's wind
 [feedback]
 url = ""
 key = "your-web3forms-access-key"
+errors = true                 # false: no error reports
 
 [machines.devbox]
 ssh = "me@devbox"
@@ -467,7 +470,7 @@ effort = "high"
 - Under 100 columns a side block becomes an inner tab of the agent's tab, whatever its size.
 - `machines.<name>.ssh`: what `ssh` takes (`me@box`, a `Host` of your SSH config). The ADE connects with your own
   `ssh`, runs `orrery node up` there, and says SSH's own words when that fails.
-- The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `keys.terminal`, `look.theme`, `updates.mode`, `updates.channel`, the
+- The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `keys.terminal`, `look.theme`, `updates.mode`, `updates.channel`, `updates.service`, the
   `notifications` keys, `log.trace` and the five `new-session` keys to your file, never the
   workspace's, and nothing else: every other key is written by its own screen or by hand. A workspace's value still
   wins over what Settings wrote.
@@ -480,6 +483,9 @@ effort = "high"
 - `[log] trace`: the desktop app only, applied at once from Settings; it stops by itself at 20 MB written. Each line is
   an event's direction, name and size: payloads are never written.
   See [Trace events](../use/desktop.md#trace-events).
+- `[feedback] errors`: on unless `false`. The desktop app posts its errors and its own warnings to the `[feedback]`
+  service after 30 minutes, or sooner once 16 KB wait. On by default, with the shipped key. Nothing is sent with `key = ""` or `url = ""`. A report
+  that fails waits for the next one. See [the desktop app](../use/desktop.md#error-reports).
 - `[feedback] url` and `key`: the post goes to that address as it is, with the version and the system; a service
   other than Web3Forms must take the same JSON (`access_key`, `subject`, `from_name`, `replyto`) and answer `success`.
   The key is readable by anyone with the file. Settings writes neither.

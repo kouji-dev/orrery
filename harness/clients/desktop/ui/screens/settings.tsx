@@ -27,9 +27,10 @@ interface AboutInfo {
   leader: string;
   keys?: { preset: Preset; bind: Record<string, string> };
   look?: { theme: string };
-  updates: { mode: string; channel: string };
+  updates: { mode: string; channel: string; service?: string };
   notifications: { "needs-you": boolean; done: boolean; when: string; sound?: boolean; cue?: string; volume?: number };
   log?: { trace: boolean };
+  feedback?: { errors: boolean; on: boolean };
   node: { running: boolean };
 }
 const about = signal<AboutInfo | null>(null);
@@ -428,7 +429,7 @@ const ago = (iso: string) => {
 function Updates() {
   const failed = signal<string | null>(null);
   const checking = signal(false);
-  const pick = (key: "mode" | "channel", label: string, values: [string, string][]) => (
+  const pick = (key: "mode" | "channel" | "service", label: string, values: [string, string][]) => (
     <Choice label={label} options={values} value={about()?.updates?.[key] ?? ""} onChange={(v) => write(["updates", key], v, (w) => failed.set(w))} />
   );
   const u = () => updateState();
@@ -477,6 +478,9 @@ function Updates() {
       ) : null}
       <SetRow label="New versions" config="[updates] mode" hint="Tell me: Orrery says when one is out and installs it when you ask. Install: it installs it. Never: it does not look.">
         {pick("mode", "New versions", [["notify", "Tell me"], ["auto", "Install"], ["off", "Never"]])}
+      </SetRow>
+      <SetRow label="Service after an update" config="[updates] service" hint="Restart it: the node restarts once its agents are idle and each session continues. Ask me: nothing restarts by itself.">
+        {pick("service", "Service after an update", [["restart", "Restart it"], ["ask", "Ask me"]])}
       </SetRow>
       <SetRow label="Channel" config="[updates] channel" hint="Beta also gets the builds before a release.">
         {pick("channel", "Channel", [["stable", "Stable"], ["beta", "Beta"]])}
@@ -731,6 +735,9 @@ function About() {
         <OnOff on={trace()} label={trace() ? "On" : "Off"} onChange={(on) => write(["log", "trace"], String(on), (w) => failed.set(w))} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
+      <SetRow label="Send error reports" config="[feedback] errors" hint={about()?.feedback?.on === false ? "Every 30 minutes, the warnings and errors of Orrery's own log would go to the Orrery team. Nothing is sent now: [feedback] url or key is empty." : "Every 30 minutes, the warnings and errors of Orrery's own log go to the Orrery team, with this version and your system. They can name folders; never terminal text, keys or file contents."}>
+        <OnOff on={about()?.feedback?.errors ?? true} label={(about()?.feedback?.errors ?? true) ? "Sending" : "Not sending"} onChange={(on) => write(["feedback", "errors"], String(on), (w) => failed.set(w))} />
+      </SetRow>
       <SetRow label="Send feedback" config="[feedback] url" hint={'A message to the Orrery team, with this version and your system only. With url = "" your mail app opens instead.'}>
         <Button text="Send feedback…" size="sm" onPress={openFeedback} />
       </SetRow>

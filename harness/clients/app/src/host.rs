@@ -429,6 +429,8 @@ impl Core {
             let (list, broken) = crate::extensions::scan(&core.workspace);
             call.resolve(json!({
                 "installed": list.iter().map(crate::extensions::describe).collect::<Vec<_>>(),
+                // Shipped views that need a consent before they run (Welcome offers them; `offered`).
+                "offered": crate::extensions::offered(&list, &crate::extensions::shipped()),
                 "broken": broken.iter().map(|b| json!({ "id": b.id, "why": b.why })).collect::<Vec<_>>(),
             }));
         });
@@ -619,9 +621,15 @@ impl Core {
             core.shared.lock().expect("shared").quit = true
         });
         // `orrery.said`: a failure or a warning the footer showed (`say` in ui/state.ts), kept in the log file.
+        // Only a `✗` line is a failure; the other footer lines are plain notes, logged at INFO.
         ch.handle("orrery.said", |call| {
-            if let Some(text) = call.data()["text"].as_str() {
-                crate::log::warn("footer", text.trim_start_matches('✗').trim());
+            if let Some(said) = call.data()["text"].as_str() {
+                let text = said.trim_start_matches('✗').trim();
+                if said.starts_with('✗') {
+                    crate::log::warn("footer", text);
+                } else {
+                    crate::log::info("footer", text);
+                }
             }
         });
         // `orrery.openLog`: the log file (`log.rs`) opened with the system's app for it, `{ path }`.
@@ -942,9 +950,20 @@ impl Core {
             _ => "host".to_owned(),
         };
         self.rt.spawn(async move {
-            let answer = map(node.request(request).await).map_err(|r| r.to_string());
-            if let Err(why) = &answer {
-                crate::log::warn(&area, &format!("{t} failed: {why}"));
+            let result = map(node.request(request).await);
+            // A refusal is the policy answering as decided (decision 0177), not a fault: debug, not a warning. A
+            // request this node does not have (decision 0180 §3) was said once by the node itself: nothing here.
+            let refusal = matches!(&result, Err(r) if r.get("refused").is_some());
+            let unsupported = matches!(&result, Err(r) if r["unsupported"] == true);
+            let answer = result.map_err(|r| r.to_string());
+            if let Err(why) = &answer
+                && !unsupported
+            {
+                if refusal {
+                    ::log::debug!("{area}: {t} refused: {why}");
+                } else {
+                    crate::log::warn(&area, &format!("{t} failed: {why}"));
+                }
             }
             reply(answer);
         });

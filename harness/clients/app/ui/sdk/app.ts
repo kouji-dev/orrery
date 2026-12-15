@@ -76,9 +76,10 @@ function agent(t: ShellTab) {
 }
 
 // State (reactive).
-export const agents = () => state().tabs.filter((t) => t.kind !== "view").map(agent);
+// `tabs` is null until the shell's first focus: read it as [].
+export const agents = () => (state().tabs ?? []).filter((t) => t.kind !== "view").map(agent);
 export const tabs = () =>
-  state().tabs.map((t) =>
+  (state().tabs ?? []).map((t) =>
     t.kind === "view"
       ? { id: t.terminal, title: t.name, kind: "view" as const, view: t.view }
       : { id: t.terminal, title: t.name, kind: "agent" as const, agent: t.terminal },
@@ -153,12 +154,17 @@ export function listDir(path: string): Promise<Result<{ name: string; kind: "fil
   );
 }
 export async function watch(path: string, onChange: (path: string) => void): Promise<Result<() => void>> {
-  const r = await view<{ watch: string }>({ t: "view.watch", path });
-  if (!r.ok) return r;
-  const id = r.value.watch;
+  // Listen before asking: frames sent before the answer would otherwise be dropped.
+  let id: string | undefined;
   const stop = host.on("view.changed", (f: any) => {
-    if (f?.watch === id) onChange(f.path);
+    if (id !== undefined && f?.watch === id) onChange(f.path);
   });
+  const r = await view<{ watch: string }>({ t: "view.watch", path });
+  if (!r.ok) {
+    stop();
+    return r;
+  }
+  id = r.value.watch;
   return {
     ok: true,
     value: () => {

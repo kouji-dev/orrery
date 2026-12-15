@@ -7,7 +7,9 @@
 ; Switches (every updater that runs it, old and new):
 ;   /S                       silent (NSIS); a silent install starts the app when done
 ;   /P                       passive (Tauri's updater): taken as /S
-;   /R                       restart the app (Tauri's updater, ours): accepted, a silent install always starts it
+;   /R                       an update (Tauri's updater, ours): never silent, even with /S or /P. It shows the
+;                            progress page only (no folder page, no finish page), closes itself and starts the
+;                            app, so the person sees the update at work between the app quitting and opening
 ;   /UPDATE /ARGS ...        Tauri's updater: accepted, ignored
 ;   /ORRERY_STUB_RELAUNCHES  the old ADE's update window: accepted; it relaunches orrery-ade.exe, which is gone,
 ;                            so this installer starts the app itself
@@ -67,8 +69,10 @@ BrandingText "${PRODUCT} ${VERSION}"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopShortcut
 
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -77,6 +81,14 @@ BrandingText "${PRODUCT} ${VERSION}"
 Var NoShortcuts
 Var HadDesktop
 Var FilesOnly
+Var Update
+
+; An update shows its progress page alone.
+Function SkipInUpdate
+  ${If} $Update == 1
+    Abort
+  ${EndIf}
+FunctionEnd
 
 Function .onInit
   ${GetParameters} $R0
@@ -95,6 +107,13 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $FilesOnly 1
     StrCpy $NoShortcuts 1
+  ${EndIf}
+  ; After /P: an update is seen, whatever asked for silence.
+  ClearErrors
+  ${GetOptions} $R0 "/R" $0
+  ${IfNot} ${Errors}
+    StrCpy $Update 1
+    SetSilent normal
   ${EndIf}
   ; An install the old ADE's MSI made has no uninstall key of ours: keep the folder it recorded.
   ReadRegStr $0 HKCU "${UNINSTKEY}" "InstallLocation"
@@ -182,9 +201,14 @@ Section "Install"
     ${EndIf}
   ${EndIf}
 
-  ${If} ${Silent}
-  ${AndIf} $FilesOnly != 1
-    Call Launch
+  ${If} $FilesOnly != 1
+    ${If} ${Silent}
+    ${OrIf} $Update == 1
+      Call Launch
+    ${EndIf}
+  ${EndIf}
+  ${If} $Update == 1
+    SetAutoClose true
   ${EndIf}
 SectionEnd
 

@@ -186,7 +186,7 @@ describe("with the double", () => {
   afterEach(() => app?.uninstall());
 
   const answers = {
-    "exec git --no-optional-locks status --porcelain=v1 -z": execOk(STATUS),
+    "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all": execOk(STATUS),
     "exec git --no-optional-locks diff --numstat -z": execOk(UNSTAGED),
     "exec git --no-optional-locks diff --cached --numstat -z": execOk(STAGED),
     "exec git --no-optional-locks symbolic-ref --short -q HEAD": execOk("main\n"),
@@ -241,7 +241,7 @@ describe("with the double", () => {
 
   it("says a folder is not a repository, with the fix", async () => {
     app = createDouble({
-      answers: { "exec git --no-optional-locks status --porcelain=v1 -z": execOk("", 128, "fatal: not a git repository (or any of the parent directories): .git") },
+      answers: { "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all": execOk("", 128, "fatal: not a git repository (or any of the parent directories): .git") },
     }).install();
     expect(await loadChanges("/tmp")).toEqual({
       ok: false,
@@ -252,7 +252,7 @@ describe("with the double", () => {
 
   it("shows the node's refusal as it is", async () => {
     app = createDouble({
-      answers: { "exec git --no-optional-locks status --porcelain=v1 -z": refuse("`changes` may not run `git`", "add \"git\" to [requires] spawn") },
+      answers: { "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all": refuse("`changes` may not run `git`", "add \"git\" to [requires] spawn") },
     }).install();
     expect(await loadChanges("/p")).toEqual({ ok: false, why: "`changes` may not run `git`", fix: "add \"git\" to [requires] spawn" });
   });
@@ -309,6 +309,13 @@ describe("unstage and the two sides of a change", () => {
     expect(await loadSides("/w", { path: "a.ts", kind: "deleted" }, false)).toEqual({ ok: true, old: "old\n", new: "" });
   });
 
+  it("an untracked folder (git's `dir/`) is no file: its sides are empty and the folder is never read as one", async () => {
+    app = createDouble({ answers: { "exec git --no-optional-locks rev-parse --show-toplevel": execOk("/u\n") } }).install();
+    expect(await loadSides("/u", { path: "docs/roadmap/", kind: "untracked" }, false)).toEqual({ ok: true, old: "", new: "" });
+    expect(await changeSize("/u", { path: "docs/roadmap/", kind: "untracked" }, false)).toBe(0);
+    expect(app.calls.filter((c) => c.fn === "readTextFile")).toEqual([]);
+  });
+
   it("says why for a binary file or a refused read", async () => {
     app = createDouble({
       answers: { [ROOT]: execOk("/b\n"), "exec git --no-optional-locks show :x.bin": execOk("a\0b"), "read /b/x.bin": "a\0c", "read /b/y.ts": refuse("may not read", "add it to [requires] read") },
@@ -356,7 +363,7 @@ describe("the branch against its remote", () => {
   it("marks a detached HEAD on the changes", async () => {
     app = createDouble({
       answers: {
-        "exec git --no-optional-locks status --porcelain=v1 -z": execOk(""),
+        "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all": execOk(""),
         "exec git --no-optional-locks diff --numstat -z": execOk(""),
         "exec git --no-optional-locks diff --cached --numstat -z": execOk(""),
         "exec git --no-optional-locks symbolic-ref --short -q HEAD": execOk("", 1),

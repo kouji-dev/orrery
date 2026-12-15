@@ -38,10 +38,19 @@ pub fn dev_ui(dir: std::path::PathBuf) {
     let _ = DEV_UI.set(dir);
 }
 
-/// `@getorrery/app` and `@getorrery/app/ui` as a view gets them: the checkout's with `--dev` (the built-in ones
-/// when it does not compile), else the built-in ones.
-fn sdk_modules() -> (String, String) {
-    let built = || (shell_module("sdk/app.ts").to_owned(), ui_module().to_owned());
+/// The kit's file icons (`sdk/file-icons.ts`: the drawings and the matcher), a module of its own beside the kit.
+const FILE_ICONS: &str = "@getorrery/app/file-icons";
+
+/// `@getorrery/app`, `@getorrery/app/ui` and the kit's file icons as a view gets them: the checkout's with `--dev`
+/// (the built-in ones when it does not compile), else the built-in ones.
+fn sdk_modules() -> (String, String, String) {
+    let built = || {
+        (
+            shell_module("sdk/app.ts").to_owned(),
+            ui_module().to_owned(),
+            shell_module("sdk/file-icons.ts").to_owned(),
+        )
+    };
     let Some(dir) = DEV_UI.get() else {
         return built();
     };
@@ -50,8 +59,8 @@ fn sdk_modules() -> (String, String) {
         return built();
     };
     let pick = |rel: &str| live.iter().find(|(r, _)| r == rel).map(|(_, c)| c.clone());
-    match (pick("sdk/app.ts"), pick("sdk/ui.tsx")) {
-        (Some(app), Some(ui)) => (app, ui),
+    match (pick("sdk/app.ts"), pick("sdk/ui.tsx"), pick("sdk/file-icons.ts")) {
+        (Some(app), Some(ui), Some(icons)) => (app, ui, icons),
         _ => built(),
     }
 }
@@ -123,9 +132,14 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
         chunks.push(Chunk::source(stem(&rel).to_owned(), code.clone()));
         chunks.push(Chunk::source(chunk_id(&rel), code));
     }
-    let (sdk, kit) = sdk_modules();
+    let (sdk, kit, icons) = sdk_modules();
     chunks.push(Chunk::source("@getorrery/app", sdk));
-    chunks.push(Chunk::source("@getorrery/app/ui", kit));
+    // The kit imports its file icons by a relative path (the shell's layout); a view has them under a name.
+    chunks.push(Chunk::source(
+        "@getorrery/app/ui",
+        kit.replace("\"./file-icons.js\"", &format!("{FILE_ICONS:?}")),
+    ));
+    chunks.push(Chunk::source(FILE_ICONS, icons));
     let main = format!(
         // `rooted`: in a window a view's text takes the window's colour and font, as the shell's.
         "import * as view from {:?};\nimport {{ mount }} from \"nsh\";\nimport {{ rooted }} from \"@getorrery/app/ui\";\nif (typeof view.default === \"function\") mount(rooted(view.default));\n",

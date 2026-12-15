@@ -7,7 +7,7 @@ import { call, explain, post } from "./orrery.js";
 import { C, CH, CW, cols, hiddenViews, layoutMode, layoutPick, paneShown, say, sizes, viewFocus, views, type ViewInfo } from "./state.js";
 import { paneView, paneViews, shown } from "./geometry.js";
 import { Gap } from "./panels.js";
-import { Button } from "./sdk/ui.js";
+import { Button, clamp } from "./sdk/ui.js";
 
 type Region = "left" | "right" | "below";
 const PANES: Region[] = ["right", "left", "below"];
@@ -209,10 +209,10 @@ export function LayoutBar() {
   return (
     <View style={{ height: CH, flexDirection: "row", width: cols() * CW, backgroundColor: C.bgAc }}>
       <Text style={{ color: C.ac }}> Layout   </Text>
-      <Text style={{ color: C.ac, fontWeight: "700" }} numberOfLines={1}>
+      <Text style={{ ...clamp(1), color: C.ac, fontWeight: "700" }}>
         {v() ? v()!.title : ""}
       </Text>
-      <Text style={{ flexGrow: 1, color: C.ac }} numberOfLines={1}>
+      <Text style={{ ...clamp(1), flexGrow: 1, color: C.ac }}>
         {v() ? `: ${placeWords(v()!)}` : ""}
       </Text>
       <Each of={moves()}>

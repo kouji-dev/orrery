@@ -1,6 +1,6 @@
 # 0174 · Feedback goes by the mail app; Orrery ships no sending service
 
-**Status.** accepted · 2026-12-07 (the user, asked in session what Send feedback should do while there is no
+**Status.** accepted · 2026-12-07, amended by [0182](0182-the-desktop-sends-its-errors-every-30-minutes.md) (with a key set, error reports are posted) and by [0183](0183-the-feedback-key-is-shipped.md) (the key is shipped) (the user, asked in session what Send feedback should do while there is no
 Web3Forms access key: "Mail app only")
 **Date.** 2026-12-07
 **Amends.** decision [0171](0171-feedback-is-posted-to-web3forms.md) §2 (no key of the Orrery team's becomes the

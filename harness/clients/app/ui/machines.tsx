@@ -6,7 +6,7 @@ import { Input } from "nsh/base";
 import { ask, call, explain } from "./orrery.js";
 import { C, CH, CW, LOCAL, active, badge, clip, cols, machines, say, screen, shape, statusBg, statusColor, statusWord, tabs, where, type MachineInfo, type Tab } from "./state.js";
 import { Buttons, Gap, Panel, addTab } from "./panels.js";
-import { Badge, Button } from "./sdk/ui.js";
+import { Badge, Button, clamp } from "./sdk/ui.js";
 
 export function clock(ms?: number | null): string {
   if (!ms) return "";
@@ -84,7 +84,7 @@ function MachinesHeader() {
     <View>
       <View style={{ height: CH, flexDirection: "row", width: cols() * CW }}>
         <Text style={{ fontWeight: "700" }}> Machines</Text>
-        <Text style={{ flexGrow: 1, color: C.d }} numberOfLines={1}>
+        <Text style={{ ...clamp(1), flexGrow: 1, color: C.d }}>
           {cols() >= 80 ? "    every computer Orrery runs agents on" : ""}
         </Text>
         <Button text="+ Add a machine" kind="primary" onPress={() => screen.set("machine-add")} />
@@ -161,14 +161,14 @@ export function Machines() {
                 <Text onPress={() => pick.set(i())} style={{ color: C.ac }}>
                   {on() ? " ▌ " : "   "}
                 </Text>
-                <Text onPress={() => pick.set(i())} numberOfLines={1} style={{ fontWeight: "700" }}>
+                <Text onPress={() => pick.set(i())} style={{ ...clamp(1), fontWeight: "700" }}>
                   {clip(m().name, 17).padEnd(18)}
                 </Text>
-                <Text numberOfLines={1} style={{ color: C.d }}>
+                <Text style={{ ...clamp(1), color: C.d }}>
                   {route(m(), Math.max(5, Math.min(30, cols() - 50))).padEnd(Math.max(5, Math.min(30, cols() - 50)) + 1)}
                 </Text>
                 {m().unused ? null : <Badge {...badge(m())} />}
-                <Text style={{ flexGrow: 1, color: m().unused ? C.d : C.d2 }} numberOfLines={1}>
+                <Text style={{ ...clamp(1), flexGrow: 1, color: m().unused ? C.d : C.d2 }}>
                   {m().unused ? "unused: reached through the relay" : `   ${m().state === "offline" || m().state === "lost" ? clock(m().since) : count(m())}`}
                 </Text>
                 {on() && !m().local ? (
@@ -185,12 +185,12 @@ export function Machines() {
                 ) : null}
               </View>
               {m().unused ? (
-                <Text numberOfLines={1} style={{ color: C.d }}>{`      remove it: orrery machine remove ${m().name}`}</Text>
+                <Text style={{ ...clamp(1), color: C.d }}>{`      remove it: orrery machine remove ${m().name}`}</Text>
               ) : null}
               {on() ? (
                 <Each of={agentsOn(m().name)}>
                   {(t: () => Tab) => (
-                    <Text numberOfLines={1}>
+                    <Text style={{ ...clamp(1) }}>
                       <Text style={{ color: C.d }}>{`      ${tabs().indexOf(t()) + 1} `}</Text>
                       <Text style={{ color: statusColor(t().status()) }}>{shape(t().status())}</Text>
                       {` ${clip(t().name, 18).padEnd(20)}`}
@@ -202,13 +202,13 @@ export function Machines() {
                 </Each>
               ) : null}
               {on() && m().error && m().state !== "connected" ? (
-                <Text numberOfLines={2} style={{ color: C.d }}>{`        ${clip(String(m().error), cols() * 2 - 10)}`}</Text>
+                <Text style={{ ...clamp(2), color: C.d }}>{`        ${clip(String(m().error), cols() * 2 - 10)}`}</Text>
               ) : null}
             </View>
           );
         }}
       </Each>
-      {failed() ? <Text numberOfLines={3} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
+      {failed() ? <Text style={{ ...clamp(3), color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
       {machines().length === 1 ? (
         <Text style={{ color: C.d }}>{"   Run agents on another computer: Add a machine, with the address you give ssh."}</Text>
       ) : null}
@@ -306,7 +306,7 @@ export function AddMachine() {
         {st().s === "missing" ? (
           <View>
             <Text>{` Install it on ${name() || "that machine"}? It runs there:`}</Text>
-            <Text numberOfLines={2} style={{ color: C.d }}>{`  ${(st() as any).install}`}</Text>
+            <Text style={{ ...clamp(2), color: C.d }}>{`  ${(st() as any).install}`}</Text>
           </View>
         ) : null}
         {st().s === "failed" ? (
@@ -315,8 +315,8 @@ export function AddMachine() {
               <Text> </Text>
               <Badge text={(st() as any).joined ? "✗ Joined to a relay" : "✗ Could not connect"} fg={C.er} bg={C.bgErP} />
             </View>
-            <Text numberOfLines={3} style={{ color: C.d }}>{` ${(st() as any).error}`}</Text>
-            {(st() as any).fix ? <Text numberOfLines={2}>{` ${(st() as any).fix}`}</Text> : null}
+            <Text style={{ ...clamp(3), color: C.d }}>{` ${(st() as any).error}`}</Text>
+            {(st() as any).fix ? <Text style={{ ...clamp(2) }}>{` ${(st() as any).fix}`}</Text> : null}
           </View>
         ) : null}
         <Buttons>

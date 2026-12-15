@@ -28,7 +28,7 @@ const FEED: &str = r#"{
 
 #[test]
 fn a_newer_version_is_offered_for_this_system() {
-    let o = offer(FEED, "0.29.1", "windows-x86_64").unwrap().unwrap();
+    let Found::Offer(o) = offer(FEED, "0.29.1", "windows-x86_64").unwrap() else { panic!("no windows build") };
     assert_eq!(o.version, "0.30.0");
     assert_eq!(o.notes.as_deref(), Some("New desktop app"));
     assert!(o.asset.url.ends_with("-setup.exe"));
@@ -37,21 +37,21 @@ fn a_newer_version_is_offered_for_this_system() {
 
 #[test]
 fn the_same_or_an_older_version_is_not() {
-    assert_eq!(offer(FEED, "0.30.0", "windows-x86_64").unwrap(), None);
-    assert_eq!(offer(FEED, "1.0.0", "windows-x86_64").unwrap(), None);
+    assert_eq!(offer(FEED, "0.30.0", "windows-x86_64").unwrap(), Found::Current);
+    assert_eq!(offer(FEED, "1.0.0", "windows-x86_64").unwrap(), Found::Current);
 }
 
 #[test]
-fn a_system_the_release_has_no_download_for_waits() {
-    assert_eq!(offer(FEED, "0.29.1", "linux-x86_64").unwrap(), None);
+fn a_system_the_release_has_no_download_for_is_lagging_not_current() {
+    assert_eq!(offer(FEED, "0.29.1", "linux-x86_64").unwrap(), Found::Lagging("0.30.0".to_owned()));
 }
 
 #[test]
 fn a_beta_is_newer_than_the_release_before_it() {
     let beta = FEED.replace("\"0.30.0\"", "\"v0.31.0-beta.1\"");
-    let o = offer(&beta, "0.30.0", "darwin-aarch64").unwrap().unwrap();
+    let Found::Offer(o) = offer(&beta, "0.30.0", "darwin-aarch64").unwrap() else { panic!("no darwin build") };
     assert_eq!(o.version, "0.31.0-beta.1");
-    assert_eq!(offer(&beta, "0.31.0", "darwin-aarch64").unwrap(), None);
+    assert_eq!(offer(&beta, "0.31.0", "darwin-aarch64").unwrap(), Found::Current);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 **Status.** accepted · 2026-12-10 (asked: "every plugin should be able to execute on a session regardless if the
 agent is running", with the manifest's permissions as they are)
 **Date.** 2026-12-10
+**Amended by.** decision [0180](0180-an-updated-app-restarts-its-node-and-continues-its-sessions.md) (an older node is restarted by the app, and its sessions continued).
 **Amends.** decision [0167](0167-tabs-hold-panes-and-a-session-runs-open-or-not.md) (a stopped session keeps its
 views); decision [0175](0175-three-more-old-ade-features-are-left-out.md) (a file opened in the system's app comes
 back, in Changes' row menu).

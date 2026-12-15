@@ -245,6 +245,15 @@ export default function DesktopChanges() {
     const dir = cwd();
     if (dir) void readSides(dir);
   }
+  // A pick is a git path in the folder it was made in: a folder change drops it and what was drawn for it (the
+  // handed-file effect below picks the new folder's first file once its list is read).
+  effect(() => {
+    cwd();
+    pick.set(undefined);
+    sides.set(undefined);
+    patch.set(undefined);
+    conf.set(undefined);
+  });
 
   // A press only picks, however many times: the file opens from the button over its change (`openPicked`).
   const press = (staged: boolean, file: FileChange) => {

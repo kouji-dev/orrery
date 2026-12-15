@@ -39,6 +39,31 @@ pub struct Node {
     out: mpsc::UnboundedSender<String>,
     pending: Pending,
     next: Arc<AtomicU64>,
+    known: Arc<Mutex<Known>>,
+    /// Set: its frames and its `node.lost` no longer reach the listener (a node let go on purpose).
+    hushed: Arc<std::sync::atomic::AtomicBool>,
+    /// Set by [`reach`]: another build than this app's, kept because sessions run in it (decision 0180 §4).
+    pub older: bool,
+}
+
+/// What a node said of itself (`node.info`, decision 0180 §1), and the requests it refused by name.
+#[derive(Default)]
+struct Known {
+    build: Option<String>,
+    /// `None`: it did not answer `node.info` (an older node).
+    requests: Option<std::collections::HashSet<String>>,
+    refused: std::collections::HashSet<String>,
+}
+
+impl Known {
+    fn lacks(&self, t: &str) -> bool {
+        self.refused.contains(t) || self.requests.as_ref().is_some_and(|r| !r.contains(t))
+    }
+}
+
+/// The answer to a request the node does not have (decision 0180 §3): not sent, not a fault.
+fn unsupported(t: &str) -> Value {
+    json!({ "ok": false, "error": format!("this node does not answer `{t}`: update Orrery there"), "unsupported": true })
 }
 
 impl Node {
@@ -183,6 +208,13 @@ impl Node {
     ) -> Self {
         let pending: Pending = Arc::default();
         let replies = Arc::clone(&pending);
+        let hushed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let quiet = Arc::clone(&hushed);
+        let listen = move |frame: Value| {
+            if !quiet.load(Ordering::SeqCst) {
+                listen(frame);
+            }
+        };
         tokio::spawn(async move {
             while let Some(text) = incoming.recv().await {
                 let Ok(value) = serde_json::from_str::<Value>(&text) else {
@@ -208,13 +240,48 @@ impl Node {
             out,
             pending,
             next: Arc::new(AtomicU64::new(1)),
+            known: Arc::default(),
+            hushed,
+            older: false,
         }
+    }
+
+    /// Stops handing this node's frames to the listener, `node.lost` included: it is being let go on purpose.
+    pub fn hush(&self) {
+        self.hushed.store(true, Ordering::SeqCst);
+    }
+
+    /// Asks `node.info` and keeps what it says: its build and the requests it answers. A node that refuses it is an
+    /// older one: its build and its list stay unknown (decision 0180 §1).
+    pub async fn learn(&self) {
+        if let Ok(info) = self.request(json!({ "t": "node.info" })).await {
+            let mut known = self.known.lock().expect("known");
+            known.build = info["build"].as_str().map(str::to_owned);
+            known.requests = info["requests"]
+                .as_array()
+                .map(|r| r.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect());
+        }
+    }
+
+    /// The build the node said it is (`node.info`); `None` for an older node.
+    #[must_use]
+    pub fn build(&self) -> Option<String> {
+        self.known.lock().expect("known").build.clone()
+    }
+
+    /// Whether the node is known not to answer `t`: missing from its `node.info`, or refused by name before.
+    #[must_use]
+    pub fn lacks(&self, t: &str) -> bool {
+        self.known.lock().expect("known").lacks(t)
     }
 
     /// Send `request` and wait for nothing: what is typed. The node answers one connection's requests in the
     /// order sent, so keys stay in order; its reply (and a refusal, an exited terminal's) is dropped. Waiting for
     /// each reply before the next key held a burst back by a round trip a key.
     pub fn post(&self, request: &Value) {
+        if self.lacks(request["t"].as_str().unwrap_or_default()) {
+            return;
+        }
         let _ = self.out.send(request.to_string());
     }
 
@@ -226,6 +293,10 @@ impl Node {
     ///
     /// The reply (`ok: false`), or a made-up one when the node went.
     pub async fn request(&self, mut request: Value) -> Result<Value, Refusal> {
+        let t = request["t"].as_str().unwrap_or_default().to_owned();
+        if self.lacks(&t) {
+            return Err(unsupported(&t));
+        }
         let id = format!("app-{}", self.next.fetch_add(1, Ordering::Relaxed));
         if let Some(o) = request.as_object_mut() {
             o.insert("id".into(), Value::String(id.clone()));
@@ -249,10 +320,18 @@ impl Node {
             }
         };
         if reply["ok"] == true {
-            Ok(reply.get("value").cloned().unwrap_or(Value::Null))
-        } else {
-            Err(reply)
+            return Ok(reply.get("value").cloned().unwrap_or(Value::Null));
         }
+        // A node with no `node.info` says what it lacks only by refusing it: remembered, never sent again.
+        if !t.is_empty() && reply["error"].as_str().is_some_and(|e| e.contains(&format!("unknown variant `{t}`"))) {
+            if self.known.lock().expect("known").refused.insert(t.clone()) {
+                crate::log::info("node", &format!("the node does not answer `{t}`: not sent again on this connection"));
+            }
+            let mut reply = reply;
+            reply["unsupported"] = Value::Bool(true);
+            return Err(reply);
+        }
+        Err(reply)
     }
 }
 
@@ -323,20 +402,32 @@ async fn harness_fits() -> bool {
     }
 }
 
-/// `<home>/node`, where the node keeps its record.
-fn user_node_dir() -> PathBuf {
+/// `<home>/node`, where the node keeps its record (and the desktop its restart note).
+#[must_use]
+pub fn user_node_dir() -> PathBuf {
     orrery_config::layer::user_dir().unwrap_or_default().join("node")
 }
 
-/// The `orrery` the app runs, as a mark: its size and when it was written. An update of the app changes it.
+/// The `orrery` the app runs, as a mark: its size and when it was written. Only for a build with no id (`unknown`,
+/// built outside git), where nothing else tells two builds apart.
 fn stamp() -> Option<String> {
     let meta = std::fs::metadata(harness_bin()).ok()?;
     let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     Some(format!("{}-{at}", meta.len()))
 }
 
-/// Whether the node recorded in `dir` was started by this very `orrery` ([`start`] leaves its mark there).
-fn ours(dir: &Path) -> bool {
+/// Whether a node of build `theirs` is this app's (decision 0180 §2): the same build id; `unknown` matches nothing.
+fn same_build(mine: &str, theirs: Option<&str>) -> bool {
+    mine != "unknown" && theirs == Some(mine)
+}
+
+/// Whether `node` is this app's own: its build id, or for an app with none (a build outside git) the mark of this
+/// very `orrery` that [`start`] leaves in `dir`.
+fn ours(node: &Node, dir: &Path) -> bool {
+    // A `-dirty` id names no build (two builds of an edited tree share it): the mark decides, as with none.
+    if orrery_transport::BUILD != "unknown" && !orrery_transport::BUILD.ends_with("-dirty") {
+        return same_build(orrery_transport::BUILD, node.build().as_deref());
+    }
     let mark = stamp();
     mark.is_some() && std::fs::read_to_string(dir.join("started-by")).ok().map(|s| s.trim().to_owned()) == mark
 }
@@ -351,7 +442,7 @@ async fn running_terminals(node: &Node) -> Option<u64> {
 /// By what it answers, not its version: the harness released as 0.5.0 and the one inside the app say the same number.
 async fn fits(node: &Node) -> bool {
     match node.request(json!({ "t": "terminal.list" })).await {
-        Err(reply) => !reply["error"].as_str().is_some_and(|e| e.contains("unknown variant")),
+        Err(reply) => reply["unsupported"] != true && !reply["error"].as_str().is_some_and(|e| e.contains("unknown variant")),
         Ok(_) => true,
     }
 }
@@ -377,8 +468,9 @@ fn sessions_line(status: &str) -> Option<u64> {
 /// This machine's node, reached as the app starts: `--node` as given, else the one `node.json` records, started
 /// when none runs or the recorded one is gone. `step` hears each step as it begins (`service`, `starting` only when
 /// a node is started, `connecting`, `replacing` only when an older node is stopped): the desktop's boot screen shows
-/// them. A node from an older Orrery (see [`fits`]) with nothing running in it is replaced without asking; with
-/// sessions in it, or when it would not say, only with `replace`.
+/// them. A node from an older Orrery (see [`fits`]) or of another build (see [`ours`]) with nothing running in it is
+/// replaced without asking; with sessions in it, or when it would not say, only with `replace`. Without `replace`, one
+/// of another build that holds sessions is handed back with [`Node::older`] set.
 ///
 /// # Errors
 ///
@@ -396,30 +488,24 @@ pub async fn reach(
     if given.is_none() && !harness_fits().await {
         return Err(Unreached::Outdated);
     }
-    // An older node is let go without a word: its `node.lost` is not this app's node going away.
-    let quiet = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let gated: Listener = {
-        let (quiet, listen) = (Arc::clone(&quiet), Arc::clone(&listen));
-        Arc::new(move |frame| {
-            if !quiet.load(Ordering::SeqCst) {
-                listen(frame);
-            }
-        })
-    };
-    let (node, url) = reach_any(given, token, gated, &step).await?;
+    let (mut node, url) = reach_any(given, token, Arc::clone(&listen), &step).await?;
+    node.learn().await;
     let fit = fits(&node).await;
-    // A node this app's own `orrery` did not start (an earlier version of the app did, or a terminal): it runs
-    // older code and has the environment of that start (its PATH), so it is replaced, but never under a session
-    // that runs: then it stays until none does.
-    let left_over = fit && given.is_none() && !ours(&user_node_dir());
+    // A node of another build than this app's (an earlier version of the app started it, or a terminal): it runs
+    // other code and has the environment of that start (its PATH), so it is replaced; with sessions running in it,
+    // only with `replace`, else it stays and says so (`older`).
+    let left_over = fit && given.is_none() && !ours(&node, &user_node_dir());
     let running = if left_over { running_terminals(&node).await } else { None };
-    if fit && (!left_over || running != Some(0)) {
-        if left_over {
-            crate::log::warn("node", &format!(
-                "the node at {url} was not started by this version of the app; {} session(s) run in it, so it stays: it is replaced at a start with none running (or stop it: `orrery node down`)",
-                running.map_or_else(|| "it did not say how many".to_owned(), |n| n.to_string())
-            ));
-        }
+    if fit && !left_over {
+        return Ok(node);
+    }
+    if left_over && running != Some(0) && !replace {
+        crate::log::warn("node", &format!(
+            "the node at {url} is another build than this app's (it says {}); {} session(s) run in it, so it stays until it is replaced (or stop it: `orrery node down`)",
+            node.build().unwrap_or_else(|| "nothing".to_owned()),
+            running.map_or_else(|| "it did not say how many".to_owned(), |n| n.to_string())
+        ));
+        node.older = true;
         return Ok(node);
     }
     if given.is_some() {
@@ -427,12 +513,13 @@ pub async fn reach(
             "the node at {url} is from an older Orrery and cannot run this app's sessions: update Orrery there, or start without `--node`"
         )));
     }
-    // Let go of it first: while this app is connected, the node counts it as a client of its idle session.
-    quiet.store(true, Ordering::SeqCst);
+    // Let go of it first, without a word (its `node.lost` is not this app's node going away): while this app is
+    // connected, the node counts it as a client of its idle session.
+    node.hush();
     drop(node);
     let sessions = if left_over {
-        crate::log::info("node", &format!("the node at {url} was not started by this version of the app and nothing runs in it: replacing it"));
-        Some(0)
+        crate::log::info("node", &format!("the node at {url} is another build than this app's: replacing it ({} session(s) in it)", running.map_or_else(|| "unknown".to_owned(), |n| n.to_string())));
+        running
     } else {
         let status = node_command("status").await;
         let sessions = status.as_ref().and_then(|o| sessions_line(&String::from_utf8_lossy(&o.stdout)));
@@ -455,7 +542,9 @@ pub async fn reach(
     let url = start(Some(&url)).await?;
     crate::log::info("node", &format!("replaced the older node; started one at {url}"));
     step("connecting");
-    Ok(Node::connect(&url, token, listen).await?)
+    let node = Node::connect(&url, token, listen).await?;
+    node.learn().await;
+    Ok(node)
 }
 
 /// [`reach`] before it asks whether the node fits: the node and where it was reached.
@@ -551,14 +640,22 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
     let mut up = tokio::process::Command::new(&orrery);
     // The node keeps its session store in the folder it starts in. An app opened from the Finder starts in `/`
     // (read-only: the node stopped at once), one installed on Windows in its program folder: Orrery's home instead.
+    // When that home cannot be made, the app's folder if it takes files, else the user's home.
     let home = dir.parent().unwrap_or(&dir);
-    match std::fs::create_dir_all(home) {
-        Ok(()) => {
-            up.current_dir(home);
+    let folder = match std::fs::create_dir_all(home) {
+        Ok(()) => Some(home.to_path_buf()),
+        Err(e) => {
+            let cwd = std::env::current_dir().ok();
+            let folder = crate::start_folder(cwd.as_deref(), cwd.as_deref().is_some_and(crate::writable), crate::user_home().as_deref());
+            let said = folder.as_deref().map_or_else(|| "the app's own folder".to_owned(), |f| f.display().to_string());
+            crate::log::warn("node", &format!("{} cannot be made ({e}): the node starts in {said}", home.display()));
+            folder
         }
-        Err(e) => crate::log::warn("node", &format!("{} cannot be made ({e}): the node starts in the app's own folder", home.display())),
+    };
+    if let Some(folder) = &folder {
+        up.current_dir(folder);
     }
-    crate::log::info("node", &format!("starting a node: `{} node up` in {}", orrery.display(), home.display()));
+    crate::log::info("node", &format!("starting a node: `{} node up` in {}", orrery.display(), folder.as_deref().map_or_else(|| "the app's own folder".to_owned(), |f| f.display().to_string())));
     up.args(["node", "up"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -588,7 +685,7 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
     }
     for _ in 0..50 {
         if let Some(url) = recorded(&dir).filter(|url| Some(url.as_str()) != stale) {
-            // Whose node this is: a later version of the app sees it is not its own (`ours`).
+            // Whose node this is, for a build with no id (`ours`).
             if let Some(mark) = stamp() {
                 let _ = std::fs::write(dir.join("started-by"), mark);
             }
@@ -660,7 +757,7 @@ pub fn harness_bin() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{ours, stamp, ws_url};
+    use super::{same_build, ws_url};
 
     #[test]
     fn a_failed_start_says_the_nodes_own_first_line_and_the_command() {
@@ -676,18 +773,82 @@ mod tests {
         assert_eq!(super::up_failure(stopped), "orrery could not start its background service: the extension `git` needs an Orrery newer than 0.3.3: update Orrery");
     }
 
-    /// Only the mark of this very `orrery` makes a node the app's own: none, or another version's, does not.
+    /// Only the same build id makes a node the app's own (decision 0180 §2); `unknown` matches nothing.
     #[test]
-    fn a_node_is_the_apps_own_only_with_this_orrerys_mark() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(!ours(dir.path()), "no mark");
-        std::fs::write(dir.path().join("started-by"), "1-1").unwrap();
-        assert!(!ours(dir.path()), "another version's mark");
-        if let Some(mark) = stamp() {
-            std::fs::write(dir.path().join("started-by"), format!("{mark}
-")).unwrap();
-            assert!(ours(dir.path()));
-        }
+    fn a_node_is_the_apps_own_only_with_the_same_build_id() {
+        assert!(same_build("abc123", Some("abc123")));
+        assert!(!same_build("abc123", Some("def456")), "another build");
+        assert!(!same_build("abc123", None), "an older node: no node.info");
+        assert!(!same_build("unknown", Some("unknown")), "a build outside git is nobody's");
+    }
+
+    /// A fake node over lines: the hello, then each request answered by `answer` (`None`: no reply); the `t` of
+    /// every request it received comes back when the app side hangs up.
+    async fn fake_node(
+        answer: fn(&str) -> Option<serde_json::Value>,
+    ) -> (super::Node, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+        let (app_side, node_side) = tokio::io::duplex(4096);
+        let (app_r, app_w) = tokio::io::split(app_side);
+        let (node_r, mut node_w) = tokio::io::split(node_side);
+        // Written before each reply is sent, and read after the last awaited request: a split in-memory stream
+        // never hangs up while the app's reader lives, so nothing waits for that.
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let fake = std::sync::Arc::clone(&seen);
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(node_r).lines();
+            lines.next_line().await.unwrap().unwrap();
+            node_w.write_all(b"{\"format\":\"json\",\"protocol\":\"1.0\"}\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let ask: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let t = ask["t"].as_str().unwrap().to_owned();
+                seen.lock().unwrap().push(t.clone());
+                if let Some(mut reply) = answer(&t) {
+                    reply["t"] = "reply".into();
+                    reply["reqId"] = ask["id"].clone();
+                    node_w.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                }
+            }
+        });
+        let node = super::Node::lines(app_r, app_w, std::sync::Arc::new(|_| {})).await.unwrap();
+        (node, fake)
+    }
+
+    /// A request missing from the node's `node.info` is not sent: it is answered `unsupported` at once.
+    #[tokio::test]
+    async fn a_request_the_node_does_not_list_is_not_sent() {
+        let (node, fake) = fake_node(|t| match t {
+            "node.info" => Some(serde_json::json!({ "ok": true, "value": { "build": "b1", "requests": ["node.info", "terminal.list"] } })),
+            _ => Some(serde_json::json!({ "ok": true, "value": {} })),
+        })
+        .await;
+        node.learn().await;
+        assert_eq!(node.build().as_deref(), Some("b1"));
+        let no = node.request(serde_json::json!({ "t": "sessions.folders" })).await.unwrap_err();
+        assert_eq!(no["unsupported"], true);
+        assert_eq!(no["error"], "this node does not answer `sessions.folders`: update Orrery there");
+        node.post(&serde_json::json!({ "t": "sessions.folders" }));
+        node.request(serde_json::json!({ "t": "terminal.list" })).await.unwrap();
+        assert_eq!(*fake.lock().unwrap(), ["node.info", "terminal.list"]);
+    }
+
+    /// A node with no `node.info` (an older one): a request it refuses by name is remembered and not sent again.
+    #[tokio::test]
+    async fn a_request_an_older_node_refused_by_name_is_not_sent_again() {
+        let (node, fake) = fake_node(|t| match t {
+            "terminal.list" => Some(serde_json::json!({ "ok": true, "value": { "terminals": [] } })),
+            other => Some(serde_json::json!({ "ok": false, "error": format!("unknown variant `{other}`, expected one of `terminal.list`") })),
+        })
+        .await;
+        node.learn().await;
+        assert_eq!(node.build(), None, "an older node says no build");
+        let first = node.request(serde_json::json!({ "t": "sessions.folders" })).await.unwrap_err();
+        assert_eq!(first["unsupported"], true);
+        let again = node.request(serde_json::json!({ "t": "sessions.folders" })).await.unwrap_err();
+        assert_eq!(again["unsupported"], true);
+        assert!(node.lacks("sessions.folders") && !node.lacks("terminal.list"));
+        node.request(serde_json::json!({ "t": "terminal.list" })).await.unwrap();
+        assert_eq!(*fake.lock().unwrap(), ["node.info", "sessions.folders", "terminal.list"]);
     }
 
     #[test]

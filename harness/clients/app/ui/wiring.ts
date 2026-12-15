@@ -41,7 +41,7 @@ import { forProgram } from "./terminal.js";
 
 export type Answer = { ok: true; value?: unknown } | { ok: false; refused?: { why: string; fix: string }; error?: string };
 /** The shell's commands a view may `run` (decision 0143). */
-const COMMANDS = ["new-agent", "close", "extensions", "machines", "settings", "layout", "views", "commands", "keys", "quit", "terminal", "terminal-new", "terminal-split", "welcome", "whats-new", "rename", "pause", "run-all"];
+const COMMANDS = ["new-agent", "close", "extensions", "machines", "settings", "layout", "views", "commands", "keys", "quit", "terminal", "terminal-new", "terminal-split", "welcome", "whats-new", "rename", "pause", "run-all", "restart-service"];
 
 /** What a shell draws with: the tab being closed, its commands, the popup's close, a view's tab. */
 export interface Wired {
@@ -503,6 +503,11 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       case "run-all": {
         const hook = desktopCommands.pause;
         return hook ? hook(what) : say("Pause and Run all are in the desktop app; here, stop an agent with ctrl+space w.");
+      }
+      // Restart an older service now, its sessions continued (decision 0180; the desktop's `heal.ts` sets the hook).
+      case "restart-service": {
+        const hook = desktopCommands.restartService;
+        return hook ? hook() : say("Restart service is in the desktop app; here, stop the service with `orrery node down`.");
       }
     }
   };

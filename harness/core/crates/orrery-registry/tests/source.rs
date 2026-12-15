@@ -36,6 +36,7 @@ fn parses_every_form() {
                 id: None,
                 version: None,
                 tag: None,
+                release: None,
             },
         ),
         (
@@ -46,6 +47,7 @@ fn parses_every_form() {
                 id: Some("lint".to_owned()),
                 version: Some("1.2.0".parse().unwrap()),
                 tag: None,
+                release: None,
             },
         ),
         (
@@ -56,6 +58,7 @@ fn parses_every_form() {
                 id: None,
                 version: None,
                 tag: None,
+                release: None,
             },
         ),
         (

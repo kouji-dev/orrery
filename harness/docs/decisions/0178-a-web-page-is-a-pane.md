@@ -4,6 +4,7 @@
 icon button in each shell/agent terminal … open a split tab next to that terminal … then drag drop it or move it into
 a new tab"; boards `design/desktop/desktop.dc.html` › webbrowser-tab, webbrowser-states)
 **Date.** 2026-12-10
+**Amended by.** decision [0181](0181-a-web-pane-opens-files-and-folders-from-the-disk.md) (a path or a `file://` address opens from the disk, served by the app on loopback).
 **Amends.** decision [0167](0167-tabs-hold-panes-and-a-session-runs-open-or-not.md) (a pane shows a session or a web
 page; `[[tabs]] panes` takes an address).
 

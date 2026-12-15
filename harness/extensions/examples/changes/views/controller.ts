@@ -107,7 +107,6 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
   const busy = signal("");
   /** The last action's failure: git's words and the fix, until the next action or a close. */
   const problem = signal<Problem | undefined>(undefined);
-  let reading = false;
   let again = false;
   let lastState = "";
   let lastSync = "";
@@ -121,29 +120,34 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
     return s?.ok ? s.changes : { staged: [], unstaged: [], branch: "" };
   };
 
-  // One read at a time; changes that arrive meanwhile ask for one more read, not one each. A read that finds what
-  // the last one found writes nothing, so nothing draws again.
-  async function refresh(dir = cwd()) {
-    if (!dir) return;
-    if (reading) {
+  // One read at a time; changes that arrive meanwhile ask for one more read, not one each, and a caller waits for
+  // the read in flight (the folder it asked for is read by that loop). A read is of the folder shown when it ends:
+  // one that outlives a folder change writes nothing, and the new folder is read next.
+  let inflight: Promise<void> | undefined;
+  function refresh(): Promise<void> {
+    if (inflight) {
       again = true;
-      return;
+      return inflight;
     }
-    reading = true;
-    try {
-      do {
-        again = false;
-        const s = await loadChanges(dir);
-        const y = s.ok ? await loadSync(dir, s.changes.branch, s.changes.detached) : undefined;
-        const [sk, yk] = [JSON.stringify(s), JSON.stringify(y) ?? ""];
-        if (sk !== lastState) state.set(s);
-        if (yk !== lastSync) sync.set(y);
-        [lastState, lastSync] = [sk, yk];
-        await onRead?.(dir);
-      } while (again);
-    } finally {
-      reading = false;
-    }
+    return (inflight = read().finally(() => (inflight = undefined)));
+  }
+  async function read() {
+    do {
+      again = false;
+      const dir = cwd();
+      if (!dir) return;
+      const s = await loadChanges(dir);
+      const y = s.ok ? await loadSync(dir, s.changes.branch, s.changes.detached) : undefined;
+      if (dir !== cwd()) {
+        again = true; // the folder changed while git ran: this answer is the old folder's
+        continue;
+      }
+      const [sk, yk] = [JSON.stringify(s), JSON.stringify(y) ?? ""];
+      if (sk !== lastState) state.set(s);
+      if (yk !== lastSync) sync.set(y);
+      [lastState, lastSync] = [sk, yk];
+      await onRead?.(dir);
+    } while (again);
   }
 
   // The desktop's header shows how many files changed on the Changes button (`count`, the shell hears it).
@@ -155,14 +159,18 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
 
   effect(() => {
     const dir = cwd();
+    // The last folder's changes are not this folder's: the list is empty until this folder's first read.
+    state.set(undefined);
+    sync.set(undefined);
+    [lastState, lastSync] = ["", ""];
     if (!dir) return;
     let unwatch: Unwatch | undefined;
     let gone = false;
     problem.set(undefined);
-    const wake = settle(dir, () => void refresh(dir));
+    const wake = settle(dir, () => void refresh());
     // Watched only once git read it: a shell in the home folder is no repository, and watching all of it woke this
     // every second for reads that could only fail (most of a core, measured). `r` still reads a folder not watched.
-    void refresh(dir).then(() => {
+    void refresh().then(() => {
       if (gone || !state()?.ok) return;
       void watch(dir, wake.add).then((r) => {
         if (!r.ok) return; // the panel still reads on r; the refusal shows on the next read if it is git's
@@ -191,7 +199,7 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
     }
     if (!r.ok) problem.set({ why: r.why, fix: r.fix });
     else if (done) notify(done);
-    void refresh(dir);
+    void refresh();
     return r.ok;
   }
 

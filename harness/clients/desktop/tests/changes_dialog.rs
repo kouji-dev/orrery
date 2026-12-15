@@ -71,7 +71,7 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
                 ok("")
             }
             "view.exec" => match args.as_slice() {
-                [.., "status", "--porcelain=v1", "-z"] => ok(&repo.status),
+                [.., "status", "--porcelain=v1", "-z", "--untracked-files=all"] => ok(&repo.status),
                 [.., "diff", "--numstat", "-z"] => ok(&repo.numstat),
                 [.., "diff", "--cached", "--numstat", "-z"] => ok(&repo.cached),
                 [.., "symbolic-ref", "--short", "-q", "HEAD"] => ok("main\n"),

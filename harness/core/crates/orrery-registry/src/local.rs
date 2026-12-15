@@ -389,6 +389,7 @@ pub fn listed(sources: &[PathBuf]) -> Vec<Listed> {
                 builtin: true,
                 added: None,
                 updated: None,
+                release: None,
                 local: Some(dir),
             });
         }

@@ -3,6 +3,17 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.16
+
+- After an update, Orrery restarts its service by itself and opens your sessions again, each agent with its resume command. Settings › Updates can make it ask first.
+- A web pane opens a file or a folder from your disk: type a path or a file:// address in its bar.
+- Files and Changes show an icon for each file by its type: TypeScript, Rust, Java, Python, JSON, Markdown and many more.
+- Changes lists the files inside a new folder, instead of showing the folder as one file.
+- New session: picking a branch other than the one checked out always creates the session in a new worktree. It no longer refuses with "turn In a new worktree on".
+- Send feedback sends your message from its dialog; your mail app is still offered when it cannot go.
+- Orrery sends its own errors to the Orrery team after 30 minutes, with the version and your system, never terminal text, keys or file contents. Settings › About › Send error reports turns it off.
+- On Windows, an update shows its progress window between the app closing and opening again.
+
 ## 0.30.15
 
 - When an update is out, a popup at the bottom of the window offers What's new, Later and Update now, then shows the download in percent and Restarting. The top bar, What's new and Settings show the same progress.

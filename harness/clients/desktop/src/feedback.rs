@@ -10,6 +10,10 @@
 //! What is posted: the access key when there is one, `subject` and `from_name` (Web3Forms's mail header), the kind,
 //! the message, the email when given (also as `replyto`), Orrery's version and the system's name. Nothing else.
 //!
+//! Error reports (decision 0182): the errors and Orrery's own warnings that `orrery_app::log` wrote wait in
+//! `logs/desktop.report` and go the same way ([`report`]) after [`REPORT_EVERY`], or sooner at [`REPORT_SIZE`]. Off with `[feedback] errors = false`, and while there
+//! is no service to post to (`url = ""` or `key = ""`; the team's key is the default, decision 0183).
+//!
 //! Limits: one try, [`TIMEOUT`] long; a message of at most [`MAX_MESSAGE`] characters; https only outside tests; no
 //! delivery is known past the service's answer; a send the person cancels in the dialog still runs here to its end.
 
@@ -186,6 +190,94 @@ pub fn send(rt: &tokio::runtime::Handle, url: &str, form: &Value) -> Result<(), 
     })
 }
 
+/// The longest a waiting line waits before its report goes (decision 0182).
+pub const REPORT_EVERY: Duration = Duration::from_secs(30 * 60);
+/// With this much waiting, the report goes without waiting for [`REPORT_EVERY`]...
+pub const REPORT_SIZE: u64 = 16 << 10;
+/// ...but never sooner than this after the one before (the service blocks an address that posts too often).
+pub const REPORT_GAP: Duration = Duration::from_secs(10 * 60);
+/// The most text one report carries; lines past it are counted. Web3Forms took 48 KB when tried (2026-12-15).
+pub const REPORT_MAX: usize = 32 << 10;
+
+/// Whether a report goes now: something waits, and it waited [`REPORT_EVERY`], or it is [`REPORT_SIZE`] big and the
+/// last report is [`REPORT_GAP`] old.
+pub fn due(waiting: u64, since_last: Duration) -> bool {
+    waiting > 0 && (since_last >= REPORT_EVERY || (waiting >= REPORT_SIZE && since_last >= REPORT_GAP))
+}
+
+/// The error report's form: the waiting lines (`area: message`, masked as the log masks, the same line once with
+/// its count) up to [`REPORT_MAX`], the version and the system. Nothing about the person.
+pub fn report_form(lines: &[(String, u32)], more: u32, key: &str, version: &str, system: &str) -> Value {
+    let (mut text, mut more) = (String::new(), more);
+    for (l, n) in lines {
+        if text.len() + l.len() > REPORT_MAX {
+            more += n;
+        } else if *n > 1 {
+            text.push_str(&format!("{l} (x{n})\n"));
+        } else {
+            text.push_str(&format!("{l}\n"));
+        }
+    }
+    if more > 0 {
+        text.push_str(&format!("and {more} more that did not fit\n"));
+    }
+    let total: u32 = lines.iter().map(|(_, n)| n).sum::<u32>() + more;
+    let mut form = json!({
+        "subject": format!("Orrery errors: {total} ({version}, {system})"),
+        "from_name": "Orrery desktop",
+        "kind": "Error report",
+        "message": text,
+        "version": version,
+        "system": system,
+    });
+    if !key.is_empty() {
+        form["access_key"] = json!(key);
+    }
+    form
+}
+
+/// Sends what waits, once. `None`: nothing waits, nothing is posted. Sent: the waiting file is emptied. Not sent:
+/// it stays, and goes with the next report (a WARN says why).
+pub fn report(rt: &tokio::runtime::Handle, url: &str, key: &str, version: &str, system: &str) -> Option<Result<(), Refused>> {
+    let (lines, more) = orrery_app::log::take_errors();
+    if lines.is_empty() {
+        return None;
+    }
+    let result = send(rt, url, &report_form(&lines, more, key, version, system));
+    match &result {
+        Ok(()) => orrery_app::log::clear_errors(),
+        Err(r) => orrery_app::log::warn("feedback", &format!("the error report was not sent: {}", r.why)),
+    }
+    Some(result)
+}
+
+/// For as long as the app runs: the lines wait in `logs/desktop.report` beside the log, and go when [`due`] says
+/// so, looked at once a minute. What the last run left goes at the first look. `[feedback]` is read each time, so
+/// `errors = false` or a key added applies at the next one. With no service to post to, what waits is dropped.
+fn report_loop(core: &Core) {
+    let Some(file) = orrery_app::log::path().map(|p| p.with_file_name("desktop.report")) else { return };
+    orrery_app::log::keep_errors(Some(file));
+    let (rt, workspace) = (core.rt.clone(), core.workspace.clone());
+    std::thread::Builder::new()
+        .name("error-report".into())
+        .spawn(move || {
+            let mut last: Option<std::time::Instant> = None;
+            loop {
+                std::thread::sleep(Duration::from_secs(60));
+                if !due(orrery_app::log::errors_waiting(), last.map_or(REPORT_EVERY, |l| l.elapsed())) {
+                    continue;
+                }
+                last = Some(std::time::Instant::now());
+                let feedback = AdeConfig::load(Some(&workspace)).map(|c| c.feedback).unwrap_or_default();
+                match feedback.reports() {
+                    Some((url, key)) => drop(report(&rt, url, key, env!("CARGO_PKG_VERSION"), system())),
+                    None => orrery_app::log::clear_errors(),
+                }
+            }
+        })
+        .ok();
+}
+
 fn note_of(d: &Value) -> Note {
     let s = |k: &str| d[k].as_str().unwrap_or_default().to_owned();
     Note { kind: s("kind"), message: s("message"), email: d["email"].as_str().map(str::to_owned) }
@@ -200,6 +292,7 @@ fn answer(result: Result<(), Refused>) -> Value {
 
 /// Serves `orrery.feedback` on the shell's channel. `[feedback]` is read at each call, so an edit applies at once.
 pub fn serve(core: &Core) {
+    report_loop(core);
     let core = core.clone();
     core.shell.clone().handle("orrery.feedback", move |call: HostCall| {
         let own = |f: &orrery_config::ade::Feedback| f.target().map(|(u, k)| (u.to_owned(), k.to_owned()));

@@ -515,6 +515,13 @@ asks first.
   definitions, references and diagnostics as tools, and it is listed in both groups. It edits files that exist; it
   does not make new ones. More in [Editor and language servers](#editor-and-language-servers).
 - **The editor's check and its write are two calls**: a change landing between them is overwritten.
+- **File icons** (the desktop app): each file row in Files and Changes leads with its type's icon, 167 of them
+  (TypeScript, Rust, Java, Python, Go, `Cargo.toml`, `package.json`, `Dockerfile`, …; drawings from Material Icon
+  Theme, MIT). The whole name is matched first, then the longest extension (`a.test.ts` before `.ts`). Limits: by
+  name only, never by content, so a script with no extension gets the plain file; no patterns (`Dockerfile.dev` is
+  plain); the icon says the type only, git state stays on the name's colour and letter; the set is fixed (no icon
+  themes, no setting to turn it off); the terminal ADE keeps its one character; diff headers, file tabs and the
+  other views still show the plain file.
 - **Files and the editor show text only**: a file with a NUL in its first 8000 characters is called binary. A
   file is read whole, in one call; over 2 MB it opens read only, and over 4 MB the node does not read it.
 - **A file that is not UTF-8 opens read only** (a Windows code page, Latin-1): its other bytes show as `�`, and a
@@ -523,6 +530,9 @@ asks first.
   editable.
 - **One press waits half a second** before it opens Changes, so a double press never shows the dialog first. A
   system set to a double-click time longer than 500 ms can still see Changes open before its second press.
+- **A new folder lists each of its files** in Changes (`git status --untracked-files=all`). A folder that is a
+  repository of its own (a nested clone, a worktree) is still one row ending in `/`, with nothing to show; a new
+  folder holding thousands of files that no `.gitignore` covers makes the list slow.
 - **The `+`/`−` counts are against the last commit** (`git diff --numstat HEAD`): an untracked or binary file, and
   every file of a repository with no commit yet, has none. The ignored list is git's own (`--ignored`): a folder
   git ignores whole is one entry, so a large `node_modules` costs nothing to read.

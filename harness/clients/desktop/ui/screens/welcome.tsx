@@ -7,6 +7,8 @@ import { AGENT, WORKSPACE, asksLines, loadExtensions, type Row } from "app/exten
 import { type Launcher } from "app/panels.js";
 import { say, screen } from "app/state.js";
 import { InstallSteps, installing, stepLabel } from "./addons.js";
+import { Grants } from "./addons-run.js";
+import { offeredRows } from "./welcome-offer.js";
 
 /** The starter views, in the order offered. */
 const STARTERS = ["files", "changes", "search", "review", "projects", "worktrees", "git-graph", "pull-requests", "cost", "backlog"];
@@ -55,6 +57,14 @@ export function Welcome() {
   const chosen = () => starters().filter((s) => picked().includes(s.id) && s.row && !s.row.installed);
   const toggle = (id: string, on: boolean) => picked.update((l) => (on ? [...l, id] : l.filter((x) => x !== id)));
 
+  // Limits: none to offer, or the host's reply has no list: the section is not drawn (Views to add says why when the list is out of reach).
+  // Limits: a view listed under Views to add is shown there only; one install that fails keeps its error on its row and Continue still goes on.
+  // Limits: read once when Welcome opens; at 40 columns the title and description cut to one and two lines, the consent lines wrap.
+  const offered = signal<Row[]>([]);
+  call<any>("extensions").then((reply) => offered.set(offeredRows(reply, STARTERS)), () => offered.set([]));
+  /** Every ticked row, both sections: one consent asks for them all, then each installs in turn. */
+  const pickedRows = (): Row[] => [...chosen().map((s) => s.row!), ...offered().filter((r) => picked().includes(r.id))];
+
   const finish = () => {
     if (busy()) return;
     markSeen();
@@ -63,7 +73,7 @@ export function Welcome() {
   // One after the other, as Add-ons installs: a failure is said on its own line and the rest go on.
   const install = async () => {
     consent.set(false);
-    const list = chosen();
+    const list = pickedRows();
     for (const { id } of list) {
       status.update((s) => ({ ...s, [id]: { state: "working" } }));
       try {
@@ -91,7 +101,7 @@ export function Welcome() {
         onClose={() => (consent() ? undefined : finish())}
         footer={[
           <Button text="Skip" kind="ghost" disabled={busy()} onPress={finish} />,
-          <Button text={busy() ? "Installing…" : chosen().length ? `Install selected (${chosen().length})` : "Install selected"} disabled={busy() || !chosen().length} onPress={() => consent.set(true)} />,
+          <Button text={busy() ? "Installing…" : pickedRows().length ? `Install selected (${pickedRows().length})` : "Install selected"} disabled={busy() || !pickedRows().length} onPress={() => consent.set(true)} />,
           <Button text="Start an agent" kind="primary" disabled={busy()} onPress={finish} />,
         ]}
       >
@@ -153,8 +163,37 @@ export function Welcome() {
             </Each>
           </View>
         </View>
+
+        {offered().length ? (
+          <View style={{ gap: 6 }}>
+            {label("Views that need your OK")}
+            <View style={{ borderWidth: 1, borderColor: ds.hair, borderRadius: 8 }}>
+              <Each of={offered()}>
+                {(o: () => Row, i: () => number) => {
+                  const st = () => status()[o().id];
+                  const done = () => st()?.state === "done";
+                  return (
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: i() ? 1 : 0, borderColor: ds.hair }}>
+                      <View style={{ paddingTop: 1 }}>
+                        <Check checked={done() || picked().includes(o().id)} disabled={done() || busy()} onChange={(on) => toggle(o().id, on)} />
+                      </View>
+                      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 2 }}>
+                        <Text style={{ numberOfLines: 1, fontWeight: "600", color: palette.ink }}>{`${o().title} ${o().version}`}</Text>
+                        <Text style={{ numberOfLines: 2, fontSize: 12, color: palette.d }}>{o().description}</Text>
+                        <Grants r={o()} />
+                        {st()?.state === "working" ? <InstallSteps id={o().id} /> : null}
+                        {st()?.state === "failed" ? <Text style={{ numberOfLines: 3, fontSize: 12, color: palette.er }}>{`✗ ${(st() as { why: string }).why}`}</Text> : null}
+                      </View>
+                      {st()?.state === "working" ? <Muted style={{ fontSize: 12 }}>{`⠋ ${stepLabel(o().id)}`}</Muted> : done() ? <Badge text="✓ installed" tint="ok" /> : null}
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          </View>
+        ) : null}
       </Modal>
-      {consent() ? <Consent rows={chosen().map((c) => c.row!)} cancel={() => consent.set(false)} allow={install} /> : null}
+      {consent() ? <Consent rows={pickedRows()} cancel={() => consent.set(false)} allow={install} /> : null}
     </>
   );
 }

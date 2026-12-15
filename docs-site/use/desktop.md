@@ -63,7 +63,7 @@ moving bar. The line follows the real steps, in order:
 4. **Loading the views…**
 
 Then the screen fades into the window. The title bar's strip and its three buttons work all along. The screen
-stays at least 1.2 seconds, so a start that takes no time still shows the mark.
+stays at least 3.2 seconds (the mark plays once), so a start that takes no time still shows it.
 
 - **Slow:** after 5 seconds on one step, the line says what it waits for: **Running the daemon service…** until the
   service answers, then with the seconds ("Waiting for your sessions to come back (7 s)…"), and **Open the log file**
@@ -77,8 +77,20 @@ stays at least 1.2 seconds, so a start that takes no time still shows the mark.
   opens getorrery.dev: install Orrery again, then open it. Limits: an `orrery` elsewhere on your `PATH` is never
   checked or changed (the app does not use it); with `--node` the check is skipped.
 - **A service from before an update:** after Orrery updates, the background service an earlier version started is
-  replaced at the next start, silently, when no session runs in it. While a session runs it stays (the log says
-  so), with the earlier version's code and `PATH`; `orrery node down` replaces it at once and ends those sessions.
+  another build. With no session running, it is replaced at once, silently. With sessions running, the app restarts
+  it on its own and starts each session again, continuing its agent's conversation when its agent can
+  (`[updates] service = "restart"`, the default). The footer then says
+  `service updated · 5 sessions continued, 2 started again`.
+  - It waits while an agent is working or asking you something: the footer says
+    `service update waits for 2 agents to finish · Restart now: Commands › Restart service`. **Restart service** in
+    Commands does it at once.
+  - With `[updates] service = "ask"` nothing restarts on its own: the footer says the service is older, and
+    **Restart service** does it when you choose. Until then, what the older service cannot do is not shown.
+  - Limits: a restarted session loses its screen and scrollback; a plain shell starts fresh in its folder and a
+    program left running in it ends; Codex and Gemini continue the *last* conversation in the folder, which may be
+    another session's when two share a folder; a terminal that belongs to no session is closed and not started
+    again; a service on another machine is never restarted from here; if the new service does not start, the footer
+    says why and the sessions start once it does (**Restart service** tries again).
 - **An older service is running:** a background service started by an older Orrery (an `orrery` from before the
   desktop app) cannot run this app's sessions. With nothing running in it, the app replaces it (**Updating the
   background service…**). With sessions in it, or when it will not say, the app asks first: **Orrery needs to restart
@@ -116,6 +128,10 @@ the window closes at once. On macOS the system's traffic lights stay at the bar'
   path](#choosing-a-path)). Any directory; the session's folder has none.
 - **Branch** and **In a new worktree**: only when the directory is a git repository. The worktree is made beside
   the repository (`<repo>-worktrees/<branch>`, or your **Worktrees folder**) and the session starts in it.
+  Another branch than the one checked out always goes in a new worktree: the switch turns on and stays on, because
+  the app never switches the branch of your directory. Limits: to work on that branch in the directory itself,
+  switch it there first (`git switch`), then open the dialog; after a click on the switch, Return presses the switch
+  again (it has the focus), it does not create.
   **+ New branch…** proposes your **Branch template** until you type in it. The list has two groups: **Local**, the
   branches in the repository, and **Origin**, the branches of `origin` that are not here yet. One from Origin needs
   **In a new worktree**: git makes the branch there, following origin's.
@@ -245,21 +261,39 @@ A pane can show a web page: the app your agent is building, its docs, a pull req
 - **The address:** type it and press Enter. `localhost:3000` becomes `http://localhost:3000`; any other name gets
   `https://`. A lock marks an `https` page, a globe an `http` one, a warning a page that did not load. While you
   type, the pages this pane already showed that match are listed under the address: press one to go there.
+- **A file or folder of this computer:** type its path (`C:\site\index.html`, `/Users/me/site`, `~/site`) or
+  its `file:///…` address, or give it to the `web` command. The app serves the file's folder (or the folder itself)
+  to the pane, read only, and the bar shows the `file:///…` address with a file mark. A folder shows a list of its
+  folders, then its files, by name: press one to open it. The page's links and assets work inside that folder.
 - **History:** the pages this pane showed, newest first, the current one marked; **Clear this pane's history** is
   at the bottom.
 - **Its keys, while the pane is the focused one:** `Ctrl+L` selects the address, `Ctrl+R` reloads, `Ctrl+H` opens
   History, `Alt+Left` and `Alt+Right` go back and forward, `Esc` puts the page's address back, closes History or
   stops a load.
 - **Its tab:** a web pane alone in a tab names it by the page's title (its address until the page gave one).
-- **A page that did not load:** the pane says which address did not answer and why, with **Try again**.
+- **A page that did not load:** the pane says which address did not answer and why, with **Try again**. A path that
+  does not exist or cannot be read says so with the path.
 - **Move it:** it is a pane like any other. Drag its header to the top bar, or drop a tab on it, as in
   [Tabs, panes and groups](#tabs-panes-and-groups).
-- **It comes back:** a web pane is saved as its address in `[[tabs]] panes`, and writing the address there by hand
-  opens the same pane.
+- **It comes back:** a web pane is saved as its address in `[[tabs]] panes` (a file as its `file:///…` address), and
+  writing the address there by hand opens the same pane.
 
 **Limits**
 
-- Only `http` and `https` addresses. No local files.
+- `http`, `https` and files of this computer only: another scheme is refused with "Only web addresses (http or
+  https) and files on this computer open in a web pane.", in the pane and from the `web` command.
+- A file's page sees only the folder it was opened from: a link or an asset above it (`../shared.css`) is refused
+  with a page saying to open the folder that holds both. An absolute `/x.css` is read inside that folder.
+- A page from the disk runs its scripts, and can read every file under its folder (a browser's `file:` page
+  cannot). Any program on this computer that learns the pane's loopback address can read that folder while the
+  app runs: the address holds a random token, never written to the log, and dies with the app.
+- A page from the disk is served from `http://127.0.0.1:<port>`: its storage is shared by every local page and
+  lost when the app closes (the port changes).
+- A file is read whole and sent at once: a long video plays but may not seek. A folder with an `index.html` shows
+  its list, not the page. No live reload: press Reload after a change.
+- **Open in your browser** does nothing for a file: open it from your file manager.
+- This computer only: a session on another machine has its files there, and they are not served.
+- The app keeps a listening port on `127.0.0.1` from the first local page until it closes.
 - Sign-ins and cookies are the app's own, apart from your browser's, and shared by every web pane.
 - A page stays loaded while its tab is hidden: close the panes you no longer need.
 - The page is hidden while a dialog, a screen or a menu is open over the window, and comes back as it was when
@@ -688,6 +722,17 @@ With no agent yet, **Welcome** lists the agent CLIs found on your computer (and 
 starter views by name, each with what it does. Tick the ones you want: they install as from Add-ons, with the same
 question about what each may reach. **Skip** closes it. It opens once (`[welcome] seen`).
 
+Under the starters, **Views that need your OK** lists the shipped views that ask for `[requires]` and are not installed,
+each with its title, description and what it may reach, unticked. Tick any and **Install selected** asks the same
+consent as Add-ons, then installs only what you allowed; a failed one says why on its row and Continue still goes on.
+
+Limits:
+
+- **Shown at the first start only,** and read once when Welcome opens: a view installed elsewhere meanwhile still shows
+  until Welcome closes. Later, Add-ons is where they are.
+- **Nothing is offered** when the list of extensions cannot be read, or none is waiting: the section is not drawn.
+- **A view also listed under Views to add** appears there alone, with its tick.
+
 After an update, **What's new** shows the releases you crossed once (`[welcome] version`). Both are in Commands.
 
 ### Coming from another app
@@ -815,6 +860,9 @@ new version beside it as `↑ 1.3.0`) and **Remove** (a bin). An installed row a
   installing it again picks its settings back up; tick **Also remove its configuration** to delete it too
   (`orrery remove <id> --purge-config`).
 
+A shipped view that asks for `[requires]` does not open until it is installed. Its row here installs it with the same
+consent as Welcome's **Views that need your OK**: the same question, one at a time.
+
 | Key | Does |
 |---|---|
 | `↑` `↓` | Move the cursor |
@@ -835,9 +883,13 @@ Limits:
 - **Steps, not bytes.** The progress shows download, verify and install only: no sizes, hashes, dependency or build
   lines, and no list of what changed between two versions' grants.
 - **One at a time.** A batch of ten waits for each; a failure does not stop the others.
+- **An updated view shows at once,** with no restart: it loads again in place. What it held (a scroll position, an
+  open file, typed text) is lost, as when it first opens.
 - **Built-ins are not removed or updated here:** turn one off with its **Loaded** switch; it updates with Orrery.
 - **No list** (offline, nothing cached): the screen says so and keeps the installed extensions; install from a source
   with `orrery install github:<owner>/<repo>` or a folder. A list that failed to refresh keeps its copy, says how old.
+- **A shipped view with `[requires]` waits for its install:** until then its views stay closed, and the log says
+  `orrery install <id>`. Welcome offers it at the first start only; here it is always listed.
 - **The row's acts have no words:** their names are in the tooltip and read by a screen reader; the keys (`i`, `u`,
   `x`) do the same.
 - **Removing keeps the configuration** unless ticked; ticked, only the user `config.toml` loses the table, never a
@@ -854,8 +906,9 @@ The app looks for a new version when it starts and every 6 hours. What it does w
 | `auto` | It installs when found. |
 | `off` | It never looks. |
 
-Installing closes the window, runs the installer and opens the app again. Your agents keep running in the node the
-whole time. `channel = "beta"` also takes the builds before a release.
+Installing closes the window, runs the installer and opens the app again. Your agents keep running through the update:
+what happens to the node that holds them is [`[updates] service`](../reference/config-keys.md#config-adetoml). The
+popup says how many sessions continue. `channel = "beta"` also takes the builds before a release.
 
 The download is checked against Orrery's signing key before anything runs; a file that does not match is thrown away
 and the chip says so.
@@ -870,6 +923,7 @@ One row a setting, in this order:
 | The update card | While an update is out: *Orrery x.y.z is out*, the first line of its notes, **Install and restart** (it reads **Downloading 42%**, then **Restarting…**; a failed install shows its error on the card) and **What's new**, which opens What's new on that update. |
 | **New versions** | `[updates] mode`: **Tell me** (`notify`), **Install** (`auto`), **Never** (`off`). |
 | **Channel** | `[updates] channel`: **Stable** or **Beta**. |
+| **Service after an update** | `[updates] service`: **Restart it** (`restart`, default) restarts the node once its agents are idle and continues each session; **Ask me** (`ask`) never restarts by itself. |
 
 Each choice is one switch of words: press one, or focus it and use left and right. Each press writes its key once.
 
@@ -883,6 +937,10 @@ Each choice is one switch of words: press one, or focus it and use left and righ
   install says why, with **Try again**. With `mode = "auto"` it opens already downloading.
 - **One install, three places:** the popup's **Update now**, What's new's and the Settings card's **Install and
   restart** run the same install, and all three and the chip show the same progress.
+- **Between quitting and opening again** on Windows, the installer's own window shows its progress, then closes
+  itself and opens Orrery. Limits: it is the installer's plain window, not Orrery's; the first update from 0.30.15
+  or older to a newer version already shows it (the new installer decides), but the installer of 0.30.15 itself
+  runs unseen; on a Mac nothing shows while the app is replaced (a few seconds).
 - **The chip** in the top bar says **Update to x.y.z** when one is out, then **Downloading 42%**, **Restarting…**, or
   **Update failed**. A press opens What's new on the update.
 - **Limits of the popup:** **Later** hides it until a newer version is out or the app starts again (the chip
@@ -902,7 +960,15 @@ Each choice is one switch of words: press one, or focus it and use left and righ
 
 - It needs the network and GitHub: offline, or with GitHub down, the check fails and says why; nothing else changes.
 - A build you made yourself never updates itself, but still reads the changelog.
+- A copy run from a disk image or a translocated path on a Mac never updates: **Check now** says *Move Orrery to the
+  Applications folder to get updates.* Windows says the installed-copy line instead.
+- A feed that names a newer version with no download for this system (macOS may lag) makes **Check now** say
+  *No build of x.y.z for this system yet.* instead of *up to date*.
 - `mode = "off"` never looks by itself; **Check now** still does.
+- With `service = "restart"`, a restarted session loses its screen and scrollback; it comes back with its agent's
+  resume command, so the conversation goes on. A plain shell starts fresh in its folder, and a program left running
+  in it ends. A launcher that can only continue the last conversation in a folder may pick another session's.
+- With `service = "ask"` nothing restarts on its own: the older node keeps the sessions until you restart it.
 - The changelog lists the app's releases only: not the harness's, nor an extension's.
 - What's new opens on the releases you have not seen; older ones load 10 at a time with **Load older releases**,
   from the same file read once (no search, no jump to a version). **View full changelog** needs a browser.
@@ -960,12 +1026,11 @@ cue of Orrery's is picked.
 ## Send feedback
 
 **Send feedback** in the bottom strip (the send arrow; the arrow alone in a narrow window or beside a footer view), **Send feedback…** in
-Commands and **Settings → About** open your mail app on a message to the Orrery team, with the version line filled
-in (`Orrery 0.30.0 · Windows`). Write it and send it from there.
-
-Orrery ships no sending service of its own. With one set in `config-ade.toml` (`[feedback] url`, and `key` for
-Web3Forms: [config keys](../reference/config-keys.md#config-adetoml)), the same three places open a dialog
-instead, and Orrery sends the message itself:
+Commands and **Settings → About** open a dialog, and Orrery sends the message itself to the Orrery team, through a
+form-to-mail service (Web3Forms, with the team's key shipped in the app:
+[config keys](../reference/config-keys.md#config-adetoml)). With `[feedback] url = ""` or `key = ""` nothing is
+posted: the same three places open your mail app on a message to the team, with the version line filled in
+(`Orrery 0.30.0 · Windows`).
 
 1. Pick a kind: **Bug report**, **Feature request** or **Other**.
 2. Write the message. **Enter** starts a new line; **Ctrl+Enter** sends. **Send** stays off, and its tooltip says
@@ -983,28 +1048,33 @@ Offline, it says **You are offline** with the same ways out.
 
 `url = ""` turns the dialog off again: every Send feedback opens your mail app.
 
+### Error reports
+
+The app also sends its own errors to the Orrery team, with no question asked. Every error its log writes (a crash, a failing
+script of the window or of an extension's view) and every warning of Orrery's own waits in `logs/desktop.report`,
+beside the log. A report goes after 30 minutes, or sooner once 16 KB wait: one message to the same service, with the
+version line. Nothing went wrong: nothing is sent. **Settings › About › Send error reports** turns it off, as does
+`errors = false`:
+
+```toml
+[feedback]
+errors = false
+```
+
 **Limits:**
 
-- **No mail app set up:** nothing opens, and nothing says so: the system decides what a mail link does. Write to
-  the address on the site instead.
-- **No key is shipped:** the dialog needs a service of your own. With Web3Forms, set `[feedback] key` to your
-  access key; with another endpoint, `[feedback] url`.
-The dialog only:
-
-- **Needs the network and the service:** offline, or with Web3Forms down or refusing, nothing is sent (it says so
-  within 15 s); copy the message or use your mail app.
-- **Web3Forms may refuse a desktop app:** its free plan is meant for posts from web pages; a refusal says
-  **refused this app** and offers your mail app. Unknown until tried with a real key.
-- **Rate limit:** past Web3Forms's limit it says **taking too many messages right now**; try again later.
-- **A third party carries it:** Web3Forms receives the text and mails it on. If that is not for you, set
-  `url = ""` and send from your own mail app.
-- **The key is not a secret:** anyone can read it in `config-ade.toml`; it only says which inbox the mail goes to. It is never shown in a message or the log.
-- **No delivery guarantee:** "Sent" means the service took it; a spam filter can still lose it. A send you cancel
-  while it is on its way may still arrive.
-- **5,000 characters at most,** plain text; a count shows from 4,500. No attachment, no screenshot, no log.
-- **The email is checked for its shape only** (`name@example.com`): a wrong one means no answer, and nothing says so.
-- **Nothing is kept after a restart:** closing the dialog keeps your text until Orrery closes, not longer.
-- **Open your mail app instead** needs a mail app that handles `mailto:` links.
+- **On by default, and no question is asked** before a report goes: turn it off if you do not want it. `url = ""`
+  or `key = ""` stops feedback and reports both.
+- **What a line can hold:** the names of folders, files, branches and extensions. Never terminal text, keys, file
+  contents or prompts; tokens are masked; no email, name or machine name.
+- **The same line once,** with how many times; 100 different lines and 32 KB a report, the rest only counted.
+- **Not sent** (offline, refused): the lines wait and go with the next report. The waiting file stops at 256 KB.
+- **After a crash or a quit,** what was waiting goes a minute after the next start.
+- **The service's plan is the ceiling:** Web3Forms' free plan takes 250 messages a month for one key, and blocks
+  for an hour an address that posts too often. Reports are never closer than 10 minutes.
+- **A library's warnings are not sent** (they are in the log file); a script's line does not say which view wrote it.
+- **Only the desktop app:** `orrery` in a terminal and Orrery's service send nothing.
+- A change to `errors` or `key` applies at the next report.
 
 ## The log
 

@@ -221,14 +221,38 @@ export function whereIn(l: Lay, session: string): { tab: string; pane: string } 
 }
 /** Whether a saved pane or a typed text is a web address. */
 export const isUrl = (s: string) => /^https?:\/\//i.test(s);
-/** What a person typed as an address: a scheme added when it has none (http for this computer, https for the rest). */
+/** A file or folder of this computer (decision 0181): an absolute path (`/…`, `C:\…`, `C:/…`), `~/…`, or `file://…`. */
+export const isLocal = (s: string) => /^(file:\/\/|~([\\/]|$)|\/|[a-z]:[\\/])/i.test(s.trim());
+/** A scheme other than http, https or file (javascript:, a custom one): no web pane opens it. */
+export const hasOtherScheme = (s: string) => {
+  const t = s.trim();
+  return !isUrl(t) && !isLocal(t) && /^[a-z][a-z0-9+.-]*:\/\//i.test(t);
+};
+/** What a person typed as an address: a scheme added when it has none (http for this computer, https for the rest). A local path or another scheme is kept as typed. */
 export function toUrl(typed: string): string {
   const t = typed.trim();
-  if (!t || isUrl(t)) return t;
+  if (!t || isUrl(t) || isLocal(t) || hasOtherScheme(t)) return t;
   return (/^(localhost|127\.|\[::1\]|0\.0\.0\.0|\d+\.\d+\.\d+\.\d+)/i.test(t) ? "http://" : "https://") + t;
 }
-/** A web pane's name: its address without the scheme and a last slash; "Browser" before the first one. */
-export const webName = (url: string) => url.replace(/^https?:\/\//i, "").replace(/\/$/, "") || "Browser";
+/** The loopback base of a served root (`http://127.0.0.1:<port>/<token>/`), from a `orrery.serveLocal` url. */
+export const loopbackBase = (url: string) => /^http:\/\/127\.0\.0\.1:\d+\/[^/?#]+\//.exec(url)?.[0] ?? "";
+/** A web view's address under a served root, as the disk's `file:///…` (bases: loopback base → the root's `file:///…/`); any other address as it is. */
+export function fromLoopback(url: string, bases: Record<string, string>): string {
+  const base = loopbackBase(url);
+  return base && bases[base] ? bases[base] + url.slice(base.length) : url;
+}
+/** A web pane's name: a file's or folder's name, else its address without the scheme and a last slash; "Browser" before the first one. */
+export const webName = (url: string) => {
+  if (isLocal(url)) {
+    const name = url.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+    try {
+      return decodeURIComponent(name) || url;
+    } catch {
+      return name || url;
+    }
+  }
+  return url.replace(/^https?:\/\//i, "").replace(/\/$/, "") || "Browser";
+};
 /** A pane's name: its session's, or a web pane's address. */
 export const paneName = (p: Pane) => (p.web !== undefined ? p.title || webName(p.web) : p.session);
 /** A tab's name: its own, else "first +N" for a group, else its session's or file's. */
@@ -410,12 +434,14 @@ export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () =>
     if (s.file) tabs.push({ id, split: "row", panes: [], file: s.from ? { path: s.file, from: s.from } : { path: s.file } });
     else {
       // An address is a web pane (two may show the same one); the rest are sessions.
-      const names = (s.panes ?? []).filter((n) => isUrl(n) || ((!known || known.includes(n)) && !seen.has(n))).slice(0, MAX_PANES);
+      // A `file:///…` is a web pane on the disk (decision 0181): served again when it shows.
+      const web = (n: string) => isUrl(n) || isLocal(n);
+      const names = (s.panes ?? []).filter((n) => web(n) || ((!known || known.includes(n)) && !seen.has(n))).slice(0, MAX_PANES);
       if (!names.length) continue;
-      names.forEach((n) => isUrl(n) || seen.add(n));
+      names.forEach((n) => web(n) || seen.add(n));
       const paneOf = (n: string): Pane => {
         const pid = fresh();
-        return isUrl(n) ? { id: pid, session: `web:${pid}`, web: n } : { id: pid, session: n };
+        return web(n) ? { id: pid, session: `web:${pid}`, web: n } : { id: pid, session: n };
       };
       tabs.push({ id, ...(s.name ? { name: s.name } : {}), split: s.split === "column" && names.length > 1 ? "column" : "row", panes: names.map(paneOf) });
     }
@@ -527,4 +553,15 @@ export function selfCheckTabs(): void {
   eq(shape(webIn(fullTab, fullTab.focus, "", fresh)), ["a|b|c", "web()"], "a full tab: the web pane gets its own");
   eq(shape(followIn(w, ["a"], [])), ["web(http://localhost:3000/)"], "its session deleted: the web pane stays");
   eq([toUrl("localhost:5173"), toUrl("example.com/x"), toUrl(" https://a.b "), toUrl("")], ["http://localhost:5173", "https://example.com/x", "https://a.b", ""], "a typed address gets its scheme");
+  eq([toUrl("file:///Users/x/a.html"), toUrl(" javascript://x "), hasOtherScheme("file:///a"), hasOtherScheme("javascript://x"), hasOtherScheme("localhost:5173"), hasOtherScheme("http://a")], ["file:///Users/x/a.html", "javascript://x", false, true, false, false], "a non-web scheme is kept as typed, not given https://; file: is not another scheme");
+  // Decision 0181: a file or folder of this computer.
+  eq(["/Users/me/a.html", "~/site", "~", "C:\\site\\i.html", "c:/site", "file:///C:/a", " file:///x "].map(isLocal), [true, true, true, true, true, true, true], "local addresses");
+  eq(["localhost:3000", "example.com/a", "http://a", "~me", "site/index.html", "C:site", "javascript://x"].map(isLocal), [false, false, false, false, false, false, false], "not local addresses");
+  eq([toUrl("C:\\site\\index.html"), toUrl(" ~/site "), toUrl("/tmp/a.html")], ["C:\\site\\index.html", "~/site", "/tmp/a.html"], "a local address is kept as typed");
+  const bases = { "http://127.0.0.1:5000/ab12/": "file:///C:/site/" };
+  eq(loopbackBase("http://127.0.0.1:5000/ab12/index.html"), "http://127.0.0.1:5000/ab12/", "the loopback base of a served url");
+  eq([fromLoopback("http://127.0.0.1:5000/ab12/docs/a%20b.html#x", bases), fromLoopback("http://127.0.0.1:5000/ab12/", bases), fromLoopback("http://127.0.0.1:5000/zz/x.html", bases), fromLoopback("https://example.com/", bases)], ["file:///C:/site/docs/a%20b.html#x", "file:///C:/site/", "http://127.0.0.1:5000/zz/x.html", "https://example.com/"], "a loopback address shown as the disk's");
+  eq([webName("file:///C:/site/a%20b.html"), webName("file:///C:/site/"), webName("http://localhost:3000/")], ["a b.html", "site", "localhost:3000"], "a local pane is named by its file or folder");
+  const restored = fromSaved([{ panes: ["a", "file:///C:/site/index.html"] }], ["a"], fresh);
+  eq(shape(restored), ["a|web(file:///C:/site/index.html)"], "a saved file: address is a web pane again");
 }

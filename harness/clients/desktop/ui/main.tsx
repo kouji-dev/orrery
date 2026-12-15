@@ -17,7 +17,7 @@ import { Rail } from "./rail.js";
 import { Strip } from "./strip.js";
 import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored, whereOf } from "./session.js";
 import { BelowPane, PopupFrame } from "./panes.js";
-import { isChanges, toUrl } from "./arrange.js";
+import { hasOtherScheme, isChanges, toUrl } from "./arrange.js";
 import { StatusBar } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
 import { NeedsQueue, watchQueue } from "./needs.js";
@@ -33,14 +33,15 @@ import { sessionTab } from "./pane.js";
 import { boot, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
 import { Boot } from "./boot-screen.js";
+import { restartNow, watchHeal } from "./heal.js";
 import { tween } from "./shell.js";
 
 /** The boot screen is over the shell (it fades out once `boot()` is ready): the views' windows stay hidden under it. */
 const covered = signal(true);
 /** The hand-over's fade, in milliseconds (none with reduced motion: `tween` lands at once). */
 const HANDOVER_MS = 320;
-/** The boot screen stays at least this long, so the Monogram plays on a start that takes no time. */
-const BOOT_MIN_MS = 1200;
+/** The boot screen stays at least this long: the Monogram plays once (3.2 s, the old ADE's), also on a start that takes no time. */
+const BOOT_MIN_MS = 3200;
 
 /** The focused pane is a web page: the address and the pane's keys have the keyboard, no terminal beside it. */
 const webFocused = () => shownDesk()?.panes.find((x) => x.id === focusedPane())?.web !== undefined;
@@ -114,6 +115,8 @@ function App() {
   };
   const wired = wire(terminalSize);
   const { closing, runCommand, closePopup } = wired;
+  // After `wire`: the heal takes back the app's `node.lost` line while this window replaces the node (decision 0180).
+  watchHeal();
   watchQueue();
   watchScreens();
   watchUpdates();
@@ -180,8 +183,8 @@ function App() {
       if (r && !r.ok) say(`✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
     }
     else if (what === "queue") queueOpen.set(arg !== "off");
-    // `web [address]`: a web pane right of the focused pane (decision 0178), on that address when one is given.
-    else if (what === "web") openWeb(focusedPane(), toUrl(arg));
+    // `web [address]`: a web pane right of the focused pane (decision 0178), on that address when one is given; a path or file:/// opens from the disk (0181).
+    else if (what === "web") hasOtherScheme(arg.trim()) ? say("✗ Only web addresses (http or https) and files on this computer open in a web pane.") : openWeb(focusedPane(), toUrl(arg));
     // `quick-shell`: the rail caret's "Shell in ~"; `open-session <name>`: shows it, started when it is not running;
     // `close-session <name>`: stops it and removes it.
     else if (what === "quick-shell") act.quick?.();
@@ -200,6 +203,8 @@ function App() {
         screen.set(null);
         openAgent({ launcher: l, command: l.command, args: l.args, folder, machine: LOCAL, name: `${l.id} · dev`, size: terminalSize() }).then((i) => active.set(i));
       });
+    // `restart-service`: Restart now (decision 0180), until the palette lists it.
+    else if (what === "restart-service") restartNow();
     // A bare line is a command: the desktop's own (find, split, back…) first, as Commands runs them.
     else if (what && !runOwn(what)) runCommand(what);
   });

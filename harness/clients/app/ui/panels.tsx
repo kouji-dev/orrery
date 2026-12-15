@@ -3,7 +3,7 @@
 // quit, commands, keys).
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Badge, Button, Kbd, lookName } from "./sdk/ui.js";
+import { Badge, Button, Kbd, lookName, clamp } from "./sdk/ui.js";
 import { ask, call, explain, params, post } from "./orrery.js";
 import { PLAIN } from "./state.js";
 import { C, CH, CW, LOCAL, active, alive, askFrom, badge, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
@@ -77,7 +77,7 @@ export function Panel(p: { title: string; hint: string; width: number; children:
  */
 function Choice(p: { on: boolean; title: string; tail?: string; badge?: { text: string; fg?: string; bg?: string }; off?: boolean; onPress: () => void }) {
   return (
-    <Text onPress={p.onPress} numberOfLines={1} style={{ backgroundColor: p.on ? C.selP : undefined }}>
+    <Text onPress={p.onPress} style={{ ...clamp(1), backgroundColor: p.on ? C.selP : undefined }}>
       <Text style={{ color: p.on ? C.ac : p.off ? C.dd : C.d }}>{`  ${p.on ? "◉" : "○"} `}</Text>
       <Text style={{ fontWeight: p.on ? "700" : "400", color: p.off ? C.dd : undefined }}>{`${p.title.padEnd(18)} `}</Text>
       {p.tail ? <Text style={{ color: p.off ? C.dd : p.on ? C.d2 : C.d }}>{p.tail}</Text> : null}
@@ -260,7 +260,7 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
   // Rows shown only for a launcher that lists them: one that lists nothing draws as before.
   const knob = (title: string, s: typeof model, list: () => string[], key: string) =>
     list().length ? (
-      <Text numberOfLines={1} onPress={() => cycle(s, list())}>
+      <Text style={{ ...clamp(1) }} onPress={() => cycle(s, list())}>
         <Text style={{ color: C.d }}>{` ${title.padEnd(8)}`}</Text>
         <Text style={{ fontWeight: "700" }}>{s() || "default"}</Text>
         <Text style={{ color: C.d }}>{`   ${key} to change`}</Text>
@@ -281,7 +281,7 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
       }
     >
       {saved ? (
-        <Text numberOfLines={1}>
+        <Text style={{ ...clamp(1) }}>
           <Text style={{ color: C.d }}> Saved agent  </Text>
           <Text style={{ fontWeight: "700" }}>{saved.name}</Text>
           <Text style={{ color: C.d }}>{[saved.project, saved.branch].filter(Boolean).map((x) => `  ·  ${x}`).join("")}</Text>
@@ -308,7 +308,7 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
       </Each>
       <Each of={missing()}>
         {(l: () => Launcher) => (
-          <Text style={{ color: C.d }} numberOfLines={1}>{`    ${l().title.padEnd(18)} not installed${l().install ? ` · ${l().install}` : ""}`}</Text>
+          <Text style={{ ...clamp(1), color: C.d }}>{`    ${l().title.padEnd(18)} not installed${l().install ? ` · ${l().install}` : ""}`}</Text>
         )}
       </Each>
       <Choice on={pick() === choices().length - 1} title="Other command…" tail="any CLI" onPress={() => pick.set(choices().length - 1)} />
@@ -343,14 +343,14 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
       <Input value={folder()} onChange={({ value }: any) => folder.set(value)} onSubmit={start} placeholder={remote() ? `the folder on ${on()}, e.g. /home/me/project` : ""} />
       {saved && launchers() !== null ? (
         problem() ? (
-          <Text numberOfLines={2} style={{ color: C.er }}>{` ✗ ${problem()}`}</Text>
+          <Text style={{ ...clamp(2), color: C.er }}>{` ✗ ${problem()}`}</Text>
         ) : own() ? (
           <Text style={{ color: resumes() ? C.ok : C.d }}>
             {resumes() ? " ↻ resumes its session" : own()!.resume?.length ? " ↻ opens fresh: it has no saved session" : ` ↻ opens fresh: ${own()!.title} cannot resume`}
           </Text>
         ) : null
       ) : null}
-      {failed() && failed() !== problem() ? <Text numberOfLines={3} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
+      {failed() && failed() !== problem() ? <Text style={{ ...clamp(3), color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
       <Buttons>
         <Button text="Look again" onPress={look} />
         <Gap />
@@ -453,7 +453,7 @@ export function RenamePanel() {
   return (
     <Panel title={`Rename ${t?.name ?? "the agent"}`} hint="esc" width={60}>
       <Input value={value()} onChange={({ value: v }: any) => value.set(v)} onSubmit={save} autoFocus />
-      {failed() ? <Text numberOfLines={2} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
+      {failed() ? <Text style={{ ...clamp(2), color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
       <Buttons>
         <Button text="Cancel" onPress={close} />
         <Gap />
@@ -600,6 +600,7 @@ export function listEntries(kind: "commands" | "keys"): ListEntry[] {
       { key: "", title: "What's new", what: "whats-new", leader: false },
       { key: "", title: "Pause all agents", what: "pause", leader: false },
       { key: "", title: "Run all paused agents", what: "run-all", leader: false },
+      { key: "", title: "Restart service", what: "restart-service", leader: false },
     );
   const theirs = extCommands().map((c) => ({ key: c.ext, title: c.name, what: `ext:${c.key}:${c.name}`, leader: false }));
   // A view Layout mode hid (`[layout] hidden`) comes back from here.
@@ -634,13 +635,13 @@ export function ListPanel(p: { kind: "commands" | "keys"; run: (what: string) =>
             <View style={{ height: CH, flexDirection: "row", backgroundColor: bg() }}>
               <Text onPress={() => p.run(e().what)}>{on() && mono ? "▌" : " "}</Text>
               <Kbd k={e().key} />
-              <Text onPress={() => p.run(e().what)} numberOfLines={1} style={{ fontWeight: on() ? "700" : "400" }}>
+              <Text onPress={() => p.run(e().what)} style={{ ...clamp(1), fontWeight: on() ? "700" : "400" }}>
                 {`${" ".repeat(Math.max(2, 12 - e().key.length))}${e().title}`}
               </Text>
             </View>
           ) : (
             <View style={{ height: CH, flexDirection: "row", backgroundColor: bg() }}>
-              <Text onPress={() => p.run(e().what)} numberOfLines={1} style={{ flexGrow: 1, fontWeight: on() ? "700" : "400" }}>
+              <Text onPress={() => p.run(e().what)} style={{ ...clamp(1), flexGrow: 1, fontWeight: on() ? "700" : "400" }}>
                 {`${on() && mono ? "▌" : " "} ${e().title}`}
               </Text>
               {e().leader ? <Kbd k={params.leader} /> : null}

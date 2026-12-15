@@ -157,6 +157,14 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const chosen = () => (making() ? typedNow().trim() : branch().replace(/^origin:/, ""));
   const where = () => (editing ? undefined : defaults().worktrees);
   const worktree = signal(false);
+  // Another branch than the one checked out always goes in a new worktree (the app never switches a directory's
+  // branch): the switch is then on and locked. It was a refusal at Create before, and a Return after a click on the
+  // switch (nsh presses the focused control) turned it off unseen, so Create refused a choice the person had made.
+  const other = () => {
+    const r = repo();
+    return r.s === "repo" && !!chosen() && chosen() !== r.current;
+  };
+  const inWorktree = () => worktree() || other();
   const machine = editing?.machine ?? LOCAL;
   let asked = 0;
   effect(() => {
@@ -196,7 +204,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const isRepo = () => repo().s === "repo";
   const wtDir = () => {
     const r = repo();
-    return r.s === "repo" && worktree() && chosen() ? worktreeDir(r.top, chosen(), where(), home()) : null;
+    return r.s === "repo" && inWorktree() && chosen() ? worktreeDir(r.top, chosen(), where(), home()) : null;
   };
 
   const taken = computed(() => sessions().map((s) => s.name).filter((n) => n !== editing?.name));
@@ -218,7 +226,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     if (editing?.machine) s.machine = editing.machine;
     return s;
   };
-  const changed = () => !!editing && (worktree() || needsRestart(editing, result(null)));
+  const changed = () => !!editing && (inWorktree() || needsRestart(editing, result(null)));
 
   const create = async () => {
     if (busy()) return;
@@ -231,11 +239,10 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     let wt: string | null = null;
     busy.set(true);
     try {
-      if (r.s === "repo" && (worktree() || chosen() !== r.current)) {
+      if (r.s === "repo" && inWorktree()) {
         const b = chosen();
         if (making() && branchProblem(b)) throw new Error(branchProblem(b)!);
         if (!b) throw new Error("Pick a branch, or type a new one.");
-        if (!worktree()) throw new Error(`${r.top} has ${r.current} checked out: turn In a new worktree on to work on ${b} beside it, or switch the directory to ${b} first.`);
         wt = worktreeDir(r.top, b, where(), home());
         const x = await git(machine, r.top, worktreeArgs(wt, b, !making())).catch((e) => {
           throw new Error(/handles no/.test(String(e?.message ?? e)) ? "This build cannot add a worktree yet: turn In a new worktree off to start in the directory as it is." : explain(e));
@@ -442,7 +449,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
             </View>
             <View style={half}>
               {label("Worktree")}
-              <OnOff on={worktree()} label="In a new worktree" onChange={(v) => worktree.set(v)} />
+              <OnOff on={inWorktree()} disabled={other()} label="In a new worktree" onChange={(v) => worktree.set(v)} />
             </View>
           </View>
           {making() ? (

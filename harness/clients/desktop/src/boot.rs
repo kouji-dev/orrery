@@ -20,7 +20,7 @@ struct State {
 }
 
 /// The host's part of the start, as the shell reads it: `{ phase: "loading", step }`, `{ phase: "failed", what,
-/// fix }` or `{ phase: "ready" }`, with `seq`.
+/// fix }` or `{ phase: "ready", older }`, with `seq`.
 pub fn state(seq: u64, phase: &Phase) -> Value {
     match phase {
         Phase::Loading(step) => json!({ "phase": "loading", "step": step, "seq": seq }),
@@ -30,7 +30,7 @@ pub fn state(seq: u64, phase: &Phase) -> Value {
         }
         Phase::Old(sessions) => json!({ "phase": "old", "sessions": sessions, "seq": seq }),
         Phase::Outdated => json!({ "phase": "outdated", "seq": seq }),
-        Phase::Ready => json!({ "phase": "ready", "seq": seq }),
+        Phase::Ready { older } => json!({ "phase": "ready", "older": older, "seq": seq }),
     }
 }
 
@@ -43,7 +43,9 @@ pub enum Phase {
     Old(Option<u64>),
     /// The `orrery` the app runs is missing or too old: nothing to retry, Orrery is installed again.
     Outdated,
-    Ready,
+    /// Connected. `older`: the node is another build than the app's and holds running sessions; it waits for
+    /// `orrery.bootReplace` (decision 0180 §4).
+    Ready { older: bool },
 }
 
 /// The node's own words as what happened and what to do: its messages end in the command that fixes it
@@ -100,6 +102,19 @@ impl Boot {
         }
     }
 
+    /// Replaces an older node that holds sessions (`orrery.bootReplace`), only when the start said so: the node in
+    /// use is let go without the shell hearing `node.lost`, then the start runs again with `replace`.
+    pub fn replace(&self) {
+        let now = self.state.lock().expect("boot").now.clone();
+        if now["phase"] != "ready" || now["older"] != true {
+            return;
+        }
+        if let Some(node) = self.core.node.lock().expect("node").take() {
+            node.hush();
+        }
+        self.begin(true);
+    }
+
     fn begin(&self, replace: bool) {
         if self.running.swap(true, Ordering::SeqCst) {
             return;
@@ -122,9 +137,10 @@ impl Boot {
             .await;
             match reached {
                 Ok(n) => {
+                    let older = n.older;
                     *me.core.node.lock().expect("node") = Some(n);
                     me.core.shared.lock().expect("shared").hold_views = false;
-                    tell(Phase::Ready);
+                    tell(Phase::Ready { older });
                 }
                 Err(orrery_app::node::Unreached::Old { sessions }) => tell(Phase::Old(sessions)),
                 Err(orrery_app::node::Unreached::Outdated) => tell(Phase::Outdated),
@@ -155,8 +171,49 @@ pub fn serve(core: &Core, node: Option<String>, token: Option<String>) -> Boot {
         b.restart();
         call.resolve(Value::Null);
     });
+    let b = boot.clone();
+    core.shell.handle("orrery.bootReplace", move |call| {
+        b.replace();
+        call.resolve(Value::Null);
+    });
+    core.shell.handle("orrery.heal", move |call| {
+        let data = call.data().clone();
+        call.reply(heal(&orrery_app::node::user_node_dir(), &data));
+    });
     boot.begin(false);
     boot
+}
+
+/// `orrery.heal`: the restart note in `dir` (`<orrery home>/node/restart.json`, runtime state, decision 0180 §5).
+/// `{ op: "read" }` answers the note or null; `{ op: "write", note }` writes it whole (a temporary file, then a
+/// rename: a crash never leaves half a note); `{ op: "clear" }` deletes it.
+///
+/// # Errors
+///
+/// An unknown `op`, or the disk refused, in words that say what to do.
+pub fn heal(dir: &std::path::Path, data: &Value) -> Result<Value, String> {
+    let file = dir.join("restart.json");
+    match data["op"].as_str() {
+        Some("read") => Ok(std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null)),
+        Some("write") => {
+            let temp = dir.join("restart.json.tmp");
+            std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(&temp, data["note"].to_string()))
+                .and_then(|()| std::fs::rename(&temp, &file))
+                .map_err(|e| format!("could not write {} ({e}): check that Orrery's home folder takes files", file.display()))?;
+            Ok(Value::Null)
+        }
+        Some("clear") => match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("could not delete {} ({e}): delete it by hand", file.display()))
+            }
+            _ => Ok(Value::Null),
+        },
+        other => Err(format!("`orrery.heal` takes op \"read\", \"write\" or \"clear\", not {other:?}")),
+    }
 }
 
 #[cfg(test)]
@@ -185,7 +242,8 @@ mod tests {
     #[test]
     fn each_state_carries_its_order() {
         assert_eq!(state(3, &Phase::Loading("starting".into())), json!({ "phase": "loading", "step": "starting", "seq": 3 }));
-        assert_eq!(state(4, &Phase::Ready), json!({ "phase": "ready", "seq": 4 }));
+        assert_eq!(state(4, &Phase::Ready { older: false }), json!({ "phase": "ready", "older": false, "seq": 4 }));
+        assert_eq!(state(4, &Phase::Ready { older: true })["older"], true);
         assert_eq!(state(5, &Phase::Old(Some(1))), json!({ "phase": "old", "sessions": 1, "seq": 5 }));
         assert_eq!(state(6, &Phase::Old(None))["sessions"], Value::Null);
         assert_eq!(state(7, &Phase::Outdated), json!({ "phase": "outdated", "seq": 7 }));
@@ -193,6 +251,23 @@ mod tests {
         assert_eq!((what.as_str(), fix.as_str()), ("Orrery could not start its background service.", "Could not open /x/node.log: denied."));
         let failed = state(5, &Phase::Failed("x: run `y`".into()));
         assert_eq!((failed["phase"].as_str(), failed["seq"].as_u64()), (Some("failed"), Some(5)));
+    }
+
+    /// The restart note: none reads null, a written one reads back whole, clear deletes it (twice is fine).
+    #[test]
+    fn the_restart_note_is_read_written_and_cleared() {
+        let dir = std::env::temp_dir().join(format!("orrery-heal-{}", std::process::id())).join("node");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(heal(&dir, &json!({ "op": "read" })), Ok(Value::Null));
+        let note = json!({ "sessions": [{ "id": "s1", "how": "continue" }] });
+        assert_eq!(heal(&dir, &json!({ "op": "write", "note": note })), Ok(Value::Null));
+        assert!(!dir.join("restart.json.tmp").exists(), "the temporary file is renamed");
+        assert_eq!(heal(&dir, &json!({ "op": "read" })), Ok(note));
+        assert_eq!(heal(&dir, &json!({ "op": "clear" })), Ok(Value::Null));
+        assert_eq!(heal(&dir, &json!({ "op": "read" })), Ok(Value::Null));
+        assert_eq!(heal(&dir, &json!({ "op": "clear" })), Ok(Value::Null));
+        assert!(heal(&dir, &json!({ "op": "nope" })).is_err());
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
     /// A node that answers nothing: the start fails with the node's words and their fix, Retry tries again (a

@@ -109,6 +109,7 @@ fn main() -> ExitCode {
     update::serve(&core);
     feedback::serve(&core);
     pick::serve(&core);
+    orrery_desktop::local_web::serve(&core);
     // Reaching the node starts now, on the runtime; the window opens meanwhile and shows each step.
     orrery_desktop::boot::serve(&core, node, token);
     // Before any window: every engine (the shell, the views, the tray) measures with them from its first frame.

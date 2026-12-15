@@ -69,6 +69,64 @@ fn refusal(status: u16, body: &'static str) -> host::Refused {
     r
 }
 
+/// The error report (decision 0182): the errors and Orrery's own warnings wait in a file and go as one post, the
+/// same line once with its count, secrets masked, INFO never; sent, the file is empty; refused, they wait for the
+/// next one; and a report goes after 30 minutes, or sooner once 16 KB wait.
+#[test]
+fn the_error_report_posts_what_waits_and_keeps_it_until_it_was_sent() {
+    use orrery_app::log;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = std::env::temp_dir().join(format!("orrery-desktop-report-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("desktop.report");
+    log::keep_errors(Some(file.clone()));
+    log::write("ERROR", "panic", "report-test: index out of bounds");
+    log::write("WARN", "node", "report-test: the service did not answer token=abc123");
+    log::write("WARN", "node", "report-test: the service did not answer token=abc123");
+    log::write("INFO", "app", "report-test: started");
+    assert!(log::errors_waiting() > 0 && file.is_file(), "they wait on disk: a crash does not lose them");
+
+    // Refused: nothing is lost, the lines wait (with why it did not go).
+    let (url, _sent) = serve_once(500, "{}");
+    assert!(host::report(rt.handle(), &url, KEY, "0.30.16", "macOS").unwrap().is_err());
+
+    let (url, sent) = serve_once(200, r#"{"success":true}"#);
+    host::report(rt.handle(), &url, KEY, "0.30.16", "macOS").expect("lines wait").unwrap();
+    let form = sent.recv_timeout(Duration::from_secs(5)).unwrap();
+    let message = form["message"].as_str().unwrap();
+    assert!(message.contains("panic: report-test: index out of bounds\n"), "{message}");
+    assert!(message.contains("node: report-test: the service did not answer token=*** (x2)"), "{message}");
+    assert!(message.contains("feedback: the error report was not sent"), "{message}");
+    assert!(!message.contains("abc123") && !message.contains("started"), "{message}");
+    assert_eq!(form["access_key"], KEY);
+    assert_eq!(form["kind"], "Error report");
+    assert_eq!((form["version"].as_str(), form["system"].as_str()), (Some("0.30.16"), Some("macOS")));
+    assert!(form["subject"].as_str().unwrap().starts_with("Orrery errors: 4 "), "{form}");
+    assert!(form.get("email").is_none() && form.get("replyto").is_none(), "nothing about the person: {form}");
+
+    // Sent: nothing waits, so the next look posts nothing (no server is even asked).
+    assert_eq!(log::errors_waiting(), 0);
+    assert!(host::report(rt.handle(), "http://127.0.0.1:9/submit", KEY, "0.30.16", "macOS").is_none());
+
+    // A report carries REPORT_MAX at most: the rest is counted.
+    let long: Vec<(String, u32)> = (0..40).map(|i| (format!("host: {i} {}", "x".repeat(2000)), 1)).collect();
+    let big = host::report_form(&long, 0, KEY, "0.30.16", "macOS");
+    let text = big["message"].as_str().unwrap();
+    assert!(text.len() <= host::REPORT_MAX + 64 && text.contains("more that did not fit"), "{}", text.len());
+
+    // When: after 30 minutes, or with 16 KB waiting once the last report is 10 minutes old; never for nothing.
+    let min = |m: u64| Duration::from_secs(m * 60);
+    assert!(!host::due(0, min(600)));
+    assert!(!host::due(100, min(29)) && host::due(100, min(30)));
+    assert!(host::due(host::REPORT_SIZE, min(10)) && !host::due(host::REPORT_SIZE, min(9)));
+
+    // Off: nothing is kept.
+    log::keep_errors(None);
+    log::write("ERROR", "host", "report-test: off");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Whether a text on screen holds `part` (`shows` wants the whole text).
 fn says(app: &nsh_testing::Headless, part: &str) -> bool {
     app.screen().texts().iter().any(|t| t.contains(part))

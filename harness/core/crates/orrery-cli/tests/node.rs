@@ -258,6 +258,7 @@ fn node_status_exit_code_and_version_json() {
     assert_eq!(v["name"], "orrery");
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
     assert!(v["os"].is_string() && v["providers"].is_array(), "{v}");
+    assert_eq!(v["build"], orrery_transport::BUILD, "the build `node.info` answers too");
 }
 
 /// Two `orrery attach` on one session: one watches, the other submits, and

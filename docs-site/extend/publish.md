@@ -84,7 +84,7 @@ Fork `kouji-dev/orrery-releases`, add one object to the `extensions` array of `e
 | `author` | yes | Your GitHub login. |
 | `source` | yes | What `orrery install` takes: `github:owner/repo[#id][@version]` (or a GitHub URL), `npm:<pkg>`, or a git URL. |
 | `repository` | yes | Where the code is read. |
-| `version` | yes | The version a bare name installs (for npm; a GitHub source takes the newest release). |
+| `version` | yes | The version a bare name installs. |
 | `keywords` | no | Words the gallery searches. A keyword that names a category puts the entry under that gallery chip: `tool(s)`, `provider(s)`, `agent(s)`, `workflow(s)`, `skill(s)`, `mcp` (or `mcp-server`), `client(s)`, `view(s)`, `grader(s)`, `memory`, `session`. The first match wins; with none, the entry shows only under All. |
 | `capabilities` | no | What your manifest's `[requires]` asks for, as the gallery shows it. |
 | `kinds` | no | What it is, for the gallery's filters. Any of `client`, `provider`, `session-store`, `tools`, `commands`, `ui`, `agents`. Unknown values fail the list. |
@@ -92,6 +92,22 @@ Fork `kouji-dev/orrery-releases`, add one object to the `extensions` array of `e
 | `builtin` | no | `true` only for Orrery's own extensions. Orrery's release writes it; you leave it out. |
 | `added` | no | `YYYY-MM-DD`: when the entry was first listed. |
 | `updated` | no | `YYYY-MM-DD`: when the listed version last changed. |
+| `release` | no | For a `github:` source: where the listed `version`'s zip is, so `orrery install` downloads it by name and asks GitHub's API nothing. `tag` (the release tag), `lang` (the zip's language: `rust`, `go`, `node`, `python`, `wasm`, `none`) and, optionally, `sums` (the checksum asset, `SHA256SUMS` when left out). See [below](#how-a-listed-extension-installs). |
+
+A `github:` entry with a `release`:
+
+```json
+{
+  "id": "jira",
+  "name": "Jira",
+  "description": "Jira issues and transitions as agent tools.",
+  "author": "your-github-login",
+  "source": "github:you/jira",
+  "repository": "https://github.com/you/jira",
+  "version": "0.4.0",
+  "release": { "tag": "v0.4.0", "lang": "node" }
+}
+```
 
 The pull request's check also scans the entry's GitHub source and **fails when it holds no validly named zip and no `orrery.toml` in its code**, or when the extension is `hidden` (a hidden extension is never listed). An `npm:` source is skipped: the registry is the check. The check validates the file: valid JSON, `schema` 1, every required field a non-empty string, a unique `id`, a `source` in one of those forms, `kinds` from the list above, and `added` / `updated` as `YYYY-MM-DD`. A maintainer merges it.
 
@@ -109,6 +125,13 @@ The list's CI refuses an entry whose text breaks these, naming the rule:
 
 `orrery install buildgraph` fetches the list, finds `buildgraph`, and installs `npm:orrery-ext-buildgraph@1.2.0`, exactly as if the person had typed it: the grants are asked for, and the install is recorded `pinned: false`. `buildgraph@1.3.0` installs that version from the same source instead.
 
+A `github:` source installs in one of two ways:
+
+- **With `release`**, at the listed `version`: the zip's name is the one every release uses, `<id>-<version>[-<target>]-<lang>.zip` (the target is this machine's when `lang` is compiled). Orrery downloads it and the checksum file from `https://github.com/<owner>/<repo>/releases/download/<tag>/`, checks the hash, and installs. No GitHub API call. If either file is not there, or the checksum file has no line for the zip, Orrery scans the repository instead, as below, and says nothing unless that fails too.
+- **Without `release`**, or at another version (`jira@0.3.0`): Orrery scans the repository through GitHub's API (its releases, then its code: two calls) to find the zip, then downloads it the same way.
+
+Orrery's own entries carry a `release`; `cargo xtask list-entries` writes it.
+
 ## Before you publish
 
 - Run `orrery ext test ./your-extension`. No model, no network.
@@ -125,8 +148,11 @@ The list's CI refuses an entry whose text breaks these, naming the rule:
 - **Conflicts.** Two pull requests that both append an entry conflict; rebase yours on `main`.
 - **Delisting does not uninstall.** A person keeps an installed copy until they `orrery remove` it.
 - **First come, first listed.** A maintainer refuses an `id` that takes another project's name.
-- **Rate limit.** The list check and the install scan use GitHub's API: 60 requests an hour without a token. Set `GITHUB_TOKEN`.
-- **Private repositories.** A private repository's zips cannot be downloaded by `orrery install` (a token does not open the browser URL): publish on a public release.
+- **Rate limit.** The list check and the install scan use GitHub's API: 60 requests an hour without a token. Set `GITHUB_TOKEN`. An `HTTP 403` with no token is that limit or a network that blocks `api.github.com`; the message says when the limit resets ("it resets in N min") when GitHub sent the time, else "within the hour".
+- **A stale `release` costs the scan.** When the listed tag or zip is gone (the entry was not updated with a new release), the install falls back to the two API calls. A wrong `lang` does too. A zip that is there but fails its hash is refused, never retried by the scan.
+- **API answers are cached by ETag** under `~/.orrery/registry/index-cache/`, beside the list, so a repeated scan costs a `304`, which GitHub does not count. Downloads and raw file reads are not cached. Delete the folder to forget them.
+- **`release` is for the listed version only.** `orrery install jira@0.3.0` scans.
+- **Private repositories.** A private repository's zips cannot be downloaded by `orrery install` (a token does not open the browser URL), with or without `release`: publish on a public release.
 - **First 100 releases only.** An older release is not seen; the newest 100 and the default branch are scanned.
 - **A compiled extension needs a zip per target** Orrery ships for. An install on a target with none is refused, naming the targets that exist. Linux means the static musl build.
 - **Node and Python from source without a release are refused.** Publish the zip.

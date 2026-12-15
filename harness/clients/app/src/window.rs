@@ -941,7 +941,9 @@ mod win {
                 unsafe {
                     let _ = ShowWindow(view.hwnd(), SW_HIDE);
                 }
-                view.load(App::Js(Bundle::source(tray::BUNDLE.to_owned())));
+                // `Tray.set` needs `application`; `host.post("orrery.tray")` needs the host channel.
+                let policy = crate::bundles::policy(r#"{ "application": true, "host": ["orrery.tray"] }"#);
+                view.load(App::Js(Bundle::source(tray::BUNDLE.to_owned()).with_policy(policy)));
                 Some(view)
             }
             Err(e) => {

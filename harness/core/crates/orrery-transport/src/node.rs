@@ -839,7 +839,7 @@ impl Sessions {
         Ok(())
     }
 
-    /// Answer a node-level request the table owns (`sessions.list`,
+    /// Answer a node-level request the table owns (`node.info`, `sessions.list`,
     /// `sessions.new`, `sessions.end`, `workspace.*`, `terminal.*`,
     /// `view.*`), or `None` when it is a session's. On a transport that
     /// cannot stream (`POST /control`), `terminal.attach` and `view.watch`
@@ -931,7 +931,16 @@ impl Sessions {
             .get("id")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        match raw.get("t").and_then(serde_json::Value::as_str)? {
+        let t = raw.get("t").and_then(serde_json::Value::as_str)?;
+        // `node.info` lists TABLE: an arm missing from it is never reached.
+        if !TABLE.contains(&t) && !orrery_proto::WorkspaceRequest::is_tag(t) {
+            return None;
+        }
+        match t {
+            NODE_INFO => Some(Reply::ok(
+                req_id,
+                serde_json::json!({ "build": crate::BUILD, "requests": self.requests() }),
+            )),
             SESSIONS_LIST => Some(Reply::ok(req_id, self.list_value())),
             SESSIONS_NEW => {
                 let spec: NewSession = match serde_json::from_value(raw.clone()) {
@@ -988,6 +997,28 @@ impl Sessions {
             }
             _ => None,
         }
+    }
+
+    /// Every request this node answers, for `node.info` (decision 0180): the
+    /// table's own, `workspace.*`, `node.stop`, `terminal.*` and `view.*`
+    /// when this listener hosts them, and every session request.
+    fn requests(&self) -> Vec<String> {
+        let mut all: Vec<String> = TABLE
+            .iter()
+            .filter(|t| **t != EXTENSIONS_STATUS || self.extensions.is_some())
+            .map(|t| (*t).to_owned())
+            .collect();
+        all.extend(tags::<orrery_proto::WorkspaceRequest>());
+        all.push(crate::listener::http::NODE_STOP.to_owned());
+        if self.terminals.is_some() {
+            all.extend(tags::<orrery_proto::terminal::TerminalRequest>());
+            all.push(orrery_proto::terminal::NODE_PROCESSES.to_owned());
+        }
+        if self.views.is_some() {
+            all.extend(tags::<orrery_proto::view::ViewRequest>());
+        }
+        all.extend(tags::<Request>());
+        all
     }
 
     /// `workspace.read`, `workspace.commit`, `workspace.push` (harness
@@ -1211,6 +1242,34 @@ pub const SESSIONS_END: &str = "sessions.end";
 /// `[requires] read` / `write = ["workspace"]`, as a terminal's folder does.
 pub const SESSIONS_FOLDERS: &str = "sessions.folders";
 
+/// The node-level request a client asks first (decision 0180): which build
+/// the node is and every request it answers, `{ build, requests }`. A node
+/// that does not know it is older than that decision.
+pub const NODE_INFO: &str = "node.info";
+
+/// The requests [`Sessions::table_request`] answers itself (with `workspace.*`).
+const TABLE: &[&str] = &[
+    NODE_INFO,
+    SESSIONS_LIST,
+    SESSIONS_NEW,
+    SESSIONS_END,
+    SESSIONS_FOLDERS,
+    EXTENSIONS_STATUS,
+];
+
+/// The `t` tags an internally tagged request enum accepts, read from serde's
+/// refusal of an unknown one, so the list is the routing's own.
+fn tags<T: serde::de::DeserializeOwned>() -> Vec<String> {
+    let Err(e) = serde_json::from_value::<T>(serde_json::json!({ "t": "?" })) else {
+        return Vec::new();
+    };
+    // shortcut: parses serde's "unknown variant `?`, expected one of `a`, `b`"; the node.info test fails if it changes.
+    e.to_string()
+        .split_once("expected")
+        .map(|(_, rest)| rest.split('`').skip(1).step_by(2).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
 /// The session id a request names, if it names one.
 #[must_use]
 pub fn session_of(request: &Request) -> Option<String> {
@@ -1391,6 +1450,55 @@ mod tests {
         assert_eq!(table.workspaces(), vec![b], "the whole list each time");
         let none = table.table_request(&serde_json::json!({ "t": SESSIONS_FOLDERS, "id": "2" })).await.expect("answered");
         assert!(!none.ok, "no list is refused with what to send");
+    }
+
+    struct NoTerminals;
+    impl Terminals for NoTerminals {
+        fn answer(&self, _: &serde_json::Value, _: Option<Push>) -> Result<serde_json::Value, String> {
+            Ok(serde_json::json!([]))
+        }
+        fn cwds(&self) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+    }
+
+    /// Decision 0180: `node.info` answers the build and every request, asked the way a client asks.
+    #[tokio::test]
+    async fn node_info_answers_the_build_and_every_request_it_routes() {
+        let table = Sessions::new().with_terminals(Arc::new(NoTerminals));
+        let info = table
+            .node_request(&serde_json::json!({ "t": NODE_INFO, "id": "1" }))
+            .await
+            .expect("answered");
+        assert!(info.ok, "{info:?}");
+        let value = info.value.expect("a value");
+        assert_eq!(value["build"], crate::BUILD);
+        assert!(!crate::BUILD.is_empty());
+        let requests: Vec<String> = serde_json::from_value(value["requests"].clone()).expect("names");
+        for known in [
+            NODE_INFO, SESSIONS_LIST, SESSIONS_FOLDERS, "terminal.list", "terminal.open", "terminal.ack",
+            "node.processes", "node.stop", "workspace.read", "session.create", "turn.submit",
+        ] {
+            assert!(requests.iter().any(|r| r == known), "{known} missing from {requests:?}");
+        }
+        assert!(!requests.iter().any(|r| r == EXTENSIONS_STATUS), "no extensions here, so not listed");
+        assert!(!requests.iter().any(|r| r.starts_with("view.")), "no views here, so not listed");
+        let mut unique = requests.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), requests.len(), "listed once each: {requests:?}");
+        // Each node-level name listed reaches its answer, never "not ours" (`None`).
+        for t in requests.iter().filter(|t| {
+            TABLE.contains(&t.as_str())
+                || t.starts_with("workspace.")
+                || t.starts_with(orrery_proto::terminal::TERMINAL_PREFIX)
+        }) {
+            let reply = table
+                .node_request(&serde_json::json!({ "t": t, "id": "2" }))
+                .await
+                .unwrap_or_else(|| panic!("{t} is listed but not answered"));
+            assert!(!reply.error.unwrap_or_default().contains("unknown variant"), "{t}");
+        }
     }
 
     /// An id held for a build elsewhere (`orrery acp`) refuses a second hold

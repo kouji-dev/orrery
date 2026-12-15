@@ -7,6 +7,7 @@ session"; "a continue button"; "this session state should be only on the sidebar
 closes only the focused pane"; "saving tabs, yes"; "go ahead, start implementing all those changes, and align the
 UI with the design")
 **Date.** 2026-12-05
+**Amended by.** decision [0180](0180-an-updated-app-restarts-its-node-and-continues-its-sessions.md) (an older node is restarted by the app, and its sessions continued).
 **Amended by.** decision [0179](0179-folders-are-the-top-tabs-sessions-are-tabs-under-them.md) (folders are the top bar's tabs, a folder's sessions tabs under it; every session is in a folder).
 **Amended by.** decision [0177](0177-a-sessions-folder-is-a-workspace-running-or-not.md) (a stopped session keeps its views, and its folder is a workspace).
 **Amended by.** decision [0178](0178-a-web-page-is-a-pane.md) (a pane shows a session or a web page).

@@ -39,7 +39,7 @@ import { hideView, Outline, placeWords, showInPane } from "./layout.js";
 import { machineDots, reconnect } from "./machines.js";
 import { asksLines } from "./extensions.js";
 import { Gap } from "./panels.js";
-import { Badge, Button, Tab as TabItem, Tabs } from "./sdk/ui.js";
+import { Badge, Button, Tab as TabItem, Tabs, clamp } from "./sdk/ui.js";
 import { JsonSurface } from "./catalog/index.js";
 
 const row = { height: CH, flexDirection: "row" as const };
@@ -100,13 +100,13 @@ export function TitleBar(p: { onNew: () => void; onExtensions: () => void; onMac
   return (
     <View style={{ height: CH * 2, width: cols() * CW }}>
       {/* The tabs' top edges: a lower eighth at the foot of this row, which keeps the body's colour. */}
-      <Text numberOfLines={1}>
+      <Text style={{ ...clamp(1) }}>
         <Text>{" ".repeat(brand())}</Text>
         {tabs().map((t, i) => [" ", <Text style={{ color: shown(i) ? C.ac : C.dd }}>{"▁".repeat(span(t, i))}</Text>])}
       </Text>
       <View style={{ ...row, width: cols() * CW, backgroundColor: C.bar }}>
         {/* One paragraph of spans: a glyph in a Text of its own is laid out as a status dot, a Cell apart. */}
-        <Text numberOfLines={1} style={{ flexGrow: 1 }}>
+        <Text style={{ ...clamp(1), flexGrow: 1 }}>
           <Text style={{ color: C.ac }}> ◉</Text>
           {tiny() ? <Text> </Text> : <Text style={{ fontWeight: "700" }}>rrery </Text>}
           {/* Without colour the badge keeps its shape, as a button does. */}
@@ -171,7 +171,7 @@ export function TabHeader() {
   return (
     <View style={{ height: CH * 2 }}>
       <View style={{ ...row, width: cols() * CW }}>
-        <Text numberOfLines={1} style={{ flexGrow: 1 }}>
+        <Text style={{ ...clamp(1), flexGrow: 1 }}>
           <Text style={{ fontWeight: "700" }}>{` ${clip(t()?.name ?? "orrery", cols() - 18)}`}</Text>
           <Text style={{ color: C.d }}>{where()}</Text>
         </Text>
@@ -254,14 +254,14 @@ export function KeyBar() {
   return (
     <View style={{ ...row, width: cols() * CW, backgroundColor: C.bar }}>
       {/* One row always: after the leader the list is the longest (it wrapped at 120 columns), so it is cut, not wrapped. */}
-      <Text numberOfLines={1} style={{ flexGrow: 1, flexShrink: 1 }}>
+      <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1 }}>
         {" "}
         {keys().lead ? <Text style={{ backgroundColor: C.chip, color: C.d2 }}>{` ${keys().lead} `}</Text> : null}
         {keys().lead ? "  " : null}
         {keys().pairs.map(([k, what]) => [<Text style={{ color: C.ac }}>{k}</Text>, <Text style={{ color: C.d }}>{` ${what}${leaderPending() ? "  " : "   "}`}</Text>])}
       </Text>
       {cols() >= 60 && !leaderPending() ? (
-        <Text numberOfLines={1}>
+        <Text style={{ ...clamp(1) }}>
           {machineDots(Math.floor(cols() / 2)).map((m) => [
             <Text style={{ color: m.on ? C.ok : C.d }}>{m.on ? "● " : "○ "}</Text>,
             <Text style={{ color: C.d2 }}>{`${m.name}  `}</Text>,
@@ -295,12 +295,12 @@ export function Banner() {
   return (
     <View style={{ ...row, width: cols() * CW, backgroundColor: notice() || lost() || waiting() ? tint().bg : undefined }}>
       {notice() ? (
-        <Text numberOfLines={1} style={{ color: tint().fg }}>{` ${notice()}`}</Text>
+        <Text style={{ ...clamp(1), color: tint().fg }}>{` ${notice()}`}</Text>
       ) : lost() ? (
         <View style={{ ...row, flexGrow: 1 }}>
           <Text style={{ color: C.at }}>{` ◌ Lost the connection to `}</Text>
           <Text style={{ color: C.at, fontWeight: "700" }}>{lost()!.name}</Text>
-          <Text style={{ flexGrow: 1, color: C.at }} numberOfLines={1}>
+          <Text style={{ ...clamp(1), flexGrow: 1, color: C.at }}>
             {`.${lost()!.text}`}
           </Text>
           <Button text={lost()!.offline ? "Reconnect" : "Retry now"} kind="primary" onPress={() => reconnect(lost()!.name)} />
@@ -309,10 +309,10 @@ export function Banner() {
       ) : waiting() ? (
         <View style={{ ...row, flexGrow: 1 }}>
           <Text style={{ color: C.at }}> ◆ </Text>
-          <Text style={{ color: C.at, fontWeight: "700" }} numberOfLines={1}>
+          <Text style={{ ...clamp(1), color: C.at, fontWeight: "700" }}>
             {waiting()!.t.name}
           </Text>
-          <Text style={{ flexGrow: 1, color: C.at }} numberOfLines={1}>
+          <Text style={{ ...clamp(1), flexGrow: 1, color: C.at }}>
             {" needs you"}
           </Text>
           <Button text={`Go to tab ${waiting()!.i + 1}`} kind="primary" onPress={() => active.set(waiting()!.i)} />
@@ -353,11 +353,11 @@ export function BlockFrame(p: { block: () => Block }) {
               <View style={row}>
                 <Text> </Text>
                 <Badge text={line()[0]} fg={C.at} bg={C.bgAt} />
-                <Text numberOfLines={1}>{`  ${line()[1]}`}</Text>
+                <Text style={{ ...clamp(1) }}>{`  ${line()[1]}`}</Text>
               </View>
             )}
           </Each>
-          <Text numberOfLines={2} style={{ color: C.d }}>
+          <Text style={{ ...clamp(2), color: C.d }}>
             {" It cannot use anything else it did not ask for."}
           </Text>
           <View style={row}>
@@ -376,7 +376,7 @@ export function BlockFrame(p: { block: () => Block }) {
           <View style={row}>
             <Badge text="✗ This view stopped" fg={C.er} bg={C.bgEr} />
           </View>
-          <Text numberOfLines={3} style={{ color: C.d }}>{`  ${clip(String(v().detail ?? ""), b().w * 3 - 4)}`}</Text>
+          <Text style={{ ...clamp(3), color: C.d }}>{`  ${clip(String(v().detail ?? ""), b().w * 3 - 4)}`}</Text>
           <View style={row}>
             <Button text="Reload" kind="primary" onPress={() => post("reload", { key: v().key })} />
           </View>
@@ -388,8 +388,8 @@ export function BlockFrame(p: { block: () => Block }) {
           <View style={row}>
             <Badge text="◆ Refused" fg={C.at} bg={C.bgAt} />
           </View>
-          <Text numberOfLines={3}>{`  ${v().detail?.why ?? "a call it did not declare"}. Nothing ran.`}</Text>
-          <Text numberOfLines={3} style={{ color: C.d }}>{`  ${v().detail?.fix ?? ""}`}</Text>
+          <Text style={{ ...clamp(3) }}>{`  ${v().detail?.why ?? "a call it did not declare"}. Nothing ran.`}</Text>
+          <Text style={{ ...clamp(3), color: C.d }}>{`  ${v().detail?.fix ?? ""}`}</Text>
           <View style={row}>
             <Button text="Reload" onPress={() => post("reload", { key: v().key })} />
           </View>
@@ -397,13 +397,13 @@ export function BlockFrame(p: { block: () => Block }) {
       );
     if (s === "building")
       return (
-        <Text numberOfLines={1} style={{ color: C.d }}>
+        <Text style={{ ...clamp(1), color: C.d }}>
           {clip(" ◌ building… (the last good view still runs)", b().w - 1)}
         </Text>
       );
     if (s === "stale")
       return (
-        <Text numberOfLines={1} style={{ color: C.er }}>
+        <Text style={{ ...clamp(1), color: C.er }}>
           {` ✗ ${clip(String(v().detail ?? ""), b().w - 4)} (the last good view still runs)`}
         </Text>
       );
@@ -419,7 +419,7 @@ export function BlockFrame(p: { block: () => Block }) {
           <View style={{ ...row, backgroundColor: layoutMode() ? C.sel : C.bar }}>
             {b().tabs && !layoutMode() ? (
               // The pane's views as tabs (decision 0160 §1): the shown one bold, in the accent with the keys.
-              <Text numberOfLines={1}>
+              <Text style={{ ...clamp(1) }}>
                 {" "}
                 {b().tabs!.map((t) => {
                   const on = t.key === v().key;
@@ -436,14 +436,13 @@ export function BlockFrame(p: { block: () => Block }) {
               </Text>
             ) : (
               <Text
-                numberOfLines={1}
-                style={{ fontWeight: !mono || focused() || layoutMode() ? "700" : "400", color: focused() ? C.ac : undefined }}
+                style={{ ...clamp(1), fontWeight: !mono || focused() || layoutMode() ? "700" : "400", color: focused() ? C.ac : undefined }}
                 onPress={() => v().kind !== "json" && post("viewFocus", { key: v().key })}
               >
                 {` ${clip(v().title, titleRoom())}`}
               </Text>
             )}
-            <Text numberOfLines={1} style={{ flexGrow: 1, color: layoutMode() ? C.d2 : C.d }}>
+            <Text style={{ ...clamp(1), flexGrow: 1, color: layoutMode() ? C.d2 : C.d }}>
               {layoutMode() ? `  ${placeWords(v()).replace(", ", " · ")}` : v().dev ? "  dev" : ""}
             </Text>
             {layoutMode() ? (
@@ -483,13 +482,13 @@ export function PopupFrame(p: { block: () => Block; onClose: () => void }) {
   return (
     <View style={{ position: "absolute", left: b().x * CW, top: b().y * CH, width: b().w * CW, height: b().h * CH, backgroundColor: C.bar }}>
       <View style={{ ...row, backgroundColor: C.chip }}>
-        <Text numberOfLines={1} style={{ flexGrow: 1, fontWeight: "700" }}>{` ${clip(b().view.title, b().w - 6)}`}</Text>
+        <Text style={{ ...clamp(1), flexGrow: 1, fontWeight: "700" }}>{` ${clip(b().view.title, b().w - 6)}`}</Text>
         <Text onPress={p.onClose} style={{ color: C.d }}>
           {"esc "}
         </Text>
       </View>
       {why() ? (
-        <Text numberOfLines={3} style={{ color: C.d }}>
+        <Text style={{ ...clamp(3), color: C.d }}>
           {why()}
         </Text>
       ) : (

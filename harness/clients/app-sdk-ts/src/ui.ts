@@ -216,6 +216,8 @@ export declare const ICONS: Record<string, string>;
 export type IconName = string;
 /** An icon by name (`ICONS`), or any one character. */
 export declare function Icon(p: { name: IconName; size?: number; tone?: Token; color?: string }): El;
+/** A file's icon by its name (`a.test.ts`, `Cargo.toml`), in its own colours; the plain file for an unknown one. The desktop only. */
+export declare function FileIcon(p: { name: string; size?: number }): El;
 /** A modal over the screen (nsh keeps `Dialog` for its own): a title, its content, a row of buttons (`footer`); `esc` and a press outside call `onClose`. */
 export declare function Modal(p: { title: string; width?: number; height?: number; bare?: boolean; onClose?: () => void; footer?: unknown; children?: unknown }): El;
 

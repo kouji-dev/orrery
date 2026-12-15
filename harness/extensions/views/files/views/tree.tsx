@@ -63,6 +63,10 @@ import {
   View,
   type TreeEntry,
 } from "@getorrery/app/ui";
+import * as kit from "@getorrery/app/ui";
+
+// An app from before file icons (0.30.15 and older) has no `FileIcon`: a named import would stop the view there.
+const FileIcon: (p: { name: string; size?: number }) => any = (kit as any).FileIcon ?? (() => <Icon name="file" size={14} tone="d" />);
 import {
   badName,
   baseName,
@@ -92,6 +96,7 @@ import {
   serveOpenFile,
   targetDir,
   gitPath,
+  reachable,
   rowGit,
   toItems,
   type GitStatus,
@@ -220,9 +225,17 @@ export default function Files() {
 
   const refresh = () => {
     everything.set(null);
-    for (const dir of listings().keys()) void read(dir);
     const cwd = root();
-    if (cwd) void readStatus(cwd);
+    if (!cwd) return;
+    // Only folders still reached from the root are read: a deleted one is dropped here, and listed no more.
+    const live = reachable(cwd, untracked(listings));
+    listings.update((m) => {
+      for (const k of [...m.keys()]) if (!live.has(k)) m.delete(k);
+      return m;
+    });
+    expanded.update((e) => e.filter((x) => live.has(x)));
+    for (const dir of untracked(listings).keys()) void read(dir);
+    void readStatus(cwd);
   };
 
   /** The selected row's path; none for a placeholder row. */
@@ -771,7 +784,7 @@ export default function Files() {
             style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: pad(e.depth), paddingRight: 10, borderRadius: 4, borderWidth: 1, borderColor: target() ? palette.pri : "transparent", backgroundColor: on() || target() ? palette.sel : "transparent", cursor: "pointer" }}
           >
             {e.folder ? <Icon name={f || expanded().includes(e.id) ? "chevron-down" : "chevron-right"} size={12} color={palette.dd} /> : <View style={{ width: 12, flexShrink: 0 }} />}
-            <Icon name={e.folder ? (f || expanded().includes(e.id) ? "folder-open" : "folder") : "file"} size={14} tone={e.folder ? "d" : "dd"} />
+            {e.folder ? <Icon name={f || expanded().includes(e.id) ? "folder-open" : "folder"} size={14} tone="d" /> : <FileIcon name={name} size={16} />}
             <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 13, color: gitColour(git().state) ?? (e.folder || on() ? palette.ink : palette.d2), textDecorationLine: git().state === "D" ? "line-through" : "none" }}>
               {marked?.length ? segments(name, marked).map((s) => (s.on ? <Text style={{ color: palette.ac, fontWeight: "700" }}>{s.text}</Text> : <Text>{s.text}</Text>)) : name}
             </Text>

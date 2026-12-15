@@ -9,7 +9,10 @@
 //! `groups` (`workspace`, `agent`, decision 0144) from `Manifest::kinds`,
 //! `capabilities` from `[requires]`, and a `source` of
 //! `github:kouji-dev/orrery-releases#<id>@<version>`: the repository scan finds the
-//! zip in release `harness-v<version>`. The description is the crate's.
+//! zip in release `harness-v<version>`. The description is the crate's. A
+//! `release` (`{ "tag": "harness-v<version>", "lang": … }`) names that zip, so the
+//! install downloads it with no GitHub API call; a manifest with several
+//! languages gets none and is scanned.
 //!
 //! # Limits
 //!
@@ -88,7 +91,7 @@ pub fn entries(
                 problems.join("; ")
             ));
         }
-        out.push(json!({
+        let mut entry = json!({
             "id": id,
             "name": name,
             "description": description,
@@ -101,7 +104,12 @@ pub fn entries(
             "groups": manifest.kinds().names(),
             "capabilities": capabilities_of(&text)?,
             "builtin": true,
-        }));
+        });
+        // Where the zip is, so `orrery install <id>` asks the GitHub API nothing.
+        if let Some(lang) = orrery_registry::github::zip_lang(&manifest) {
+            entry["release"] = json!({ "tag": format!("harness-v{version}"), "lang": lang });
+        }
+        out.push(entry);
     }
     out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     Ok(out)
@@ -224,6 +232,11 @@ mod tests {
             e["source"],
             "github:kouji-dev/orrery-releases#openai-compat@0.2.1"
         );
+        assert_eq!(
+            e["release"],
+            json!({ "tag": "harness-v0.2.1", "lang": "rust" }),
+            "the install downloads the zip by name, with no API call"
+        );
     }
 
     #[test]
@@ -266,6 +279,8 @@ command = \"./x\"
         let parsed: orrery_registry::List = serde_json::from_value(list).unwrap();
         assert!(parsed.extensions[0].builtin);
         assert_eq!(parsed.extensions[0].groups, ["agent"]);
+        let release = parsed.extensions[0].release.as_ref().unwrap();
+        assert_eq!((release.tag.as_str(), release.lang.as_str()), ("harness-v0.2.1", "rust"));
     }
 
     /// Decision 0148: a launcher is listed in the Workspace group.

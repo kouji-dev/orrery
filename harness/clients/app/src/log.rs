@@ -144,7 +144,72 @@ pub fn path() -> Option<PathBuf> {
     LOG.get().map(|w| w.ensure().to_path_buf())
 }
 
+/// The most different lines one report holds; more are counted, not sent.
+pub const ERRORS_MAX: usize = 100;
+/// Past this size the waiting file takes no more lines (a report that cannot go must not fill the disk).
+pub const WAITING_MAX: u64 = 256 << 10;
+static KEEP: AtomicBool = AtomicBool::new(false);
+static WAITING: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn waiting() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
+    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The error report's waiting file (decision 0182): from now on every `ERROR` line (a panic is one, a library's
+/// and a script's too) and every `WARN` of Orrery's own is also appended to `file`, as `area: message` on one line,
+/// masked as the log masks. It is a file so that what a crash or a quit left unsent goes at the next start.
+/// `None` stops it. Off costs one atomic read a line.
+pub fn keep_errors(file: Option<PathBuf>) {
+    KEEP.store(file.is_some(), Ordering::Relaxed);
+    *waiting() = file;
+}
+
+/// How many bytes wait to be reported.
+pub fn errors_waiting() -> u64 {
+    waiting().as_ref().and_then(|f| std::fs::metadata(f).ok()).map_or(0, |m| m.len())
+}
+
+/// What waits, oldest first: the same line once with how many times, [`ERRORS_MAX`] different lines at most, then
+/// how many more lines did not fit. The file is left as it is: [`clear_errors`] empties it once they were sent.
+pub fn take_errors() -> (Vec<(String, u32)>, u32) {
+    let text = waiting().as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let (mut lines, mut more): (Vec<(String, u32)>, u32) = (Vec::new(), 0);
+    for l in text.lines().filter(|l| !l.is_empty()) {
+        if let Some(e) = lines.iter_mut().find(|(t, _)| t == l) {
+            e.1 += 1;
+        } else if lines.len() < ERRORS_MAX {
+            lines.push((l.to_owned(), 1));
+        } else {
+            more += 1;
+        }
+    }
+    (lines, more)
+}
+
+/// Empties the waiting file. A line written between [`take_errors`] and this is lost to the report (it is in the log).
+pub fn clear_errors() {
+    if let Some(f) = waiting().as_ref() {
+        let _ = std::fs::write(f, "");
+    }
+}
+
+fn keep(area: &str, msg: &str) {
+    let guard = waiting();
+    let Some(file) = guard.as_ref() else { return };
+    if std::fs::metadata(file).is_ok_and(|m| m.len() >= WAITING_MAX) {
+        return;
+    }
+    let text = format!("{area}: {}\n", mask(&msg.trim().replace("\r\n", " | ").replace(['\n', '\r'], " | ")));
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(file) {
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
+/// Orrery's own line: to the log file, and to the error report when it is a `WARN` or an `ERROR`.
 pub fn write(level: &str, area: &str, msg: &str) {
+    if matches!(level, "ERROR" | "WARN") && KEEP.load(Ordering::Relaxed) {
+        keep(area, msg);
+    }
     if let Some(w) = LOG.get() {
         w.write(level, area, msg);
     }
@@ -237,8 +302,18 @@ impl ::log::Log for Bridge {
     fn log(&self, r: &::log::Record) {
         if self.enabled(r.metadata()) {
             let msg = r.args().to_string();
+            // A library's warning stays in the log file only (they repeat at every start); its errors, a script's
+            // uncaught one too, are reported, each time.
             if first_time(&format!("{} {msg}", r.target())) {
-                write(r.level().as_str(), r.target(), &msg);
+                if let Some(w) = LOG.get() {
+                    w.write(r.level().as_str(), r.target(), &msg);
+                }
+                if r.level() > ::log::Level::Error {
+                    return;
+                }
+            }
+            if r.level() == ::log::Level::Error && KEEP.load(Ordering::Relaxed) {
+                keep(r.target(), &msg);
             }
         }
     }

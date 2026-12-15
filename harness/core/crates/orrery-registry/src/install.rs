@@ -665,6 +665,7 @@ impl Installer<'_> {
                 id: Some(ext.to_string()),
                 version: Some(manifest.version.clone()),
                 tag: tag.clone(),
+                release: None,
             },
             // The folder or zip it came to, absolute (`#<id>` applied).
             Source::Path { .. } => Source::Path {

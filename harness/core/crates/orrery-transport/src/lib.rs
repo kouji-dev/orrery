@@ -50,6 +50,11 @@ pub use frame::{Codec, WireFormat};
 pub use replay::ReplayRing;
 pub use seq::SeqAuthority;
 
+/// Which build of Orrery this is (decision 0180): `ORRERY_BUILD` at build
+/// time, else the commit (`-dirty` with uncommitted changes), else `unknown`.
+/// `node.info` answers it; an app compares it with its own.
+pub const BUILD: &str = env!("ORRERY_BUILD");
+
 /// How many frames a connected client may fall behind before its view is
 /// abandoned.
 ///

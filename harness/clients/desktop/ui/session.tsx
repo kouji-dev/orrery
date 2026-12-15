@@ -15,6 +15,7 @@ import { SessionPane } from "./pane.js";
 import { WebPane, forgetWebs } from "./web.js";
 import { deskTabs } from "./tabs.js";
 import type { DeskTab } from "./tabs.js";
+import { healChecked } from "./heal.js";
 
 /** Every web pane of every tab, with its tab: a page stays loaded while its tab is hidden (off screen), as a terminal does. */
 const webPanes = () => {
@@ -94,7 +95,8 @@ export function Empty() {
   );
 }
 
-/** A start that finds sessions already running says how many (the node kept them while the window was closed). */
+/** A start that finds sessions already running says how many (the node kept them while the window was closed); not when
+ *  the heal speaks at this start (an older node replaced, a cut-short restart finished): its line says what ran. */
 export function sayRestored(n: number) {
-  if (n > 0) say(`restored · ${n} ${n === 1 ? "session was" : "sessions were"} running`);
+  if (n > 0) void healChecked.then((healed) => healed || say(`restored · ${n} ${n === 1 ? "session was" : "sessions were"} running`));
 }

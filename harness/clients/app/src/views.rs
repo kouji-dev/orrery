@@ -115,6 +115,12 @@ impl Views {
                     let mut view = self.list.remove(pos);
                     (view.place, view.order, view.title, view.hidden, view.shows) =
                         (place, order, title, hidden, decl.shows.as_str());
+                    // Installed again (a newer version): it loads again in place, without restarting the app.
+                    if view.loaded && (view.dir != ext.dir || view.entry != decl.entry || view.stamp != stamp(&ext.dir, &decl.entry)) {
+                        (view.dir, view.entry, view.dev) = (ext.dir.clone(), decl.entry.clone(), ext.dev);
+                        view.stamp = stamp(&ext.dir, &decl.entry);
+                        view.loaded = false;
+                    }
                     next.push(view);
                     continue;
                 }

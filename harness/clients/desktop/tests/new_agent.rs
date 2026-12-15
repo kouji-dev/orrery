@@ -284,6 +284,29 @@ fn in_a_new_worktree_adds_it_then_saves_and_starts_the_session_there() {
     assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["cwd"], "C:/p/shop-worktrees/fix-login");
 }
 
+/// Another branch than the one checked out goes in a new worktree with no press on the switch: it is on and locked
+/// (a press on it changes nothing), and Create adds the worktree. It was a refusal before ("turn In a new worktree
+/// on"), which a Mac user got with the switch turned on by hand: a Return after the click had turned it off unseen.
+#[test]
+fn another_branch_goes_in_a_new_worktree_without_the_switch() {
+    let node = Node::new();
+    shop_repo(&node);
+    let (mut app, store) = dialog(&node, json!({}));
+    type_dir(&mut app, "C:/p/shop");
+    app.wait_for("text:checked out: main").unwrap();
+    app.press("text:main").unwrap();
+    app.press("text:fix/login").unwrap();
+    app.wait_for("text:→ C:/p/shop-worktrees/fix-login").unwrap();
+    // Locked: a press leaves it on.
+    app.press("text:In a new worktree").unwrap();
+    app.wait_for("text:→ C:/p/shop-worktrees/fix-login").unwrap();
+    app.press("text:Create").unwrap();
+
+    let add = node.wait_call(&mut app, "git", |d| d["args"][0] == "worktree");
+    assert_eq!(add["args"], json!(["worktree", "add", "C:/p/shop-worktrees/fix-login", "fix/login"]));
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"]["dir"], "C:/p/shop-worktrees/fix-login");
+}
+
 /// The branch list has two groups: the branches here under Local, origin's that are not here yet under Origin (never
 /// its HEAD, never one that is here already). One from Origin is added as a worktree by its own name: git makes the
 /// branch, tracking origin's.

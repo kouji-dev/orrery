@@ -340,6 +340,8 @@ fn installing_at<R>(
 ) -> R {
     let git = SystemGit;
     let mut github = orrery_registry::GitHub::new(&Https);
+    // API answers kept by ETag beside the list's own copy.
+    github.cache = Some(state.join("registry/index-cache"));
     // Test seam: a fixture GitHub (a local server, or a folder laid out like the
     // API) so the first-run and release installs are proved offline.
     if let Ok(api) = std::env::var("ORRERY_GITHUB_API") {
@@ -1521,14 +1523,24 @@ impl Http for Https {
 }
 
 impl orrery_registry::GitHubHttp for Https {
-    fn get(&self, url: &str, token: Option<&str>) -> Result<(u16, Vec<u8>), String> {
+    fn get(
+        &self,
+        url: &str,
+        ask: orrery_registry::github::Ask<'_>,
+    ) -> Result<orrery_registry::github::Answer, String> {
+        use orrery_registry::github::Answer;
         // `ORRERY_GITHUB_API` naming a folder: each URL is a file in it.
         if !url.starts_with("http://") && !url.starts_with("https://") {
-            return match std::fs::read(url) {
-                Ok(bytes) => Ok((200, bytes)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((404, Vec::new())),
-                Err(e) => Err(format!("{url}: {e}")),
+            let (status, body) = match std::fs::read(url) {
+                Ok(bytes) => (200, bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (404, Vec::new()),
+                Err(e) => return Err(format!("{url}: {e}")),
             };
+            return Ok(Answer {
+                status,
+                body,
+                ..Answer::default()
+            });
         }
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1539,13 +1551,37 @@ impl orrery_registry::GitHubHttp for Https {
             let mut request = orrery_relay::cloud::http_client()
                 .get(url)
                 .header("User-Agent", concat!("orrery/", env!("CARGO_PKG_VERSION")));
-            if let Some(token) = token {
+            if let Some(token) = ask.token {
                 request = request.bearer_auth(token);
+            }
+            if let Some(etag) = ask.etag {
+                request = request.header("If-None-Match", etag);
             }
             let response = request.send().await.map_err(|e| e.to_string())?;
             let status = response.status().as_u16();
-            let bytes = response.bytes().await.map_err(|e| e.to_string())?;
-            Ok((status, bytes.to_vec()))
+            let header = |name: &str| {
+                response
+                    .headers()
+                    .get(name)
+                    .and_then(|v| v.to_str().ok())
+                    .map(ToOwned::to_owned)
+            };
+            let etag = header("etag");
+            let remaining = header("x-ratelimit-remaining").and_then(|v| v.parse().ok());
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let reset_in = header("x-ratelimit-reset")
+                .and_then(|v| v.parse::<u64>().ok())
+                .map(|at| at.saturating_sub(now));
+            let body = response.bytes().await.map_err(|e| e.to_string())?.to_vec();
+            Ok(Answer {
+                status,
+                body,
+                etag,
+                remaining,
+                reset_in,
+            })
         })
     }
 }

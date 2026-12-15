@@ -5,9 +5,12 @@
 //!
 //! The shell asks over `core.shell`: call `orrery.update { op: "state" | "check"
 //! | "install" }`; every change comes as the `update` event, `{ state: "none" |
-//! "available" | "downloading" | "ready" | "failed", version?, notes?, error?, percent?, current, checked?, checkError? }`
+//! "available" | "downloading" | "ready" | "failed", version?, notes?, error?, percent?, current, checked?, checkError?,
+//! sessions, service }`
 //! (`percent`: how much of the download is here, 0 to 100, once the server said its size; `ready` is "restarting").
 //! (`checked`: RFC 3339 UTC of the last finished check; `checkError`: why it failed, cleared by a good one).
+//! (`sessions`: terminals still running in the local node when the offer was shown; `service`: `[updates] service`,
+//! `"restart"` or `"ask"`, read from the file at each event).
 //! `op: "changelog"` answers `{ current, releases: [{ tag, date, summary, commits: [{ type, scope?, msg }] }] }`,
 //! newest first, from `changelog.json` on `orrery-releases` (kept 10 minutes), in every mode and build.
 //! `[updates] mode` of `config-ade.toml`: `notify` checks on start and every 6
@@ -31,7 +34,7 @@ use std::{
 use base64::Engine as _;
 use nsh_engine::HostCall;
 use orrery_app::host::Core;
-use orrery_config::ade::{AdeConfig, UpdateChannel, UpdateMode};
+use orrery_config::ade::{AdeConfig, UpdateChannel, UpdateMode, UpdateService};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -48,7 +51,8 @@ const STABLE: &str =
 const STABLE: &str =
     "https://github.com/kouji-dev/orrery-releases/releases/latest/download/latest.json";
 
-/// What the setup is run with: silent, and it starts the app again when done.
+/// What the setup is run with: `/R` makes it an update (its progress window, then the app again); `/S` keeps one
+/// from before 0.30.16 silent.
 pub const SETUP_ARGS: [&str; 2] = ["/S", "/R"];
 /// The installer's uninstaller: beside the exe only in an installed copy.
 pub const UNINSTALLER: &str = "uninstall.exe";
@@ -68,6 +72,29 @@ const NOT_INSTALLED: &str = "this copy was not installed by the Orrery installer
                              install Orrery from getorrery.dev";
 const NOT_SIGNED: &str = "the download is not signed by Orrery, so nothing was installed: try again later, or get \
                           Orrery from getorrery.dev";
+const MOVE_TO_APPS: &str = "Move Orrery to the Applications folder to get updates.";
+
+/// Run by `sh -c` once this app has quit: `$0` is the app, `$1` this process's pid. It waits for the pid to exit
+/// (30 s at most), then opens the app.
+#[cfg(any(target_os = "macos", test))]
+const RELAUNCH: &str =
+    "i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; /usr/bin/open \"$0\"";
+
+/// Why a copy that cannot update says so when checked by hand: on a Mac run from a disk image or a translocated
+/// path, the person is told to move it; anything else keeps [`NOT_INSTALLED`].
+pub fn not_installed_message(exe: &Path, os: &str) -> &'static str {
+    let path = exe.to_string_lossy();
+    if os == "macos" && (path.starts_with("/Volumes/") || path.contains("/AppTranslocation/")) {
+        MOVE_TO_APPS
+    } else {
+        NOT_INSTALLED
+    }
+}
+
+/// What a manual check says when the feed names a newer `version` with no download for this system.
+pub fn lagging_message(version: &str) -> String {
+    format!("No build of {version} for this system yet.")
+}
 
 /// The update feed of a channel: beta reads `latest-beta.json` beside `latest.json`, as the old ADE does.
 pub fn feed(channel: UpdateChannel) -> String {
@@ -112,13 +139,22 @@ struct Manifest {
     platforms: HashMap<String, Asset>,
 }
 
-/// What `latest.json` offers this version on this system: `None` when it is not newer, or has no download for the
-/// system yet (macOS may lag behind Windows).
+/// What `latest.json` says of this system against the running version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// Not newer than this version.
+    Current,
+    /// Newer, but no download for this system yet (macOS may lag behind Windows): the version it names.
+    Lagging(String),
+    Offer(Offer),
+}
+
+/// What `latest.json` offers this version on this system (see [`Found`]).
 ///
 /// # Errors
 ///
 /// A feed or a version that does not read.
-pub fn offer(manifest: &str, current: &str, key: &str) -> Result<Option<Offer>, String> {
+pub fn offer(manifest: &str, current: &str, key: &str) -> Result<Found, String> {
     let m: Manifest = serde_json::from_str(manifest)
         .map_err(|e| format!("the update feed does not read ({e}): try again later"))?;
     let version = m.version.trim_start_matches('v').to_owned();
@@ -128,13 +164,16 @@ pub fn offer(manifest: &str, current: &str, key: &str) -> Result<Option<Offer>, 
     let here = semver::Version::parse(current)
         .map_err(|e| format!("this build's version `{current}` does not read ({e})"))?;
     if remote <= here {
-        return Ok(None);
+        return Ok(Found::Current);
     }
-    Ok(m.platforms.get(key).cloned().map(|asset| Offer {
-        version,
-        notes: m.notes.filter(|n| !n.trim().is_empty()),
-        asset,
-    }))
+    Ok(match m.platforms.get(key).cloned() {
+        Some(asset) => Found::Offer(Offer {
+            version,
+            notes: m.notes.filter(|n| !n.trim().is_empty()),
+            asset,
+        }),
+        None => Found::Lagging(version),
+    })
 }
 
 /// Checks `data` against the minisign `signature` (base64 of the `.sig` file) and `pubkey` (base64 of the key file),
@@ -347,6 +386,10 @@ struct Updater {
     auto: bool,
     key: Option<String>,
     target: Option<PathBuf>,
+    /// Why this copy does not update itself (see [`not_installed_message`]).
+    not_installed: &'static str,
+    /// Terminals running in the node when the offer was last shown.
+    sessions: Arc<Mutex<u64>>,
 }
 
 /// Serves `orrery.update` on the shell's channel and, unless `[updates] mode = "off"`, checks on start and every 6
@@ -367,7 +410,11 @@ pub fn serve(core: &Core) {
         feed: feed(updates.channel.unwrap_or_default()),
         auto: mode == UpdateMode::Auto,
         key: platform_key(std::env::consts::OS, std::env::consts::ARCH),
+        not_installed: exe
+            .as_deref()
+            .map_or(NOT_INSTALLED, |e| not_installed_message(e, std::env::consts::OS)),
         target: exe.and_then(|e| install_target(&e, std::env::consts::OS, Path::is_file)),
+        sessions: Arc::default(),
     };
     let served = u.clone();
     core.shell.handle("orrery.update", move |call: HostCall| {
@@ -415,8 +462,29 @@ pub fn serve(core: &Core) {
 
 impl Updater {
     fn event(&self) -> Value {
-        let state = event(&self.state.lock().expect("update state"));
+        let mut state = event(&self.state.lock().expect("update state"));
+        state["sessions"] = json!(*self.sessions.lock().expect("update sessions"));
+        state["service"] = json!(self.service());
         self.checked.lock().expect("update checked").stamp(state)
+    }
+
+    /// `[updates] service` as the file says now; a file that does not read gives the default.
+    fn service(&self) -> UpdateService {
+        AdeConfig::load(Some(&self.core.workspace)).map(|c| c.updates.service.unwrap_or_default()).unwrap_or_default()
+    }
+
+    /// The terminals whose program still runs in the local node: what an update continues. 0 when no node answers.
+    fn running_sessions(&self) -> u64 {
+        let Some(node) = self.core.node.lock().expect("node").clone() else {
+            return 0;
+        };
+        let reply = self.core.rt.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), node.request(json!({ "t": "terminal.list" }))).await
+        });
+        match reply {
+            Ok(Ok(reply)) => running_in(&reply),
+            _ => 0,
+        }
     }
 
     fn set(&self, state: State) {
@@ -452,7 +520,7 @@ impl Updater {
         }
         let (Some(_), Some(key)) = (&self.target, &self.key) else {
             if asked {
-                self.set(State::Failed(NOT_INSTALLED.to_owned()));
+                self.set(State::Failed(self.not_installed.to_owned()));
             }
             return;
         };
@@ -461,10 +529,18 @@ impl Updater {
             let mut failures = self.failures.lock().expect("update failures");
             *failures = if asked || found.is_ok() { 0 } else { *failures + 1 };
         }
-        self.checked.lock().expect("update checked").record(found.as_ref().map(drop).map_err(Clone::clone), now());
+        // A manual check that finds a version with no build for this system says so under the Updates row
+        // (`checkError`): nothing failed, so the chip stays as it is.
+        let said = match &found {
+            Ok(Found::Lagging(version)) if asked => Err(lagging_message(version)),
+            other => other.as_ref().map(drop).map_err(Clone::clone),
+        };
+        self.checked.lock().expect("update checked").record(said, now());
         match found {
-            Ok(None) => self.set(State::None),
-            Ok(Some(offer)) => {
+            Ok(Found::Current) => self.set(State::None),
+            Ok(Found::Lagging(_)) => self.set(State::None),
+            Ok(Found::Offer(offer)) => {
+                *self.sessions.lock().expect("update sessions") = self.running_sessions();
                 self.set(State::Available(offer.clone()));
                 if self.auto && self.auto_turn(&offer.version) {
                     self.install();
@@ -565,7 +641,7 @@ pub fn find(
     feed: &str,
     running: &str,
     platform: &str,
-) -> Result<Option<Offer>, String> {
+) -> Result<Found, String> {
     let body = get(rt, feed, MAX_FEED, &|_, _| {})?;
     offer(&String::from_utf8_lossy(&body), running, platform)
 }
@@ -686,12 +762,20 @@ fn installed_notes(running: &str) -> Option<Value> {
     Some(left)
 }
 
+/// How many terminals of a `terminal.list` reply still run (no `exit`): the same count the app's node reads.
+fn running_in(list: &Value) -> u64 {
+    list["terminals"]
+        .as_array()
+        .map_or(0, |t| t.iter().filter(|t| t["exit"].is_null()).count() as u64)
+}
+
 /// Where downloads and the automatic-install record go.
 fn scratch() -> PathBuf {
     std::env::temp_dir().join("orrery-desktop-update")
 }
 
-/// Runs the verified setup silently; it replaces the files, then starts the app again (`/R`).
+/// Runs the verified setup as an update (`/R`): it shows its progress window, replaces the files, then starts the
+/// app again. A setup older than 0.30.16 ran unseen.
 #[cfg(windows)]
 fn apply(setup: &Path, _dir: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt as _;
@@ -746,9 +830,11 @@ fn apply(archive: &Path, app: &Path) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(&backup);
         // A new mtime makes LaunchServices read the new bundle, as Tauri's updater does.
         let _ = Command::new("/usr/bin/touch").arg(app).status();
+        // This process is the one that quits: the relaunch waits for its pid, not a guessed delay.
         Command::new("/bin/sh")
-            .args(["-c", "sleep 2; /usr/bin/open \"$0\""])
+            .args(["-c", RELAUNCH])
             .arg(app)
+            .arg(std::process::id().to_string())
             .spawn()
             .map(drop)
             .map_err(|e| format!("installed, but could not reopen ({e}): open Orrery again"))
@@ -760,4 +846,57 @@ fn apply(archive: &Path, app: &Path) -> Result<(), String> {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn apply(_: &Path, _: &Path) -> Result<(), String> {
     Err("the desktop app updates on Windows and macOS only".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LATEST: &str = r#"{"version":"0.31.0","notes":"x","platforms":{"windows-x86_64":{"url":"https://example.com/a.exe","signature":"c2ln"}}}"#;
+
+    #[test]
+    fn service_is_restart_unless_the_file_says_ask_and_anything_else_is_refused() {
+        let unset = AdeConfig::parse("", "t").unwrap().updates.service;
+        assert_eq!(unset.unwrap_or_default(), UpdateService::Restart);
+        let ask = AdeConfig::parse("[updates]\nservice = \"ask\"\n", "t").unwrap();
+        assert_eq!(ask.updates.service, Some(UpdateService::Ask));
+        assert!(AdeConfig::parse("[updates]\nservice = \"now\"\n", "t").is_err());
+        // The state carries the word the file uses.
+        assert_eq!(json!(UpdateService::Ask), "ask");
+    }
+
+    #[test]
+    fn a_copy_run_from_a_disk_image_or_a_translocated_path_on_a_mac_is_told_to_move() {
+        let image = Path::new("/Volumes/Orrery/Orrery.app/Contents/MacOS/orrery-desktop");
+        let moved = Path::new("/private/var/folders/ab/AppTranslocation/0F2/d/Orrery.app/Contents/MacOS/orrery-desktop");
+        let installed = Path::new("/Applications/Orrery.app/Contents/MacOS/orrery-desktop");
+        assert_eq!(not_installed_message(image, "macos"), MOVE_TO_APPS);
+        assert_eq!(not_installed_message(moved, "macos"), MOVE_TO_APPS);
+        assert_eq!(not_installed_message(installed, "macos"), NOT_INSTALLED);
+        // Windows keeps its text, whatever the path.
+        assert_eq!(not_installed_message(Path::new("D:/Orrery/orrery-desktop.exe"), "windows"), NOT_INSTALLED);
+    }
+
+    #[test]
+    fn a_newer_feed_with_no_build_for_this_system_is_lagging_not_current() {
+        assert_eq!(offer(LATEST, "0.30.15", "darwin-aarch64").unwrap(), Found::Lagging("0.31.0".to_owned()));
+        assert!(matches!(offer(LATEST, "0.30.15", "windows-x86_64").unwrap(), Found::Offer(o) if o.version == "0.31.0"));
+        assert_eq!(offer(LATEST, "0.31.0", "darwin-aarch64").unwrap(), Found::Current);
+        assert_eq!(lagging_message("0.31.0"), "No build of 0.31.0 for this system yet.");
+    }
+
+    #[test]
+    fn the_relaunch_waits_for_the_old_pid_for_30_seconds_then_opens_the_app() {
+        assert!(RELAUNCH.contains("kill -0 \"$1\""));
+        assert!(RELAUNCH.contains("-lt 150"), "150 checks of 0.2 s are 30 s");
+        assert!(RELAUNCH.ends_with("/usr/bin/open \"$0\""));
+        assert!(!RELAUNCH.contains("sleep 2;"));
+    }
+
+    #[test]
+    fn sessions_are_the_terminals_whose_program_still_runs() {
+        let list = json!({ "terminals": [{ "exit": null }, { "exit": 0 }, { "exit": null }] });
+        assert_eq!(running_in(&list), 2);
+        assert_eq!(running_in(&json!({})), 0);
+    }
 }

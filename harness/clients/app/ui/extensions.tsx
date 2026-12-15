@@ -5,7 +5,7 @@ import { cleanup, keymap, signal, Text, View, type Signal } from "nsh";
 import { call, explain } from "./orrery.js";
 import { C, CH, CW, clip, cols, mono, screen, say } from "./state.js";
 import { Buttons, Gap, Panel } from "./panels.js";
-import { Badge, Button, Kbd } from "./sdk/ui.js";
+import { Badge, Button, Kbd, clamp } from "./sdk/ui.js";
 
 /** Decision 0144 §2, word for word. */
 export const WORKSPACE = "Works with every agent";
@@ -283,7 +283,7 @@ export function Extensions() {
     <View style={{ height: CH, flexDirection: "row" }}>
       <Text> </Text>
       <Kbd k={name} />
-      <Text numberOfLines={1} style={{ color: C.d }}>{`  ${sentence}`}</Text>
+      <Text style={{ ...clamp(1), color: C.d }}>{`  ${sentence}`}</Text>
     </View>
   );
   const installedCount =() => (rows() ?? []).filter((r) => r.installed).length;
@@ -311,7 +311,7 @@ export function Extensions() {
                 <View style={{ height: CH, flexDirection: "row" }}>
                   <Text> </Text>
                   <Badge text={line()[0]} fg={C.at} bg={C.bgAtP} />
-                  <Text numberOfLines={1}>{`  ${line()[1]}`}</Text>
+                  <Text style={{ ...clamp(1) }}>{`  ${line()[1]}`}</Text>
                 </View>
               )}
             </Each>
@@ -320,7 +320,7 @@ export function Extensions() {
           )}
           <Text style={{ color: C.d }}> It cannot use anything else it did not ask for.</Text>
           {consent()!.workspace ? <Text> It adds a view beside your agents.</Text> : null}
-          {failed() ? <Text numberOfLines={3} style={{ color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
+          {failed() ? <Text style={{ ...clamp(3), color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
           <Buttons>
             <Button text="Cancel" onPress={() => consent.set(null)} />
             <Gap />
@@ -341,7 +341,7 @@ export function Extensions() {
                 <Text>   </Text>
                 <Badge text="✗ Could not reach the extensions list" fg={C.er} bg={C.bgEr} />
               </View>
-              <Text numberOfLines={2} style={{ color: C.d }}>{`   ${clip(failed()!, w() * 2 - 6)}`}</Text>
+              <Text style={{ ...clamp(2), color: C.d }}>{`   ${clip(failed()!, w() * 2 - 6)}`}</Text>
               <View style={{ height: CH, flexDirection: "row" }}>
                 <Text style={{ color: C.d }}>   Installed extensions keep working. To install one from a folder:  </Text>
                 <Text style={{ color: C.ac, backgroundColor: C.chip }}>orrery install ./my-extension</Text>
@@ -362,17 +362,17 @@ export function Extensions() {
                   {i() === 0 || visible()[i() - 1].group !== item().group ? (
                     <View style={{ height: CH, flexDirection: "row" }}>
                       <Text style={{ fontWeight: "700" }}>{item().group === "workspace" ? "   WORKSPACE" : item().group === "agent" ? "   ORRERY AGENT" : "   OTHER"}</Text>
-                      <Text numberOfLines={1} style={{ color: C.d }}>{`   ${item().group === "workspace" ? WORKSPACE : item().group === "agent" ? AGENT : ""}`}</Text>
+                      <Text style={{ ...clamp(1), color: C.d }}>{`   ${item().group === "workspace" ? WORKSPACE : item().group === "agent" ? AGENT : ""}`}</Text>
                     </View>
                   ) : null}
                   <View style={{ height: CH, flexDirection: "row", width: w() * CW, backgroundColor: on() ? C.sel : undefined }}>
                     <Text onPress={() => pick.set(i())} style={{ color: C.ac }}>
                       {on() ? " ▌ " : "   "}
                     </Text>
-                    <Text onPress={() => pick.set(i())} numberOfLines={1} style={{ fontWeight: mono && !on() ? "400" : "700" }}>
+                    <Text onPress={() => pick.set(i())} style={{ ...clamp(1), fontWeight: mono && !on() ? "400" : "700" }}>
                       {clip(r().title, 19).padEnd(20)}
                     </Text>
-                    <Text numberOfLines={1} style={{ flexGrow: 1, color: C.d2 }}>
+                    <Text style={{ ...clamp(1), flexGrow: 1, color: C.d2 }}>
                       {clip(r().description, room())}
                     </Text>
                     {r().dev ? <Text style={{ color: C.d }}>dev  </Text> : null}

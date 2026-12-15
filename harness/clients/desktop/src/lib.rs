@@ -18,6 +18,7 @@ use orrery_app::{
 
 pub mod boot;
 pub mod fonts;
+pub mod local_web;
 
 include!(concat!(env!("OUT_DIR"), "/shell.rs"));
 

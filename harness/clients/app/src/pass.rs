@@ -95,6 +95,13 @@ fn rescan<S: Sys>(list: &mut Vec<View<S::Surface>>, sys: &mut S, core: &Core, co
             if let Some(pos) = list.iter().position(|v| v.key == key) {
                 let mut view = list.remove(pos);
                 (view.place, view.order, view.title, view.shows) = (place, order, title, decl.shows.as_str());
+                // Installed again (a newer version, in the same folder or another): it loads again in place, so
+                // the new one shows without restarting the app. Its state in the old one is lost.
+                let now = crate::views::stamp(&ext.dir, &decl.entry);
+                if view.dir != ext.dir || view.entry != decl.entry || view.stamp != now {
+                    (view.dir, view.entry, view.dev, view.stamp) = (ext.dir.clone(), decl.entry.clone(), ext.dev, now);
+                    view.loaded = false;
+                }
                 next.push(view);
                 continue;
             }
@@ -138,10 +145,8 @@ fn rescan<S: Sys>(list: &mut Vec<View<S::Surface>>, sys: &mut S, core: &Core, co
                 clipped: None,
                 wasm: None,
                 rebuild: crate::views::rebuild(ext, decl),
-                stamp: ext
-                    .dev
-                    .then(|| crate::views::stamp(&ext.dir, &decl.entry))
-                    .flatten(),
+                // A linked view's reload on save follows it; an installed one's reload after an install (`rescan`).
+                stamp: crate::views::stamp(&ext.dir, &decl.entry),
             });
         }
     }
@@ -515,5 +520,68 @@ mod tests {
         assert_eq!(core.shared.lock().unwrap().views, json!([]));
         core.shared.lock().unwrap().quit = true;
         assert!(!pass.tick(&mut sys, &core, &config, &look));
+    }
+
+    /// A window that counts each view's loads.
+    struct Counting(std::rc::Rc<std::cell::Cell<usize>>);
+    struct Counted(std::rc::Rc<std::cell::Cell<usize>>);
+
+    impl Sys for Counting {
+        type Surface = Counted;
+        fn surface(&mut self, _channel: &HostChannel) -> Result<Counted, String> {
+            Ok(Counted(self.0.clone()))
+        }
+        fn reload_shell(&mut self, _shell: Bundle) {}
+        fn scale(&self) -> u32 {
+            96
+        }
+        fn in_front(&self) -> bool {
+            true
+        }
+        fn focus(&mut self, _view: Option<&Counted>) {}
+    }
+
+    impl Surface for Counted {
+        fn load(&self, _view: Bundle) {
+            self.0.set(self.0.get() + 1);
+        }
+        fn place(&mut self, _at: Option<Rect>) {}
+        fn raise(&mut self) {}
+        fn clip(&mut self, _cut: Option<&(Rect, Vec<Rect>)>) {}
+        fn close(self) {}
+    }
+
+    /// An extension installed again shows its new view at once: the view loads again on the rescan the install
+    /// asks for, and a rescan that found nothing new loads nothing.
+    #[test]
+    fn a_view_installed_again_loads_again_without_a_restart() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("fx");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"fx\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\nplace = \"pane.right\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("panel.tsx"), "export default function V() { return null; }\n").unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let look = Look::cells();
+        let loads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut sys = Counting(loads.clone());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        let mut tick = |rescan: bool| {
+            core.shared.lock().unwrap().rescan = rescan;
+            assert!(pass.tick(&mut sys, &core, &config, &look));
+            loads.get()
+        };
+        let first = tick(false);
+        assert!(first >= 1, "the installed view loaded");
+        assert_eq!(tick(true), first, "nothing new: nothing loads again");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        std::fs::write(dir.join("panel.tsx"), "export default function V() { return undefined; }\n").unwrap();
+        assert_eq!(tick(false), first, "not before the install says so");
+        assert_eq!(tick(true), first + 1, "the new version loads in place");
     }
 }

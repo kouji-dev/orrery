@@ -8,7 +8,7 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 
 /** The terminals, by tab id, drawn at another client's size: their pane says so. */
 export const sizedElsewhere = signal<Record<string, boolean>>({});
-import { CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
+import { alive, CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
 import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, colourReplies, colourState, faint, findMatches, MATCH_CAP, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Caret, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
@@ -480,7 +480,7 @@ export function AgentTerminal(p: {
     typeTo(tab.machine, tab.terminal, data);
     // Typing takes the size back: the node applies this client's size once it has the keys.
     const mine = sub.typed();
-    if (mine) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, ...mine }).catch(() => {});
+    if (mine && alive(tab.status())) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, ...mine }).catch(() => {});
     // "needs you" lasts until the next input, then the last reported state shows (decision 0151 §7).
     if (tab.status() === "needs-you") (tab.status.set(tab.last ?? "running"), tab.ask?.set(null));
   }
@@ -527,7 +527,7 @@ export function AgentTerminal(p: {
           for (const text of early) write(text);
           early = [];
         }
-        if (sub.resized({ cols, rows })) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, cols, rows }).catch(() => {});
+        if (sub.resized({ cols, rows }) && alive(tab.status())) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, cols, rows }).catch(() => {});
       }}
       onBell={() => p.tab().status.set("needs-you")}
       accessibilityLabel={p.tab().name}

@@ -2,7 +2,7 @@
 // anything else, whether to bring over its projects and agents (design/ade-terminal:
 // from-old-ade). The host runs `orrery ade import`; the answer is written there.
 import { signal, Text } from "nsh";
-import { Button } from "./sdk/ui.js";
+import { Button, clamp } from "./sdk/ui.js";
 import { call, explain } from "./orrery.js";
 import { C, say, screen, tabs } from "./state.js";
 import { Buttons, Gap, Panel, useKeys } from "./panels.js";
@@ -68,7 +68,7 @@ export function MigratePanel() {
         <Text> from your previous Orrery</Text>
       </Text>
       {skipped().length ? (
-        <Text numberOfLines={1}>
+        <Text style={{ ...clamp(1) }}>
           <Text style={{ color: C.d }}>{`${skipped().length} skipped: their folders are gone  `}</Text>
           <Text style={{ color: C.dd }}>{skipped().map((s: any) => s?.name ?? s).join(" · ")}</Text>
         </Text>

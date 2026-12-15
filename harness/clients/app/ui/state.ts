@@ -80,6 +80,8 @@ export const PLAIN = "terminal:";
 /** The desktop client's own commands: `runCommand` hands `pause` / `run-all` to it when set. */
 export const desktopCommands: {
   pause?: (what: string) => void;
+  /** `restart-service`: the desktop restarts an older service now (decision 0180). */
+  restartService?: () => void;
   /** `close`: the desktop closes its focused pane, never the terminal. */
   close?: () => void;
   /** A tab key after the leader (`1`-`9`, `n`, `p`): the desktop's tabs are its own. */
