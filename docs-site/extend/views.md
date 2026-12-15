@@ -313,6 +313,11 @@ selection is bold, so each one still reads.
 | `Field` | `label`, then every prop of nsh's `Input` |
 | `Divider`, `Rule` | `width` in cells (80 when not given), `tone` |
 | `Muted`, `Dim` | text in `--ink-3` and `--ink-4` |
+| `Seg` | `options` (`{ value, icon?, label }`), `value`, `onChange(value)`, `text` (labels after the icons): a segmented switch of icons; a terminal draws a `Toggle` |
+| `Spacer` | `size` in points (whole cells in a terminal), or all the room that is left |
+| `sortRows(rows, sort)` | a copy of `rows` ordered by `{ key, desc? }`: numbers as numbers, the rest as text; what `TableView` sorts with |
+| `Markdown` | a GitHub Markdown document, drawn for reading: code cards, tables; raw HTML shows as text; links open outside the app |
+| `Logo` | Orrery's mark, `size` points square (24), `wordmark` beside it; a terminal draws `◉` |
 | `Tree` | nsh's Tree props, plus `mark(entry)`: one ▸/▾ per folder and the entry's `StatusMark`. A `renderItem` of your own draws the row instead |
 
 `palette` holds the tokens (`ink`, `d`, `ac`, `ok`, `at`, `er`, `sel`, …), `tone("ok")` gives one, or nothing

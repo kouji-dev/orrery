@@ -678,6 +678,159 @@ body{margin:0}
 </ul></section>
 </div>
 </section>
+<section id="tabs-api" data-title="Architecture · the tabs API, panes from extensions (proposed)">
+<div class="pb" style="min-height: 0" data-theme="graphite"><div class="pb-head"><div class="pb-eyebrow">Orrery desktop · architecture</div><h1 class="pb-title">The tabs API · what a pane shows comes from an extension</h1>
+<p class="pb-lede">A proposal, nothing here is built. Today the app itself draws three kinds of pane: a session’s terminal, a web page, a file. The idea: the core keeps the tabs (the strip, groups, splits, focus, saving), the terminal, and an API. Everything else <i>inside</i> a pane is an extension’s: the browser, the file editor and Changes become extensions that use the same API any other extension gets. <b>Terminals and agents stay built in</b> (settled 2026-12-15).</p></div>
+<div class="pl-note" style="margin-top:24px;border:1px solid var(--hair);border-radius:var(--r-md)"><span class="pl-built">not built</span><span class="pl-prop">proposal · 2026-12-15</span><span>Possible, in three steps. Needs a decision that amends 0167 (a pane is a session or a web page) and 0178 §5–6 (the shell draws the web page). Invariant 12 holds: the tab strip, prompts and consent stay the host’s.</span></div>
+
+<section class="pb-sec" style="max-width:none"><div class="pb-cap">01 · Who draws what</div>
+<div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+<div style="flex:1 1 420px;min-width:0"><div style="font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin-bottom:8px">Today</div>
+<div style="border:1px solid var(--hair-2);border-radius:var(--r-lg);background:var(--panel);overflow:hidden;font-size:12px;color:var(--ink-2)">
+<div style="display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--hair);background:var(--bar)"><span style="padding:3px 10px;border-radius:var(--r-sm);background:var(--elev);color:var(--ink)">shop</span><span style="padding:3px 10px">api</span><span style="margin-left:auto;color:var(--ink-4);font-family:var(--font-mono)">core</span></div>
+<div style="display:flex;gap:1px;background:var(--hair);height:150px">
+<div style="flex:1;background:var(--panel);padding:10px"><b style="color:var(--ink);font-weight:500">Terminal</b><br>drawn by the core</div>
+<div style="flex:1;background:var(--panel);padding:10px"><b style="color:var(--ink);font-weight:500">Web page</b><br>drawn by the core</div>
+<div style="width:120px;background:var(--panel);padding:10px;border-left:1px dashed var(--pri-line)"><b style="color:var(--pri);font-weight:500">Files · Changes</b><br>extension views, beside a pane only</div>
+</div></div></div>
+<div style="flex:1 1 420px;min-width:0"><div style="font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin-bottom:8px">Proposed</div>
+<div style="border:1px solid var(--hair-2);border-radius:var(--r-lg);background:var(--panel);overflow:hidden;font-size:12px;color:var(--ink-2)">
+<div style="display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--hair);background:var(--bar)"><span style="padding:3px 10px;border-radius:var(--r-sm);background:var(--elev);color:var(--ink)">shop</span><span style="padding:3px 10px">api</span><span style="margin-left:auto;color:var(--ink-4);font-family:var(--font-mono)">core · tabs, groups, focus, saving</span></div>
+<div style="display:flex;gap:1px;background:var(--hair);height:150px">
+<div style="flex:1;background:var(--panel);padding:10px"><b style="color:var(--ink);font-weight:500">pane · terminal</b><br>built in, as today; extensions add buttons to its header</div>
+<div style="flex:1;background:var(--panel);padding:10px;border:1px dashed var(--pri-line)"><b style="color:var(--pri);font-weight:500">pane · web ext.</b><br>Back, Forward, the address
+<div style="margin-top:8px;padding:8px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--hair);color:var(--ink-3)">&lt;WebView&gt; · the host’s native piece</div></div>
+<div style="flex:1;background:var(--panel);padding:10px;border:1px dashed var(--pri-line)"><b style="color:var(--pri);font-weight:500">pane · files ext.</b><br>one Files pane, a file per sub-tab
+<div style="margin-top:8px;display:flex;gap:4px;color:var(--ink-3)"><span style="padding:2px 6px;border-radius:var(--r-sm);background:var(--elev);color:var(--ink)">main.rs</span><span style="padding:2px 6px">README.md</span></div></div>
+</div></div></div>
+</div>
+<ul class="pb-lim" style="margin-top:12px"><li><b>The core keeps:</b> the tab strip, groups and splits, dragging, focus and keys, saving and restoring <code>[[tabs]]</code>, the frame of a pane that failed, and every prompt (permission, trust, consent).</li>
+<li><b>An extension gives:</b> the pane’s content and its header, its buttons, what it saves, and when it offers itself.</li>
+<li><b>One native piece is the host’s:</b> <code>&lt;WebView&gt;</code>. An extension places it and draws around it; it never implements a browser engine.</li>
+<li><b>Sub-tabs are the core’s:</b> a pane may hold items (a file each). The core draws their strip, so every extension’s sub-tabs look and key the same; the extension draws the item shown.</li></ul></section>
+
+<section class="pb-sec" style="max-width:none"><div class="pb-cap">02 · How an extension’s UI runs, and what it talks to</div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;font-size:12px;color:var(--ink-2)">
+<div style="flex:1 1 200px;padding:12px;border:1px solid var(--hair-2);border-radius:var(--r-md);background:var(--panel)"><b style="color:var(--ink);font-weight:500">The view</b><br>JSX (or Rust as WebAssembly), loaded <i>inside</i> the app: its own QuickJS VM, its own child window. Real code that draws the kit’s components, not a JSON description.</div>
+<div style="align-self:center;color:var(--ink-4);font-family:var(--font-mono)">JSON messages ⇄</div>
+<div style="flex:1 1 200px;padding:12px;border:1px solid var(--pri-line);border-radius:var(--r-md);background:var(--panel)"><b style="color:var(--ink);font-weight:500">The core (app host)</b><br>Tabs API, state, commands. Fills in who is calling. Draws the native pieces and the prompts.</div>
+<div style="align-self:center;color:var(--ink-4);font-family:var(--font-mono)">WebSocket ⇄</div>
+<div style="flex:1 1 200px;padding:12px;border:1px solid var(--hair-2);border-radius:var(--r-md);background:var(--panel)"><b style="color:var(--ink);font-weight:500">The node (service)</b><br>Runs terminals, files, git, on this or a remote machine. Checks every call against the extension’s <code>[requires]</code>.</div>
+<div style="align-self:center;color:var(--ink-4);font-family:var(--font-mono)">JSON-RPC ⇄</div>
+<div style="flex:1 1 200px;padding:12px;border:1px dashed var(--hair-2);border-radius:var(--r-md);background:var(--panel)"><b style="color:var(--ink);font-weight:500">The extension’s own program</b><br>Optional, a separate process (a language server, an indexer). The view reaches it with <code>call()</code>.</div>
+</div>
+<ul class="pb-lim" style="margin-top:12px"><li><b>Not a separate program:</b> the UI part runs in the app, sandboxed: no file, network or process access of its own. This is how Files and Changes run today.</li>
+<li><b>Not JSON-drawn:</b> messages carry state, events and calls; the drawing is done by the view’s own code in its VM.</li></ul></section>
+
+<section class="pb-sec" style="max-width:none"><div class="pb-cap">03 · The API, in code</div>
+<div style="display:flex;flex-wrap:wrap;gap:24px">
+<pre style="flex:1 1 400px;margin:0;padding:14px;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--bg);color:var(--ink-2);font:12px/1.6 var(--font-mono);overflow:auto">// @getorrery/app · the model, live and read-only
+interface Folder  { id; name; dir; machine; tabs: string[] }
+interface Tab     { id; folder; title; layout: "one" | "row" | "column";
+                    panes: string[]; active: boolean }
+interface Pane    { id; tab; kind;      // "terminal" or "files:editor"
+                    title; icon?; session?;
+                    items: Item[]; item?: string; focused: boolean }
+interface Item    { id; title; icon?; dirty?: boolean; props }
+interface Session { id; name; dir; machine; folder; running; agent? }
+
+folders(): Folder[]        folder(id?): Folder   // no id: the current one
+tabs(folder?): Tab[]       tab(id?): Tab
+panes(tab?): Pane[]        pane(id?): Pane       // no id: this view's own
+sessions(folder?): Session[]
+
+// find, and walk up
+findPanes({ kind?, tab?, folder?, session? }): Pane[]
+tabOf(pane)   folderOf(tab | pane | session)   sessionOf(pane)</pre>
+<pre style="flex:1 1 400px;margin:0;padding:14px;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--bg);color:var(--ink-2);font:12px/1.6 var(--font-mono);overflow:auto">// change
+openPane(kind, {
+  props?,                      // what the pane starts with
+  where?: "beside" | "tab",    // beside: n + 1 in this tab; tab: its own
+  of?: paneId,                 // beside which pane (default: the focused)
+  side?: "right" | "down",
+  once?: "tab" | "folder",     // reuse the one already there
+}): Promise&lt;Pane&gt;
+openItem(kind, { id, title, icon?, props }, { once?: "tab" | "folder" })
+                               // finds the pane or opens it, then shows the item
+closePane(id)  focusPane(id)  movePane(id, { tab? })
+closeItem(pane, item)  showItem(pane, item)
+
+// inside a pane, about itself
+self.setTitle(t)  self.setIcon(i)  self.setBadge(n)
+self.updateItem(id, { title?, dirty? })
+self.onCloseItem(fn)           // may refuse: unsaved changes
+self.save(state)  self.saved() // restored at the next start
+self.onShown(fn)  self.onHidden(fn)</pre>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:24px;margin-top:16px">
+<pre style="flex:1 1 400px;margin:0;padding:14px;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--bg);color:var(--ink-2);font:12px/1.6 var(--font-mono);overflow:auto"># orrery.toml of the files extension
+[pane.editor]
+entry = "views/file.tsx"
+title = "Files"
+icon  = "file"
+items = true              # the core draws the sub-tabs
+once  = "tab"             # one Files pane a tab
+
+[action.open-page]        # the web extension's globe
+on    = "pane:terminal"   # in a terminal pane's header
+icon  = "globe"
+when  = "session.running"
+run   = "web.open-beside"
+
+[requires]
+web = ["http", "https", "file"]   # asked at install</pre>
+<pre style="flex:1 1 400px;margin:0;padding:14px;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--bg);color:var(--ink-2);font:12px/1.6 var(--font-mono);overflow:auto">// Files: a double press on a file
+await openItem("files:editor",
+  { id: path, title: name(path), props: { path } },
+  { once: "tab" });
+// a Files pane in this tab? the file becomes a sub-tab of it.
+// none? the pane opens beside the session, then the file.
+
+// Web: the globe
+await openPane("web:page", { where: "beside" });
+// always n + 1 in the tab; its own tab when the tab is full.
+
+// Changes: one press on a changed file
+const [files] = findPanes({ kind: "files:editor", tab: tab().id });
+if (files) showItem(files.id, path);</pre>
+</div>
+<ul class="pb-lim" style="margin-top:12px"><li><b>Conditional:</b> <code>when</code> decides where a button or a pane kind is offered: a session is running, an agent runs in it, the folder is a repository.</li>
+<li><b>Another extension’s pane</b> is opened through its command (<code>run</code>, declared under <code>ui</code>, as today), never by its kind: an extension reads other panes’ titles and kinds, not their content.</li>
+<li><b>A full tab</b> (three panes): <code>beside</code> opens a tab of its own, as the globe does today.</li>
+<li><b>Changes from today:</b> a file no longer takes a tab of its own; it is a sub-tab of the session’s Files pane.</li></ul></section>
+
+<section class="pb-sec" style="max-width:none"><div class="pb-cap">04 · Performance and risks</div>
+<ul class="pb-lim"><li><b>Memory:</b> each VM is capped at 256 MB and costs a few MB idle. One VM per extension serving all its panes, not one per pane.</li>
+<li><b>Hidden panes keep running</b> today and have cost CPU before: the API must pause a pane that is not shown.</li>
+<li><b>Start-up:</b> a restored web or Files pane waits for its extension to load; the terminal does not.</li>
+<li><b>Child windows:</b> each view and web page is a window over the shell: dialogs over them, drags across them and resizing need care (known trouble already).</li>
+<li><b>A pane whose extension failed</b> keeps its frame, says why and offers Reload; the terminals beside it keep working.</li>
+<li><b>Trust:</b> an extension never reads a terminal’s text or keys; prompts stay drawn by the host, above every pane.</li>
+<li><b>Updates:</b> core panes as extensions update apart from the app: versions must be checked against the API (a view newer than its app).</li></ul></section>
+
+<section class="pb-sec" style="max-width:none"><div class="pb-cap">05 · Steps</div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--ink-2)">
+<div style="flex:1 1 200px;padding:12px;border:1px solid var(--hair-2);border-radius:var(--r-md);background:var(--panel)"><b style="color:var(--ink);font-weight:500">1 · Panes from extensions</b><br><code>[pane.*]</code>, <code>openPane</code>, header actions with <code>when</code>, save and restore. Views can already open as a tab: this adds panes in a group.</div>
+<div style="flex:1 1 200px;padding:12px;border:1px solid var(--hair-2);border-radius:var(--r-md);background:var(--panel)"><b style="color:var(--ink);font-weight:500">2 · The browser moves out</b><br><code>&lt;WebView&gt;</code> for extensions behind a grant; today’s web pane becomes the <code>web</code> extension.</div>
+<div style="flex:1 1 200px;padding:12px;border:1px solid var(--hair-2);border-radius:var(--r-md);background:var(--panel)"><b style="color:var(--ink);font-weight:500">3 · Files and Changes</b><br>A file opens as a sub-tab of one Files pane; Changes opens its files there.</div>
+</div></section>
+
+<section class="pb-sec"><div class="pb-cap">06 · What it opens later</div>
+<ul class="pb-lim"><li>A preview pane that opens by itself when an agent starts a dev server.</li>
+<li>A chat pane for an agent, instead of its terminal; a dashboard of several agents.</li>
+<li>Notebook, database browser, API client, log viewer, test runner.</li>
+<li>Pull request and CI pages, a review pane, a git graph as a tab.</li>
+<li>Image, PDF and Markdown previews; a design preview in device frames.</li>
+<li>A remote desktop or a device screen beside the agent driving it.</li></ul></section>
+
+<section class="pb-sec"><div class="pb-cap">Limits</div><ul class="pb-lim">
+<li>Nothing is built; no code changed for this page.</li>
+<li>The desktop app only at first: the terminal app draws no web page.</li>
+<li>An extension cannot draw its own browser engine: it places the host’s. Terminals stay the core’s.</li>
+<li>Three panes a tab at most, as today, whatever their kind.</li>
+<li>A pane kind whose extension is not installed shows a placeholder with Install.</li></ul></section>
+</div>
+</section>
 <section id="notes-open-questions" data-title="Notes · open questions">
 <div class="pb" data-theme="graphite">
 <div class="pb-head"><div class="pb-eyebrow">Orrery desktop · sessions</div><h1 class="pb-title">The desktop app, redesigned around sessions</h1>
