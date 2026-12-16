@@ -1,16 +1,16 @@
-# Web pages (decisions 0178, 0181, 0184 §9): a web page in a pane beside a session, its address bar, Back, Forward,
+# Browser (decisions 0178, 0181, 0184 §9): a web page in a pane beside a session, its address bar, Back, Forward,
 # Reload, History and Open in your browser drawn by `views/page.tsx`; a file or folder of this computer served on
-# loopback by the app (`orrery.serveLocal`). The globe in a session's header, running or stopped (`[action.open]`) runs `web.open`,
+# loopback by the app (`orrery.serveLocal`). The globe in a session's header, running or stopped (`[action.open]`) runs `browser.open`,
 # which `views/open.tsx` declares: it is always loaded for that, and as Go to's "Open a web page" it asks for an address.
 api = "orrery-ext/2"
 runtime = "none"
 
 [extension]
-id = "web"
+id = "browser"
 version = "0.1.0"
 
 [listing]
-title       = "Web pages"
+title       = "Browser"
 description = "Web pages and files of this computer beside a session, with an address bar, back, forward and history."
 
 [requires]
@@ -33,7 +33,7 @@ icon  = "globe"
 on    = "pane:terminal"
 icon  = "globe"
 title = "Open a web page beside this session"
-run   = "web.open"
+run   = "browser.open"
 
 # What an agent runs with `orrery command run web.<id>`: registered by `views/actions.ts` (loaded by `views/open.tsx`),
 # described the same here, so they are known before any view loads. `test/actions.test.ts` checks the two agree.

@@ -68,15 +68,15 @@ export function Actions(p: { on: () => string; facts: () => Facts; pane: () => s
   );
 }
 /**
- * A web page beside `of` (decision 0178; 0184 §9), at `address` when one is given: the Web pages extension's command,
+ * A web page beside `of` (decision 0178; 0184 §9), at `address` when one is given: the Browser extension's command,
  * as its globe runs it. Without that extension it says how to get it.
  */
 export function openWebPage(of: string | null, address = "") {
-  if (untracked(kindsKnown) && !untracked(() => kindOf(WEB_PAGE))) return say("✗ No web pages here: install Web pages on the Extensions screen, then try again");
-  runAction({ ext: "web", run: WEB_OPEN, title: "Open a web page" }, [of ?? "", address]);
+  if (untracked(kindsKnown) && !untracked(() => kindOf(WEB_PAGE))) return say("✗ No web pages here: install Browser on the Extensions screen, then try again");
+  runAction({ ext: "browser", run: WEB_OPEN, title: "Open a web page" }, [of ?? "", address]);
 }
-/** The Web pages extension's command that opens its pane (`harness/extensions/views/web`). */
-export const WEB_OPEN = "web.open";
+/** The Browser extension's command that opens its pane (`harness/extensions/views/browser`). */
+export const WEB_OPEN = "browser.open";
 /** No session in an extension pane: only `always` holds. */
 const NO_FACTS: Facts = { running: false, agent: false, repo: false };
 

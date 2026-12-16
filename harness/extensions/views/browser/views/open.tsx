@@ -1,4 +1,4 @@
-// Opens a web page (the Web pages extension, decision 0184 §9). Loaded with the app, so `web.open` answers the globe in
+// Opens a web page (the Browser extension, decision 0184 §9). Loaded with the app, so `browser.open` answers the globe in
 // a session's header (`[action.open]`, args: the session's pane) and the desktop's `web [address]` dev line
 // (args: the focused pane, the address). Opened from Go to ("Open a web page"), it asks for an address and opens the
 // page beside the focused pane.
@@ -10,7 +10,7 @@ import { command, desk, notify } from "@getorrery/app";
 import { Input, ds, palette } from "@getorrery/app/ui";
 import { registerActions } from "./actions";
 
-const KIND = "web:page";
+const KIND = "browser:page";
 
 /** A web page beside `of` (the focused pane when none is given), at `address` when one is given. */
 async function open(of = "", address = "") {
@@ -18,8 +18,8 @@ async function open(of = "", address = "") {
   if (!r.ok) notify(`✗ No web page opened: ${"refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
 }
 
-command("web.open", ([of, address]) => open(of, address));
-// The described actions an agent runs (`orrery command run web.<id>`, views/actions.ts): here because this entry is always loaded.
+command("browser.open", ([of, address]) => open(of, address));
+// The described actions an agent runs (`orrery command run browser.<id>`, views/actions.ts): here because this entry is always loaded.
 registerActions();
 
 export default function Open() {

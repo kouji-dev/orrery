@@ -5,6 +5,7 @@
 should all be plugins/extensions"; on the API on the board `design/desktop/desktop.dc.html#tabs-api`: "perfect";
 "file panes should also display their icons")
 **Date.** 2026-12-15
+**Amended by.** decision [0192](0192-the-web-pane-is-the-browser-extension.md): §9's extension is `browser`, its pane `browser:page`.
 **Amends.** decision [0167](0167-tabs-hold-panes-and-a-session-runs-open-or-not.md) §3 and §7 (what a pane holds; a
 file no longer takes a tab of its own), decision [0178](0178-a-web-page-is-a-pane.md) §5 and §6 (the web page is an
 extension's pane, behind a grant), decision [0142](0142-an-extension-view-draws-and-runs-its-logic.md) §4 (a view

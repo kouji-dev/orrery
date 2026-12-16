@@ -193,7 +193,7 @@ function App() {
     }
     else if (what === "queue") queueOpen.set(arg !== "off");
     // `web [address]`: a web page right of the focused pane (decision 0178), on that address when one is given; a path or
-    // file:/// opens from the disk (0181). The Web pages extension's command opens it, as its globe does (0184 §9).
+    // file:/// opens from the disk (0181). The Browser extension's command opens it, as its globe does (0184 §9).
     else if (what === "web") openWebPage(focusedPane(), arg.trim());
     // `quick-shell`: the rail caret's "Shell in ~"; `open-session <name>`: shows it, started when it is not running;
     // `close-session <name>`: stops it and removes it.

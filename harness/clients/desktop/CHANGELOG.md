@@ -10,7 +10,7 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - Dragging in Claude Code and other programs that read the mouse selects text, without Shift. Ctrl+C or a right click copies it; Alt and drag gives the drag to the program.
 - The caret and coloured backgrounds stay on their text on long lines. They no longer drift to the right.
 - Pressing a notification opens its session in its folder, even when the folder is closed or two sessions share a name.
-- A pane can hold an extension's view. The web pane is now an extension.
+- A pane can hold an extension's view. The web pane is now the Browser extension.
 - Extensions can add items to the app's menus and sections to the sidebar.
 - The Projects panel and the Cost view are removed.
 - Fixed: the Changes dialog on a scaled screen, the update popup's buttons, folder tabs' width, closing the last folder, duplicate sessions, and the Markdown outline's keys and filter.

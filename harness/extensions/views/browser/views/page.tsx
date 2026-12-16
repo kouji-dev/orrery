@@ -1,13 +1,13 @@
-// A web page (decisions 0178, 0181; the Web pages extension's `[pane.page]`, 0184 §9; board `design/desktop/desktop.dc.html`
+// A web page (decisions 0178, 0181; the Browser extension's `[pane.page]`, 0184 §9; board `design/desktop/desktop.dc.html`
 // › webbrowser-tab, webbrowser-states): a page beside a session. The app draws the pane's card and header (its title,
 // close); this draws the browser's bar under it: Back, Forward, Reload or Stop, the address (a lock for https, a globe
 // for http, a file for this computer), History, Open in your browser. The address is the pane's saved state
-// (`desk.self.save`, kept in `[[tabs]]` as `web:page <address>`); the page's title names its tab (`desk.self.setTitle`).
+// (`desk.self.save`, kept in `[[tabs]]` as `browser:page <address>`); the page's title names its tab (`desk.self.setTitle`).
 //
 // Keys, while the pane has the keyboard: Ctrl+L selects the address, Ctrl+R reloads, Ctrl+H opens History, Alt+Left and
 // Alt+Right go back and forward, Esc puts the page's address back, closes History or stops a load.
 //
-// An agent drives the pane through the `web.*` described actions (`views/actions.ts`, registered by `open.tsx`).
+// An agent drives the pane through the `browser.*` described actions (`views/actions.ts`, registered by `open.tsx`).
 //
 // Limits: the keys are fixed (not in `[keys.bind]`) and a page that uses one of them keeps it while it has the keyboard;
 // a page stays loaded while its pane is hidden, so each open web page holds its memory (a VM and a web view); History is
@@ -139,7 +139,7 @@ export default function Page() {
     started = true;
     untracked(() => go(saved));
   });
-  // What an agent's `web.*` actions need (views/actions.ts): this pane publishes its state and runs the orders sent to it.
+  // What an agent's `browser.*` actions need (views/actions.ts): this pane publishes its state and runs the orders sent to it.
   effect(() => {
     const pane = desk.pane()?.id;
     if (!pane) return;

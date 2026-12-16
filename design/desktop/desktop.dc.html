@@ -896,7 +896,7 @@ once  = "tab"             # one Files pane a tab
 on    = "pane:terminal"   # in a terminal pane's header
 icon  = "globe"
 when  = "always"          # or session.running, session.agent, folder.repository
-run   = "web.open-beside"
+run   = "browser.open-beside"
 
 [requires]
 web = ["http", "https", "file"]   # asked at install</pre>
@@ -908,7 +908,7 @@ await openItem("files:editor",
 // none? the pane opens beside the session, then the file.
 
 // Web: the globe
-await openPane("web:page", { where: "beside" });
+await openPane("browser:page", { where: "beside" });
 // always n + 1 in the tab; its own tab when the tab is full.
 
 // Changes: one press on a changed file

@@ -1,5 +1,5 @@
-//! The web page (decisions 0178, 0181; the Web pages extension's `[pane.page]`, 0184 §9): its real view
-//! (`harness/extensions/views/web/views/page.tsx`), bundled as the window bundles a pane's copy (`bundles::pane_view`,
+//! The web page (decisions 0178, 0181; the Browser extension's `[pane.page]`, 0184 §9): its real view
+//! (`harness/extensions/views/browser/views/page.tsx`), bundled as the window bundles a pane's copy (`bundles::pane_view`,
 //! with its `[requires] web`), headless, its host answered here: `orrery.app` (its `__pane`, `tabs`, `openUrl`) and
 //! `orrery.serveLocal`. The shell's side (the globe, the saved address, the keys back to a terminal) is in `pane.rs`.
 //!
@@ -20,7 +20,7 @@ use nsh_testing::Headless;
 use serde_json::{Value, json};
 
 fn web_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/web")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/browser")
 }
 
 /// Every call the page made: `orrery.app`'s and `orrery.serveLocal`'s, in order.
@@ -33,7 +33,7 @@ fn page(state: Option<&str>) -> (Headless, Calls) {
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let mut me = json!({ "id": "w1", "tab": "t1", "kind": "web:page", "title": "Web page", "items": [], "shown": true });
+    let mut me = json!({ "id": "w1", "tab": "t1", "kind": "browser:page", "title": "Web page", "items": [], "shown": true });
     if let Some(s) = state {
         me["state"] = json!(s);
     }

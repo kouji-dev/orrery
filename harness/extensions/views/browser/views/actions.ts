@@ -1,4 +1,4 @@
-// What an agent can do with a web page (decisions 0186, 0188): described, exposed actions, `orrery command run web.<id>`.
+// What an agent can do with a web page (decisions 0186, 0188): described, exposed actions, `orrery command run browser.<id>`.
 // Registered by `open.tsx`, which the app always loads, so a call finds them with no page open. The page itself lives in
 // another VM (`page.tsx`, one per pane): this asks it through the extension's shared values, one mailbox per pane:
 //   web:state:<pane>  the page publishes: url, title, loading, error, back, forward, visits
@@ -11,7 +11,7 @@
 import { agents, command, desk, openUrl, setShared, shared, type Action, type Caller } from "@getorrery/app";
 import { hasOtherScheme, isLocal, toUrl, type Seen } from "./address";
 
-export const KIND = "web:page";
+export const KIND = "browser:page";
 /** What a page publishes under `web:state:<pane>`. */
 export interface PageState {
   url: string;
@@ -39,42 +39,42 @@ const page = { type: "string", optional: true, description: "A page id from open
 const session = { type: "string", optional: true, description: "The session to open beside. Default: the session that runs this." } as const;
 const id = { page: "string" } as const;
 
-/** Every action, as `orrery.toml` writes it (`[action.<id>]` under `web.`): the two must agree, a test checks it. */
+/** Every action, as `orrery.toml` writes it (`[action.<id>]` under `browser.`): the two must agree, a test checks it. */
 export const actions: Action[] = [
-  { id: "web.open-page", title: "Open a web page beside a session", exposed: true,
+  { id: "browser.open-page", title: "Open a web page beside a session", exposed: true,
     description: "Opens a web page, or a file or folder of this computer, in a new pane beside a session, and returns its page id.",
     input: { url: { type: "string", description: "An http(s) address, localhost:3000, or an absolute path, ~/path or file:// address." }, session },
     returns: { page: "string", url: "string" } },
-  { id: "web.go", title: "Go to an address in a web page", exposed: true,
+  { id: "browser.go", title: "Go to an address in a web page", exposed: true,
     description: "Navigates an open web page to an address or a local file, and returns once the page took the order.",
     input: { url: { type: "string", description: "An http(s) address, localhost:3000, or an absolute path, ~/path or file:// address." }, page },
     returns: { page: "string", url: "string" } },
-  { id: "web.back", title: "Go back in a web page", exposed: true,
+  { id: "browser.back", title: "Go back in a web page", exposed: true,
     description: "Goes one page back in an open web page's history; refused when there is nothing to go back to.",
     input: { page }, returns: { ...id, url: "string" } },
-  { id: "web.forward", title: "Go forward in a web page", exposed: true,
+  { id: "browser.forward", title: "Go forward in a web page", exposed: true,
     description: "Goes one page forward in an open web page's history; refused when there is nothing to go forward to.",
     input: { page }, returns: { ...id, url: "string" } },
-  { id: "web.reload", title: "Reload a web page", exposed: true,
+  { id: "browser.reload", title: "Reload a web page", exposed: true,
     description: "Reloads an open web page, or serves a local file again after it failed.",
     input: { page }, returns: { ...id, url: "string" } },
-  { id: "web.pages", title: "List open web pages", exposed: true,
+  { id: "browser.pages", title: "List open web pages", exposed: true,
     description: "Lists every open web page with its page id, address and title.",
     returns: { pages: "array" } },
-  { id: "web.current", title: "Read a web page's address and title", exposed: true,
+  { id: "browser.current", title: "Read a web page's address and title", exposed: true,
     description: "Returns an open web page's address, title, whether it is loading and why its last load failed.",
     input: { page }, returns: { ...id, url: "string", title: "string", loading: "boolean", error: "string" } },
-  { id: "web.close", title: "Close a web page", exposed: true,
+  { id: "browser.close", title: "Close a web page", exposed: true,
     description: "Closes an open web page's pane.",
     input: { page }, returns: id },
-  { id: "web.open-in-browser", title: "Open a web page in the system browser", exposed: true,
+  { id: "browser.open-in-browser", title: "Open a web page in the system browser", exposed: true,
     description: "Opens an open web page's address in the person's own browser; a file of this computer cannot be.",
     input: { page }, returns: { url: "string" } },
-  { id: "web.history", title: "List the pages a web page visited", exposed: true,
+  { id: "browser.history", title: "List the pages a web page visited", exposed: true,
     description: "Lists the pages an open web page visited since it opened (12 at most, newest first) with their titles.",
     input: { page }, returns: { visits: "array" } },
 ];
-const by = (name: string) => actions.find((a) => a.id === `web.${name}`)!;
+const by = (name: string) => actions.find((a) => a.id === `browser.${name}`)!;
 
 /** A failed `Result` as the sentence a person or agent reads. */
 function why(r: { ok: false } & Record<string, any>): string {
@@ -100,10 +100,10 @@ function anchor(from: string | undefined) {
 function pick(named: string | undefined, caller: Caller): string {
   const all = desk.findPanes({ kind: KIND });
   if (named) {
-    if (!all.some((p) => p.id === named)) throw new Error(`No web page \`${named}\` is open: run web.pages to list them, or web.open-page to open one`);
+    if (!all.some((p) => p.id === named)) throw new Error(`No web page \`${named}\` is open: run browser.pages to list them, or browser.open-page to open one`);
     return named;
   }
-  if (!all.length) throw new Error("No web page is open: run web.open-page with a url first");
+  if (!all.length) throw new Error("No web page is open: run browser.open-page with a url first");
   const tab = paneOf(caller.session)?.tab;
   const here = all.filter((p) => p.tab === tab);
   return (here.find((p) => p.focused) ?? here[0] ?? all.find((p) => p.focused) ?? all[0]).id;
@@ -163,8 +163,8 @@ export function registerActions(): () => void {
       command<{ page?: string }, { page: string; url: string }>(by(op), async (input, caller) => {
         const p = pick(input.page, caller);
         const s = await stateOf(p);
-        if (op === "back" && !s.back) throw new Error(`Web page \`${p}\` has nothing to go back to: use web.go to open an address`);
-        if (op === "forward" && !s.forward) throw new Error(`Web page \`${p}\` has nothing to go forward to: use web.back first, or web.go to open an address`);
+        if (op === "back" && !s.back) throw new Error(`Web page \`${p}\` has nothing to go back to: use browser.go to open an address`);
+        if (op === "forward" && !s.forward) throw new Error(`Web page \`${p}\` has nothing to go forward to: use browser.back first, or browser.go to open an address`);
         await ask(p, op);
         return { page: p, url: shared<PageState>(keys(p).state)?.url ?? s.url };
       }),
@@ -188,7 +188,7 @@ export function registerActions(): () => void {
     }),
     command<{ page?: string }, { url: string }>(by("open-in-browser"), async (input, caller) => {
       const { url } = await stateOf(pick(input.page, caller));
-      if (!url) throw new Error("The page has no address yet: run web.go first");
+      if (!url) throw new Error("The page has no address yet: run browser.go first");
       if (isLocal(url)) throw new Error("A file of this computer cannot open in a browser from here: it is served to its pane only");
       const r = await openUrl(url);
       if (!r.ok) throw new Error(`Your browser did not open: ${why(r)}`);

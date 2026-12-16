@@ -182,7 +182,7 @@ export interface Pane {
   session: string;
   /** An extension pane's title (`setPaneIn`; a web page's title), once given: its tab's name. Never saved. */
   title?: string;
-  /** An extension pane's kind, `<ext>:<pane>` (decision 0184 §2); a web page is `web:page` (§9). None for a terminal. */
+  /** An extension pane's kind, `<ext>:<pane>` (decision 0184 §2); a web page is `browser:page` (§9). None for a terminal. */
   kind?: string;
   /** An extension pane's items, in strip order (§3). */
   items?: Item[];
@@ -243,9 +243,9 @@ export function whereIn(l: Lay, session: string): { tab: string; pane: string } 
   for (const t of l.tabs) for (const p of t.panes) if (p.session === session) return { tab: t.id, pane: p.id };
   return null;
 }
-/** The Web pages extension's pane (decision 0184 §9); its state is the address it is at. */
-export const WEB_PAGE = "web:page";
-/** A saved pane that is a bare address (before decision 0184): `http(s)://…`, or a file or folder of this computer (an absolute path, `~/…`, `file://…`). Read as a `web:page` pane at that address. */
+/** The Browser extension's pane (decision 0184 §9); its state is the address it is at. */
+export const WEB_PAGE = "browser:page";
+/** A saved pane that is a bare address (before decision 0184): `http(s)://…`, or a file or folder of this computer (an absolute path, `~/…`, `file://…`). Read as a `browser:page` pane at that address. */
 export const isAddress = (s: string) => /^https?:\/\//i.test(s) || /^(file:\/\/|~([\\/]|$)|\/|[a-z]:[\\/])/i.test(s.trim());
 /** A pane's name: an extension pane's title (else its kind), or its session's. */
 export const paneName = (p: Pane) => (isExt(p) ? p.title || p.kind! : p.session);
@@ -636,7 +636,7 @@ export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () =>
       const pid = fresh();
       tabs.push({ id, split: "row", panes: [{ id: pid, session: `pane:${pid}`, kind: FILES_PANE, items: [{ id: s.file, title: s.file.split(/[\\/]/).pop() || s.file }], item: s.file }] });
     } else {
-      // A bare address (saved before decision 0184) is a `web:page` pane at that address (two may show the same one);
+      // A bare address (saved before decision 0184) is a `browser:page` pane at that address (two may show the same one);
       // a `file:///…` one is served again when it shows (decision 0181). The rest are sessions.
       const web = isAddress;
       // An extension pane (decision 0184 §8): `<ext>:<pane>` that is no known session.
@@ -683,7 +683,7 @@ function itemsSaved(t: DeskTab): Pick<SavedTab, "items" | "item"> {
   }
   return { ...(Object.keys(items).length ? { items } : {}), ...(Object.keys(item).length ? { item } : {}) };
 }
-/** What `[[tabs]]` gets: a view's tab is not saved (the file has no field for one); an extension pane is its kind and state (a web page: `web:page <address>`). */
+/** What `[[tabs]]` gets: a view's tab is not saved (the file has no field for one); an extension pane is its kind and state (a web page: `browser:page <address>`). */
 export function toSaved(l: Lay, fronts?: ReadonlySet<string>): SavedTab[] {
   return l.tabs.filter((t) => !t.view).map((t) => {
     const s: SavedTab = { ...(t.name ? { name: t.name } : {}), ...(t.panes.length > 1 ? { split: t.split } : {}), panes: t.panes.map((p) => (p.kind !== undefined ? (p.state ? `${p.kind} ${p.state}` : p.kind) : p.session)), ...itemsSaved(t) };
@@ -762,13 +762,13 @@ export function selfCheckTabs(): void {
   eq(toSaved(v).length, l.tabs.length, "a view tab is not saved");
   eq(sessionsOf(closeTabIn(v, v.tabs.at(-1)!.id)), sessionsOf(l), "closed");
   eq(sessionsOf(fromSaved([{ panes: ["gone"] }, { panes: ["a"], shown: true }], ["a"], fresh)), ["a"], "a tab of a gone session is dropped");
-  // Web pages (decision 0184 §9): the web extension's pane, its address its state; a bare address saved before is one.
+  // Web pages (decision 0184 §9): the Browser extension's pane, its address its state; a bare address saved before is one.
   const shape = (x: Lay) => x.tabs.map((t) => t.panes.map((p) => (p.kind === WEB_PAGE ? `web(${p.state ?? ""})` : p.session)).join("|"));
   let w = openPaneIn(openIn(empty, "a", fresh), WEB_PAGE, {}, "w1").lay;
   eq([shape(w), w.focus], [["a|web()"], "w1"], "a web page right of the terminal, focused");
-  eq(toSaved(w)[0].panes, ["a", "web:page"], "no address yet: saved as its kind");
+  eq(toSaved(w)[0].panes, ["a", "browser:page"], "no address yet: saved as its kind");
   w = setPaneIn(w, "w1", { state: "http://localhost:3000/", title: "Retry queue" });
-  eq(toSaved(w)[0], { split: "row", panes: ["a", "web:page http://localhost:3000/"], shown: true }, "saved as its kind and address; the title is not saved");
+  eq(toSaved(w)[0], { split: "row", panes: ["a", "browser:page http://localhost:3000/"], shown: true }, "saved as its kind and address; the title is not saved");
   eq(shape(fromSaved(toSaved(w), ["a"], fresh)), ["a|web(http://localhost:3000/)"], "read back as a web page");
   const moved = toNewTabIn(w, "w1", fresh);
   eq([shape(moved), tabName(moved.tabs[1])], [["a", "web(http://localhost:3000/)"], "Retry queue"], "moved to its own tab, named by its page");
@@ -778,9 +778,9 @@ export function selfCheckTabs(): void {
   eq(shape(followIn(w, ["a"], [])), ["web(http://localhost:3000/)"], "its session deleted: the web page stays");
   // A bare address saved before decision 0184 (and a file of this computer, decision 0181) is a web page at it.
   eq(["http://a", "https://a/b", "/Users/me/a.html", "~/site", "C:\\site\\i.html", "c:/site", "file:///C:/a"].map(isAddress), [true, true, true, true, true, true, true], "bare addresses");
-  eq(["localhost:3000", "web:page", "files:editor x", "~me", "site/index.html", "C:site", "a"].map(isAddress), [false, false, false, false, false, false, false], "not bare addresses");
+  eq(["localhost:3000", "browser:page", "files:editor x", "~me", "site/index.html", "C:site", "a"].map(isAddress), [false, false, false, false, false, false, false], "not bare addresses");
   const restored = fromSaved([{ panes: ["a", "file:///C:/site/index.html", "http://localhost:5173/"] }], ["a"], fresh);
-  eq([shape(restored), toSaved(restored)[0].panes], [["a|web(file:///C:/site/index.html)|web(http://localhost:5173/)"], ["a", "web:page file:///C:/site/index.html", "web:page http://localhost:5173/"]], "an old bare address is a web page again, and saved as one");
+  eq([shape(restored), toSaved(restored)[0].panes], [["a|web(file:///C:/site/index.html)|web(http://localhost:5173/)"], ["a", "browser:page file:///C:/site/index.html", "browser:page http://localhost:5173/"]], "an old bare address is a web page again, and saved as one");
   // Extension panes (decision 0184 §2, §3, §5, §8).
   const kinds = (x: Lay) => x.tabs.map((t) => t.panes.map(paneKind).join("|"));
   const pn = (x: Lay, pane: string) => x.tabs.flatMap((t) => t.panes).find((p) => p.id === pane)!;
@@ -824,7 +824,7 @@ export function selfCheckTabs(): void {
   const set = setPaneIn(trio, "tr", { title: "Notes", icon: "pad", badge: "2", state: "rev 3" });
   eq([pn(set, "tr").title, pn(set, "tr").icon, pn(set, "tr").badge, pn(set, "tr").state], ["Notes", "pad", "2", "rev 3"], "a pane's title, icon, badge and state");
   const wp: Pane = { id: "w", session: "pane:w", kind: WEB_PAGE, state: "http://x" };
-  eq([paneKind(wp),paneKind(trio.tabs[0].panes[0]), paneKind(pn(trio, "tr")), paneName(pn(trio, "tr")), paneName(pn(set, "tr"))], ["web:page", "terminal", "files:editor", "files:editor", "Notes"], "a pane's kind and name");
+  eq([paneKind(wp),paneKind(trio.tabs[0].panes[0]), paneKind(pn(trio, "tr")), paneName(pn(trio, "tr")), paneName(pn(set, "tr"))], ["browser:page", "terminal", "files:editor", "files:editor", "Notes"], "a pane's kind and name");
   eq([findPanesIn(trio, { kind: "files:editor" }).map((p) => p.id), findPanesIn(trio, {}).length, findPanesIn(trio, { kind: "files:editor", tab: "nope" }).length, findPanesIn(trio, { kind: "terminal" }).length], [["tr"], 2, 0, 1], "panes by kind and by tab");
   // Saved: kind and state (with a space), items by kind, the shown one; read back the same.
   const sv = openItemIn(openIn(empty, "a", fresh), "files:editor", { id: "src/a.ts", title: "a.ts" }, { once: "tab", state: "rev 2" }, "sv");

@@ -34,7 +34,7 @@ pub struct Local {
     port: Arc<Mutex<Option<u16>>>,
 }
 
-/// Serves `orrery.serveLocal` to the pane copies whose extension lists `file` under `[requires] web` (the Web pages
+/// Serves `orrery.serveLocal` to the pane copies whose extension lists `file` under `[requires] web` (the Browser
 /// extension, decision 0184 §9); the listener starts at the first call.
 pub fn serve(core: &Core) {
     let local = Local::default();

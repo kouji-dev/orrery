@@ -4,8 +4,8 @@
 not built. Specs pass: the manifest, the config, the policy, the host, the SDK double, the shell's self-checks, and the
 desktop's `ext_panes`, `web_page`, `pane`, `tabs`, `keys`, `view_tabs`, `files_changes`, `goto`, `drag`, `folders`
 (`strip::at_1024_wide…` fails as it does on 0.30.15). Seen in the dev window: two files as sub-tabs of one Files pane
-right of the session, each with its file icon; `web https://example.com` as a `web:page` pane loading the page inside
-the extension's own window; saved as `panes = ["improvements", "web:page https://example.com/", "files:editor"]` with
+right of the session, each with its file icon; `web https://example.com` as a `browser:page` pane loading the page inside
+the extension's own window; saved as `panes = ["improvements", "browser:page https://example.com/", "files:editor"]` with
 `[tabs.items]`, and restored after a restart. That run found: a Files pane restored while the node restarts said "not
 connected" and stayed so (fixed: the read is tried again).
 
@@ -104,7 +104,7 @@ Board: `design/desktop/desktop.dc.html#tabs-api`. Paths are under `harness/`.
 
 ### 4 · The web page
 - [x] `<WebView>` for a view granted `[requires] web`; proved in a child window on Windows and macOS first.
-- [x] The `web` extension: today's `web.tsx` as `[pane.page]`, the globe as its `[action]`; saved addresses kept.
+- [x] The `browser` extension: today's `web.tsx` as `[pane.page]`, the globe as its `[action]`; saved addresses kept.
 
 ### 5 · Around it
 - [x] Mockups: the Files pane with icon sub-tabs, the pane states, on the existing boards.

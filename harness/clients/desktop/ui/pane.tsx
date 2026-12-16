@@ -206,7 +206,7 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
         <ViewButton view={v} on={panelView(t())?.key === v.key} count={focused() ? counts()[v.ext] : undefined} onPress={() => press(v)} />
       ))}
       {/* Extensions' buttons for a terminal (decision 0184 §7), by their `when`; the pane is focused first, so the command reads this session. */}
-      {/* A page beside this session (decision 0178) is the Web pages extension's globe among them (0184 §9). */}
+      {/* A page beside this session (decision 0178) is the Browser extension's globe among them (0184 §9). */}
       <Actions on={() => "pane:terminal"} facts={() => ({ running: st() !== "stopped", agent: !!runOf(t()), repo: !!repoOf(t()) })} pane={() => p.pane().id} />
       <Rule />
       {/* Only while a view is placed below: the pane has nothing else to show. */}

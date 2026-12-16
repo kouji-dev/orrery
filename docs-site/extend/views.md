@@ -609,7 +609,7 @@ extension's id and the pane's: `notes:board`. Every call below names it.
   focus, the keys and every prompt are the app's. `ctrl+w` closes the shown item, and the pane when it was the last.
   A pane whose extension is not installed, or whose view fails, keeps its place and says why, with the fix.
 - **A web page in a pane** needs `[requires] web` with the schemes it shows; a `<WebView>` in the pane shows only
-  those ([manifest `web`](manifest.md#requires)). The Web pages extension is the example.
+  those ([manifest `web`](manifest.md#requires)). The Browser extension is the example.
 
 ### The model
 

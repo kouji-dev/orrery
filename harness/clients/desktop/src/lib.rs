@@ -27,7 +27,7 @@ include!(concat!(env!("OUT_DIR"), "/shell.rs"));
 /// window (`application`): the top bar is its title bar, with its own minimize, maximize and close (`ui/winbuttons.tsx`);
 /// and a terminal's web and mail links, in the browser or the mail app (`openUrl`): never `file:` or another app's scheme;
 /// and the system's notifications (`[notifications]`): without it nsh refused every one, silently; and sound, for
-/// Orrery's own notification cue (`[notifications] cue`, `app/ui/cue.ts`). No web view: a web page is the Web pages
+/// Orrery's own notification cue (`[notifications] cue`, `app/ui/cue.ts`). No web view: a web page is the Browser
 /// extension's pane (decision 0184 §9), whose copy gets one (`bundles::pane_view`).
 const CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true, "application": true, "notifications": true, "audio": true, "openUrl": { "schemes": ["http", "https", "mailto"] } }"#;
 
@@ -42,7 +42,7 @@ mod capabilities {
 
     #[test]
     fn the_shell_shows_no_web_page_itself() {
-        // Decision 0184 §9: the Web pages extension's pane does (`orrery_app::bundles::pane_view`).
+        // Decision 0184 §9: the Browser extension's pane does (`orrery_app::bundles::pane_view`).
         let access = nsh_engine::Access { declared: nsh_engine::parse_capabilities(super::CAPABILITIES).unwrap(), granted: None };
         assert!(!access.allows_webview("https://example.com/x"));
     }

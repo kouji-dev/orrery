@@ -41,7 +41,7 @@ orrery command run review.comment --input '{"path":"src/a.ts","line":12}'
 |---|---|
 | Files | `files.open`, `files.reveal-in-tree`, `files.list-open`, `files.close`, `files.save`, `files.new-file`, `files.new-folder`, `files.rename`, `files.delete`, `files.copy-path`, `files.reveal-in-file-manager`, `files.show-changes`, `files.show-preview`, `files.show-blame`, `files.show-history` |
 | Changes | `changes.status`, `changes.diff`, `changes.stage`, `changes.unstage`, `changes.stage-all`, `changes.discard`, `changes.commit`, `changes.push`, `changes.pull`, `changes.fetch`, `changes.branches`, `changes.switch-branch`, `changes.create-branch`, `changes.stashes`, `changes.stash-save`, `changes.stash-apply`, `changes.stash-drop`, `changes.pull-request`, `changes.show` |
-| Web pages | `web.open-page`, `web.go`, `web.back`, `web.forward`, `web.reload`, `web.pages`, `web.current`, `web.close`, `web.open-in-browser`, `web.history` |
+| Browser | `browser.open-page`, `browser.go`, `browser.back`, `browser.forward`, `browser.reload`, `browser.pages`, `browser.current`, `browser.close`, `browser.open-in-browser`, `browser.history` |
 
 `orrery command show <id>` gives each one's input and result. They act on the session that asks (its folder, its
 repository, the pane beside it), and on the focused one when no session is named.

@@ -89,8 +89,8 @@ fn three(tabs: Value) -> (Node, Headless, Saved) {
     )
 }
 
-/// `three`, with the Web pages extension installed as the host lists it (decision 0184 §9): its `web:page` kind, its
-/// globe on a session's header, and `web.open`, the command its always-loaded view declares.
+/// `three`, with the Browser extension installed as the host lists it (decision 0184 §9): its `browser:page` kind, its
+/// globe on a session's header, and `browser.open`, the command its always-loaded view declares.
 fn three_web(tabs: Value) -> (Node, Headless, Saved) {
     open_with(
         json!([{ "name": "home", "open": true }, { "name": "payments", "open": true }, { "name": "infra", "open": true }]),
@@ -104,19 +104,19 @@ fn three_web(tabs: Value) -> (Node, Headless, Saved) {
         |node| {
             node.channel.handle("orrery.paneKinds", |call| {
                 call.resolve(json!({
-                    "kinds": [{ "kind": "web:page", "ext": "web", "pane": "page", "title": "Web page", "icon": "globe", "items": false }],
-                    "actions": [{ "id": "open", "ext": "web", "on": "pane:terminal", "icon": "globe", "title": "Open a web page beside this session", "run": "web.open" }],
+                    "kinds": [{ "kind": "browser:page", "ext": "browser", "pane": "page", "title": "Web page", "icon": "globe", "items": false }],
+                    "actions": [{ "id": "open", "ext": "browser", "on": "pane:terminal", "icon": "globe", "title": "Open a web page beside this session", "run": "browser.open" }],
                 }))
             });
-            node.answer("viewCommands", json!([{ "key": "web:open", "ext": "web", "name": "web.open" }]));
+            node.answer("viewCommands", json!([{ "key": "browser:open", "ext": "browser", "name": "browser.open" }]));
         },
     )
 }
 
-/// The id of the `web:page` pane the shell keeps a copy of (its `viewProps` key is `web:page@<id>`).
+/// The id of the `browser:page` pane the shell keeps a copy of (its `viewProps` key is `browser:page@<id>`).
 fn web_pane_id(node: &Node, app: &mut Headless) -> String {
-    let props = node.wait_call(app, "viewProps", |d| d["key"].as_str().is_some_and(|k| k.starts_with("web:page@")));
-    props["key"].as_str().unwrap().trim_start_matches("web:page@").to_owned()
+    let props = node.wait_call(app, "viewProps", |d| d["key"].as_str().is_some_and(|k| k.starts_with("browser:page@")));
+    props["key"].as_str().unwrap().trim_start_matches("browser:page@").to_owned()
 }
 
 /// `shell` and `api server`, both running, in the one open folder `home`: their tabs side by side in the strip.
@@ -329,28 +329,28 @@ fn the_menu_reveals_the_sessions_directory_and_copies_its_path() {
     app.wait_for("text:/Copied C:.p.pay/").unwrap();
 }
 
-// ── Web pages (decision 0178; the Web pages extension's pane, 0184 §9) ──────────────────────────────────────
+// ── Web pages (decision 0178; the Browser extension's pane, 0184 §9) ──────────────────────────────────────
 // The page itself (its bar, History, its keys, a local file) is the extension's view: `web_page.rs`.
 
 #[test]
 fn the_globe_runs_the_web_extensions_command_and_its_pane_is_saved_beside_the_session() {
     let (node, mut app, saved) = three_web(json!([{ "panes": ["api server"], "shown": true }]));
     show(&mut app, "payments", "api server");
-    // The globe is the extension's `[action.open]`: it runs `web.open` with the session's pane.
+    // The globe is the extension's `[action.open]`: it runs `browser.open` with the session's pane.
     app.wait_for("label:Open a web page beside this session").unwrap();
     app.press("label:Open a web page beside this session").unwrap();
-    let asked = node.wait_call(&mut app, "viewCommand", |d| d["key"] == "web:open" && d["name"] == "web.open");
+    let asked = node.wait_call(&mut app, "viewCommand", |d| d["key"] == "browser:open" && d["name"] == "browser.open");
     let of = asked["args"][0].as_str().expect("the session's pane").to_owned();
     assert!(!of.is_empty(), "{asked}");
     // The extension opens its pane beside that one: no address yet, saved as its kind, right of the session.
-    app.send_host_event("view.ask", json!({ "id": "w1", "key": "web:open", "ext": "web", "ask": "tabs", "what": "openPane", "args": { "kind": "web:page", "where": "beside", "of": of } })).unwrap();
+    app.send_host_event("view.ask", json!({ "id": "w1", "key": "browser:open", "ext": "browser", "ask": "tabs", "what": "openPane", "args": { "kind": "browser:page", "where": "beside", "of": of } })).unwrap();
     let opened = node.wait_call(&mut app, "answer", |d| d["id"] == "w1");
     let pane = opened["value"]["pane"].as_str().expect("the new pane").to_owned();
     app.wait_for("label:Tab api server +1").unwrap();
-    saved_when(&mut app, &saved, |t| t.first() == Some(&vec!["api server".to_owned(), "web:page".to_owned()]));
+    saved_when(&mut app, &saved, |t| t.first() == Some(&vec!["api server".to_owned(), "browser:page".to_owned()]));
     // An address entered in the page is its state: saved after its kind.
-    app.send_host_event("view.ask", json!({ "id": "w2", "key": format!("web:page@{pane}"), "ext": "web", "ask": "tabs", "what": "setPane", "args": { "pane": pane, "state": "http://localhost:3000", "title": "localhost:3000" } })).unwrap();
-    saved_when(&mut app, &saved, |t| t.first() == Some(&vec!["api server".to_owned(), "web:page http://localhost:3000".to_owned()]));
+    app.send_host_event("view.ask", json!({ "id": "w2", "key": format!("browser:page@{pane}"), "ext": "browser", "ask": "tabs", "what": "setPane", "args": { "pane": pane, "state": "http://localhost:3000", "title": "localhost:3000" } })).unwrap();
+    saved_when(&mut app, &saved, |t| t.first() == Some(&vec!["api server".to_owned(), "browser:page http://localhost:3000".to_owned()]));
     // Its close closes the pane only (the terminal's close is the first): the session runs on.
     app.press("label:Close pane >> nth=1").unwrap();
     saved_when(&mut app, &saved, |t| t.first() == Some(&vec!["api server".to_owned()]));
@@ -367,11 +367,11 @@ fn the_globe_is_not_there_without_the_web_extension() {
 
 #[test]
 fn a_saved_address_comes_back_as_a_web_page_and_leaves_for_its_own_tab() {
-    // An address saved before decision 0184 is the web extension's pane at that address.
+    // An address saved before decision 0184 is the Browser extension's pane at that address.
     let (node, mut app, saved) = three_web(json!([{ "split": "row", "panes": ["api server", "https://example.com/docs"], "shown": true }]));
     show(&mut app, "payments", "api server +1");
     let pane = web_pane_id(&node, &mut app);
-    let props = node.wait_call(&mut app, "viewProps", |d| d["key"] == format!("web:page@{pane}"));
+    let props = node.wait_call(&mut app, "viewProps", |d| d["key"] == format!("browser:page@{pane}"));
     assert_eq!(props["props"]["__pane"]["state"], "https://example.com/docs", "{props}");
     // The header is the app's: the kind's title and icon, and its close.
     app.wait_for("text:Web page").unwrap();
@@ -381,22 +381,22 @@ fn a_saved_address_comes_back_as_a_web_page_and_leaves_for_its_own_tab() {
     for k in ["home", "down", "down", "down", "enter"] {
         app.press_key(k).unwrap();
     }
-    saved_when(&mut app, &saved, |t| t.iter().any(|p| p == &["web:page https://example.com/docs".to_owned()]) && t.iter().any(|p| p == &["api server".to_owned()]));
+    saved_when(&mut app, &saved, |t| t.iter().any(|p| p == &["browser:page https://example.com/docs".to_owned()]) && t.iter().any(|p| p == &["api server".to_owned()]));
     // The page names its tab (`desk.self.setTitle`); the title is not saved.
-    app.send_host_event("view.ask", json!({ "id": "w3", "key": format!("web:page@{pane}"), "ext": "web", "ask": "tabs", "what": "setPane", "args": { "pane": pane, "title": "example.com/docs" } })).unwrap();
+    app.send_host_event("view.ask", json!({ "id": "w3", "key": format!("browser:page@{pane}"), "ext": "browser", "ask": "tabs", "what": "setPane", "args": { "pane": pane, "title": "example.com/docs" } })).unwrap();
     app.wait_for("label:Tab example.com/docs").unwrap();
-    saved_when(&mut app, &saved, |t| t.iter().any(|p| p == &["web:page https://example.com/docs".to_owned()]));
+    saved_when(&mut app, &saved, |t| t.iter().any(|p| p == &["browser:page https://example.com/docs".to_owned()]));
 }
 
 /// Typing in a session's terminal while the web page beside it is the focused one gives the keys back to the
 /// session: the keys the window adds for a terminal (Shift+Enter, Shift and an arrow, Alt and a letter) work again.
 #[test]
 fn typing_in_a_terminal_beside_a_focused_web_pane_takes_the_keys_back() {
-    let (node, mut app, _) = three_web(json!([{ "split": "row", "panes": ["api server", "web:page https://example.com/docs"], "shown": true }]));
+    let (node, mut app, _) = three_web(json!([{ "split": "row", "panes": ["api server", "browser:page https://example.com/docs"], "shown": true }]));
     show(&mut app, "payments", "api server +1");
     let pane = web_pane_id(&node, &mut app);
     // The web page is the focused one.
-    app.send_host_event("view.ask", json!({ "id": "w4", "key": format!("web:page@{pane}"), "ext": "web", "ask": "tabs", "what": "focusPane", "args": { "pane": pane } })).unwrap();
+    app.send_host_event("view.ask", json!({ "id": "w4", "key": format!("browser:page@{pane}"), "ext": "browser", "ask": "tabs", "what": "focusPane", "args": { "pane": pane } })).unwrap();
     node.wait_call(&mut app, "answer", |d| d["id"] == "w4");
     app.type_text("id:term:t-02", "A1?").unwrap();
     for c in ["A", "1", "?"] {

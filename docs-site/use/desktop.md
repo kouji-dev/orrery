@@ -267,10 +267,10 @@ Organizing:
 
 ### A web page beside a session
 
-A pane can show a web page: the app your agent is building, its docs, a pull request. The web pane is the **Web pages**
+A pane can show a web page: the app your agent is building, its docs, a pull request. The web pane is the **Browser**
 extension, shipped with the app: its pane and its globe are the extension's, and it is listed on the Extensions screen.
 
-- **Open one:** the globe on a session's header (the extension's `web.open` action). The page opens in a pane right of that session, in the same tab.
+- **Open one:** the globe on a session's header (the extension's `browser.open` action). The page opens in a pane right of that session, in the same tab.
   In a tab that already has three panes, or is a column, it opens in a tab of its own.
 - **Its bar:** Back, Forward, Reload (Stop while a page loads), the address, History, Open in your browser, close.
 - **The address:** type it and press Enter. `localhost:3000` becomes `http://localhost:3000`; any other name gets
@@ -297,7 +297,7 @@ extension, shipped with the app: its pane and its globe are the extension's, and
 
 - `http`, `https` and files of this computer only: another scheme is refused with "Only web addresses (http or
   https) and files on this computer open in a web pane.", in the pane and from the `web` command.
-- Without the Web pages extension (removed, or turned off in Extensions) the pane says it is not installed, with a
+- Without the Browser extension (removed, or turned off in Extensions) the pane says it is not installed, with a
   button to Extensions; the globe and the `web` command say so too. Install it again and the pane opens where it was.
 - Each open page is one more running view: it keeps its process while its tab exists, even hidden.
 - A file's page sees only the folder it was opened from: a link or an asset above it (`../shared.css`) is refused

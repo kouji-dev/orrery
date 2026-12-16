@@ -2547,7 +2547,7 @@ terminal = [\"find\"]
 
     #[test]
     fn extension_panes_and_their_items_parse_round_trip_and_are_checked() {
-        let text = "[[sessions]]\nname = \"shop\"\n[[tabs]]\npanes = [\"shop\", \"files:editor\", \"web:page https://example.com/a b\"]\n\
+        let text = "[[sessions]]\nname = \"shop\"\n[[tabs]]\npanes = [\"shop\", \"files:editor\", \"browser:page https://example.com/a b\"]\n\
                     [tabs.items]\n\"files:editor\" = [\"src/a.ts\", \"src/b.ts\"]\n[tabs.item]\n\"files:editor\" = \"src/b.ts\"\n";
         let c = AdeConfig::parse(text, "t").unwrap();
         let tab = &c.tabs[0];
@@ -2581,8 +2581,8 @@ terminal = [\"find\"]
         assert_eq!(pane_kind("files:editor"), Some("files:editor"));
         assert_eq!(pane_kind("files:editor src/a.ts"), Some("files:editor"));
         assert_eq!(
-            pane_kind("web:page https://example.com/a b"),
-            Some("web:page")
+            pane_kind("browser:page https://example.com/a b"),
+            Some("browser:page")
         );
         assert_eq!(pane_kind("https://example.com/a:b"), None);
         assert_eq!(pane_kind("file:///C:/x/a:b"), None);
@@ -2605,8 +2605,8 @@ terminal = [\"find\"]
 
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(
-            err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.items]\n\"web:page\" = [\"a\"]\n")
-                .contains("add \"web:page\" to panes")
+            err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.items]\n\"browser:page\" = [\"a\"]\n")
+                .contains("add \"browser:page\" to panes")
         );
         assert!(
             err("[[tabs]]\nfile = \"C:/x/a.ts\"\n[tabs.items]\n\"files:editor\" = [\"a\"]\n")

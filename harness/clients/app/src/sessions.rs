@@ -1032,7 +1032,7 @@ mod tests {
         let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
         call(&file, &ws, "sessionSave", json!({ "session": { "name": "shop" } })).unwrap();
         let list = json!([{
-            "panes": ["shop", "files:editor", "web:page https://example.com/a b"],
+            "panes": ["shop", "files:editor", "browser:page https://example.com/a b"],
             "items": { "files:editor": ["src/a.ts", "src/b.ts"] },
             "item": { "files:editor": "src/b.ts" },
         }]);

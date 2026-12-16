@@ -1,4 +1,4 @@
-// The `web.*` described actions (views/actions.ts): one test each, a refusal each, and the manifest agreeing with the code.
+// The `browser.*` described actions (views/actions.ts): one test each, a refusal each, and the manifest agreeing with the code.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { setShared, shared } from "@getorrery/app";
@@ -9,7 +9,7 @@ const pane = (id: string, tab: string, kind: string, extra: Record<string, unkno
 const DESK = {
   folders: [],
   tabs: [{ id: "t1", title: "a", layout: "row" as const, panes: ["term", "w1"], active: true }, { id: "t2", title: "b", layout: "one" as const, panes: ["term2", "w2"], active: false }],
-  panes: [pane("term", "t1", "terminal", { session: "s1", focused: true }), pane("w1", "t1", "web:page"), pane("term2", "t2", "terminal", { session: "s2" }), pane("w2", "t2", "web:page")],
+  panes: [pane("term", "t1", "terminal", { session: "s1", focused: true }), pane("w1", "t1", "browser:page"), pane("term2", "t2", "terminal", { session: "s2" }), pane("w2", "t2", "browser:page")],
   sessions: [],
 };
 const seen = (url: string, title = ""): PageState => ({ url, title, loading: false, error: "", back: true, forward: false, visits: [{ url, title, at: 1 }] });
@@ -30,7 +30,7 @@ function page(id: string, state: PageState) {
   stops.push(() => clearInterval(t));
 }
 const orders: ({ id: string } & Cmd)[] = [];
-const run = (name: string, input: Record<string, unknown> = {}, session = "s1") => app.runAction(`web.${name}`, input, { kind: "agent", session });
+const run = (name: string, input: Record<string, unknown> = {}, session = "s1") => app.runAction(`browser.${name}`, input, { kind: "agent", session });
 const ok = (r: any) => (expect(r.ok, JSON.stringify(r)).toBe(true), r.value);
 
 afterEach(() => {
@@ -48,7 +48,7 @@ describe("the manifest and the code describe the same actions", () => {
   const toml = readFileSync(new URL("../orrery.toml", import.meta.url), "utf8");
   it("every action is in orrery.toml with its title, description and exposed", () => {
     for (const a of actions) {
-      const name = a.id.slice(4);
+      const name = a.id.slice("browser.".length);
       // The action's table with its `.input` and `.returns` tables.
       const block = toml.split(/^\[action\./m).filter((b) => b.startsWith(`${name}]`) || b.startsWith(`${name}.`)).join("\n") || undefined;
       expect(block, name).toBeDefined();
@@ -60,20 +60,20 @@ describe("the manifest and the code describe the same actions", () => {
     }
   });
   it("none is named open: that is the globe button", () => {
-    expect(actions.some((a) => a.id === "web.open")).toBe(false);
+    expect(actions.some((a) => a.id === "browser.open")).toBe(false);
   });
 });
 
 describe("open-page", () => {
   it("opens beside the asking session's pane and returns the page id", async () => {
-    start({ "openPane web:page": { pane: "w9" } });
+    start({ "openPane browser:page": { pane: "w9" } });
     setShared(keys("w9").state, seen("http://localhost:3000"));
     const v = ok(await run("open-page", { url: "localhost:3000" }, "s2"));
     expect(v).toEqual({ page: "w9", url: "http://localhost:3000" });
-    expect(app.calls.find((c) => c.fn === "tabsAsk")?.args).toEqual(["openPane", { kind: "web:page", where: "beside", of: "term2", state: "http://localhost:3000" }]);
+    expect(app.calls.find((c) => c.fn === "tabsAsk")?.args).toEqual(["openPane", { kind: "browser:page", where: "beside", of: "term2", state: "http://localhost:3000" }]);
   });
   it("falls back to the focused pane and keeps a local path as typed", async () => {
-    start({ "openPane web:page": { pane: "w9" } });
+    start({ "openPane browser:page": { pane: "w9" } });
     setShared(keys("w9").state, seen("file:///a/"));
     ok(await run("open-page", { url: "~/site/index.html", session: "gone" }));
     expect((app.calls.find((c) => c.fn === "tabsAsk")?.args[1] as any).of).toBe("term");
@@ -107,10 +107,10 @@ describe("navigating", () => {
     for (const op of ["back", "forward", "reload"]) expect(ok(await run(op, { page: "w1" }))).toEqual({ page: "w1", url: "https://a.b" });
     expect(orders.map((o) => o.op)).toEqual(["back", "forward", "reload"]);
   });
-  it("back is refused when there is nothing behind, naming web.go", async () => {
+  it("back is refused when there is nothing behind, naming browser.go", async () => {
     start();
     page("w1", { ...seen("https://a.b"), back: false });
-    expect(((await run("back")) as any).error).toContain("web.go");
+    expect(((await run("back")) as any).error).toContain("browser.go");
     expect(orders).toEqual([]);
   });
 });
@@ -119,7 +119,7 @@ describe("reading", () => {
   it("pages lists every open page with its url and title", async () => {
     start();
     page("w1", seen("https://a.b", "A"));
-    expect(ok(await run("pages"))).toEqual({ pages: [{ page: "w1", url: "https://a.b", title: "A" }, { page: "w2", url: "", title: "web:page" }] });
+    expect(ok(await run("pages"))).toEqual({ pages: [{ page: "w1", url: "https://a.b", title: "A" }, { page: "w2", url: "", title: "browser:page" }] });
   });
   it("current reads url, title, loading and error", async () => {
     start();
@@ -133,12 +133,12 @@ describe("reading", () => {
   });
   it("an unknown page is refused with the way to list them", async () => {
     start();
-    expect(((await run("current", { page: "nope" })) as any).error).toContain("web.pages");
+    expect(((await run("current", { page: "nope" })) as any).error).toContain("browser.pages");
   });
   it("no page open is refused with the way to open one", async () => {
     app = createDouble({ state: { desk: { ...DESK, panes: DESK.panes.filter((p) => p.kind === "terminal") } } }).install();
     registerActions();
-    expect(((await run("current")) as any).error).toContain("web.open-page");
+    expect(((await run("current")) as any).error).toContain("browser.open-page");
   });
 });
 

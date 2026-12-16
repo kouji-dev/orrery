@@ -1,4 +1,4 @@
-# Web pages
+# Browser
 
 A web page, or a file or folder of this computer, in a pane beside a session. Its address bar, Back, Forward, Reload, History and Open in your browser are drawn by `views/page.tsx`.
 
@@ -8,18 +8,18 @@ An agent in a session runs these with `orrery command run web.<id> --input '{...
 
 | Id | Input | Returns | Does |
 |---|---|---|---|
-| `web.open-page` | `url`, `session?` | `page`, `url` | Opens a page beside the session (default: the asking one, else the focused pane). `url` is a web address or a local file or folder. |
-| `web.go` | `url`, `page?` | `page`, `url` | Navigates an open page. |
-| `web.back` | `page?` | `page`, `url` | One page back. |
-| `web.forward` | `page?` | `page`, `url` | One page forward. |
-| `web.reload` | `page?` | `page`, `url` | Reloads; serves a local file again after it failed. |
-| `web.pages` | none | `pages` (`page`, `url`, `title`) | Lists open pages. |
-| `web.current` | `page?` | `page`, `url`, `title`, `loading`, `error` | Reads a page's address, title and last failure. |
-| `web.close` | `page?` | `page` | Closes the pane. |
-| `web.open-in-browser` | `page?` | `url` | Opens the address in the person's browser. |
-| `web.history` | `page?` | `visits` (`url`, `title`, `at`) | The pages visited, newest first. |
+| `browser.open-page` | `url`, `session?` | `page`, `url` | Opens a page beside the session (default: the asking one, else the focused pane). `url` is a web address or a local file or folder. |
+| `browser.go` | `url`, `page?` | `page`, `url` | Navigates an open page. |
+| `browser.back` | `page?` | `page`, `url` | One page back. |
+| `browser.forward` | `page?` | `page`, `url` | One page forward. |
+| `browser.reload` | `page?` | `page`, `url` | Reloads; serves a local file again after it failed. |
+| `browser.pages` | none | `pages` (`page`, `url`, `title`) | Lists open pages. |
+| `browser.current` | `page?` | `page`, `url`, `title`, `loading`, `error` | Reads a page's address, title and last failure. |
+| `browser.close` | `page?` | `page` | Closes the pane. |
+| `browser.open-in-browser` | `page?` | `url` | Opens the address in the person's browser. |
+| `browser.history` | `page?` | `visits` (`url`, `title`, `at`) | The pages visited, newest first. |
 
-The handlers are in `views/actions.ts`, registered by `views/open.tsx` (the one entry the app always loads, so a call works with no page open) and described the same in `orrery.toml`; `test/actions.test.ts` checks the two agree. The button `[action.open]` and the command `web.open` are unchanged.
+The handlers are in `views/actions.ts`, registered by `views/open.tsx` (the one entry the app always loads, so a call works with no page open) and described the same in `orrery.toml`; `test/actions.test.ts` checks the two agree. The button `[action.open]` and the command `browser.open` are unchanged.
 
 ## Limits
 
