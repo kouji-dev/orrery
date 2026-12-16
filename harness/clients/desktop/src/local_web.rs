@@ -34,16 +34,17 @@ pub struct Local {
     port: Arc<Mutex<Option<u16>>>,
 }
 
-/// Serves `orrery.serveLocal` on the shell's channel; the listener starts at the first call.
+/// Serves `orrery.serveLocal` to the pane copies whose extension lists `file` under `[requires] web` (the Web pages
+/// extension, decision 0184 §9); the listener starts at the first call.
 pub fn serve(core: &Core) {
     let local = Local::default();
     let rt = core.rt.clone();
-    core.shell.handle("orrery.serveLocal", move |call| {
+    orrery_app::window::pass::serve_local(Arc::new(move |call| {
         let (local, rt2) = (local.clone(), rt.clone());
         let path = call.data()["path"].as_str().unwrap_or("").to_owned();
-        // The disk may be slow (a network drive): never on the shell's thread.
+        // The disk may be slow (a network drive): never on the caller's thread.
         rt.spawn_blocking(move || call.reply(local.open(&rt2, &path)));
-    });
+    }));
 }
 
 impl Local {

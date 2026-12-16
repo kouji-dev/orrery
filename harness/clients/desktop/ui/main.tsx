@@ -17,7 +17,8 @@ import { Rail } from "./rail.js";
 import { Strip } from "./strip.js";
 import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored, whereOf } from "./session.js";
 import { BelowPane, PopupFrame } from "./panes.js";
-import { hasOtherScheme, isChanges, toUrl } from "./arrange.js";
+import { isChanges, paneKind } from "./arrange.js";
+import { openWebPage, watchExtPanes } from "./ext-pane.js";
 import { StatusBar } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
 import { NeedsQueue, watchQueue } from "./needs.js";
@@ -28,7 +29,7 @@ import { Screens, watchScreens } from "./screens.js";
 import { act, draft, sessions } from "./sessions.js";
 import { remove } from "./lifecycle.js";
 import { viewKeyOf } from "./arrange.js";
-import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, openWeb, shownFolder, watchTabs } from "./tabs.js";
+import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, paneHooks, shownFolder, watchTabs } from "./tabs.js";
 import { sessionTab } from "./pane.js";
 import { boot, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
@@ -43,8 +44,11 @@ const HANDOVER_MS = 320;
 /** The boot screen stays at least this long: the Monogram plays once (3.2 s, the old ADE's), also on a start that takes no time. */
 const BOOT_MIN_MS = 3200;
 
-/** The focused pane is a web page: the address and the pane's keys have the keyboard, no terminal beside it. */
-const webFocused = () => shownDesk()?.panes.find((x) => x.id === focusedPane())?.web !== undefined;
+/** The focused pane is no terminal (a web page, an extension's pane): it has the keyboard, no terminal beside it. */
+const webFocused = () => {
+  const p = shownDesk()?.panes.find((x) => x.id === focusedPane());
+  return !!p && paneKind(p) !== "terminal";
+};
 /** An agent's name is being typed (rail or tab): its terminal gives up the keys. One whose tab closed holds nothing. */
 const agentKeys = () => {
   const t = renaming();
@@ -109,12 +113,15 @@ function App() {
   focusExtra.stopped = () => {
     const ps = shownDesk()?.panes ?? [];
     const p = ps.find((x) => x.id === focusedPane()) ?? ps[0];
-    // A web pane is no session: the views keep the one they had.
-    const t = p?.session && p.web === undefined ? sessionTab(p.session) : undefined;
+    // A web or an extension pane is no session: the views keep the one they had.
+    const t = p?.session && paneKind(p) === "terminal" ? sessionTab(p.session) : undefined;
     return t && !tabs().includes(t) ? t : undefined;
   };
+  // Before `wire`: its focus post carries `desk` from the start, and a view's tabs call finds the desktop's panes.
+  watchExtPanes();
   const wired = wire(terminalSize);
   const { closing, runCommand, closePopup } = wired;
+  paneHooks.run = wired.runAsked;
   // After `wire`: the heal takes back the app's `node.lost` line while this window replaces the node (decision 0180).
   watchHeal();
   watchQueue();
@@ -177,14 +184,15 @@ function App() {
     else if (what === "tab") active.set(Math.max(0, Number(arg) - 1));
     else if (what === "screen") screen.set(arg === "none" || !arg ? null : (arg as Screen));
     else if (what === "open") wired.openView(arg);
-    // `open-file <path>`: as a view's `run("open-file", [path])`: the Files extension opens it in its File tab.
+    // `open-file <path>`: as a view's `run("open-file", [path])`: the Files extension opens it in the tab's Files pane.
     else if (what === "open-file") {
       const r = wired.runAsked("", "open-file", [arg], () => undefined);
       if (r && !r.ok) say(`✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
     }
     else if (what === "queue") queueOpen.set(arg !== "off");
-    // `web [address]`: a web pane right of the focused pane (decision 0178), on that address when one is given; a path or file:/// opens from the disk (0181).
-    else if (what === "web") hasOtherScheme(arg.trim()) ? say("✗ Only web addresses (http or https) and files on this computer open in a web pane.") : openWeb(focusedPane(), toUrl(arg));
+    // `web [address]`: a web page right of the focused pane (decision 0178), on that address when one is given; a path or
+    // file:/// opens from the disk (0181). The Web pages extension's command opens it, as its globe does (0184 §9).
+    else if (what === "web") openWebPage(focusedPane(), arg.trim());
     // `quick-shell`: the rail caret's "Shell in ~"; `open-session <name>`: shows it, started when it is not running;
     // `close-session <name>`: stops it and removes it.
     else if (what === "quick-shell") act.quick?.();

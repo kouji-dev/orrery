@@ -18,7 +18,17 @@ type Project = { name: string; path: string };
 /** `icon`: its CLI's, from its launcher (one character, and its brand's colour); none when the launcher is not installed. */
 type SavedAgent = { name: string; project?: string; launcher: string; folder: string; branch?: string; session: boolean; missing: boolean; icon?: { glyph: string; color?: string } };
 type Machine = { name: string; local: boolean; connected: boolean; ssh?: string };
-type State = { focused: ShellTab | null; tabs: ShellTab[]; theme?: { colour: boolean }; projects?: Project[]; savedAgents?: SavedAgent[]; machines?: Machine[] };
+// The desk (decision 0184): mirrors `desk` in app-sdk-ts/src/index.ts.
+type DeskFolder = { id: string; name: string; dir: string; machine: string; tabs: string[] };
+type DeskTab = { id: string; folder?: string; title: string; layout: "one" | "row" | "column"; panes: string[]; active: boolean };
+type PaneItem = { id: string; title: string; icon?: string; dirty?: boolean; props?: Record<string, unknown> };
+type DeskPane = { id: string; tab: string; kind: string; title: string; icon?: string; badge?: string; session?: string; items: PaneItem[]; item?: string; focused: boolean };
+type DeskSession = { id: string; name: string; dir: string; machine: string; folder?: string; running: boolean; agent?: string };
+type SelfPane = DeskPane & { state?: string; shown: boolean };
+type DeskState = { folders: DeskFolder[]; tabs: DeskTab[]; panes: DeskPane[]; sessions: DeskSession[]; folder?: string | null; tab?: string | null };
+type TabsAsk = "openPane" | "openItem" | "closePane" | "focusPane" | "movePane" | "closeItem" | "showItem" | "setPane" | "updateItem";
+
+type State = { focused: ShellTab | null; tabs: ShellTab[]; theme?: { colour: boolean }; projects?: Project[]; savedAgents?: SavedAgent[]; machines?: Machine[]; desk?: DeskState };
 
 const state = signal<State>({ focused: null, tabs: [] });
 const own = signal<Record<string, unknown>>({});
@@ -189,3 +199,103 @@ export function setShared(key: string, value: unknown): void {
 export function notify(text: string): void {
   app("notify", { text });
 }
+
+// The desk (decision 0184): read from `state` (reactive), changed through the one `tabs` op. Same names and
+// rules as `desk` in app-sdk-ts/src/index.ts; a change to one lands in the other.
+const EMPTY_DESK: DeskState = { folders: [], tabs: [], panes: [], sessions: [], folder: null, tab: null };
+const desktop = (): DeskState => state().desk ?? EMPTY_DESK;
+/** This view's own pane, from the `__pane` the shell puts in its props. */
+const ownPane = (): SelfPane | undefined => props().__pane as SelfPane | undefined;
+const NOT_A_PANE = { why: "this view is not a pane", fix: "declare it under [pane.<id>] in its orrery.toml" };
+const tabsAsk = <T = void>(ask: TabsAsk, args: Record<string, unknown>): Promise<Result<T>> => app<T>("tabs", { ask, args });
+/** Runs `call` with this view's pane id; refused outside a pane. */
+function ownCall<T>(call: (pane: string) => Promise<Result<T>>): Promise<Result<T>> {
+  const id = ownPane()?.id;
+  return id === undefined ? Promise.resolve<Result<T>>({ ok: false, refused: NOT_A_PANE }) : call(id);
+}
+function pane(): SelfPane | undefined;
+function pane(id: string): DeskPane | undefined;
+function pane(id?: string): DeskPane | SelfPane | undefined {
+  return id === undefined ? ownPane() : desktop().panes.find((p) => p.id === id);
+}
+
+export const desk = {
+  /** Every folder, in order. Empty in the terminal app. */
+  folders: (): DeskFolder[] => desktop().folders,
+  /** Every tab, or the tabs of one folder. */
+  tabs: (folder?: string): DeskTab[] => desktop().tabs.filter((t) => folder === undefined || t.folder === folder),
+  /** Every pane, or the panes of one tab. */
+  panes: (tab?: string): DeskPane[] => desktop().panes.filter((p) => tab === undefined || p.tab === tab),
+  /** Every session, or the sessions of one folder. */
+  sessions: (folder?: string): DeskSession[] => desktop().sessions.filter((s) => folder === undefined || s.folder === folder),
+  /** The folder with this id, or the one in front when no id is given. */
+  folder: (id?: string): DeskFolder | undefined => desktop().folders.find((f) => f.id === (id ?? desktop().folder)),
+  /** The tab with this id, or the one in front when no id is given. */
+  tab: (id?: string): DeskTab | undefined => desktop().tabs.find((t) => t.id === (id ?? desktop().tab)),
+  /** This view's own pane when no id is given (`SelfPane`); any pane by id otherwise. Undefined outside a pane. */
+  pane,
+  /** The panes matching every field of `q`. */
+  findPanes: (q: { kind?: string; tab?: string; folder?: string; session?: string }): DeskPane[] => {
+    const d = desktop();
+    return d.panes.filter(
+      (p) =>
+        (q.kind === undefined || p.kind === q.kind) &&
+        (q.tab === undefined || p.tab === q.tab) &&
+        (q.session === undefined || p.session === q.session) &&
+        (q.folder === undefined || d.tabs.find((t) => t.id === p.tab)?.folder === q.folder),
+    );
+  },
+  /** The tab a pane is in. */
+  tabOf: (id: string): DeskTab | undefined => {
+    const d = desktop();
+    const tab = d.panes.find((p) => p.id === id)?.tab;
+    return d.tabs.find((t) => t.id === tab);
+  },
+  /** The folder of a tab, a pane or a session id. Undefined when it has none. */
+  folderOf: (id: string): DeskFolder | undefined => {
+    const d = desktop();
+    const tab = d.tabs.some((t) => t.id === id) ? id : d.panes.find((p) => p.id === id)?.tab;
+    const folder = d.tabs.find((t) => t.id === tab)?.folder ?? d.sessions.find((s) => s.id === id)?.folder;
+    return d.folders.find((f) => f.id === folder);
+  },
+  /** The session a pane shows, when it is a session's terminal. */
+  sessionOf: (id: string): DeskSession | undefined => {
+    const d = desktop();
+    const session = d.panes.find((p) => p.id === id)?.session;
+    return d.sessions.find((s) => s.id === session);
+  },
+  /** Opens a pane of one of this extension's own kinds. Limit: another extension's kind is refused; open it through its command. */
+  openPane: (kind: string, opts: Record<string, unknown> = {}): Promise<Result<{ pane: string }>> =>
+    tabsAsk<{ pane: string }>("openPane", { kind, ...opts }),
+  /** Finds the pane (by `once`) or opens it, then shows the item. */
+  openItem: (kind: string, item: PaneItem, opts: Record<string, unknown> = {}): Promise<Result<{ pane: string }>> =>
+    tabsAsk<{ pane: string }>("openItem", { kind, item, ...opts }),
+  /** Closes a pane and its items; a dirty item asks the person first. */
+  closePane: (id: string): Promise<Result<void>> => tabsAsk("closePane", { pane: id }),
+  /** Puts a pane in front, and its tab. */
+  focusPane: (id: string): Promise<Result<void>> => tabsAsk("focusPane", { pane: id }),
+  /** Moves a pane to another tab; without `tab`, to a tab of its own. */
+  movePane: (id: string, to: { tab?: string } = {}): Promise<Result<void>> => tabsAsk("movePane", { pane: id, tab: to.tab }),
+  /** Closes one item of a pane; a dirty item asks the person first, and a view cannot veto it. */
+  closeItem: (id: string, item: string): Promise<Result<void>> => tabsAsk("closeItem", { pane: id, item }),
+  /** Shows one item of a pane. */
+  showItem: (id: string, item: string): Promise<Result<void>> => tabsAsk("showItem", { pane: id, item }),
+  /** This view's own pane. */
+  self: {
+    /** Sets the pane's title. */
+    setTitle: (title: string): Promise<Result<void>> => ownCall((pane) => tabsAsk("setPane", { pane, title })),
+    /** Sets the pane's icon (a kit icon name). */
+    setIcon: (icon: string): Promise<Result<void>> => ownCall((pane) => tabsAsk("setPane", { pane, icon })),
+    /** Sets the header's badge; `undefined` clears it. */
+    setBadge: (badge: string | undefined): Promise<Result<void>> => ownCall((pane) => tabsAsk("setPane", { pane, badge: badge ?? null })),
+    /** Saves the pane's state, kept in `[[tabs]]` and handed back on restore. Limit: one string, as given; no structure is read. */
+    save: (state: string): Promise<Result<void>> => ownCall((pane) => tabsAsk("setPane", { pane, state })),
+    /** The state last saved, or `undefined`. Reactive. */
+    saved: (): string | undefined => ownPane()?.state,
+    /** Changes one of the pane's items: its title, icon, or `dirty` (unsaved changes). A change, not a read. */
+    updateItem: (item: string, patch: { title?: string; icon?: string; dirty?: boolean }): Promise<Result<void>> =>
+      ownCall((pane) => tabsAsk("updateItem", { pane, item, ...patch })),
+    /** False while the pane is not drawn: stop the work. Reactive. */
+    shown: (): boolean => ownPane()?.shown ?? false,
+  },
+};

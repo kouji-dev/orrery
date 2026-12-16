@@ -1,23 +1,34 @@
 // What is open (decision 0167, plan 61): the top bar's tabs, each one pane or a group of two or three in a row or a
-// column, each pane a session by its NAME; a file tab; a view's tab. Knows nothing of terminals' lifetime: `openSession` asks
+// column, each pane a session by its NAME; an extension's pane; a view's tab. Knows nothing of terminals' lifetime: `openSession` asks
 // `lifecycle.ts` to start a stopped one, and nothing else crosses. The moves are pure, in `arrange.ts`.
 // `[[tabs]]` of config-ade.toml holds them (host `orrery.tabs` / `orrery.tabsSave`): read at start, written as they change.
 import { batch, effect, signal, untracked } from "nsh";
-import { call, explain } from "app/orrery.js";
-import { say } from "app/state.js";
+import { call, explain, on } from "app/orrery.js";
+import { say, views, type ViewInfo } from "app/state.js";
 import { start, stateOf } from "./lifecycle.js";
 import { folderOf, folders, loaded, sessions, setFolderOpen } from "./sessions.js";
+import { question } from "./bits.js";
 import {
+  closeItemIn,
+  copyKey,
+  findPanesIn,
+  movePaneIn,
+  openItemIn,
+  openPaneIn,
+  paneKind,
+  setPaneIn,
+  showItemIn,
+  updateItemIn,
+  type Item,
+  type Pane,
+  type PaneOpts,
   besideIn,
   closeOthersIn,
   closePaneIn,
   closeRightIn,
   closeTabIn,
   dropIn,
-  fileIn,
   followIn,
-  navigatedIn,
-  webIn,
   fromSaved,
   openIn,
   renameIn,
@@ -56,11 +67,12 @@ const now = (): Lay => untracked(() => ({ tabs: deskTabs(), shown: shownTab(), f
 const frontFolder = signal<string | null>(null);
 /** Per folder, the tab it last showed. */
 const lastIn = signal<Record<string, string>>({});
-/** The folder a tab is under: its own, else its first session's, else the one of the session its file came from. */
+/** The folder a tab is under: its own, else its first session's. */
 export function tabFolder(t: DeskTab): string {
   const all = folders();
   if (t.folder && all.some((f) => f.name === t.folder)) return t.folder;
-  const s = t.panes.find((p) => p.web === undefined)?.session ?? t.file?.from;
+  // Only a terminal's session names a folder: an extension pane's `pane:<id>` (a web page's too) is none.
+  const s = t.panes.find((p) => paneKind(p) === "terminal")?.session;
   return s ? folderOf(s) : (all[0]?.name ?? "");
 }
 /** The folders with a tab in the top bar, in the sidebar's order. */
@@ -81,8 +93,9 @@ function apply(next: Lay | string) {
   if (typeof next === "string") return say(next);
   const was = now();
   const here = untracked(shownFolder);
-  // A tab that names no folder (a view's, a web page alone) stays under the one it was in (its session may have left it); a new one goes under the one in front.
-  const named = (t: DeskTab) => t.folder || t.file?.from || t.panes.some((p) => p.web === undefined);
+  // A tab that names no folder (a view's, or extension panes alone, a web page's among them) stays under the one it was in (its
+  // session may have left it); a new one goes under the one in front, and keeps it (`folder` set).
+  const named = (t: DeskTab) => t.folder || t.panes.some((p) => paneKind(p) === "terminal");
   const home = (t: DeskTab) => {
     const old = was.tabs.find((x) => x.id === t.id);
     return old ? untracked(() => tabFolder(old)) : here;
@@ -212,18 +225,119 @@ export function focusToward(side: Edge) {
   const i = t.panes.findIndex((p) => p.id === l.focus) + (side === "left" || side === "top" ? -1 : 1);
   if (i >= 0 && i < t.panes.length) focusPane(t.panes[i].id);
 }
-/** A web pane right of `pane` (its own tab when that one is full); `url` empty: it asks for an address. */
-export const openWeb = (pane: string | null, url = "") => apply(webIn(now(), pane, url, fresh));
-/** A web pane went to `url`: its tab's name and what is saved follow. */
-export const webNavigated = (pane: string, url: string, title = "") => {
-  const l = now();
-  const p = tabWith(l, pane)?.panes.find((p) => p.id === pane);
-  if (p && (p.web !== url || (p.title ?? "") !== title)) apply(navigatedIn(l, pane, url, title));
-};
-/** A file tab; shows the one already open. */
-export const openFile = (path: string, from?: string) => apply(fileIn(now(), path, from, fresh));
 /** A view's tab (a view placed `tab`); shows the one already open. */
 export const openViewTab = (key: string, title: string) => apply(viewIn(now(), key, title, fresh));
+
+// ── Extension panes (decision 0184): the kinds the host says are installed, and the moves a view asks for ────────
+
+/** A pane kind an extension declares (`[pane.<id>]`), as the host's `paneKinds` lists it. */
+export interface PaneKind {
+  kind: string;
+  ext: string;
+  pane: string;
+  title: string;
+  icon?: string;
+  items: boolean;
+  once?: "tab" | "folder";
+}
+/** A header button an extension declares (`[action.<id>]`): `run` is a command, run on that extension's behalf. */
+export interface PaneAction {
+  id: string;
+  ext: string;
+  on: string;
+  icon: string;
+  title: string;
+  when: string;
+  run: string;
+}
+export const paneKinds = signal<PaneKind[]>([]);
+export const paneActions = signal<PaneAction[]>([]);
+/** False until the host's first `paneKinds`: a restored pane says nothing (not "missing") until the extensions are known. */
+export const kindsKnown = signal(false);
+const takeKinds = (k: any) => {
+  if (!Array.isArray(k?.kinds)) return;
+  batch(() => {
+    paneKinds.set(k.kinds);
+    paneActions.set(Array.isArray(k.actions) ? k.actions : []);
+    kindsKnown.set(true);
+  });
+};
+on("paneKinds", takeKinds);
+// A shell loaded again (`--dev`) after the host sent them: asked once; a host that has no such call stays silent.
+call("paneKinds").then(takeKinds, () => undefined);
+export const kindOf = (kind: string | undefined) => paneKinds().find((k) => k.kind === kind);
+/** An extension pane that draws nothing of its own: its kind is not installed, or its copy does not run (stopped, refused, asking for more). */
+export function extOff(p: Pane): "missing" | ViewInfo | null {
+  if (p.kind === undefined) return null;
+  if (kindsKnown() && !kindOf(p.kind)) return "missing";
+  const v = views().find((x) => x.key === copyKey(p));
+  return v && !["ready", "stale", "building"].includes(v.state ?? "ready") ? v : null;
+}
+/** What `openPane` was given as `props`, by pane: sent with what the copy reads of itself (`viewProps` replaces). Not saved. */
+export const openedProps = new Map<string, Record<string, unknown>>();
+/** Run on behalf of an extension (a header action's `run`): the shell's `runAsked`, set by `main.tsx`. */
+export const paneHooks: { run?: (ext: string, name: string, args: string[], later: (r: { ok: boolean; error?: string; refused?: { why: string; fix: string } }) => void) => { ok: boolean; error?: string; refused?: { why: string; fix: string } } | null } = {};
+
+const folderOfTab = (t: DeskTab) => untracked(() => tabFolder(t));
+/** The kind's declared `once`, `items`, title and icon, under what the call says. */
+function withKind(kind: string, o: PaneOpts): PaneOpts {
+  const k = untracked(() => kindOf(kind));
+  return { ...o, once: o.once ?? k?.once, items: o.items ?? k?.items, title: o.title ?? k?.title, icon: o.icon ?? k?.icon };
+}
+const paneOf = (pane: string): Pane | undefined => tabWith(now(), pane)?.panes.find((p) => p.id === pane);
+
+/** An extension pane of `kind`: the one `once` finds, else a new one beside `of` (or the focused pane) or in a tab of its own. Answers its id. */
+export function openExtPane(kind: string, o: PaneOpts = {}, props?: Record<string, unknown>): string {
+  const r = openPaneIn(now(), kind, withKind(kind, o), fresh(), folderOfTab);
+  if (props) openedProps.set(r.pane, props);
+  apply(r.lay);
+  return r.pane;
+}
+/** `item` shown in the pane of `kind` (opened when there is none); an item open already is shown and updated. Answers the pane's id. */
+export function openExtItem(kind: string, item: Item, o: PaneOpts = {}): string {
+  const r = openItemIn(now(), kind, item, withKind(kind, o), fresh(), folderOfTab);
+  apply(r.lay);
+  return r.pane;
+}
+export const showExtItem = (pane: string, item: string) => apply(showItemIn(now(), pane, item));
+export const updateExtItem = (pane: string, item: string, patch: Partial<Omit<Item, "id">>) => apply(updateItemIn(now(), pane, item, patch));
+export const setExtPane = (pane: string, patch: { title?: string; icon?: string; badge?: string; state?: string }) => apply(setPaneIn(now(), pane, patch));
+export const findExtPanes = (q: { kind?: string; tab?: string }) => findPanesIn(now(), q);
+/** `pane` to the end of `tab`; no tab: a tab of its own. A string: why not (nothing moved). */
+export function moveExtPane(pane: string, tab?: string): string | undefined {
+  if (tab === undefined) return void paneToNewTab(pane);
+  const r = movePaneIn(now(), pane, tab);
+  if (typeof r === "string") return r;
+  apply(r);
+}
+/** Asks first (the app's dialog, decision 0184 §5) when `dirty` holds a title; resolves whether it went. */
+function askDiscard(dirty: string[], go: () => void): Promise<boolean> {
+  if (!dirty.length) return (go(), Promise.resolve(true));
+  const what = dirty.length === 1 ? dirty[0] : `${dirty[0]} and ${dirty.length - 1} more`;
+  return new Promise((done) =>
+    question.set({
+      title: `Close ${what}?`,
+      text: `${what} ${dirty.length === 1 ? "has" : "have"} unsaved changes.`,
+      yes: "Discard",
+      act: () => (go(), done(true)),
+      no: () => done(false),
+    }),
+  );
+}
+/** An item closed; one with unsaved changes asks first. Resolves whether it closed. */
+export function closeExtItem(pane: string, item: string): Promise<boolean> {
+  const i = paneOf(pane)?.items?.find((x) => x.id === item);
+  if (!i) return Promise.resolve(false);
+  return askDiscard(i.dirty ? [i.title] : [], () => apply(closeItemIn(now(), pane, item)));
+}
+/** An extension pane closed; its unsaved items ask first. */
+export function closeExtPane(pane: string): Promise<boolean> {
+  const dirty = (paneOf(pane)?.items ?? []).filter((i) => i.dirty).map((i) => i.title);
+  return askDiscard(dirty, () => {
+    openedProps.delete(pane);
+    closePane(pane);
+  });
+}
 
 // ── Saved: `[[tabs]]` ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -264,8 +378,9 @@ export function loadTabs(): Promise<void> {
       const mine = now();
       const fronts: string[] = [];
       const l = fromSaved(a?.tabs ?? [], known, fresh, fronts);
-      if (!known) unchecked = l.tabs.flatMap((t) => t.panes.map((p) => p.session));
-      const kept = mine.tabs.filter((t) => !t.panes.some((p) => whereIn(l, p.session)) && !(t.file && l.tabs.some((x) => x.file?.path === t.file!.path)));
+      // Terminals only: an extension pane's own key is no session, and would go as a gone one.
+      if (!known) unchecked = l.tabs.flatMap((t) => t.panes.filter((p) => paneKind(p) === "terminal").map((p) => p.session));
+      const kept = mine.tabs.filter((t) => !t.panes.some((p) => whereIn(l, p.session)));
       last = "";
       ready = true;
       // The session shown before the answer (a press, the one that waits) stays shown, in its saved tab if it has one.

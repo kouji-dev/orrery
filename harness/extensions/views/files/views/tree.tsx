@@ -1,5 +1,5 @@
 // The Files tree, beside the agent's tab: its folder, read a folder at a time as it is expanded. Return (or a
-// double press) on a file opens it in the File tab, to edit; r reads every open folder again. A watch on the
+// double press) on a file opens it in the tab's Files pane, to edit; r reads every open folder again. A watch on the
 // folder reads the folder of whatever changed, so files the agent writes appear by themselves. Each row ends with
 // its git status (M, A, ?, D, R, U), and a folder holding a change with ●; git is read again on every change and r.
 // Other views open a file the same way with `run("open-file", [path, root, line])` (root defaults to the focused
@@ -82,7 +82,7 @@ import {
   namesIn,
   NO_STATUS,
   gather,
-  openInTab,
+  openInPane,
   parentOf,
   relative,
   removePath,
@@ -192,7 +192,7 @@ export default function Files() {
   const open = (path: string) => {
     const cwd = untracked(root);
     if (!cwd || isDir(path, untracked(listings))) return;
-    openInTab(path, cwd);
+    void openInPane(path, cwd);
   };
   /** A changed file shown in Changes (the shell opens the Changes view that takes a path; none: nothing opens). */
   const changes = (path: string) => {
@@ -272,7 +272,7 @@ export default function Files() {
     void read(a.dir);
     if (a.dir !== cwd) expanded.update((e) => (e.includes(a.dir) ? e : [...e, a.dir]));
     selected.set(made);
-    if (a.kind === "file") openInTab(made, cwd);
+    if (a.kind === "file") void openInPane(made, cwd);
   };
 
   const askDelete = () => {

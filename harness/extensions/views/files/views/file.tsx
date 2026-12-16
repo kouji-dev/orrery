@@ -1,6 +1,8 @@
-// The File tab: the files picked in the Files tree (or sent with `run("open-file", [path, root, line])`), each as a
-// tab of its own (● when it has unsaved edits), the shown one in one of two forms, switched with f8 or a click on
-// `Changes  File` in its header. Above the text, its breadcrumb (the folder down to the file) and the caret's place.
+// The Files pane (`[pane.editor]`, decision 0184), one a tab: the files picked in the Files tree (or sent with
+// `run("open-file", [path, root, line])`), each an item of the pane, whose strip the app draws (its file icon, its
+// name, the unsaved dot this view sets with `updateItem`). One running copy per pane keeps every open file's text,
+// place and unsaved edits in memory while the pane lives, and drops a file's when its item goes. The shown one is in
+// one of two forms, switched with f8 or a click on `Changes  File` in its header. Above the text, its breadcrumb (the folder down to the file) and the caret's place.
 //
 // - File: edited in nsh's Editor, highlighted from its name. ctrl+s saves it, ctrl+shift+s saves every tab, with the
 //   line endings and final newline each was read with; ctrl+r reads it again and drops unsaved edits. ctrl+f opens
@@ -9,8 +11,8 @@
 // - Changes: what differs from the last commit, in nsh's DiffView (unified): removed rows red with −, added rows
 //   green with +, unchanged lines between two changes folded. f7 and shift+f7 go from change to change, around the
 //   ends. A file with changes opens here (a Markdown file on its preview); a file git says is deleted shows here only.
-// - Tabs: ctrl+w closes the shown one, ctrl+alt+w the others (a right click on a tab too); a tab with unsaved
-//   edits asks first: save, don't save, or cancel. ctrl+pagedown / ctrl+pageup go to the next and previous tab,
+// - Items: ctrl+w closes the shown one, ctrl+alt+w the others; one with unsaved edits is asked about by the app
+//   first, in its own dialog. ctrl+pagedown / ctrl+pageup go to the next and previous file,
 //   alt+← and alt+→ back and forward through what was shown (the desktop's own Back / Forward, over file tabs and
 //   sessions alike, is alt+shift+← and alt+shift+→), ctrl+e lists the recent files.
 // - Beside the text (`aside.tsx`, read only): a Markdown file's preview (alt+p: source, preview, both), Blame
@@ -39,7 +41,8 @@
 //   edit made elsewhere above it, or a narrower tab, leaves it on other text.
 // - Only the shown tab is watched: a tab shown again is read again then, and asks if it changed under edits.
 // - Last writer wins on ctrl+s: a save after the "changed on disk" notice overwrites that change.
-// - Closing the whole File tab, or the app, drops unsaved edits: a notification says which.
+// - Closing the whole Files pane, or the app, drops unsaved edits: a notification says which.
+// - An app from before the tabs API (no `desk.openItem`) opens no file: a notice says to update it.
 // - A file with mixed line endings is saved with CRLF throughout.
 // - On a remote machine the save goes through that machine's node, which checks `[requires] write`.
 // - Changes compares with the last commit (`HEAD`), staged or not; a file no commit holds, a folder that is no
@@ -61,7 +64,7 @@
 //   window losing the focus saves only when nsh tells the text it lost it; closing the File tab or the app drops
 //   edits a pending delay had not saved yet.
 
-import { agents, notify, settings, setShared, shared, watch, type Unwatch } from "@getorrery/app";
+import { agents, desk, notify, settings, watch, type Unwatch } from "@getorrery/app";
 import {
   batch,
   Button,
@@ -83,14 +86,11 @@ import {
   keymap,
   MenuList,
   MenuRow,
-  MenuRule,
   Modal,
   Muted,
   Notice,
   palette,
   signal,
-  Tab,
-  Tabs,
   Text,
   Toggle,
   tone,
@@ -113,6 +113,8 @@ import {
   loadFile,
   loadImage,
   nextChange,
+  openInPane,
+  openOf,
   ownerOf,
   parentOf,
   readChange,
@@ -127,12 +129,13 @@ import {
   type Open,
   type Problem,
 } from "./files";
-import { caretText, closeIn, closeOthersIn, crumbs, cycle, dirtyOf, EMPTY, goBack, goForward, LARGE, openIn, titles, type Session } from "./session";
+import { caretText, closeIn, crumbs, cycle, dirtyOf, EMPTY, goBack, goForward, LARGE, openIn, type Session } from "./session";
 import { ASIDE_TITLE, BlamePanel, HistoryPanel, LocalPanel, Preview, type Aside, type PanelProps } from "./aside";
 import { snapshot } from "./history";
 import { isMarkdown, MD_LABEL, nextMd, openingForm, type MdMode } from "./markdown";
 import { autosaveOf, autosaver, mayAutosave } from "./autosave";
-// `commenting`: File has an `asking` of its own (the close question), which shadowed this one.
+// `commenting`: the comment dialog's question, named apart from the other questions here.
+import { isJson, jsonKeyDecorations } from "./syntax";
 import { ask, askPicked, asking as commenting, CommentDialog, decorationsOf, picked, PlusColumn } from "./comment";
 import { selectedLines } from "./review";
 import { fitted, remember, type ViewState } from "./viewstate";
@@ -155,7 +158,15 @@ interface Kept {
 }
 
 export default function File() {
-  const target = computed(() => shared<Open>("open"));
+  /** This view's pane (decision 0184): its items are the open files, the one it shows is the file shown here. */
+  const me = () => desk.pane();
+  const target = computed<Open | undefined>(() => {
+    const p = me();
+    const it = p?.items.find((i) => i.id === p.item);
+    return it ? openOf(it) : undefined;
+  });
+  /** The pane's item that holds `path`. */
+  const itemOf = (path: string) => untracked(me)?.items.find((i) => openOf(i).path === path)?.id;
   // A string, so the app sending what is shared anew (a new object, the same ask) opens nothing: a file asked again
   // carries a new `at`.
   const asked = computed(() => {
@@ -177,8 +188,8 @@ export default function File() {
   const path = computed(() => session().active);
   /** Bumped when a file's folder is found late (below): the shown file's crumb and comments follow. */
   const rootsFound = signal(0);
-  const root = () => (rootsFound(), roots.get(path() ?? "") ?? parentOf(path() ?? ""));
-  const nameOf = (p: string) => relative(roots.get(p) ?? parentOf(p), p);
+  const root = () => (rootsFound(), roots.get(path() ?? "") || parentOf(path() ?? ""));
+  const nameOf = (p: string) => relative(roots.get(p) || parentOf(p), p);
   const name = () => nameOf(path() ?? "");
   /** What was read, or why not; the Editor is made again only when this (or the form shown) changes. */
   const doc = signal<Doc | undefined>(undefined);
@@ -210,11 +221,7 @@ export default function File() {
   const stats = signal<{ added: number; deleted: number; hunks: number } | undefined>(undefined);
   const at = signal(0);
   const caret = signal<Caret | undefined>(undefined);
-  /** Tabs to close that hold unsaved edits: the question asked. */
-  const asking = signal<{ close: string[]; dirty: string[] } | null>(null);
   const recentShown = signal(false);
-  /** A tab's menu (right click), where it was asked. */
-  const tabMenu = signal<{ path: string; x: number; y: number } | null>(null);
   /** A Markdown file shown as its source, its preview, or both side by side. */
   const md = signal<MdMode>("source");
   /** The panel beside the text: blame, the file's commits, or its local history. */
@@ -237,11 +244,22 @@ export default function File() {
     const k = kept.get(p);
     return !!k && k.doc?.ok === true && isModified(k.text, k.base);
   };
-  // The files with unsaved edits, for the shell's tab strip (its unsaved dot): sent when the list changes only.
+  // The files with unsaved edits: each one's item wears the pane strip's unsaved dot; sent when it changes only.
   const unsaved = computed(() => dirtyOf(session().open, dirty).join("\0"));
+  let marked: string[] = [];
   effect(() => {
     const u = unsaved();
-    untracked(() => setShared("unsaved", { paths: u ? u.split("\0") : [] }));
+    const now = u ? u.split("\0") : [];
+    const was = marked;
+    marked = now;
+    untracked(() => {
+      const mark = (p: string, dirty: boolean) => {
+        const id = itemOf(p);
+        if (id !== undefined) void desk.self.updateItem(id, { dirty });
+      };
+      for (const p of now) if (!was.includes(p)) mark(p, true);
+      for (const p of was) if (!now.includes(p)) mark(p, false);
+    });
   });
   /** Over 2 MB: shown read only. */
   const large = computed(() => {
@@ -309,7 +327,7 @@ export default function File() {
     changes = lines;
   };
 
-  const load = async (p: string, opened = false) => {
+  const load = async (p: string, opened = false, tries = 0): Promise<void> => {
     // An image is shown, never compared nor edited (the desktop: a terminal shows why it cannot).
     const img = desktop && isImage(p);
     if (img) {
@@ -318,6 +336,11 @@ export default function File() {
     }
     const [d] = await Promise.all([img ? loadImage(p) : loadFile(p), img ? undefined : compare(p)]);
     if (path() !== p) return; // a file picked meanwhile wins
+    // A pane restored while the node restarts (after an update) reads too early: try again, up to 5 times.
+    if (!d.ok && /not connected/.test(d.why) && tries < 5) {
+      await new Promise((r) => setTimeout(r, 2000));
+      return path() === p ? load(p, opened, tries + 1) : undefined;
+    }
     const was = untracked(committed);
     const deleted = !d.ok && was !== undefined && (await isDeleted(p));
     // Read again (ctrl+r, Use the disk's): the Editor is made anew, where it was.
@@ -403,7 +426,7 @@ export default function File() {
 
   /** A copy of what a save wrote, in local history; a copy that fails is said, the save stands. */
   function keep(p: string, disk: string) {
-    void snapshot(roots.get(p) ?? parentOf(p), p, disk).then((r) => {
+    void snapshot(roots.get(p) || parentOf(p), p, disk).then((r) => {
       if (!r.ok) notify(`${nameOf(p)} is saved, but no copy went to local history: ${r.why} ${r.fix}`);
     });
   }
@@ -454,29 +477,43 @@ export default function File() {
     if (list.length > 1) notify(`Saved ${ok} of ${list.length} files`);
   };
 
-  // ── Tabs ──────────────────────────────────────────────────────────────────
+  // ── The pane's items: the app draws their strip, closes them (asking first for unsaved edits) and saves them ──
 
-  /** Close `paths` as they are: no question. */
-  const drop = (paths: string[]) => session.update((s) => paths.reduce(closeIn, s));
-  /** Close `paths`; with unsaved edits in any, ask first. */
-  const closeTabs = (paths: string[]) => {
-    tabMenu.set(null);
-    const d = paths.filter(dirty);
-    if (d.length) asking.set({ close: paths, dirty: d });
-    else drop(paths);
-  };
-  const closeOthers = (keep: string) => closeTabs(untracked(session).open.filter((p) => p !== keep));
-  const answer = async (how: "save" | "drop" | "cancel") => {
-    const a = untracked(asking);
-    asking.set(null);
-    if (!a || how === "cancel") return;
-    if (how === "save") {
-      const saved = await Promise.all(a.dirty.map(saveOne));
-      // A file that did not save stays open, with why.
-      return drop(a.close.filter((p) => !a.dirty.includes(p) || saved[a.dirty.indexOf(p)]));
+  /** Close the items of `paths`; the app asks first for one with unsaved edits, and its answer stands. */
+  const closeFiles = (paths: string[]) => {
+    const pane = untracked(me);
+    if (!pane) return;
+    for (const p of paths) {
+      const id = itemOf(p);
+      if (id !== undefined) void desk.closeItem(pane.id, id);
     }
-    drop(a.close);
   };
+  // An item gone from the pane (closed in its strip, or the pane's tab closed): its file's text and place go too.
+  effect(() => {
+    const pane = me();
+    if (!pane) return;
+    const open = new Set(pane.items.map((i) => openOf(i).path));
+    const shown = untracked(target)?.path;
+    untracked(() => {
+      const gone = session().open.filter((p) => !open.has(p));
+      if (!gone.length) return;
+      for (const p of gone) kept.delete(p);
+      // The file the app shows next stays shown, not the neighbour this list would pick.
+      session.update((s) => {
+        const n = gone.reduce(closeIn, s);
+        return shown && n.open.includes(shown) ? { ...n, active: shown } : n;
+      });
+    });
+  });
+  /** The file shown here, shown in the pane's strip too; one back or forward reopened (no item any more) is opened again. */
+  function syncShown() {
+    const p = untracked(path);
+    const pane = untracked(me);
+    if (!p || !pane) return;
+    const id = itemOf(p);
+    if (id === undefined) return void openInPane(p, roots.get(p));
+    if (pane.item !== id) void desk.showItem(pane.id, id);
+  }
 
   // A tab restored after a restart is opened before the sessions are known, so with no folder that holds it: once a
   // running session's folder does, that is its folder (its crumb, its comments' session).
@@ -659,7 +696,6 @@ export default function File() {
     });
   };
   const close = () => {
-    if (untracked(tabMenu)) return tabMenu.set(null);
     if (untracked(recentShown)) return recentShown.set(false);
     if (!untracked(bar)) return;
     bar.set(null);
@@ -681,7 +717,11 @@ export default function File() {
   // The row's own keys, while its field has the keys: with them in the text, f3 is the Editor's own.
   const inRow = () => untracked(bar) === "find" && !edFocused;
   // The shown file's place is kept first: the Editor goes with the switch.
-  const move = (to: (s: Session) => Session) => void keepView().then(() => session.update(to));
+  const move = (to: (s: Session) => Session) =>
+    void keepView().then(() => {
+      session.update(to);
+      syncShown();
+    });
 
   /** alt+m: a comment on the preview's selection while the preview shows, else on the caret's line or the selected lines. */
   const commentKey = async () => {
@@ -706,11 +746,11 @@ export default function File() {
   key("ctrl+g", () => open("line"));
   key("ctrl+w", () => {
     const p = path();
-    if (p) closeTabs([p]);
+    if (p) closeFiles([p]);
   });
   key("ctrl+alt+w", () => {
     const p = path();
-    if (p) closeOthers(p);
+    if (p) closeFiles(untracked(session).open.filter((x) => x !== p));
   });
   key("ctrl+pagedown", () => move((s) => cycle(s, 1)));
   key("ctrl+pageup", () => move((s) => cycle(s, -1)));
@@ -741,22 +781,14 @@ export default function File() {
   key("down", () => scrollBy(1), "notEditing");
   key("pageup", () => scrollBy(-scroll.page), "notEditing");
   key("pagedown", () => scrollBy(scroll.page), "notEditing");
-  // The question's keys, only while it is asked: enter would be the Editor's newline otherwise.
-  effect(() => {
-    if (!asking()) return;
-    cleanup(keymap.bind({ enter: () => void answer("save"), "alt+d": () => void answer("drop"), escape: () => void answer("cancel") }, { when: "always" }));
-  });
 
   // Made once per change, whoever reads it: nsh runs a child expression twice and mounts one of the two results,
   // and a ref kept from the other one (the Editor's, the DiffView's) answers nothing.
   const view = computed(body);
   return (
     <View style={{ flexGrow: 1, flexDirection: "column", ...(desktop ? { backgroundColor: ds.bg, fontFamily: ds.ui } : {}) }}>
-      {tabStrip()}
       {view()}
-      {asking() ? askModal() : null}
       {recentShown() ? recentModal() : null}
-      {tabMenu() ? tabMenuDrawn() : null}
       {restoring() ? restoreModal() : null}
       {commenting() ? <CommentDialog /> : null}
     </View>
@@ -784,68 +816,7 @@ export default function File() {
     for (const ms of [0, 50, 200]) setTimeout(() => r?.focus?.(), ms);
   }
 
-  // ── Tabs, the question, recent files ──────────────────────────────────────
-
-  function tabStrip() {
-    const s = session();
-    if (!s.open.length) return null;
-    const names = titles(s.open);
-    return (
-      <Tabs>
-        {s.open.map((p) => (
-          <View
-            onContextMenu={(e: any) => tabMenu.set({ path: p, x: e?.pagePosition?.x ?? 0, y: e?.pagePosition?.y ?? 0 })}
-            style={{ flexDirection: "row", flexShrink: 1, minWidth: 0 }}
-          >
-            <Tab
-              title={`${names.get(p)}${dirty(p) ? " ●" : ""}`}
-              glyph={desktop ? "file" : undefined}
-              on={p === s.active}
-              onPress={() => move((x) => openIn(x, p))}
-              onClose={() => closeTabs([p])}
-            />
-          </View>
-        ))}
-      </Tabs>
-    );
-  }
-
-  function tabMenuDrawn() {
-    const m = tabMenu()!;
-    const others = session().open.length > 1;
-    return (
-      <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} onPress={() => tabMenu.set(null)}>
-        <MenuList width={desktop ? 200 : 28} style={{ position: "absolute", left: m.x, top: m.y }}>
-          <MenuRow text="Save" icon="download" keys="ctrl+s" disabled={!dirty(m.path)} onPress={() => void saveOne(m.path).then(() => tabMenu.set(null))} />
-          <MenuRule />
-          <MenuRow text="Close" icon="x" keys="ctrl+w" onPress={() => closeTabs([m.path])} />
-          <MenuRow text="Close others" icon="x" keys="ctrl+alt+w" disabled={!others} onPress={() => closeOthers(m.path)} />
-        </MenuList>
-      </View>
-    );
-  }
-
-  function askModal() {
-    const a = asking()!;
-    const one = a.dirty.length === 1;
-    return (
-      <Modal
-        title={one ? `Save changes to ${baseName(a.dirty[0])}?` : `Save changes to ${a.dirty.length} files?`}
-        width={desktop ? 440 : 56}
-        onClose={() => void answer("cancel")}
-        footer={[
-          <Button text="Cancel" kind="ghost" onPress={() => void answer("cancel")} />,
-          <Button text="Don't save" onPress={() => void answer("drop")} />,
-          <Button text="Save" kind="primary" onPress={() => void answer("save")} />,
-        ]}
-      >
-        <Text style={desktop ? { color: palette.d2 } : undefined}>
-          {one ? "Your edits are lost if you close it without saving." : `Unsaved: ${a.dirty.map(nameOf).join(", ")}.`}
-        </Text>
-        {desktop ? null : <Muted>enter save · alt+d don't save · esc cancel</Muted>}
-      </Modal>
-    );
-  }
+  // ── Recent files ──────────────────────────────────────────────────────────
 
   function recentModal() {
     const list = session().recent;
@@ -1019,7 +990,8 @@ export default function File() {
           onSearchChange={({ result }: { result?: Found }) => found.set(result ?? { count: 0 })}
           // The commented lines' gutter bars, and the lines dragged over: the text read untracked, so typing does not
           // set them anew (the Editor carries them through edits until they change).
-          decorations={decorationsOf(t.path, () => untracked(text))}
+          // A JSON file's keys in the attribute colour (`syntax.ts`): read from the text as it is typed.
+          decorations={isJson(t.path) && !plain() ? [...decorationsOf(t.path, () => untracked(text)), ...jsonKeyDecorations(text())] : decorationsOf(t.path, () => untracked(text))}
           softWrap
         />
         </View>
@@ -1191,7 +1163,7 @@ export default function File() {
         <View style={{ padding: desktop ? 12 : 0, gap: desktop ? 8 : 0, alignItems: "flex-start" }}>
           <Notice kind="er" text={`${n}: ${d.why}`} />
           <Text style={desktop ? { color: palette.d2 } : undefined}>{d.fix}</Text>
-          <Button text="Close" onPress={() => closeTabs([file])} />
+          <Button text="Close" onPress={() => closeFiles([file])} />
         </View>
       );
     const m: Mode = deleted ? "changes" : mode();

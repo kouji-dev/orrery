@@ -1,0 +1,36 @@
+# A fixture extension for `tests/ext_panes.rs` (decision 0184, plan 63): a pane kind with items, a panel that opens
+# items in it, and two header buttons, one on every terminal pane and one on its own pane. Never published.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "notes"
+version = "0.1.0"
+
+[listing]
+title       = "Notes"
+description = "Notes opened in a pane of their own, one sub-tab per note."
+
+[pane.board]
+entry = "panes/board.tsx"
+title = "Notes"
+icon  = "file"
+items = true
+once  = "tab"
+
+[surface.panel]
+entry = "views/panel.tsx"
+place = "pane.right"
+title = "Notes list"
+
+[action.new-note]
+on    = "pane:terminal"
+icon  = "file"
+title = "New note"
+run   = "notes.new"
+
+[action.clear-notes]
+on    = "pane:board"
+icon  = "close"
+title = "Clear notes"
+run   = "notes.clear"

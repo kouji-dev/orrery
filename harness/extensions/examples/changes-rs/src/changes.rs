@@ -1298,6 +1298,88 @@ pub fn load_sides(h: &impl Host, cwd: &str, c: &FileChange, staged: bool) -> Res
     })
 }
 
+/// How strongly a kind shows when one file is in both lists: conflict > deleted > added/untracked > modified > renamed.
+fn strength(k: Kind) -> u8 {
+    match k {
+        Kind::Conflict(_) => 5,
+        Kind::Deleted => 4,
+        Kind::Added | Kind::Untracked | Kind::Copied => 3,
+        Kind::Modified | Kind::Type => 2,
+        Kind::Renamed => 1,
+    }
+}
+
+/// Every changed file once, sorted by path: a file in both lists is one entry, its counts summed (a binary side makes
+/// both `None`), its kind the strongest, its rename source kept. shortcut: the sum is staged + unstaged, not git's
+/// count against HEAD (a line staged and then reverted counts twice).
+pub fn merged_changes(staged: &[FileChange], unstaged: &[FileChange]) -> Vec<FileChange> {
+    let mut out: Vec<FileChange> = Vec::new();
+    for c in staged.iter().chain(unstaged) {
+        let Some(at) = out.iter().position(|o| o.entry.path == c.entry.path) else {
+            out.push(c.clone());
+            continue;
+        };
+        let o = &mut out[at];
+        o.counts = match (o.counts, c.counts) {
+            (Some(a), Some(b)) => Some(Counts {
+                added: a.added.zip(b.added).map(|(x, y)| x + y),
+                deleted: a.deleted.zip(b.deleted).map(|(x, y)| x + y),
+            }),
+            (a, b) => a.or(b),
+        };
+        let from = o.entry.from.clone().or_else(|| c.entry.from.clone());
+        if strength(c.entry.kind) > strength(o.entry.kind) {
+            o.entry.kind = c.entry.kind;
+        }
+        o.entry.from = from;
+    }
+    out.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
+    out
+}
+
+/// A file's change against the last commit (`git diff HEAD` semantics), as two texts: HEAD's version against the file
+/// on disk. A new or untracked file has an empty old side, a deleted one an empty new side. A conflicted file reads as
+/// it is on disk, markers and all; a side it lacks is empty.
+pub fn load_head_sides(h: &impl Host, cwd: &str, c: &FileChange) -> Result<Sides, Problem> {
+    let root = repo_root(h, cwd);
+    if change_size(h, cwd, c, false) > HUGE {
+        return Err(Problem::new(
+            "This file is over 1 MB: its change is not drawn.",
+            "Open it in Files, or run git diff on it in a terminal.",
+        ));
+    }
+    let conflict = matches!(c.entry.kind, Kind::Conflict(_));
+    let from = c.entry.from.as_ref().unwrap_or(&c.entry.path);
+    let old = if fresh(c) {
+        String::new()
+    } else {
+        match ran(h.exec("git", &[QUIET, "show", &format!("HEAD:{from}")], &root)) {
+            Ok(r) => r.stdout,
+            Err(_) if conflict => String::new(),
+            Err(p) => return Err(p),
+        }
+    };
+    let now = if c.entry.kind == Kind::Deleted {
+        String::new()
+    } else {
+        match h.read_text_file(&absolute(&root, &c.entry.path)) {
+            Outcome::Ok(t) => t,
+            _ if conflict => String::new(),
+            Outcome::Refused { why, fix } => return Err(Problem { why, fix }),
+            Outcome::Error(e) => {
+                return Err(Problem::new(e, "Check that the machine is connected, then press r."));
+            }
+        }
+    };
+    if binary(&old) || binary(&now) {
+        return Err(Problem::new(
+            "This is a binary file.",
+            "Open it with another program to see what changed.",
+        ));
+    }
+    Ok(Sides { old: lf(&old), new: lf(&now) })
+}
+
 /// A git path under the repository's root as an absolute path.
 pub fn absolute(cwd: &str, path: &str) -> String {
     format!("{}/{path}", cwd.trim_end_matches(['/', '\\']))
@@ -2364,5 +2446,35 @@ mod tests {
         assert_eq!(grouped(1234567), "1,234,567");
         assert_eq!(grouped(12), "12");
         assert_eq!(Kind::Conflict(ConflictKind::BothDeleted).git_state(), "conflicted");
+    }
+
+    #[test]
+    fn merged_changes_is_one_entry_per_file_with_the_strongest_kind_and_summed_counts() {
+        let staged = [
+            counted("a.ts", Kind::Renamed, Some(1), Some(0)),
+            counted("both.ts", Kind::Modified, Some(2), Some(1)),
+            counted("z.ts", Kind::Added, Some(3), Some(0)),
+            counted("bin.dat", Kind::Modified, None, None),
+        ];
+        let unstaged = [
+            counted("a.ts", Kind::Modified, Some(4), Some(2)),
+            counted("both.ts", Kind::Modified, Some(1), Some(1)),
+            fc("z.ts", Kind::Deleted),
+            counted("bin.dat", Kind::Modified, Some(1), Some(1)),
+            fc("c.ts", BOTH),
+        ];
+        let m = merged_changes(&staged, &unstaged);
+        let paths: Vec<_> = m.iter().map(|c| c.entry.path.as_str()).collect();
+        assert_eq!(paths, ["a.ts", "bin.dat", "both.ts", "c.ts", "z.ts"]);
+        assert_eq!(m[0].entry.kind, Kind::Modified, "modified beats renamed");
+        assert_eq!(m[0].counts, Some(Counts { added: Some(5), deleted: Some(2) }));
+        assert_eq!(m[1].counts, Some(Counts { added: None, deleted: None }), "a binary side stays binary");
+        assert_eq!(m[2].counts, Some(Counts { added: Some(3), deleted: Some(2) }));
+        assert_eq!(m[3].entry.kind, BOTH);
+        assert_eq!(m[4].entry.kind, Kind::Deleted, "deleted beats added");
+        assert_eq!(m[4].counts, Some(Counts { added: Some(3), deleted: Some(0) }), "one side uncounted keeps the other");
+        let c = merged_changes(&[fc("x", Kind::Added)], &[fc("x", BOTH)]);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].entry.kind, BOTH, "conflict beats all");
     }
 }

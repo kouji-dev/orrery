@@ -1,0 +1,36 @@
+# Web pages (decisions 0178, 0181, 0184 §9): a web page in a pane beside a session, its address bar, Back, Forward,
+# Reload, History and Open in your browser drawn by `views/page.tsx`; a file or folder of this computer served on
+# loopback by the app (`orrery.serveLocal`). The globe in a session's header, running or stopped (`[action.open]`) runs `web.open`,
+# which `views/open.tsx` declares: it is always loaded for that, and as Go to's "Open a web page" it asks for an address.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "web"
+version = "0.1.0"
+
+[listing]
+title       = "Web pages"
+description = "Web pages and files of this computer beside a session, with an address bar, back, forward and history."
+
+[requires]
+# The page's web view: any http and https address the person types, and files of this computer.
+web = ["http", "https", "file"]
+# Open in your browser.
+ui  = ["links"]
+
+[surface.open]
+entry = "views/open.tsx"
+place = "popup"
+title = "Open a web page"
+
+[pane.page]
+entry = "views/page.tsx"
+title = "Web page"
+icon  = "globe"
+
+[action.open]
+on    = "pane:terminal"
+icon  = "globe"
+title = "Open a web page beside this session"
+run   = "web.open"

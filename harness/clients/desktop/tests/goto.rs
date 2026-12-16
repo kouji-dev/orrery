@@ -1,6 +1,7 @@
 //! Go to, typed through, over the fake sessions store (`common/sessions.rs`): sessions (by name, folder or
 //! directory), folders, commands and the shown session's files (a fake `orrery.files`) ranked by what is typed, the
-//! prefixes, and enter on a session (it opens), a folder (New session in it) or a file (`open-file` to Files).
+//! prefixes, and enter on a session (it opens), a folder (New session in it) or a file (`open-file` to Files, which
+//! opens it in the tab's Files pane).
 
 mod common;
 #[path = "common/sessions.rs"]
@@ -95,4 +96,19 @@ fn enter_on_a_file_asks_the_files_view_to_open_it() {
     assert_eq!(open["key"], "files:tree");
     assert_eq!(open["args"], json!(["C:/Users/me/src/shop/cart.ts", "C:/Users/me"]));
     app.wait_for_gone(GOTO, GONE).unwrap();
+}
+
+/// Another view (Changes) opens a file with `run("open-file", [path, folder])`: on the desktop it goes to Files'
+/// `open-file`, which opens it in the tab's Files pane (decision 0184); the shell makes no file tab of its own.
+#[test]
+fn open_file_from_another_view_goes_to_files() {
+    let (node, mut app) = opened();
+    let ask = json!({ "op": "run", "name": "open-file", "args": ["C:/Users/me/src/shop/cart.ts", "C:/Users/me"] });
+    app.send_host_event("view.ask", json!({ "id": "c1", "key": "changes:panel", "ext": "changes", "ask": ask })).unwrap();
+    let open = node.wait_call(&mut app, "viewCommand", |d| d["name"] == "open-file");
+    assert_eq!(open["key"], "files:tree");
+    assert_eq!(open["args"], json!(["C:/Users/me/src/shop/cart.ts", "C:/Users/me"]));
+    let a = node.wait_call(&mut app, "answer", |d| d["id"] == "c1");
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(app.screen().id("label:Tab cart.ts").is_err(), "a file tab opened");
 }

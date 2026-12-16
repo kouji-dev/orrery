@@ -3,10 +3,10 @@
 import * as nsh from "nsh";
 import { computed, effect, signal, untracked, windowSize, type Signal } from "nsh";
 import { call, explain, on, post } from "app/orrery.js";
-import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, views, type Tab, type ViewInfo } from "app/state.js";
-import { FILE_VIEW, buttonsFor, isChanges, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
+import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, viewFocus, views, type Tab, type ViewInfo } from "app/state.js";
+import { buttonsFor, copyKey, isChanges, isExt, paneKind, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
 import { closeTab as closeAppTab } from "app/panels.js";
-import { deskTabs, focusPane, focusedPane, openFile, openSession, openViewTab, paneToNewTab, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { deskTabs, extOff, focusPane, focusedPane, openSession, openViewTab, paneToNewTab, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { paneView, paneViews } from "app/geometry.js";
 import { HEAD as GIT_HEAD, parseHead } from "./spawn.js";
 import { home as homeDir, sessions, type Session } from "./sessions.js";
@@ -214,7 +214,7 @@ export const panelW = signal(320);
 
 /** The tab in front. */
 export const shownDesk = computed<DeskTab | undefined>(() => deskTabs().find((t) => t.id === shownTab()));
-/** Its panes, in order (none for a file tab). */
+/** Its panes, in order (none for a view's tab). */
 export const shownPanes = computed<Pane[]>(() => shownDesk()?.panes ?? []);
 /** A session's terminal: the running one, else the last with its name (an exited one); none while stopped. */
 export function termOf(session: string): Tab | undefined {
@@ -241,7 +241,6 @@ export function sessionTab(session: string): Tab {
 }
 /** The pane showing `t`'s session, in any tab (reactive). */
 export const paneIdOf = (t: Tab | undefined): string | undefined => (t && t.kind !== "view" ? whereIn({ tabs: deskTabs(), shown: null, focus: null }, t.name)?.pane : undefined);
-export { FILE_VIEW };
 
 /** The view a session's panel shows: the one picked for its pane, while it still applies (Changes never: a dialog). */
 export function panelView(t: Tab | undefined): ViewInfo | undefined {
@@ -258,7 +257,7 @@ export const closePanel = (t: Tab) => {
   panelOf.update((m) => ({ ...m, [id]: "" }));
 };
 
-/** The terminals the centre shows, in its panes' order (stopped panes have none); a file's or a view's tab: the view's tab. */
+/** The terminals the centre shows, in its panes' order (stopped panes have none); a view's tab: the view's tab. */
 export const panes = computed<Tab[]>(() => {
   const k = viewKeyOf(shownDesk());
   if (k) return tabs().filter((t) => t.kind === "view" && t.viewKey === k);
@@ -364,7 +363,7 @@ export function paneSize(tab: string, i: number): number {
 }
 
 
-/** The box of the pane showing `t`: the whole room for a file's view, and for a terminal in no pane. */
+/** The box of the pane showing `t`: the whole room for a view's tab, and for a terminal in no pane. */
 export function paneBox(t: Tab | undefined): Rect {
   return paneRect(paneIdOf(t));
 }
@@ -375,6 +374,14 @@ export function panelWidth(t: Tab): number {
 /** Inside a pane's card border, under its header. */
 export function innerOfRect(b: Rect): Rect {
   return { x: b.x + EDGE, y: b.y + EDGE + PANE_HEAD, w: b.w - 2 * EDGE, h: b.h - 2 * EDGE - PANE_HEAD };
+}
+/** An extension pane's strip of items (decision 0184 §3), under its header. */
+export const ITEM_STRIP = 32;
+/** Where an extension pane's copy draws (its block): inside its card, under its header and its strip of items. */
+export function extContent(p: Pane): Rect {
+  const r = innerOfRect(paneRect(p.id));
+  const s = p.items ? ITEM_STRIP : 0;
+  return { x: r.x, y: r.y + s, w: r.w, h: r.h - s };
 }
 /** Inside `t`'s pane: its panel's top, and its terminal's with the panel's width. */
 export const innerOf = (t: Tab | undefined): Rect => innerOfRect(paneBox(t));
@@ -437,11 +444,14 @@ export const viewBlocks = computed<Block[]>(() => {
   const out: Block[] = [];
   const c = centre();
   const tab = current();
-  // A file's or a view's tab: the view, where a pane's terminal would be.
+  // A view's tab: the view, where a pane's terminal would be.
   const shownView = viewKeyOf(shownDesk());
   if (shownView && tab?.kind === "view" && tab.viewKey === shownView) out.push({ key: shownView, ...innerOf(tab) });
   // A stopped session's panel too: its stand-in has its pane's box (a view's own tab has no session panes).
-  for (const t of shownView ? panes() : shownPanes().filter((p) => p.web === undefined).map((p) => sessionTab(p.session))) {
+  // The shown tab's extension panes: each copy in its pane, unless the shell draws why it does not (`ExtPane`).
+  // A hidden tab's have no block: the host hides them, and they keep running.
+  if (!shownView) for (const p of shownPanes()) if (isExt(p) && !extOff(p)) out.push({ key: copyKey(p), ...extContent(p) });
+  for (const t of shownView ? panes() : shownPanes().filter((p) => paneKind(p) === "terminal").map((p) => sessionTab(p.session))) {
     const v = panelShownIn(t);
     if (!v) continue;
     const r = innerOf(t);
@@ -481,15 +491,13 @@ export const fileLayout = signal<Lists>({});
 
 // ── The focused pane and the app's shown tab (`active`): views and keys follow the focused pane's terminal ──────
 
-/** The paths Files has unsaved edits in (its shared `unsaved`). */
-export const unsavedFiles = signal<string[]>([]);
 /** Set once: terminals started before this window opened (the node kept them) never open a tab by themselves. */
 const BOOT = Date.now();
 /**
- * Starts, once: the focused pane's terminal (a file tab: the file's view) becomes the app's shown tab, so views
+ * Starts, once: the focused pane's terminal (a view's tab: the view) becomes the app's shown tab, so views
  * follow it and it has the keys; a terminal shown by anything else (New session, a view) takes its pane's focus,
- * or the first time, a tab of its own. A file the Files view opens gets its file tab; a file tab shown asks Files
- * for its file.
+ * or the first time, a tab of its own. A file opens through the Files extension's `open-file` (wiring.ts), into
+ * its Files pane (decision 0184).
  */
 export function watchFocus() {
   effect(() => {
@@ -512,8 +520,27 @@ export function watchFocus() {
   effect(() => {
     const c = current();
     if (c && c.kind !== "view") return viewSession.set(c.name);
-    const v = c?.viewKey && c.viewKey !== FILE_VIEW ? untracked(views).find((x) => x.key === c.viewKey && x.place === "tab") : undefined;
+    const v = c?.viewKey ? untracked(views).find((x) => x.key === c.viewKey && x.place === "tab") : undefined;
     if (v && untracked(() => viewKeyOf(shownDesk())) !== v.key) untracked(() => openViewTab(v.key, v.title));
+  });
+  // An extension pane focused: its copy has the keys; focus leaving it gives them back. A press in a copy (the host's
+  // `view.focus`, its key `<kind>@<paneId>`) focuses its pane, as a press on a terminal does.
+  let copyHad: string | null = null;
+  effect(() => {
+    const p = shownPanes().find((x) => x.id === focusedPane());
+    const key = p && isExt(p) ? copyKey(p) : null;
+    untracked(() => {
+      if (key && viewFocus() !== key) (viewFocus.set(key), post("viewFocus", { key }));
+      else if (!key && copyHad && viewFocus() === copyHad) (viewFocus.set(null), post("viewFocus", { key: null }));
+    });
+    copyHad = key;
+  });
+  effect(() => {
+    const k = viewFocus();
+    const id = k?.includes("@") ? k.slice(k.lastIndexOf("@") + 1) : null;
+    if (!id || id === untracked(focusedPane)) return;
+    const p = untracked(deskTabs).flatMap((t) => t.panes).find((x) => x.id === id);
+    if (p && isExt(p) && copyKey(p) === k) untracked(() => focusPane(id));
   });
   // A view's desk tab closed (its ✕, Close others, ctrl+w): the app's tab of it goes too, so nothing is left behind.
   let viewKeys: string[] = [];
@@ -564,34 +591,6 @@ export function watchFocus() {
     folders = now;
     for (const v of untracked(views)) if (v.state === "refused" && v.detail?.outside === true) post("reload", { key: v.key });
   });
-  // The path the Files view shows now: a file tab shown asks for its own only when it differs.
-  let showing = "";
-  const from = () => untracked(() => {
-    const t = current();
-    return t && t.kind !== "view" ? t.name : undefined;
-  });
-  desktopCommands.openFile = (path) => openFile(path, from());
   // A session picked in the tray (the host's `session.show`): its tab opened.
   on("session.show", (s) => s?.name && openSession(String(s.name)));
-  // The files with unsaved edits (Files shares them): their tabs wear a dot.
-  const takeUnsaved = (s: any) => s?.ext === "files" && s?.key === "unsaved" && unsavedFiles.set(Array.isArray(s.value) ? s.value.map(String) : []);
-  on("view.shared", takeUnsaved);
-  call<any[]>("viewShared").then((all) => (all ?? []).forEach(takeUnsaved), () => undefined);
-  on("view.shared", (s) => {
-    if (s?.ext !== "files" || s?.key !== "open" || !s?.value?.path) return;
-    showing = String(s.value.path);
-    openFile(showing, from());
-  });
-  let missing: ReturnType<typeof setTimeout> | undefined;
-  effect(() => {
-    const f = shownDesk()?.file;
-    clearTimeout(missing);
-    if (!f || f.path === showing) return;
-    // Read as a dependency: a file tab shown as the window starts (`[[tabs]]`) waits for Files to load and declare
-    // its command, instead of staying empty.
-    const opener = extCommands().find((c) => c.name === "open-file");
-    if (!opener) return void (missing = setTimeout(() => say("✗ No extension here opens files: install Files on the Add-ons screen, then show the tab again."), 8000));
-    showing = f.path;
-    post("viewCommand", { key: opener.key, name: "open-file", args: [f.path] });
-  });
 }

@@ -64,14 +64,14 @@ spawn = ["aider"]
 | `state` | How the ADE learns what the agent is doing: `bell`, `osc` (the default) or `hooks`. See [State](#state). Any other word is refused at load. |
 | `resume` | How the CLI reopens a saved session: arguments added after `args`, `{session}` replaced by the session's id (`["--resume", "{session}"]`). See [Resume](#resume). Without `{session}` in it, it is refused at load. |
 | `continue` | The arguments, added after `args`, that pick up the CLI's last conversation in the directory (`["--continue"]`). Left out, the session has no Continue. See [Continue](#continue). |
-| `glyph` | Its icon where a list has no room for its title (the Projects panel): one character, the nearest to its logo, like `"✻"`. Left out, the first letter of `title`. More than one character is refused at load. |
+| `glyph` | Its icon where a list has no room for its title: one character, the nearest to its logo, like `"✻"`. Left out, the first letter of `title`. More than one character is refused at load. |
 | `color` | The glyph's colour, its brand's, as `#rrggbb` (`"#d97757"`). Left out, the text's colour. Any other form is refused at load. |
 
 **Real marks in the desktop app.** The desktop app (`orrery-desktop`) draws the agent's own logo instead of its
 `glyph` for these launcher ids: `claude` (Claude Code, in its orange), `codex`, `cursor`, `copilot`, `gemini`, `pi`,
 `opencode` (in the text's colour, dimmed when the session is not running or the CLI is not installed), and `orrery`
 (Orrery's Monogram). It does so in the sidebar's session rows, the pane's agent chip, the New session dialog's Run
-cards, the Welcome screen and the Projects panel. Any other id, a launcher you write included, keeps its `glyph` on
+cards and the Welcome screen. Any other id, a launcher you write included, keeps its `glyph` on
 its `color`'s tint. The terminal ADE always draws the `glyph`.
 | `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
 | `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
@@ -226,7 +226,7 @@ twice, or more than 40 ids in a list.
 3. **Other command…**, which runs any command, with no extension.
 
 A launcher never opens a terminal by itself: the person picks it in New agent, or opens an agent they saved
-(Resume or Run in the Projects panel), and that is the consent.
+(Resume or Run on it), and that is the consent.
 
 ## Limits
 

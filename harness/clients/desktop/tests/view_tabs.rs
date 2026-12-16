@@ -1,10 +1,14 @@
-//! A view placed `tab` (Git graph, Search…) is a desk tab, as a file is: opened by the leader key or the pane's … menu
+//! A view placed `tab` (Git graph, Search…) is a desk tab: opened by the leader key or the pane's … menu
 //! (Open view), it adds one tab to the strip and fills the centre; opened again it shows the same tab; closed, it goes
-//! with the app's tab of it; it never joins a group. Against the fake node.
+//! with the app's tab of it; it never joins a group. A file is not a tab (decision 0184): it is an item of the tab's
+//! one Files pane, right of the session; an old `[[tabs]] file = …` opens as that pane. Against the fake node.
 
 mod common;
 
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use common::*;
 use nsh_core::{Points, geometry::point};
@@ -14,7 +18,7 @@ use serde_json::{Value, json};
 const GRAPH: &str = "git-graph:graph";
 
 /// `api` in a repository (`C:/p/pay`), `sh` in the home folder, each in its own tab, `api` shown; both running.
-/// Views: Git graph (a repository's), Search (any session's), Files' file view (never offered).
+/// Views: Git graph (a repository's), Search (any session's).
 fn opened() -> (Node, Headless) {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
@@ -32,7 +36,7 @@ fn opened() -> (Node, Headless) {
     });
     let mut graph = view(GRAPH, "Git graph", "tab");
     graph["shows"] = json!("repository");
-    node.answer("views", json!([graph, view("search:tab", "Search", "tab"), view("files:file", "File", "tab")]));
+    node.answer("views", json!([graph, view("search:tab", "Search", "tab")]));
     node.terminals(json!([
         { "terminal": "t-01", "name": "api", "command": "pwsh", "cwd": "C:/p/pay", "state": "running" },
         { "terminal": "t-02", "name": "sh", "command": "pwsh", "cwd": "C:/Users/me", "state": "running" },
@@ -124,7 +128,6 @@ fn the_pane_menu_opens_the_tab_views_that_apply_to_its_session() {
     app.hover("id:menu >> label:Open view").unwrap();
     app.wait_for("id:submenu >> label:Git graph").unwrap();
     app.wait_for("id:submenu >> label:Search").unwrap();
-    assert!(app.screen().id("id:submenu >> label:File").is_err(), "the file view is offered");
     app.press("id:submenu >> label:Git graph").unwrap();
     app.wait_for("label:Tab Git graph").unwrap();
     blocks_when(&node, &mut app, |b| block(b, GRAPH).is_some());
@@ -138,88 +141,81 @@ fn the_pane_menu_opens_the_tab_views_that_apply_to_its_session() {
     assert!(app.screen().id("id:submenu >> label:Git graph").is_err(), "Git graph offered outside a repository");
 }
 
-/// A file opened by Files (its `openTab` then what it shares): the file view's block, whatever runs.
-fn file_block(terminals: Value) -> Value {
+
+// ── Files' editor pane (decision 0184): a file is an item of the tab's one Files pane, never a tab of its own ─────
+
+const EDITOR: &str = "files:editor";
+
+/// `sh` (in `C:/Users/me`) saved, running when `running`; `[[tabs]]` holds `tabs`; Files' `[pane.editor]` as the
+/// host lists it (`paneKinds`). Every `tabsSave` is logged by the fake node; every `panes` post (the copies the shell
+/// asks the host for) is kept in the third value.
+fn files_desk(tabs: Value, running: bool) -> (Node, Headless, Arc<Mutex<Vec<Value>>>) {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
-    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["sh"], "shown": true }], "dropped": [] })));
-    node.channel.handle("orrery.tabsSave", |call| call.resolve(json!({})));
-    node.answer("views", json!([view("files:file", "File", "tab")]));
-    node.terminals(terminals);
-    let mut app = start_desktop(&node);
-    app.wait_for("label:Tab sh").unwrap();
-    app.wait(GONE / 3).unwrap();
-    app.send_host_event("view.ask", json!({ "key": "files:tree", "ext": "files", "ask": { "op": "openTab", "surface": "file", "props": { "title": "retry.ts" } } })).unwrap();
-    app.send_host_event("view.shared", json!({ "ext": "files", "key": "open", "value": { "path": "C:/p/retry.ts", "root": "C:/p" } })).unwrap();
-    app.wait_for("label:Tab retry.ts").unwrap();
-    let b = blocks_when(&node, &mut app, |b| block(b, "files:file").is_some());
-    block(&b, "files:file").unwrap()
-}
-
-#[test]
-fn a_file_tab_shows_its_file_with_no_session_running() {
-    // Seen in the real window: with every session stopped, a file's tab stayed empty.
-    let with = file_block(json!([{ "terminal": "t-01", "name": "sh", "command": "pwsh", "cwd": "C:/Users/me", "state": "running" }]));
-    let without = file_block(json!([]));
-    assert!(without["w"].as_f64().unwrap() > 300.0 && without["h"].as_f64().unwrap() > 200.0, "{without}");
-    assert_eq!(with["w"], without["w"]);
-}
-
-/// The file `C:/else/a.md` in its tab, its view refused with `detail`; `sh` (in `C:/else`) saved, not running.
-fn refused_file_tab(detail: Value) -> (Node, Headless) {
-    let node = Node::new();
-    node.channel.handle("orrery.sessions", |call| {
-        call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "sh", "dir": "C:/else" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    node.answer("tabs", json!({ "tabs": tabs, "dropped": [] }));
+    node.channel.handle("orrery.paneKinds", |call| {
+        call.resolve(json!({ "kinds": [{ "kind": EDITOR, "ext": "files", "pane": "editor", "title": "Files", "icon": "file", "items": true, "once": "tab" }], "actions": [] }))
     });
-    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["sh"], "shown": true }], "dropped": [] })));
-    node.channel.handle("orrery.tabsSave", |call| call.resolve(json!({})));
-    let mut file = view("files:file", "File", "tab");
-    file["state"] = json!("refused");
-    file["detail"] = detail;
-    node.answer("views", json!([file]));
-    node.terminals(json!([]));
+    node.answer("views", json!([view("files:tree", "Files", "pane.left")]));
+    node.terminals(if running { json!([{ "terminal": "t-01", "name": "sh", "command": "pwsh", "cwd": "C:/Users/me", "state": "running" }]) } else { json!([]) });
+    let panes: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let kept = Arc::clone(&panes);
+    node.channel.handle("orrery.panes", move |call| kept.lock().unwrap().push(call.data().clone()));
     let mut app = start_desktop(&node);
-    app.wait_for("label:Tab sh").unwrap();
-    app.send_host_event("view.ask", json!({ "key": "files:tree", "ext": "files", "ask": { "op": "openTab", "surface": "file", "props": { "title": "a.md" } } })).unwrap();
-    app.send_host_event("view.shared", json!({ "ext": "files", "key": "open", "value": { "path": "C:/else/a.md", "root": "C:/else" } })).unwrap();
-    app.wait_for("label:Tab a.md").unwrap();
-    (node, app)
-}
-
-#[test]
-fn a_file_tab_whose_view_is_refused_says_why() {
-    // Seen in the real window: a file outside every session's folder is refused to Files, and its tab stayed empty.
-    let (_node, mut app) = refused_file_tab(json!({ "why": "`files` may not read `c:/else/a.md`", "fix": "add the path to [requires] read" }));
-    app.wait_for("text:/may not read/").unwrap();
-    app.wait_for("text:Reload").unwrap();
-}
-
-#[test]
-fn a_file_tab_refused_for_want_of_a_running_session_loads_again_once_one_starts() {
-    // Seen in the real window: the session holding the file started, and the tab stayed refused until Reload.
-    let (node, mut app) = refused_file_tab(json!({
-        "why": "no running session's folder holds C:/else/a.md",
-        "fix": "Start the session that works in this folder, or open the file from a session",
-        "outside": true,
-    }));
-    app.wait_for("text:/no running session's folder holds/").unwrap();
-    app.wait_for("text:/Start the session that works in this folder/").unwrap();
-    node.never(&mut app, "reload", |d| d["key"] == "files:file");
-    app.send_host_event("dev.run", json!({ "line": "open-session sh" })).unwrap();
-    node.wait_call(&mut app, "request:terminal.open", |_| true);
-    node.wait_call(&mut app, "reload", |d| d["key"] == "files:file");
-    // Once for that change: nothing more while nothing else changes.
     app.wait(GONE / 3).unwrap();
-    assert_eq!(node.calls("reload").len(), 1, "{:?}", node.calls("reload"));
+    (node, app, panes)
+}
+
+/// Files' tree opens `path` (its `desk.openItem`, as the host relays it to the shell) and the shell's answer is ok.
+fn open_item(node: &Node, app: &mut Headless, id: &str, path: &str) -> Value {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let item = json!({ "id": path, "title": name, "props": { "path": path, "root": "C:/Users/me" } });
+    app.send_host_event("view.ask", json!({ "id": id, "key": "files:tree", "ext": "files", "ask": "tabs", "what": "openItem", "args": { "kind": EDITOR, "item": item, "once": "tab" } })).unwrap();
+    let a = node.wait_call(app, "answer", |d| d["id"] == id);
+    assert_eq!(a["ok"], true, "openItem {path} was not done: {a}");
+    a
 }
 
 #[test]
-fn a_file_tab_refused_for_its_requires_is_not_tried_again_when_a_session_starts() {
-    let (node, mut app) = refused_file_tab(json!({ "why": "`files` may not read `c:/else/a.md`: it asks for no [requires] read", "fix": "add the path to [requires] read in its orrery.toml, then accept the consent again" }));
-    app.wait_for("text:/may not read/").unwrap();
-    app.send_host_event("dev.run", json!({ "line": "open-session sh" })).unwrap();
-    node.wait_call(&mut app, "request:terminal.open", |_| true);
-    node.never(&mut app, "reload", |_| true);
+fn a_file_opens_as_an_item_of_one_files_pane_beside_its_session() {
+    let (node, mut app, _) = files_desk(json!([{ "panes": ["sh"], "shown": true }]), true);
+    app.wait_for("label:Pane sh").unwrap();
+    let a = open_item(&node, &mut app, "a1", "C:/Users/me/retry.ts");
+    // Its name on the pane's strip; the pane right of the session, in its tab: no tab of its own.
+    app.wait_for("label:retry.ts").unwrap();
+    app.wait_for("label:Tab sh +1").unwrap();
+    app.wait_for("label:Pane sh").unwrap();
+    // A second file: a second item of the same pane.
+    let b = open_item(&node, &mut app, "a2", "C:/Users/me/notes.md");
+    assert_eq!(b["value"]["pane"], a["value"]["pane"], "a second Files pane opened");
+    app.wait_for("label:notes.md").unwrap();
+    assert!(app.screen().id("label:retry.ts").is_ok(), "the first file left the strip");
+    assert!(app.screen().id("label:Tab sh +2").is_err(), "a second pane joined the tab");
+    // Saved as the pane's kind with its items, the shown one last opened; never a `file =` tab.
+    let save = node.wait_call(&mut app, "tabsSave", |d| d["tabs"][0]["items"][EDITOR].as_array().is_some_and(|l| l.len() == 2));
+    let t = &save["tabs"][0];
+    assert_eq!(t["panes"], json!(["sh", EDITOR]), "{save}");
+    assert_eq!(t["items"][EDITOR], json!(["C:/Users/me/retry.ts", "C:/Users/me/notes.md"]));
+    assert_eq!(t["item"][EDITOR], "C:/Users/me/notes.md");
+    assert!(save["tabs"].as_array().unwrap().iter().all(|t| t.get("file").is_none()), "{save}");
+}
+
+#[test]
+fn an_old_file_tab_is_restored_as_a_files_pane_holding_the_file() {
+    // `[[tabs]] file = …` as an app before decision 0184 wrote it; no session running (seen once: a file tab stayed empty).
+    let (_node, mut app, panes) = files_desk(json!([{ "panes": ["sh"] }, { "file": "C:/Users/me/retry.ts", "from": "sh", "shown": true }]), false);
+    app.wait_for("label:retry.ts").unwrap();
+    // Its pane gets a running copy from the host: the shell names it in `panes`, keyed `files:editor@<pane>`.
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let last = panes.lock().unwrap().last().cloned().unwrap_or(Value::Null);
+        let list = last.get("panes").unwrap_or(&last).as_array().cloned().unwrap_or_default();
+        if list.iter().any(|p| p["ext"] == "files" && p["pane"] == "editor" && p["key"].as_str().is_some_and(|k| k.starts_with("files:editor@"))) {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "no Files pane copy was asked for: {last}");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
 }

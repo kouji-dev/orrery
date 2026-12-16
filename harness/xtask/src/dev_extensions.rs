@@ -219,14 +219,6 @@ fn run_shipped(
             failed.push("launchers".to_owned());
         }
     }
-    // The Projects panel comes with Orrery too (decision 0159 §8): its manifest and its views.
-    match stage_view(&root.join("harness/extensions/views/projects"), &stage_root) {
-        Ok(one) => staged.push(one),
-        Err(e) => {
-            eprintln!("dev-extensions: projects not staged: {e}");
-            failed.push("projects".to_owned());
-        }
-    }
     // Performance too (decision 0160 §10): its Rust views built into the shared target, their `.wasm` staged.
     let wasm_target = target.join("wasm-views");
     match stage_rust_view(
@@ -1305,7 +1297,7 @@ version = \"0.1.0\"
         );
     }
 
-    /// Decision 0159 §8: the Projects panel ships as its manifest and its views, without what only the
+    /// A view package ships as its manifest and its views, without what only the
     /// repository needs.
     #[test]
     fn a_view_package_is_staged_as_its_manifest_and_views() {

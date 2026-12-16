@@ -344,13 +344,15 @@ fn ctrl_w_closes_a_view_tab() {
 }
 
 #[test]
-fn ctrl_w_closes_a_file_tab() {
+fn ctrl_w_closes_the_shown_file_then_the_files_pane() {
     let node = Node::new();
     node.channel.handle("orrery.sessions", |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": [{ "name": "sh", "dir": "C:/Users/me" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     saved_tabs(&node, json!([{ "panes": ["sh"], "shown": true }]));
-    node.answer("views", json!([view("files:file", "File", "tab")]));
+    node.channel.handle("orrery.paneKinds", |call| {
+        call.resolve(json!({ "kinds": [{ "kind": "files:editor", "ext": "files", "pane": "editor", "title": "Files", "icon": "file", "items": true, "once": "tab" }], "actions": [] }))
+    });
     node.terminals(json!([{ "terminal": "t-01", "name": "sh", "command": "pwsh", "cwd": "C:/Users/me", "state": "running" }]));
     let mut about = about();
     about["keys"] = json!({ "preset": "vscode", "bind": {}, "terminal": null });
@@ -367,13 +369,19 @@ fn ctrl_w_closes_a_file_tab() {
     // The shell's terminal has the keys: ctrl+w is its.
     let now = chords_when(&mut app, &chords, |c| c.iter().any(|x| x == "ctrl+p"));
     assert!(!now.iter().any(|x| x == "ctrl+w"), "{now:?}");
-    // A file opened by Files: its tab shown, a view has the keys.
-    app.send_host_event("view.ask", json!({ "key": "files:tree", "ext": "files", "ask": { "op": "openTab", "surface": "file", "props": { "title": "retry.ts" } } })).unwrap();
-    app.send_host_event("view.shared", json!({ "ext": "files", "key": "open", "value": { "path": "C:/p/retry.ts", "root": "C:/p" } })).unwrap();
-    app.wait_for("label:Tab retry.ts").unwrap();
+    // Two files opened by Files, in its pane beside the session (decision 0184): the pane has the keys.
+    for (id, name) in [("a1", "retry.ts"), ("a2", "notes.md")] {
+        let item = json!({ "id": format!("C:/p/{name}"), "title": name, "props": { "path": format!("C:/p/{name}"), "root": "C:/p" } });
+        app.send_host_event("view.ask", json!({ "id": id, "key": "files:tree", "ext": "files", "ask": "tabs", "what": "openItem", "args": { "kind": "files:editor", "item": item, "once": "tab" } })).unwrap();
+        app.wait_for(&format!("label:{name}")).unwrap();
+    }
     chords_when(&mut app, &chords, |c| c.iter().any(|x| x == "ctrl+w"));
+    // The shown file goes, the other stays; then the last one takes the pane with it. The session's tab stays.
     press(&mut app, "ctrl+w");
-    app.wait_for_gone("label:Tab retry.ts", GONE).unwrap();
+    app.wait_for_gone("label:notes.md", GONE).unwrap();
+    app.wait_for("label:retry.ts").unwrap();
+    press(&mut app, "ctrl+w");
+    app.wait_for_gone("label:retry.ts", GONE).unwrap();
     app.wait_for("label:Tab sh").unwrap();
     node.never(&mut app, "request:terminal.close", |_| true);
 }

@@ -266,6 +266,36 @@ pub struct DeskTab {
     /// The session a file was opened from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// `[tabs.items] "<kind>" = [ids]`: the items each extension pane of this tab holds (decision 0184 §8). The kind must
+    /// be the kind of a pane in `panes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<BTreeMap<String, Vec<String>>>,
+    /// `[tabs.item] "<kind>" = "<id>"`: the item shown in that pane; it must be one of its `items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<BTreeMap<String, String>>,
+}
+
+/// The kind of an extension pane (decision 0184 §8): `"<ext>:<pane>"`, or `"<ext>:<pane> <state>"` where the state is
+/// free text. `None` for a session name, an address (`http(s)://`, `file:///`) or anything else.
+#[must_use]
+pub fn pane_kind(s: &str) -> Option<&str> {
+    if s.starts_with("http://") || s.starts_with("https://") || s.starts_with("file:///") {
+        return None;
+    }
+    let token = s.split(' ').next()?;
+    let (ext, pane) = token.split_once(':')?;
+    let id = |p: &str| {
+        p.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    (id(ext) && id(pane)).then_some(token)
+}
+
+/// The entries of `[tabs.items]` or `[tabs.item]` whose kind is still shown; `None` when none is left.
+fn kept_entries<V: Clone>(m: &Option<BTreeMap<String, V>>, kinds: &std::collections::BTreeSet<&str>) -> Option<BTreeMap<String, V>> {
+    m.as_ref()
+        .map(|m| m.iter().filter(|(k, _)| kinds.contains(k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect::<BTreeMap<_, _>>())
+        .filter(|m| !m.is_empty())
 }
 
 /// `[[tabs]] split`.
@@ -636,6 +666,9 @@ pub struct Updates {
     /// `restart` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<UpdateService>,
+    /// `true` when unset: a start updates the installed extensions the list has a newer version of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<bool>,
 }
 
 /// `[updates] mode`.
@@ -1109,6 +1142,20 @@ impl AdeConfig {
             if t.from.is_some() && t.file.is_none() {
                 return Err(format!("[[tabs]] {n} has `from` without `file`: `from` says which session a file was opened from; remove it"));
             }
+            let kinds: Vec<&str> = t.panes.iter().filter_map(|p| pane_kind(p)).collect();
+            let keys = t.items.iter().flat_map(|m| m.keys()).chain(t.item.iter().flat_map(|m| m.keys()));
+            for kind in keys {
+                if !kinds.contains(&kind.as_str()) {
+                    return Err(format!("[[tabs]] {n} has [tabs.items] or [tabs.item] for \"{kind}\", which no pane of the tab is: add \"{kind}\" to panes, or remove the entry"));
+                }
+            }
+            for (kind, id) in t.item.iter().flatten() {
+                let ids: &[String] = t.items.as_ref().and_then(|m| m.get(kind)).map_or(&[], Vec::as_slice);
+                if !ids.contains(id) {
+                    let list = if ids.is_empty() { "none".to_owned() } else { ids.join(", ") };
+                    return Err(format!("[[tabs]] {n} has [tabs.item] \"{kind}\" = \"{id}\", which is not one of its items ({list}): add \"{id}\" to [tabs.items] \"{kind}\", or pick one of them"));
+                }
+            }
         }
         let shown = self.folders.iter().filter(|f| f.shown).count();
         if shown > 1 {
@@ -1126,22 +1173,27 @@ impl AdeConfig {
         let mut out = Vec::new();
         for t in &self.tabs {
             if t.file.is_some() {
-                out.push(t.clone());
+                out.push(DeskTab { items: None, item: None, ..t.clone() });
                 continue;
             }
             let mut panes = Vec::new();
             for p in &t.panes {
-                // A web pane is its address (decisions 0178, 0181: a file or folder is `file:///…`): kept as written, and two may show the same one.
-                if p.starts_with("http://") || p.starts_with("https://") || p.starts_with("file:///") {
+                // A session named like a kind is a session (decision 0184 §8); then an address, kept as written (decisions 0178, 0181).
+                if self.sessions.iter().any(|s| s.name == *p) {
+                    if seen.insert(p.clone()) {
+                        panes.push(p.clone());
+                    }
+                } else if p.starts_with("http://") || p.starts_with("https://") || p.starts_with("file:///") || pane_kind(p).is_some() {
                     panes.push(p.clone());
-                } else if !self.sessions.iter().any(|s| s.name == *p) {
+                } else {
                     warnings.push(format!("[[tabs]] names the session `{p}`, which is gone: its pane is not shown"));
-                } else if seen.insert(p.clone()) {
-                    panes.push(p.clone());
                 }
             }
             if !panes.is_empty() {
-                out.push(DeskTab { panes, ..t.clone() });
+                // An entry whose pane is not shown is dropped with it.
+                let kinds: std::collections::BTreeSet<&str> = panes.iter().filter_map(|p| pane_kind(p)).collect();
+                let (items, item) = (kept_entries(&t.items, &kinds), kept_entries(&t.item, &kinds));
+                out.push(DeskTab { items, item, panes, ..t.clone() });
             }
         }
         (out, warnings)
@@ -1528,7 +1580,7 @@ pub fn remove_machine(path: &Path, name: &str) -> Result<bool, AdeError> {
 }
 
 /// Remove the `[[agents]]` named `name` from the file at `path`, keeping the
-/// rest (the Projects panel's Remove). `Ok(false)` when the file has none.
+/// rest. `Ok(false)` when the file has none.
 ///
 /// # Errors
 ///
@@ -2071,6 +2123,45 @@ terminal = [\"find\"]
         assert!(err("[[folders]]\nname = \"a\"\nshown = true\n[[folders]]\nname = \"b\"\nshown = true\n").contains("on 2 folders"));
         assert!(err("[[tabs]]\npanes = [\"a\"]\nsplit = \"diagonal\"\n").contains("diagonal"));
         assert!(err("[[tabs]]\npanes = [\"a\"]\nfrom = \"a\"\n").contains("without `file`"));
+    }
+
+    #[test]
+    fn extension_panes_and_their_items_parse_round_trip_and_are_checked() {
+        let text = "[[sessions]]\nname = \"shop\"\n[[tabs]]\npanes = [\"shop\", \"files:editor\", \"web:page https://example.com/a b\"]\n\
+                    [tabs.items]\n\"files:editor\" = [\"src/a.ts\", \"src/b.ts\"]\n[tabs.item]\n\"files:editor\" = \"src/b.ts\"\n";
+        let c = AdeConfig::parse(text, "t").unwrap();
+        let tab = &c.tabs[0];
+        assert_eq!(tab.items.as_ref().unwrap()["files:editor"], ["src/a.ts", "src/b.ts"]);
+        assert_eq!(tab.item.as_ref().unwrap()["files:editor"], "src/b.ts");
+        let toml = toml::to_string(tab).unwrap();
+        assert_eq!(&toml::from_str::<DeskTab>(&toml).unwrap(), tab, "TOML round trip: {toml}");
+        assert_eq!(serde_json::from_value::<DeskTab>(serde_json::to_value(tab).unwrap()).unwrap(), *tab);
+        assert!(AdeConfig::parse("[[sessions]]\nname = \"a\"\n[[tabs]]\npanes = [\"a\"]\n", "t").unwrap().tabs[0].items.is_none(), "an old file loads");
+
+        assert_eq!(pane_kind("files:editor"), Some("files:editor"));
+        assert_eq!(pane_kind("files:editor src/a.ts"), Some("files:editor"));
+        assert_eq!(pane_kind("web:page https://example.com/a b"), Some("web:page"));
+        assert_eq!(pane_kind("https://example.com/a:b"), None);
+        assert_eq!(pane_kind("file:///C:/x/a:b"), None);
+        assert_eq!(pane_kind("shop"), None);
+        assert_eq!(pane_kind("a:b:c"), None);
+        assert_eq!(pane_kind("Files:editor"), None);
+        assert_eq!(pane_kind("-x:y"), None);
+
+        // A session named like a kind is a session: shown once, its second pane dropped as a session is.
+        let named = AdeConfig::parse("[[sessions]]\nname = \"x:y\"\n[[sessions]]\nname = \"b\"\n[[tabs]]\npanes = [\"x:y\"]\n[[tabs]]\npanes = [\"x:y\", \"b\"]\n", "t").unwrap();
+        let (tabs, warnings) = named.open_tabs();
+        assert_eq!((tabs[1].panes.as_slice(), warnings.len()), (["b".to_owned()].as_slice(), 0));
+
+        // An entry whose pane is not shown (its session is shown in an earlier tab) goes with it.
+        let dropped = AdeConfig::parse("[[sessions]]\nname = \"x:y\"\n[[sessions]]\nname = \"b\"\n[[tabs]]\npanes = [\"x:y\"]\n[[tabs]]\npanes = [\"x:y\", \"b\"]\n[tabs.items]\n\"x:y\" = [\"i\"]\n", "t").unwrap().open_tabs().0;
+        assert!(dropped[1].items.is_none() && dropped[1].panes == ["b"]);
+
+        let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
+        assert!(err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.items]\n\"web:page\" = [\"a\"]\n").contains("add \"web:page\" to panes"));
+        assert!(err("[[tabs]]\nfile = \"C:/x/a.ts\"\n[tabs.items]\n\"files:editor\" = [\"a\"]\n").contains("add \"files:editor\" to panes"));
+        assert!(err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.item]\n\"files:editor\" = \"x\"\n").contains("not one of its items (none)"));
+        assert!(err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.items]\n\"files:editor\" = [\"a\"]\n[tabs.item]\n\"files:editor\" = \"x\"\n").contains("(a)"));
     }
 
     #[test]

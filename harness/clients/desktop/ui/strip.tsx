@@ -4,15 +4,14 @@
 import { cleanup, effect, signal, untracked, Text, View } from "nsh";
 import { AgentIcon, Icon, ds, palette, tip } from "@getorrery/app/ui";
 import { screen, statusColor, views } from "app/state.js";
-import { STRIP, TOP, centre, motion, unsavedFiles, viewSession } from "./shell.js";
+import { STRIP, TOP, centre, motion, viewSession } from "./shell.js";
 import { NameField, launchers, loadLaunchers, popup } from "./bits.js";
 import { draft, folderOf, sessions } from "./sessions.js";
 import { stateOf, type Run } from "./lifecycle.js";
-import { closeOthers, closeRight, closeTab as closeDeskTab, folderTabs, moveTab, openSession, renameTab, showTab, shownFolder, shownTab, tabName, whereOpen, type DeskTab } from "./tabs.js";
+import { closeOthers, closeRight, closeTab as closeDeskTab, folderTabs, kindOf, moveTab, openSession, renameTab, showTab, shownFolder, shownTab, tabName, whereOpen, type DeskTab, type Pane } from "./tabs.js";
 import { cancelDrag, dragOver, dropAt, startDrag } from "./groups.js";
 import { overflowMenu, type Entry } from "./menus.js";
-import { paneName, paneless } from "./arrange.js";
-import { WebMark } from "./web.js";
+import { isExt, paneKind, paneName, paneless } from "./arrange.js";
 import { iconOf } from "./pane.js";
 import { renameSession, renamingSession, sessionAct, sessionEntries } from "./session-menu.js";
 
@@ -85,7 +84,13 @@ function TabMark(p: { session: string }) {
 }
 
 /** The session of a tab that is one session alone (not a group, a file, a view or a web page). */
-const soleSession = (t: DeskTab): string | null => (!paneless(t) && t.panes.length === 1 && t.panes[0].web === undefined ? t.panes[0].session : null);
+const soleSession = (t: DeskTab): string | null => (!paneless(t) && t.panes.length === 1 && paneKind(t.panes[0]) === "terminal" ? t.panes[0].session : null);
+/** An extension pane's mark: its icon (else its kind's), in the terminal mark's box. */
+const ExtMark = (p: { pane: Pane }) => (
+  <View style={{ width: 14, height: 14, borderRadius: 4, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+    <Icon name={p.pane.icon ?? kindOf(p.pane.kind)?.icon ?? "panel"} size={10} tone="d" />
+  </View>
+);
 
 /** A tab's menu (an icon before each item): Rename group (a group's), Close tab, Close others, Close to the right; a session's own below. */
 function deskTabMenu(t: DeskTab, rename: () => void, e?: any) {
@@ -124,7 +129,7 @@ export function Strip() {
   // The folder's sessions no tab shows: Open ones are tabs already.
   const closed = () => sessions().filter((s) => folderOf(s.name) === shownFolder() && !whereOpen(s.name));
   effect(() => {
-    followWorking(tabs().some((t) => t.panes.some((x) => x.web === undefined && stateOf(x.session) === "working")));
+    followWorking(tabs().some((t) => t.panes.some((x) => paneKind(x) === "terminal" && stateOf(x.session) === "working")));
   });
   cleanup(() => followWorking(false));
   // Crowded, the tabs shrink toward their minimum; past it only the tabs that fit are drawn, from `first`, and the
@@ -155,7 +160,7 @@ export function Strip() {
   };
   const more = (e: any) =>
     popup(
-      overflowMenu(tabs().map((t) => ({ id: t.id, name: tabName(t), kind: t.file ? "file" : t.view ? "view" : t.panes.length > 1 ? "group" : "session" })), shownTab()),
+      overflowMenu(tabs().map((t) => ({ id: t.id, name: tabName(t), kind: t.view ? "view" : t.panes.length > 1 ? "group" : "session" })), shownTab()),
       showTab,
       e,
       { w: MORE_W, h: 24 },
@@ -244,7 +249,7 @@ export function Strip() {
               onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
               onLayout={(e: any) => laid(t().id, e?.bounds)}
               accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={tip(t().file ? t().file!.path : t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : undefined)}
+              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : undefined)}
               hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
               {...drag(t)}
               // `.ss-tab`: 10 in on the left, 2 on the right (the ✕'s press area ends it), 6 between.
@@ -252,16 +257,14 @@ export function Strip() {
             >
               {on() ? <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 2, backgroundColor: ds.ind }} /> : null}
               {drop() ? <View style={{ position: "absolute", left: -1, top: 4, bottom: 4, width: 2, borderRadius: 1, backgroundColor: ds.ind }} /> : null}
-              {t().file ? (
-                <Icon name="file" size={13} tone="d" />
-              ) : t().view ? (
+              {t().view ? (
                 <Icon name={iconOf(views().find((v) => v.key === t().view!.key) ?? ({ ext: "" } as any))} size={13} tone="d" />
               ) : (
                 // `.ss-tmarks`: a group's marks overlap by 3.
                 <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
                   {t().panes.map((x, i) => (
                     <View style={{ marginLeft: i ? -3 : 0 }}>
-                      {x.web !== undefined ? <WebMark /> : <TabMark session={x.session} />}
+                      {isExt(x) ? <ExtMark pane={x} /> : <TabMark session={x.session} />}
                     </View>
                   ))}
                 </View>
@@ -276,9 +279,6 @@ export function Strip() {
                   {tabName(t())}
                 </Text>
               )}
-              {t().file && unsavedFiles().includes(t().file!.path) ? (
-                <View accessibilityLabel="unsaved" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: palette.d2, flexShrink: 0 }} />
-              ) : null}
               {/* No hover of the tab reaches its children in nsh: the others' ✕ is dimmed, full under the pointer. */}
               <View
                 tooltip={tip("Close the tab: what runs in it keeps running")}

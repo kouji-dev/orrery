@@ -480,6 +480,223 @@ The table's key is the call spelled out: `exec <cmd> <args>`, `read <path>`, `wr
 answers an error naming the missing key; `write`, `watch`, `run`, `openTab` and `openUrl` answer ok when absent. `refuse(why, fix)` and
 `fail(error, code?)` make the other two answers.
 
+## Panes
+
+A pane is a place in a tab of the [desktop app](../use/desktop.md), beside a session's terminal, that an extension
+fills. A view of `place = "pane.right"` sits inside the pane of a session and follows it; a pane is a pane of the
+tab itself: the app groups it with the others, drags it, moves it to a tab of its own and saves it in `[[tabs]]`.
+The Files extension is one: a file opens in its pane, right of the session.
+
+```toml
+[pane.board]
+entry = "panes/board.tsx"
+title = "Notes"
+icon  = "file"
+items = true
+once  = "tab"
+```
+
+The keys, and what a mistake says, are under [`[pane.<id>]`](manifest.md#paneid). The pane's kind is the
+extension's id and the pane's: `notes:board`. Every call below names it.
+
+- **One running copy per open pane.** Each open pane runs its own copy of the view, with its own signals. Two
+  panes of one kind in two tabs are two copies; they share nothing but `shared()` and the model below.
+- **Items are the pane's sub-tabs.** With `items = true` the app draws the strip under the pane's header: for each
+  item its icon, its title, a dot while it is unsaved (`dirty`) and a **✕**. The icon is the file icon of the item's
+  title (`a.ts` gets a TypeScript icon) unless the item names a kit icon in `icon`. The view draws only the item
+  shown: `desk.pane()` says which.
+- **The app keeps the frame.** The header (the kind's icon, the title, a badge, the buttons, the close), the strip,
+  focus, the keys and every prompt are the app's. `ctrl+w` closes the shown item, and the pane when it was the last.
+  A pane whose extension is not installed, or whose view fails, keeps its place and says why, with the fix.
+- **A web page in a pane** needs `[requires] web` with the schemes it shows; a `<WebView>` in the pane shows only
+  those ([manifest `web`](manifest.md#requires)). The Web pages extension is the example.
+
+### The model
+
+The model is read from `desk` in `@getorrery/app`. Every call is reactive: an effect or a `<Each>` that reads one
+runs again when the tabs change. It gives titles, kinds, ids and items, never another pane's content.
+
+| Call | Gives |
+|---|---|
+| `desk.folders()` | Every folder: `id`, `name`, `dir`, `machine`, `tabs` (their ids). |
+| `desk.tabs(folder?)` | Every tab, or a folder's: `id`, `folder?`, `title`, `layout` (`one`, `row` or `column`), `panes` (ids), `active`. |
+| `desk.panes(tab?)` | Every pane, or a tab's: `id`, `tab`, `kind` (`terminal`, or `<ext>:<pane>`), `title`, `icon?`, `badge?`, `session?`, `items`, `item?` (the shown one), `focused`. An item is `id`, `title`, `icon?`, `dirty?`. |
+| `desk.sessions(folder?)` | Every session, or a folder's: `id`, `name`, `dir`, `machine`, `folder?`, `running`, `agent?` (the launcher's id). |
+| `desk.folder(id?)` · `desk.tab(id?)` | The one with that id, or the one in front. |
+| `desk.pane(id)` | The pane with that id. With no id: [this view's own pane](#a-panes-own-calls). |
+| `desk.findPanes({ kind, tab, folder, session })` | The panes matching every field given. |
+| `desk.tabOf(pane)` | The tab a pane is in. |
+| `desk.folderOf(id)` | The folder of a tab, a pane or a session id; none when it has none. |
+| `desk.sessionOf(pane)` | The session a terminal pane shows. |
+
+In the terminal ADE the lists are empty and the lookups give `undefined`.
+
+### The calls
+
+Each call answers a `Result` ([What a view can call](#what-a-view-can-call)): `{ ok: true, value }`, or a refusal with
+the fix. `openPane` and `openItem` answer `{ pane }`, the pane's id; the rest answer nothing.
+
+| Call | Does |
+|---|---|
+| `desk.openPane(kind, opts?)` | Opens a pane of `kind`, or the one `once` finds. |
+| `desk.openItem(kind, item, opts?)` | Finds the pane of `kind` (`once`) or opens it, then shows `item` in it. An item with that `id` already there is shown and its title, icon and `props` updated. The item is `{ id, title?, icon?, dirty?, props? }`; `title` defaults to the last part of `id`. |
+| `desk.closePane(pane)` | Closes the pane and its items. |
+| `desk.focusPane(pane)` | Brings the pane, and its tab, to the front. |
+| `desk.movePane(pane, { tab? })` | Moves the pane to the end of another tab; with no `tab`, to a tab of its own. A tab of a view takes no pane; a full tab refuses. |
+| `desk.closeItem(pane, item)` | Closes one item; the last one takes the pane with it. |
+| `desk.showItem(pane, item)` | Shows one item. |
+
+| Option | Of | Means |
+|---|---|---|
+| `where` | both opens | `"beside"` (default): right of `of`, else right of the focused pane. `"tab"`: a tab of its own. |
+| `of` | both opens | The pane to sit beside, by id. |
+| `once` | both opens | `"tab"`: at most one of the kind in the tab in front; `"folder"`: in the folder in front. The one there is brought to the front instead of a new one. Default: the `once` of the manifest, else none. |
+| `props` | `openPane` | What the new pane's `props()` reads. Not saved. |
+| `state` | `openPane` | The saved state it starts with ([`desk.self.save`](#a-panes-own-calls)). |
+| `side` | `openPane` | Ignored for now: a pane opens right of `of`. |
+
+A new pane opens right of the pane it sits beside. A tab that holds three panes already, or is a column, gives the
+new pane a tab of its own instead. `closePane` and `closeItem` ask the person first when an item is unsaved; if they
+keep it, the call fails with "the person kept it open".
+
+### A pane's own calls
+
+The view of a pane reads and changes its own pane through `desk.pane()` and `desk.self`. Outside a pane both are
+refused with the fix: declare the view under `[pane.<id>]`.
+
+| Call | Does |
+|---|---|
+| `desk.pane()` | This pane: what `desk.panes()` gives, and `state` (what it last saved), `shown` (false while it is not drawn), and each item's `props`. |
+| `desk.self.setTitle(title)` · `setIcon(icon)` · `setBadge(text)` | The header's title, its kit icon, its badge (`undefined` clears it). |
+| `desk.self.updateItem(id, { title?, icon?, dirty? })` | Changes one item. `dirty: true` puts the dot on it and makes closing it ask. |
+| `desk.self.save(text)` · `saved()` | One string the app keeps in `[[tabs]]` with the pane and hands back when it comes back (`saved()`, reactive). |
+| `desk.self.shown()` | False while the pane is not drawn (another tab is in front): stop the work, start it again when it is true. |
+
+### Header buttons
+
+An `[action.<id>]` in the manifest puts a button in a pane's header: the terminal's (`on = "pane:terminal"`) or one
+of your panes (`on = "pane:board"`). A press runs `run`, a command. `when` says on which sessions it shows:
+
+| `when` | The button shows |
+|---|---|
+| `always` (default) | Always. On your own pane there is no session, so only `always` holds there. |
+| `session.running` | While the session's agent runs. |
+| `session.agent` | On a session made with an agent. |
+| `folder.repository` | When the session's directory is in a git repository. |
+
+The keys are in [`[action.<id>]`](manifest.md#actionid). A `when` the app does not know hides the button.
+
+### A whole pane
+
+A manifest, a pane and a view that opens notes in it. `views/list.tsx` is a side view; pressing a note opens it in the
+tab's pane (the one `once = "tab"` finds), or opens the pane right of the session.
+
+```toml
+api     = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id      = "notes"
+version = "0.1.0"
+
+[listing]
+title       = "Notes"
+description = "Notes opened in a pane of their own, one sub-tab per note."
+
+[pane.board]
+entry = "panes/board.tsx"
+title = "Notes"
+items = true
+once  = "tab"
+
+[surface.list]
+entry = "views/list.tsx"
+place = "pane.right"
+title = "Notes"
+```
+
+```tsx
+// panes/board.tsx: draws the item shown.
+import { desk } from "@getorrery/app";
+import { Button, Text, View } from "@getorrery/app/ui";
+
+export default function Board() {
+  const me = () => desk.pane();
+  const shown = () => me()?.items.find((i) => i.id === me()?.item);
+  return (
+    <View>
+      <Text>{shown()?.title ?? "No note"}</Text>
+      <Button text="Mark unsaved" onPress={() => void desk.self.updateItem(me()!.item!, { dirty: true })} />
+    </View>
+  );
+}
+```
+
+```ts
+// views/notes.ts: opens a note, shared by the list.
+import { desk } from "@getorrery/app";
+
+export async function openNote(id: string) {
+  const r = await desk.openItem("notes:board", { id, title: id }, { once: "tab" });
+  return r.ok ? r.value.pane : undefined;
+}
+```
+
+Test the logic with the double ([Test it](#test-it)): the model is what you set, and every call is recorded.
+
+```ts
+import { createDouble } from "@getorrery/app/testing";
+import { openNote } from "../views/notes";
+
+const app = createDouble().install();
+await openNote("todo.md");
+app.calls;                 // [{ fn: "tabsAsk", args: ["openItem", { kind: "notes:board", item: { id: "todo.md", title: "todo.md" }, once: "tab" }] }]
+app.setSelf({ id: "p1", tab: "t1", kind: "notes:board", title: "Notes", items: [], focused: true, shown: true });
+app.uninstall();
+```
+
+`openPane <kind>` and `openItem <kind>` answer `{ pane: "pane-<kind>" }` and the other calls answer ok, unless the table
+names them (`"closeItem p1 todo.md": refuse(...)`); `setState({ desk })` sets the model and `setSelf(pane)` stands in for
+`desk.pane()`, or for a view that is not a pane (`undefined`).
+
+### Open a file in the tab's Files pane, or create it
+
+The common case: another view (Changes, Review) shows a file in the Files extension's pane. It calls `openItem` with
+the Files kind and `once: "tab"`, so a tab has one Files pane and each file is an item of it. The Files extension
+itself opens a file this way, and serves `run("open-file", [path, root, line])` to every other extension.
+
+```ts
+const r = await desk.openItem("files:editor", { id: path, title: baseName(path), props: { path, root } }, { once: "tab" });
+if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
+```
+
+An extension opens only its own kinds, so another extension's views do this through the Files command, not by naming
+`files:editor` themselves ([Another extension's command](#another-extensions-command)).
+
+### Limits
+
+- **The desktop app only.** The terminal ADE has no tabs of panes: a `desk` call there is refused with "panes are the
+  desktop app's", and the fix: open the view as a tab with `openTab`. `[action.<id>]` is ignored there.
+- **An extension opens only its own kinds.** `openPane` and `openItem` with another extension's kind, and every call
+  on a pane of another extension, are refused with the kinds yours declares. Reach another extension's pane through its
+  command (`run`, declared under `[requires] ui`).
+- **JSX only.** A pane's `entry` is a `.jsx` or `.tsx` file; a `.wasm` entry is refused. Rust views get the model
+  and the calls later.
+- **Three panes a tab, side by side or stacked.** Past that, or in a column group, a new pane takes a tab of its own.
+- **`side` is ignored for now:** a pane opens right of `of`.
+- **Memory per open pane.** Each open pane is a copy of the view: up to 256 MB each, like any view. A pane that is
+  not drawn (`desk.self.shown()` false) keeps running: stop its work yourself.
+- **No close veto.** A view never refuses a close. Mark an item `dirty` and the app asks the person, in its own
+  dialog; `closeItem` and `closePane` then fail when they keep it.
+- **A restored pane waits for its extension to load** and shows its kind as its title until the view sets one
+  (`setTitle`). A terminal does not wait. A pane whose extension is gone says so, with **Open Extensions**.
+- **What it saves is small:** the kind, its state string, the item ids and the one shown ([config keys](../reference/config-keys.md)).
+  An item's `props` and a pane's `props` are not saved: read what you need again from the item's `id`.
+- **The model gives names, never content:** titles, ids, kinds and items of other panes, not what they draw.
+- **An app from before panes** ignores `[pane.<id>]` and `desk` is missing there: a call throws. Guard it, and say
+  "update the app" as Files does.
+- **`setSelf` and `desk` are the double's.** It never opens a real tab: it tests your logic, not how the pane looks.
+
 ## In Rust
 
 A view can be a Rust crate compiled to a WebAssembly component (`wasm32-wasip2`) with the `orrery-view` crate.

@@ -100,7 +100,8 @@ pub use manifest::{
     ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionListing,
     ExtensionManifest, Grants, Kinds, LauncherAnswers, AnswerKeys, LauncherDecl, ManifestError, OLDEST_API_MAJOR, PlacementDecl,
     ProcessSpec, Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot,
-    SurfaceDecl, ViewDecl, ViewLang, ViewPlace, removed_ui_key,
+    ActionDecl, ActionWhen, PaneDecl, PaneOnce, SurfaceDecl, ViewDecl, ViewLang, ViewPlace,
+    removed_ui_key,
 };
 pub use sink::SurfaceBuilders;
 pub use tool::{NativeExtension, ToolDef};

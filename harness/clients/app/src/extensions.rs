@@ -69,7 +69,7 @@ pub fn with_views(workspace: &Path) -> Vec<Installed> {
 /// with a consent nobody gave: it is skipped, said in the log.
 pub fn add_shipped_views(list: &mut Vec<Installed>, shipped: Vec<Installed>) {
     for ext in shipped {
-        if ext.manifest.views.is_empty() || list.iter().any(|i| i.id == ext.id) {
+        if (ext.manifest.views.is_empty() && ext.manifest.panes.is_empty()) || list.iter().any(|i| i.id == ext.id) {
             continue;
         }
         if !ext.manifest.requires.is_empty() {
@@ -88,7 +88,7 @@ pub fn add_shipped_views(list: &mut Vec<Installed>, shipped: Vec<Installed>) {
 pub fn offered(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
     shipped
         .iter()
-        .filter(|s| !s.manifest.views.is_empty() && !s.manifest.requires.is_empty())
+        .filter(|s| (!s.manifest.views.is_empty() || !s.manifest.panes.is_empty()) && !s.manifest.requires.is_empty())
         .filter(|s| installed.iter().all(|i| i.id != s.id))
         .map(describe)
         .collect()
@@ -228,6 +228,36 @@ pub fn describe(ext: &Installed) -> Value {
     })
 }
 
+/// The desktop shell's `paneKinds` (decision 0184): every `[pane.<id>]` as a kind `<ext>:<id>`, and every
+/// `[action.<id>]`, of `installed`.
+pub fn pane_kinds(installed: &[Installed]) -> Value {
+    let mut kinds = Vec::new();
+    let mut actions = Vec::new();
+    for ext in installed {
+        for p in &ext.manifest.panes {
+            let mut kind = json!({
+                "kind": format!("{}:{}", ext.id, p.id), "ext": ext.id, "pane": p.id,
+                "title": p.title, "items": p.items,
+            });
+            if let Some(icon) = &p.icon {
+                kind["icon"] = json!(icon);
+            }
+            if let Some(once) = p.once {
+                kind["once"] = serde_json::to_value(once).unwrap_or_default();
+            }
+            kinds.push(kind);
+        }
+        for a in &ext.manifest.actions {
+            actions.push(json!({
+                "id": a.id, "ext": ext.id,
+                "on": if a.on == "pane:terminal" { a.on.clone() } else { a.on.replacen("pane:", &format!("{}:", ext.id), 1) }, "icon": a.icon, "title": a.title,
+                "when": serde_json::to_value(a.when).unwrap_or_default(), "run": a.run,
+            }));
+        }
+    }
+    json!({ "kinds": kinds, "actions": actions })
+}
+
 fn sentences(kinds: Kinds) -> Vec<&'static str> {
     let mut out = Vec::new();
     if kinds.workspace {
@@ -296,7 +326,7 @@ pub fn launchers_as(installed: &[Installed], shipped: &[Installed], probe: bool)
                     "resume": l.resume,
                     // What picks up its last conversation in the directory (decision 0167); empty: no Continue.
                     "continue": l.continue_args,
-                    // Its icon in a list with no room for its title (the Projects panel).
+                    // Its icon in a list with no room for its title.
                     "glyph": l.glyph,
                     "color": l.color,
                     // New agent's Model and Effort picks, and the arguments each adds after `args`.
@@ -505,6 +535,23 @@ mod tests {
         assert_eq!(offered.iter().map(|o| o["id"].as_str().unwrap()).collect::<Vec<_>>(), ["lsp"]);
         assert_eq!(offered[0]["requires"][0]["aspect"], "read");
         assert!(super::offered(&[ext("lsp", "")], &shipped).is_empty(), "an installed one is not offered");
+    }
+
+    /// The desktop's `paneKinds`: a pane is a kind `<ext>:<id>`, an action names its extension; no icon, no key.
+    #[test]
+    fn pane_kinds_lists_each_pane_and_action_of_a_manifest() {
+        let files = ext(
+            "files",
+            "[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Files\"\nitems = true\nonce = \"tab\"\n\n[action.save]\non = \"pane:editor\"\nicon = \"save\"\ntitle = \"Save\"\nrun = \"files.save\"\n",
+        );
+        assert_eq!(
+            super::pane_kinds(&[files]),
+            serde_json::json!({
+                "kinds": [{ "kind": "files:editor", "ext": "files", "pane": "editor", "title": "Files", "items": true, "once": "tab" }],
+                "actions": [{ "id": "save", "ext": "files", "on": "files:editor", "icon": "save", "title": "Save", "when": "always", "run": "files.save" }],
+            })
+        );
+        assert_eq!(super::pane_kinds(&[]), serde_json::json!({ "kinds": [], "actions": [] }));
     }
 
     #[test]

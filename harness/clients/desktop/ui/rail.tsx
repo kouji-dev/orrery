@@ -5,12 +5,12 @@
 import { cleanup, computed, effect, signal, untracked, Scroll, Text, View } from "nsh";
 import { Button, Icon, IconButton, Input, Tip, ds, keymap, palette, tip } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
-import { say, screen, statusColor } from "app/state.js";
+import { say, screen, statusColor, tabs } from "app/state.js";
 import { RAIL_HEAD, RAIL_ICONS, TOP, body, followRail, motion, overlay, railDraw, railFullW, railIcons as icons, railOpen, railShownW, railW, settleRail } from "./shell.js";
 import { NameField, loadLaunchers, loadSessions, popup, sessionsFailed, shellActs, type Asked } from "./bits.js";
 import { dropFolder, keep, step, type Spot } from "./raildata.js";
-import { caretMenu, folderMenu, sessionsWord } from "./menus.js";
-import { act, draft, folderOf, folders, loaded, moveFolder, moveSession, removeFolder, saveFolder, sessions } from "./sessions.js";
+import { caretMenu, folderMenu, sessionsWord, type Entry } from "./menus.js";
+import { act, draft, folderOf, folders, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessions, type Session } from "./sessions.js";
 import { stateOf, type Run } from "./lifecycle.js";
 import { showFolder, shownFolder } from "./tabs.js";
 import { strongest } from "./spawn.js";
@@ -98,13 +98,47 @@ function deleteFolder(name: string) {
 const renameFrom = (name: string) =>
   icons() ? say(`✗ ${name} is renamed in its row: show the full sidebar (the bar's Sidebar button), then press F2 on it.`) : renaming.set(name);
 
+/** The key a duplicate is by, as the import keys them (`sessions.rs` `plan`): the same folder and launcher. Shells have none. */
+const dupKey = (s: Session) => (s.run && s.dir ? `${s.run}\n${s.dir.replace(/\\/g, "/").replace(/\/+$/, "")}` : null);
+
+/**
+ * Removes the sessions in `name` that repeat an earlier one's key, the later ones; Undo saves them back. A duplicate with
+ * a tab open stays: its tab's own menu closes it first (closing ends its terminal, which Undo cannot bring back).
+ */
+function removeDuplicates(name: string) {
+  const seen = new Set<string>();
+  const dups: Session[] = [];
+  let kept = 0;
+  for (const s of rowsOf(name)) {
+    const k = dupKey(s);
+    if (k === null) continue;
+    if (!seen.has(k)) seen.add(k);
+    else if (tabs().some((t) => t.kind !== "view" && t.name === s.name)) kept++;
+    else dups.push(s);
+  }
+  if (!dups.length) return say(kept ? `✗ ${sessionsWord(kept)} in ${name} repeat another but have a tab open: close the tab, then try again` : `✓ ${name} has no duplicate sessions`);
+  const undo = () =>
+    dups.reduce<Promise<unknown>>((p, s) => p.then(() => saveSession(s)), Promise.resolve()).then(() => (toast.set(null), say(`✓ ${sessionsWord(dups.length)} back in ${name}`)), fail);
+  dups.reduce<Promise<unknown>>((p, s) => p.then(() => removeSession(s.name)), Promise.resolve()).then(
+    () => tell(`Removed ${sessionsWord(dups.length)} that repeat another in ${name}${kept ? ` · ${sessionsWord(kept)} with a tab open kept` : ""}`, undo),
+    fail,
+  );
+}
+
+/** A folder's menu (`menus.ts`), with Remove duplicate sessions after Rename. Shaped here: `menus.ts` owns the list, see the report. */
+const folderItems = (): Entry[] => {
+  const m = folderMenu();
+  return [...m.slice(0, 2), { id: "dedupe", label: "Remove duplicate sessions", icon: "copy" }, ...m.slice(2)];
+};
+
 // The menu (`menus.ts` says which items): the kit's drawn menu, at the pointer (`bits.tsx`'s `popup`); the top bar's folder tabs use it too.
 export function folderMenuOf(name: string, e?: any) {
   popup(
-    folderMenu(),
+    folderItems(),
     (id) => {
       if (id === "new-here") dialog({ folder: name });
       else if (id === "rename") renameFrom(name);
+      else if (id === "dedupe") removeDuplicates(name);
       else if (id === "delete") deleteFolder(name);
     },
     e,

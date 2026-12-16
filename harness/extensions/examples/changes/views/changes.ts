@@ -588,11 +588,38 @@ export async function loadSides(cwd: string, c: FileChange, staged: boolean): Pr
   return { ok: true, old: lf(old), new: lf(now) };
 }
 
+/**
+ * A file's change against the last commit: `HEAD` and the file on disk (staged and unstaged edits together). A file
+ * HEAD does not hold (new, untracked, or added by a conflict) starts empty; a deleted one ends empty.
+ */
+export async function loadHeadSides(cwd: string, c: FileChange): Promise<Sides> {
+  const root = await repoRoot(cwd);
+  // HEAD's blob, the index's and the disk's: the largest decides.
+  if (Math.max(await changeSize(cwd, c, true), await changeSize(cwd, c, false)) > HUGE)
+    return { ok: false, why: "This file is over 1 MB: its change is not drawn.", fix: "Open it in Files, or run git diff on it in a terminal." };
+  const fresh = c.kind === "added" || c.kind === "untracked" || c.kind === "copied" || (c.kind === "conflict" && !!c.conflict?.startsWith("added"));
+  let old = "";
+  if (!fresh) {
+    const r = await exec("git", [QUIET, "show", `HEAD:${c.from ?? c.path}`], { cwd: root });
+    if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+    old = r.value.stdout;
+  }
+  let now = "";
+  // An untracked folder (git's `dir/`) is no file to read: it draws empty.
+  if (c.kind !== "deleted" && !c.path.endsWith("/")) {
+    const r = await readTextFile(absolute(root, c.path));
+    if (!r.ok) return { ok: false, why: "refused" in r ? r.refused.why : r.error, fix: "refused" in r ? r.refused.fix : "Check that the machine is connected, then press r." };
+    now = r.value;
+  }
+  if (binary(old) || binary(now)) return { ok: false, why: "This is a binary file.", fix: "Open it with another program to see what changed." };
+  return { ok: true, old: lf(old), new: lf(now) };
+}
+
 /** A git path under the repository's root as an absolute path. */
 export const absolute = (cwd: string, path: string) => `${cwd.replace(/[\\/]+$/, "")}/${path}`;
 
 /**
- * Open a file in the Files extension (the shell's `open-file <path> <cwd>`: the path from the repository's root, the
+ * Open a file in the tab's Files pane (`open-file <path> <cwd>`, which the Files extension answers: the path from the repository's root, the
  * agent's folder as `cwd`); the words to notify when it cannot. A deleted file opens too: Files shows what was
  * removed.
  */
@@ -738,6 +765,32 @@ export function deskRows(files: FileChange[], form: ListForm, folded: ReadonlySe
     const dir = at < 0 ? "" : path.slice(0, at);
     return { dir: false, change, name: path.slice(at + 1) + (change.path.endsWith("/") ? "/" : ""), depth: 0, hint: change.from ? `from ${change.from}` : dir || undefined };
   });
+}
+
+const STRENGTH: Record<Kind, number> = { conflict: 5, deleted: 4, added: 3, untracked: 3, copied: 3, modified: 2, type: 2, renamed: 1 };
+const sumCount = (a: number | null | undefined, b: number | null | undefined) => (a === undefined ? b : b === undefined ? a : a === null || b === null ? null : a + b);
+
+/**
+ * Every changed file once: the staged and unstaged lists joined by path, counts summed (a binary side makes it
+ * binary), the strongest kind kept (conflict, deleted, added or untracked, modified, renamed), sorted by path.
+ */
+export function mergedChanges(staged: FileChange[], unstaged: FileChange[]): FileChange[] {
+  const by = new Map<string, FileChange>();
+  for (const c of [...staged, ...unstaged]) {
+    const was = by.get(c.path);
+    if (!was) {
+      by.set(c.path, c);
+      continue;
+    }
+    const top = STRENGTH[c.kind] > STRENGTH[was.kind] ? c : was;
+    const out: FileChange = { ...top, added: sumCount(was.added, c.added), deleted: sumCount(was.deleted, c.deleted) };
+    const from = was.from ?? c.from;
+    if (from !== undefined) out.from = from;
+    const conflict = was.conflict ?? c.conflict;
+    if (conflict !== undefined) out.conflict = conflict;
+    by.set(c.path, out);
+  }
+  return [...by.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /** The files a folder row holds (`src/`): every file whose path starts with it. */

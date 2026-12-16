@@ -5,7 +5,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { SLOW_MS, lineFor } from "./boot-lines.ts";
+import { SLOW_MS, autoUpdatable, lineFor } from "./boot-lines.ts";
 
 const at = (step: string, more: object = {}) => ({ phase: "loading", step, since: 1000, ...more }) as any;
 
@@ -55,4 +55,29 @@ test("Boot mark: every frame decodes to a 40 × 40 grid of known cells", () => {
       for (const c of r) assert.ok(c >= -1 && c < MARK_KEYS.length);
     }
   }
+});
+
+test("Boot line: the extensions step says what it checks, then each update", () => {
+  assert.equal(lineFor(at("extensions"), 2000).text, "Checking your extensions for updates…");
+  assert.equal(lineFor(at("extensions", { done: 0, total: 1, name: "Files 0.2.1" }), 2000).text, "Updating Files 0.2.1…");
+  assert.equal(lineFor(at("extensions", { done: 1, total: 3, name: "Web 0.1.1" }), 2000).text, "Updating Web 0.1.1 (2 of 3)…");
+  assert.equal(lineFor(at("extensions", { done: 0, total: 1, name: "Files 0.2.1" }), 9000).text, "Still updating Files 0.2.1 (8 s)…");
+  assert.equal(lineFor(at("extensions"), 9000).text, "Waiting for the list of extensions (8 s)…");
+});
+
+test("Extensions: a start updates only a newer listed version that asks for nothing new", () => {
+  const row = (more: object) => ({ id: "x", installed: true, update: true, dev: false, builtin: false, version: "0.2.0", current: "0.1.0", requires: [{ aspect: "read", scope: true }], capabilities: ["read"], ...more }) as any;
+  const ids = (rows: any[]) => autoUpdatable(rows).map((r: any) => r.id);
+  assert.deepEqual(ids([row({ id: "ok" }), row({ id: "none", capabilities: [] })]), ["ok", "none"]);
+  assert.deepEqual(
+    ids([
+      row({ id: "current", update: false }),
+      row({ id: "linked", dev: true }),
+      row({ id: "builtin", builtin: true }),
+      row({ id: "same", version: "0.1.0" }),
+      row({ id: "asks-more", capabilities: ["read", "spawn"] }),
+      row({ id: "not-installed", installed: false }),
+    ]),
+    [],
+  );
 });

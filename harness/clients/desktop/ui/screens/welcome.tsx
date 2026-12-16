@@ -11,8 +11,8 @@ import { Grants } from "./addons-run.js";
 import { offeredRows } from "./welcome-offer.js";
 
 /** The starter views, in the order offered. */
-const STARTERS = ["files", "changes", "search", "review", "projects", "worktrees", "git-graph", "pull-requests", "cost", "backlog"];
-const NAMES: Record<string, string> = { files: "Files", changes: "Changes", search: "Search", review: "Review", projects: "Projects", worktrees: "Worktrees", "git-graph": "Git graph", "pull-requests": "Pull requests", cost: "Cost", backlog: "Backlog" };
+const STARTERS = ["files", "changes", "search", "review", "worktrees", "git-graph", "pull-requests", "backlog"];
+const NAMES: Record<string, string> = { files: "Files", changes: "Changes", search: "Search", review: "Review", worktrees: "Worktrees", "git-graph": "Git graph", "pull-requests": "Pull requests", backlog: "Backlog" };
 
 /** Whether the first run's Welcome is due: null while asking. */
 export const welcomeDue = signal<boolean | null>(null);

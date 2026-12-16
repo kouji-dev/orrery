@@ -98,11 +98,11 @@ export function buttonsFor<V extends { key: string; place: string; shows?: strin
   const ok = (v: V) => !hidden.includes(v.key) && applies(v.shows, s);
   return [...views.filter((v) => v.place === "pane.right" && ok(v)), ...views.filter((v) => v.place === "pane.left" && ok(v))];
 }
-/** The Files extension's file surface: what a file tab shows (opened by a file, never by itself). */
-export const FILE_VIEW = "files:file";
+/** The Files extension's editor pane (decision 0184): what an old saved file tab is read as. */
+export const FILES_PANE = "files:editor";
 /** The views a session can open as a tab (the pane menu's Open view): placed `tab`, not hidden, applying to it. */
 export function tabViewsFor<V extends { key: string; place: string; shows?: string }>(views: V[], hidden: string[], s: SessionFacts): V[] {
-  return views.filter((v) => v.place === "tab" && v.key !== FILE_VIEW && !hidden.includes(v.key) && applies(v.shows, s));
+  return views.filter((v) => v.place === "tab" && !hidden.includes(v.key) && applies(v.shows, s));
 }
 /** `dir` with the home folder as `~` (either slash, a Windows drive in either case). */
 export function shortDir(dir: string, home: string): string {
@@ -131,8 +131,8 @@ export function selfCheck(): void {
   eq(keysOf({ repo: true, agent: false }), ["changes:panel", "notes:panel"], "a repository");
   eq(keysOf({ repo: true, agent: true }), ["changes:panel", "review:panel", "notes:panel", "files:tree"], "an agent in a repository");
   eq(keysOf({ repo: true, agent: true }, ["review:panel"]), ["changes:panel", "notes:panel", "files:tree"], "hidden stays out");
-  const tv = [...pv, { key: "git-graph:graph", place: "tab", shows: "repository" }, { key: "search:tab", place: "tab" }, { key: FILE_VIEW, place: "tab" }];
-  eq(tabViewsFor(tv, [], { repo: true, agent: false }).map((v) => v.key), ["git-graph:graph", "search:tab"], "a repository: its tab views, never the file view");
+  const tv = [...pv, { key: "git-graph:graph", place: "tab", shows: "repository" }, { key: "search:tab", place: "tab" }];
+  eq(tabViewsFor(tv, [], { repo: true, agent: false }).map((v) => v.key), ["git-graph:graph", "search:tab"], "a repository: its tab views");
   eq(tabViewsFor(tv, ["search:tab"], { repo: false, agent: false }).map((v) => v.key), [], "a plain folder: no Git graph; hidden out");
   eq(isChanges({ ext: "changes-rs" }) && !isChanges({ ext: "files" }), true, "changes");
   eq(shortDir("C:\\Users\\me", "C:/Users/me"), "~", "home");
@@ -168,24 +168,44 @@ export function selfCheck(): void {
 
 // ── Tabs and panes (decision 0167): the moves `tabs.ts` makes on its signals, pure, so node checks them ──────────
 
+/** A sub-tab of an extension pane (decision 0184 §3). `dirty`: unsaved changes, the strip's dot. */
+export interface Item {
+  id: string;
+  title: string;
+  icon?: string;
+  dirty?: boolean;
+  props?: Record<string, unknown>;
+}
 export interface Pane {
   id: string;
-  /** The session it shows; a web pane has a key of its own here (`web:<id>`), so every move treats it as any pane. */
+  /** The session it shows; an extension pane has a key of its own here (`pane:<id>`), so every move treats it as any pane. */
   session: string;
-  /** A web pane (decision 0178): the address it is at, empty before the first one. */
-  web?: string;
-  /** A web pane's page title, once the page gave one: its tab's name. Never saved. */
+  /** An extension pane's title (`setPaneIn`; a web page's title), once given: its tab's name. Never saved. */
   title?: string;
+  /** An extension pane's kind, `<ext>:<pane>` (decision 0184 §2); a web page is `web:page` (§9). None for a terminal. */
+  kind?: string;
+  /** An extension pane's items, in strip order (§3). */
+  items?: Item[];
+  /** The item shown. */
+  item?: string;
+  /** What the pane's view says it is (saved after the kind, as `"<kind> <state>"`). */
+  state?: string;
+  icon?: string;
+  badge?: string;
 }
+/** What a pane shows: its extension's kind, or `terminal`. */
+export const paneKind = (p: Pane): string => p.kind ?? "terminal";
+export const isExt = (p: Pane) => p.kind !== undefined;
+/** A saved extension pane: `<ext>:<pane>`, then a space and its state (the state may hold spaces). */
+const EXT_KIND = /^([a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*)(?: (.*))?$/;
 export interface DeskTab {
   id: string;
   name?: string;
   split: "row" | "column";
   panes: Pane[];
-  file?: { path: string; from?: string };
-  /** A view's tab (a view placed `tab`): its key and title; like a file tab, never in a group and never saved. */
+  /** A view's tab (a view placed `tab`): its key and title; never in a group and never saved. */
   view?: { key: string; title: string };
-  /** The folder it shows under (decision 0179) when nothing in it says one: a view's tab, a web page alone, a file opened from no session. */
+  /** The folder it shows under (decision 0179) when nothing in it says one: a view's tab, or extension panes alone. */
   folder?: string;
 }
 /** What is open: the tabs, the one in front, the pane with the keys. */
@@ -200,18 +220,22 @@ export interface SavedTab {
   split?: "row" | "column";
   panes?: string[];
   shown?: boolean;
+  /** An old file tab (before decision 0184): read as a Files pane holding it, never written. */
   file?: string;
   from?: string;
   folder?: string;
+  /** An extension pane's items by kind (`[tabs.items]`), and the shown one (`[tabs.item]`); omitted when empty. */
+  items?: Record<string, string[]>;
+  item?: Record<string, string>;
 }
 export type Edge = "left" | "right" | "top" | "bottom";
 /** A tab holds this many panes at most. */
 export const MAX_PANES = 3;
 
-/** A tab that shows a view, not panes: a file's or a view's. */
-export const paneless = (t: DeskTab) => !!(t.file || t.view);
+/** A tab that shows a view, not panes. */
+export const paneless = (t: DeskTab) => !!t.view;
 /** The view a paneless tab shows. */
-export const viewKeyOf = (t: DeskTab | undefined): string | undefined => (t?.file ? FILE_VIEW : t?.view?.key);
+export const viewKeyOf = (t: DeskTab | undefined): string | undefined => t?.view?.key;
 /** The tab holding `pane`. */
 export const tabWith = (l: Lay, pane: string | null) => l.tabs.find((t) => t.panes.some((p) => p.id === pane));
 /** Where `session` shows: its tab and its pane. */
@@ -219,47 +243,16 @@ export function whereIn(l: Lay, session: string): { tab: string; pane: string } 
   for (const t of l.tabs) for (const p of t.panes) if (p.session === session) return { tab: t.id, pane: p.id };
   return null;
 }
-/** Whether a saved pane or a typed text is a web address. */
-export const isUrl = (s: string) => /^https?:\/\//i.test(s);
-/** A file or folder of this computer (decision 0181): an absolute path (`/…`, `C:\…`, `C:/…`), `~/…`, or `file://…`. */
-export const isLocal = (s: string) => /^(file:\/\/|~([\\/]|$)|\/|[a-z]:[\\/])/i.test(s.trim());
-/** A scheme other than http, https or file (javascript:, a custom one): no web pane opens it. */
-export const hasOtherScheme = (s: string) => {
-  const t = s.trim();
-  return !isUrl(t) && !isLocal(t) && /^[a-z][a-z0-9+.-]*:\/\//i.test(t);
-};
-/** What a person typed as an address: a scheme added when it has none (http for this computer, https for the rest). A local path or another scheme is kept as typed. */
-export function toUrl(typed: string): string {
-  const t = typed.trim();
-  if (!t || isUrl(t) || isLocal(t) || hasOtherScheme(t)) return t;
-  return (/^(localhost|127\.|\[::1\]|0\.0\.0\.0|\d+\.\d+\.\d+\.\d+)/i.test(t) ? "http://" : "https://") + t;
-}
-/** The loopback base of a served root (`http://127.0.0.1:<port>/<token>/`), from a `orrery.serveLocal` url. */
-export const loopbackBase = (url: string) => /^http:\/\/127\.0\.0\.1:\d+\/[^/?#]+\//.exec(url)?.[0] ?? "";
-/** A web view's address under a served root, as the disk's `file:///…` (bases: loopback base → the root's `file:///…/`); any other address as it is. */
-export function fromLoopback(url: string, bases: Record<string, string>): string {
-  const base = loopbackBase(url);
-  return base && bases[base] ? bases[base] + url.slice(base.length) : url;
-}
-/** A web pane's name: a file's or folder's name, else its address without the scheme and a last slash; "Browser" before the first one. */
-export const webName = (url: string) => {
-  if (isLocal(url)) {
-    const name = url.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
-    try {
-      return decodeURIComponent(name) || url;
-    } catch {
-      return name || url;
-    }
-  }
-  return url.replace(/^https?:\/\//i, "").replace(/\/$/, "") || "Browser";
-};
-/** A pane's name: its session's, or a web pane's address. */
-export const paneName = (p: Pane) => (p.web !== undefined ? p.title || webName(p.web) : p.session);
+/** The Web pages extension's pane (decision 0184 §9); its state is the address it is at. */
+export const WEB_PAGE = "web:page";
+/** A saved pane that is a bare address (before decision 0184): `http(s)://…`, or a file or folder of this computer (an absolute path, `~/…`, `file://…`). Read as a `web:page` pane at that address. */
+export const isAddress = (s: string) => /^https?:\/\//i.test(s) || /^(file:\/\/|~([\\/]|$)|\/|[a-z]:[\\/])/i.test(s.trim());
+/** A pane's name: an extension pane's title (else its kind), or its session's. */
+export const paneName = (p: Pane) => (isExt(p) ? p.title || p.kind! : p.session);
 /** A tab's name: its own, else "first +N" for a group, else its session's or file's. */
 export function tabName(t: DeskTab): string {
   if (t.name) return t.name;
   if (t.view) return t.view.title;
-  if (t.file) return t.file.path.slice(Math.max(t.file.path.lastIndexOf("/"), t.file.path.lastIndexOf("\\")) + 1);
   return t.panes.length > 1 ? `${paneName(t.panes[0])} +${t.panes.length - 1}` : t.panes[0] ? paneName(t.panes[0]) : "";
 }
 
@@ -314,21 +307,19 @@ export function splitIn(l: Lay, pane: string, dir: "row" | "column", session: st
   const panes = [...into.panes.slice(0, i), moved, ...into.panes.slice(i)];
   return settle({ tabs: base.tabs.map((x) => (x.id === t.id ? { ...x, split: dir, panes } : x)), shown: t.id, focus: moved.id }, l);
 }
-/** A web pane right of `pane` in its tab (decision 0178); a tab of its own when that tab is full, is one column, or `pane` is in none. */
-export function webIn(l: Lay, pane: string | null, url: string, fresh: () => string): Lay {
-  const id = fresh();
-  const web: Pane = { id, session: `web:${id}`, web: url };
+/** `p` in its own new tab, shown and focused. */
+const tabFor = (l: Lay, p: Pane, tabId: string): Lay => {
+  const tab: DeskTab = { id: tabId, split: "row", panes: [p] };
+  return { tabs: [...l.tabs, tab], shown: tab.id, focus: p.id };
+};
+/** `p` right of `pane` in its tab (the n + 1 rule, decision 0178); a tab of its own when that tab is full, is one column, or `pane` is in none. */
+function rightOf(l: Lay, pane: string | null, p: Pane, tabId: () => string): Lay {
   const t = tabWith(l, pane);
-  if (!t || t.panes.length >= MAX_PANES || (t.panes.length > 1 && t.split !== "row")) {
-    const tab: DeskTab = { id: fresh(), split: "row", panes: [web] };
-    return { tabs: [...l.tabs, tab], shown: tab.id, focus: id };
-  }
-  const i = t.panes.findIndex((p) => p.id === pane) + 1;
-  const panes = [...t.panes.slice(0, i), web, ...t.panes.slice(i)];
-  return { tabs: l.tabs.map((x) => (x.id === t.id ? { ...x, split: "row", panes } : x)), shown: t.id, focus: id };
+  if (!t || t.panes.length >= MAX_PANES || (t.panes.length > 1 && t.split !== "row")) return tabFor(l, p, tabId());
+  const i = t.panes.findIndex((x) => x.id === pane) + 1;
+  const panes = [...t.panes.slice(0, i), p, ...t.panes.slice(i)];
+  return { tabs: l.tabs.map((x) => (x.id === t.id ? { ...x, split: "row", panes } : x)), shown: t.id, focus: p.id };
 }
-/** A web pane went to `url`. */
-export const navigatedIn = (l: Lay, pane: string, url: string, title = ""): Lay => ({ ...l, tabs: l.tabs.map((t) => (t.panes.some((p) => p.id === pane) ? { ...t, panes: t.panes.map((p) => (p.id === pane ? { ...p, web: url, title } : p)) } : t)) });
 /** `session` beside the focused pane; its own tab when nothing (or a file) is focused. */
 export function besideIn(l: Lay, session: string, fresh: () => string): Lay | string {
   const t = tabWith(l, l.focus);
@@ -374,7 +365,7 @@ export function dropIn(l: Lay, what: { tab: string } | { session: string }, pane
   if ("session" in what) return splitIn(l, pane, dir, what.session, fresh, after);
   const src = l.tabs.find((x) => x.id === what.tab);
   if (!src || src.id === t.id) return l;
-  if (paneless(src)) return `A ${src.file ? "file" : "view"} tab is never in a group: drop a session's tab instead.`;
+  if (paneless(src)) return "A view tab is never in a group: drop a session's tab instead.";
   if (t.panes.length + src.panes.length > MAX_PANES) return full(tabName(src));
   if (t.panes.length > 1 && t.split !== dir) return oneWay(t);
   const base = { ...l, tabs: l.tabs.filter((x) => x.id !== src.id) };
@@ -392,14 +383,6 @@ export function reorderIn(l: Lay, tab: string, before: string | null): Lay {
   return { ...l, tabs: [...rest.slice(0, i < 0 ? rest.length : i), t, ...rest.slice(i < 0 ? rest.length : i)] };
 }
 export const renameIn = (l: Lay, tab: string, name: string): Lay => ({ ...l, tabs: l.tabs.map((t) => (t.id === tab ? { ...t, name: name.trim() || undefined } : t)) });
-/** A file in its own tab, or the tab that has it shown. */
-export function fileIn(l: Lay, path: string, from: string | undefined, fresh: () => string): Lay {
-  const same = (a: string) => a.replace(/\\/g, "/").toLowerCase() === path.replace(/\\/g, "/").toLowerCase();
-  const had = l.tabs.find((t) => t.file && same(t.file.path));
-  if (had) return { ...l, shown: had.id, focus: null };
-  const tab: DeskTab = { id: fresh(), split: "row", panes: [], file: from ? { path, from } : { path } };
-  return { tabs: [...l.tabs, tab], shown: tab.id, focus: null };
-}
 /** A view in its own tab, or the tab that has it shown (one per view). */
 export function viewIn(l: Lay, key: string, title: string, fresh: () => string): Lay {
   const had = l.tabs.find((t) => t.view?.key === key);
@@ -407,6 +390,227 @@ export function viewIn(l: Lay, key: string, title: string, fresh: () => string):
   const tab: DeskTab = { id: fresh(), split: "row", panes: [], view: { key, title } };
   return { tabs: [...l.tabs, tab], shown: tab.id, focus: null };
 }
+// ── Extension panes (decision 0184 §3, §5): the moves a view asks for; the host draws and saves them ───────────
+
+/** `openPaneIn`'s options (decision 0184 §5). */
+export interface PaneOpts {
+  /** `beside` (default): right of `of`, else the focused pane, by the n + 1 rule; `tab`: a tab of its own. */
+  where?: "beside" | "tab";
+  /** The pane to sit beside (a pane id). */
+  of?: string;
+  /** At most one of the kind in the shown tab (`tab`), or in the tabs of the shown one's folder (`folder`): that one is focused. */
+  once?: "tab" | "folder";
+  state?: string;
+  /** The pane holds items (sub-tabs): it starts with none. */
+  items?: boolean;
+  title?: string;
+  icon?: string;
+}
+/** A new extension pane: its session is `pane:<id>`, its tab (when it gets one) `<id>/tab`; `id` is unique in the layout. */
+const extPane = (id: string, kind: string, o: PaneOpts): Pane => ({
+  id,
+  session: `pane:${id}`,
+  kind,
+  ...(o.state !== undefined ? { state: o.state } : {}),
+  ...(o.items ? { items: [] } : {}),
+  ...(o.title !== undefined ? { title: o.title } : {}),
+  ...(o.icon !== undefined ? { icon: o.icon } : {}),
+});
+const paneIn = (l: Lay, pane: string) => l.tabs.flatMap((t) => t.panes).find((p) => p.id === pane);
+const mapPane = (l: Lay, pane: string, f: (p: Pane) => Pane): Lay => ({ ...l, tabs: l.tabs.map((t) => (t.panes.some((p) => p.id === pane) ? { ...t, panes: t.panes.map((p) => (p.id === pane ? f(p) : p)) } : t)) });
+
+/** An extension pane of `kind` (decision 0184 §5): the one already there (`once`), else a new one beside `of` or in its own tab. Returns the pane's id. */
+export function openPaneIn(l: Lay, kind: string, o: PaneOpts, id: string, folderOf: (t: DeskTab) => string | undefined = (t) => t.folder): { lay: Lay; pane: string } {
+  const front = l.tabs.find((t) => t.id === l.shown);
+  if (front && o.once === "tab") {
+    const had = front.panes.find((p) => paneKind(p) === kind);
+    if (had) return { lay: { ...l, focus: had.id }, pane: had.id };
+  }
+  // A tab with no folder is in none: `once: "folder"` needs a folder to match, else it opens as `beside`.
+  const f = front ? folderOf(front) : undefined;
+  if (front && o.once === "folder" && f !== undefined) {
+    for (const t of [front, ...l.tabs]) {
+      const had = folderOf(t) === f ? t.panes.find((p) => paneKind(p) === kind) : undefined;
+      if (had) return { lay: { ...l, shown: t.id, focus: had.id }, pane: had.id };
+    }
+  }
+  const p = extPane(id, kind, o);
+  if (o.where === "tab") return { lay: tabFor(l, p, `${id}/tab`), pane: p.id };
+  return { lay: rightOf(l, o.of ?? l.focus, p, () => `${id}/tab`), pane: p.id };
+}
+/** A sub-tab opened in an extension pane (decision 0184 §3): the pane is opened if needed; an item it already has is shown, its title, icon and props updated. */
+export function openItemIn(l: Lay, kind: string, item: Item, o: PaneOpts, id: string, folderOf?: (t: DeskTab) => string | undefined): { lay: Lay; pane: string } {
+  const r = openPaneIn(l, kind, { ...o, items: true }, id, folderOf);
+  const had = paneIn(r.lay, r.pane)?.items?.some((i) => i.id === item.id);
+  const lay = had ? updateItemIn(r.lay, r.pane, item.id, { title: item.title, icon: item.icon, props: item.props }) : mapPane(r.lay, r.pane, (p) => ({ ...p, items: [...(p.items ?? []), item] }));
+  return { lay: showItemIn(lay, r.pane, item.id), pane: r.pane };
+}
+/** The item shown in `pane`: its tab comes to the front and the pane has the keys. An item the pane does not hold: no change. */
+export function showItemIn(l: Lay, pane: string, item: string): Lay {
+  const t = tabWith(l, pane);
+  if (!t || !paneIn(l, pane)?.items?.some((i) => i.id === item)) return l;
+  return { ...mapPane(l, pane, (p) => ({ ...p, item })), shown: t.id, focus: pane };
+}
+/** The item patched; its id stays. */
+export const updateItemIn = (l: Lay, pane: string, item: string, patch: Partial<Omit<Item, "id">>): Lay =>
+  mapPane(l, pane, (p) => ({ ...p, items: p.items?.map((i) => (i.id === item ? { ...i, ...patch } : i)) }));
+/** The item closed. The shown one hands over to its right neighbour, else its left; the last one closed closes the pane (as `closePaneIn`). */
+export function closeItemIn(l: Lay, pane: string, item: string): Lay {
+  const p = paneIn(l, pane);
+  const i = p?.items?.findIndex((x) => x.id === item) ?? -1;
+  if (!p?.items || i < 0) return l;
+  const left = p.items.filter((x) => x.id !== item);
+  if (!left.length) return closePaneIn(l, pane);
+  // After the removal the right neighbour sits at `i`; at the end, the last one left is the left neighbour.
+  const next = p.item === item ? left[Math.min(i, left.length - 1)].id : p.item;
+  return mapPane(l, pane, (x) => ({ ...x, items: left, item: next }));
+}
+/** What a view says its pane is: title, icon, badge or state. */
+export const setPaneIn = (l: Lay, pane: string, patch: { title?: string; icon?: string; badge?: string; state?: string }): Lay => mapPane(l, pane, (p) => ({ ...p, ...patch }));
+/** The panes of a kind (`terminal`, `<ext>:<pane>`), in one tab or in all. */
+export const findPanesIn = (l: Lay, q: { kind?: string; tab?: string }): Pane[] =>
+  l.tabs.filter((t) => q.tab === undefined || t.id === q.tab).flatMap((t) => t.panes).filter((p) => q.kind === undefined || paneKind(p) === q.kind);
+
+/** `pane` moved to the end of `tab` (the tab's way); its old tab goes with its last pane. A string: why not. */
+export function movePaneIn(l: Lay, pane: string, tab: string): Lay | string {
+  const from = tabWith(l, pane);
+  const to = l.tabs.find((t) => t.id === tab);
+  if (!from) return `No pane ${pane}: pass an id from panes()`;
+  if (!to) return `No tab ${tab}: pass an id from tabs()`;
+  if (from.id === to.id) return { ...l, shown: to.id, focus: pane };
+  if (paneless(to)) return "A view tab holds no panes: move the pane to a tab of panes.";
+  const p = from.panes.find((x) => x.id === pane)!;
+  if (to.panes.length >= MAX_PANES) return full(paneName(p));
+  const tabs = l.tabs.map((t) => (t.id === from.id ? { ...t, panes: t.panes.filter((x) => x.id !== pane) } : t.id === to.id ? { ...t, panes: [...t.panes, p] } : t));
+  return settle({ tabs, shown: to.id, focus: pane }, l);
+}
+
+// ── What views read of the desk (decision 0184 §4), the copies the host runs, `[action] when` (§7) ────────────
+
+/** The key of an extension pane's running copy (plan 63's wire): `<ext>:<pane>@<paneId>`. */
+export const copyKey = (p: Pane) => `${p.kind}@${p.id}`;
+/** One entry of the `panes` post: every open extension pane of every tab. */
+export interface Copy {
+  key: string;
+  ext: string;
+  pane: string;
+  id: string;
+}
+export const copiesOf = (tabs: DeskTab[]): Copy[] =>
+  tabs.flatMap((t) =>
+    t.panes.filter(isExt).map((p) => {
+      const [ext, pane] = p.kind!.split(":");
+      return { key: copyKey(p), ext, pane, id: p.id };
+    }),
+  );
+/** What `when` reads of a pane: its session runs, an agent runs in it, its folder is a repository. */
+export interface Facts {
+  running: boolean;
+  agent: boolean;
+  repo: boolean;
+}
+/** `[action] when` (decision 0184 §7); a word this app does not know is false: a newer extension's button stays away. */
+export function whenHolds(when: string | undefined, f: Facts): boolean {
+  if (when === undefined || when === "always") return true;
+  return when === "session.running" ? f.running : when === "session.agent" ? f.agent : when === "folder.repository" ? f.repo : false;
+}
+/** The actions on `on` (`pane:terminal`, or a pane kind) whose `when` holds, in the order given. */
+export const actionsOn = <A extends { on: string; when?: string }>(all: A[], on: string, f: Facts): A[] => all.filter((a) => a.on === on && whenHolds(a.when, f));
+/** What a pane's own copy reads of itself (`props.__pane`). */
+export const selfOf = (p: Pane, tab: string, shown: boolean) => ({
+  id: p.id,
+  tab,
+  kind: paneKind(p),
+  title: p.title ?? null,
+  icon: p.icon ?? null,
+  badge: p.badge ?? null,
+  state: p.state ?? null,
+  items: p.items ?? [],
+  item: p.item ?? null,
+  shown,
+});
+/** What the shell knows of a session, for `desk`. */
+export interface DeskSession {
+  name: string;
+  dir?: string;
+  machine?: string;
+  folder: string;
+  running: boolean;
+  agent: string | null;
+}
+/**
+ * The `desk` a view reads (decision 0184 §4): folders, tabs, panes, sessions, and the folder and tab in front. Titles,
+ * kinds, ids and items only: never a pane's `state` nor an item's `props` (another extension's content).
+ * `folderOf`: each tab's folder, by tab id. A folder has no directory of its own here: its first session's is given.
+ */
+export function deskOf(d: { lay: Lay; folders: string[]; folderOf: Record<string, string>; front: string | null; sessions: DeskSession[]; local: string }) {
+  const tabs = d.lay.tabs.map((t) => ({ id: t.id, folder: d.folderOf[t.id] ?? null, title: tabName(t), layout: t.panes.length > 1 ? t.split : "one", panes: t.panes.map((p) => p.id), active: t.id === d.lay.shown }));
+  const panes = d.lay.tabs.flatMap((t) =>
+    t.panes.map((p) => ({
+      id: p.id,
+      tab: t.id,
+      kind: paneKind(p),
+      title: paneName(p),
+      icon: p.icon ?? null,
+      badge: p.badge ?? null,
+      session: paneKind(p) === "terminal" ? p.session : null,
+      items: (p.items ?? []).map((i) => ({ id: i.id, title: i.title, icon: i.icon ?? null, dirty: !!i.dirty })),
+      item: p.item ?? null,
+      focused: p.id === d.lay.focus,
+    })),
+  );
+  const folders = d.folders.map((name) => {
+    const first = d.sessions.find((s) => s.folder === name);
+    return { id: name, name, dir: first?.dir ?? "", machine: first?.machine ?? d.local, tabs: tabs.filter((t) => t.folder === name).map((t) => t.id) };
+  });
+  const sessions = d.sessions.map((s) => ({ id: s.name, name: s.name, dir: s.dir ?? "", machine: s.machine ?? d.local, folder: s.folder, running: s.running, agent: s.agent }));
+  return { folders, tabs, panes, sessions, folder: d.front, tab: d.lay.shown };
+}
+
+/** The desk model, the copies, `when`, and moving a pane: `tabs.test.ts` runs it. */
+export function selfCheckDesk(): void {
+  const eq = (a: unknown, b: unknown, what: string) => {
+    if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+  };
+  let n = 0;
+  const fresh = () => `k${++n}`;
+  const empty: Lay = { tabs: [], shown: null, focus: null };
+  const a = openIn(empty, "a", fresh);
+  const ed = openItemIn(a, "files:editor", { id: "src/a.ts", title: "a.ts", dirty: true, props: { secret: 1 } }, { once: "tab", state: "rev 2" }, "ed");
+  let l = setPaneIn(ed.lay, "ed", { icon: "file", badge: "1" });
+  l = openPaneIn(l, "notes:pad", { where: "tab" }, "np").lay;
+  const term = l.tabs[0].panes[0].id;
+  eq(copiesOf(l.tabs), [{ key: "files:editor@ed", ext: "files", pane: "editor", id: "ed" }, { key: "notes:pad@np", ext: "notes", pane: "pad", id: "np" }], "every extension pane of every tab, terminals out");
+  const desk = deskOf({
+    lay: l,
+    folders: ["/r", "/s"],
+    folderOf: { [l.tabs[0].id]: "/r", "np/tab": "/r" },
+    front: "/r",
+    sessions: [{ name: "a", dir: "/r/x", folder: "/r", running: true, agent: "claude" }],
+    local: "this computer",
+  });
+  eq(desk.folders, [{ id: "/r", name: "/r", dir: "/r/x", machine: "this computer", tabs: [l.tabs[0].id, "np/tab"] }, { id: "/s", name: "/s", dir: "", machine: "this computer", tabs: [] }], "folders: their tabs; a folder's directory is its first session's");
+  eq(desk.tabs, [{ id: l.tabs[0].id, folder: "/r", title: "a +1", layout: "row", panes: [term, "ed"], active: false }, { id: "np/tab", folder: "/r", title: "notes:pad", layout: "one", panes: ["np"], active: true }], "tabs: layout, panes, the one in front");
+  eq(desk.panes[0], { id: term, tab: l.tabs[0].id, kind: "terminal", title: "a", icon: null, badge: null, session: "a", items: [], item: null, focused: false }, "a terminal pane names its session");
+  eq(desk.panes[1], { id: "ed", tab: l.tabs[0].id, kind: "files:editor", title: "files:editor", icon: "file", badge: "1", session: null, items: [{ id: "src/a.ts", title: "a.ts", icon: null, dirty: true }], item: "src/a.ts", focused: false }, "an extension pane: its items without props");
+  eq(JSON.stringify(desk).includes("rev 2") || JSON.stringify(desk).includes("secret"), false, "never a pane's state nor an item's props");
+  eq([desk.panes[2].focused, desk.folder, desk.tab, desk.sessions[0]], [true, "/r", "np/tab", { id: "a", name: "a", dir: "/r/x", machine: "this computer", folder: "/r", running: true, agent: "claude" }], "the focused pane, the folder and tab in front, the sessions");
+  const self = selfOf(l.tabs[0].panes[1], l.tabs[0].id, true);
+  eq([self.kind, self.state, self.item, self.items[0].props, self.shown], ["files:editor", "rev 2", "src/a.ts", { secret: 1 }, true], "a copy reads its own state and items with their props");
+  // `when` (decision 0184 §7).
+  const f = { running: true, agent: false, repo: true };
+  eq([undefined, "always", "session.running", "session.agent", "folder.repository", "moon.full"].map((w) => whenHolds(w, f)), [true, true, true, false, true, false], "when: the four words; an unknown one is false");
+  const acts = [{ id: "g", on: "pane:terminal", when: "always" }, { id: "x", on: "pane:terminal", when: "session.agent" }, { id: "o", on: "files:editor" }];
+  eq([actionsOn(acts, "pane:terminal", f).map((x) => x.id), actionsOn(acts, "files:editor", f).map((x) => x.id)], [["g"], ["o"]], "actions by where they go and when they hold");
+  // Moving a pane to another tab.
+  const mv = movePaneIn(l, "np", l.tabs[0].id);
+  if (typeof mv === "string") throw new Error(mv);
+  eq([mv.tabs.length, mv.tabs[0].panes.map(paneKind), mv.focus], [1, ["terminal", "files:editor", "notes:pad"], "np"], "moved: its emptied tab goes");
+  eq(typeof movePaneIn(mv, term, "nope"), "string", "no such tab");
+  const four = openPaneIn(l, "notes:pad", { where: "tab" }, "n2").lay;
+  eq(typeof movePaneIn(movePaneIn(four, "np", l.tabs[0].id) as Lay, "n2", l.tabs[0].id), "string", "three at most");
+}
+
 /** The sessions' list changed: one gone and one new in one answer is a rename (its panes follow); gone, its panes go. */
 export function followIn(l: Lay, before: string[], after: string[]): Lay {
   const gone = before.filter((n) => !after.includes(n));
@@ -414,11 +618,7 @@ export function followIn(l: Lay, before: string[], after: string[]): Lay {
   if (!gone.length) return l;
   if (gone.length === 1 && added.length === 1) {
     const [was, now] = [gone[0], added[0]];
-    const tabs = l.tabs.map((t) => ({
-      ...t,
-      panes: t.panes.map((p) => (p.session === was ? { ...p, session: now } : p)),
-      ...(t.file?.from === was ? { file: { ...t.file, from: now } } : {}),
-    }));
+    const tabs = l.tabs.map((t) => ({ ...t, panes: t.panes.map((p) => (p.session === was ? { ...p, session: now } : p)) }));
     return { ...l, tabs };
   }
   return settle(lift(l, gone), l);
@@ -431,17 +631,34 @@ export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () =>
   for (const s of list) {
     const id = fresh();
     const at = tabs.length;
-    if (s.file) tabs.push({ id, split: "row", panes: [], file: s.from ? { path: s.file, from: s.from } : { path: s.file } });
-    else {
-      // An address is a web pane (two may show the same one); the rest are sessions.
-      // A `file:///…` is a web pane on the disk (decision 0181): served again when it shows.
-      const web = (n: string) => isUrl(n) || isLocal(n);
-      const names = (s.panes ?? []).filter((n) => web(n) || ((!known || known.includes(n)) && !seen.has(n))).slice(0, MAX_PANES);
+    // An old file tab (before decision 0184): a Files pane holding the file, as the Files extension opens one now.
+    if (s.file) {
+      const pid = fresh();
+      tabs.push({ id, split: "row", panes: [{ id: pid, session: `pane:${pid}`, kind: FILES_PANE, items: [{ id: s.file, title: s.file.split(/[\\/]/).pop() || s.file }], item: s.file }] });
+    } else {
+      // A bare address (saved before decision 0184) is a `web:page` pane at that address (two may show the same one);
+      // a `file:///…` one is served again when it shows (decision 0181). The rest are sessions.
+      const web = isAddress;
+      // An extension pane (decision 0184 §8): `<ext>:<pane>` that is no known session.
+      const ext = (n: string) => {
+        const m = EXT_KIND.exec(n);
+        return m && !known?.includes(m[1]) ? m : null;
+      };
+      const names = (s.panes ?? []).filter((n) => web(n) || ext(n) || ((!known || known.includes(n)) && !seen.has(n))).slice(0, MAX_PANES);
       if (!names.length) continue;
-      names.forEach((n) => web(n) || seen.add(n));
+      names.forEach((n) => web(n) || ext(n) || seen.add(n));
       const paneOf = (n: string): Pane => {
         const pid = fresh();
-        return web(n) ? { id: pid, session: `web:${pid}`, web: n } : { id: pid, session: n };
+        if (web(n)) return { id: pid, session: `pane:${pid}`, kind: WEB_PAGE, state: n };
+        const m = ext(n);
+        if (!m) return { id: pid, session: n };
+        const kind = m[1];
+        const ids = s.items?.[kind] ?? [];
+        // The shown item is the saved one when it is still there, else the first.
+        const want = s.item?.[kind];
+        const item = want !== undefined && ids.includes(want) ? want : ids[0];
+        const items = ids.map((i) => ({ id: i, title: i.split(/[\\/]/).pop() || i }));
+        return { id: pid, session: `pane:${pid}`, kind, items, ...(m[2] ? { state: m[2] } : {}), ...(item !== undefined ? { item } : {}) };
       };
       tabs.push({ id, ...(s.name ? { name: s.name } : {}), split: s.split === "column" && names.length > 1 ? "column" : "row", panes: names.map(paneOf) });
     }
@@ -454,11 +671,22 @@ export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () =>
   const l: Lay = { tabs, shown: shown ?? tabs[0]?.id ?? null, focus: null };
   return settle(l, l);
 }
-/** What `[[tabs]]` gets: a view's tab is not saved (the file has no field for one); a web pane is its address, one with none yet is left out. */
+/** A tab's extension panes' items and shown items, by kind. */
+function itemsSaved(t: DeskTab): Pick<SavedTab, "items" | "item"> {
+  const items: Record<string, string[]> = {};
+  const item: Record<string, string> = {};
+  for (const p of t.panes) {
+    if (p.kind === undefined || !p.items?.length) continue;
+    // shortcut: two panes of one kind in one tab share one list and the first one's shown item; key items by pane when a tab may hold two of a kind.
+    items[p.kind] = [...new Set([...(items[p.kind] ?? []), ...p.items.map((i) => i.id)])];
+    if (p.item !== undefined && item[p.kind] === undefined) item[p.kind] = p.item;
+  }
+  return { ...(Object.keys(items).length ? { items } : {}), ...(Object.keys(item).length ? { item } : {}) };
+}
+/** What `[[tabs]]` gets: a view's tab is not saved (the file has no field for one); an extension pane is its kind and state (a web page: `web:page <address>`). */
 export function toSaved(l: Lay, fronts?: ReadonlySet<string>): SavedTab[] {
-  const kept = l.tabs.map((t) => ({ ...t, panes: t.panes.filter((p) => p.web !== "") })).filter((t) => paneless(t) || t.panes.length > 0);
-  return kept.filter((t) => !t.view).map((t) => {
-    const s: SavedTab = t.file ? { file: t.file.path, ...(t.file.from ? { from: t.file.from } : {}) } : { ...(t.name ? { name: t.name } : {}), ...(t.panes.length > 1 ? { split: t.split } : {}), panes: t.panes.map((p) => p.web ?? p.session) };
+  return l.tabs.filter((t) => !t.view).map((t) => {
+    const s: SavedTab = { ...(t.name ? { name: t.name } : {}), ...(t.panes.length > 1 ? { split: t.split } : {}), panes: t.panes.map((p) => (p.kind !== undefined ? (p.state ? `${p.kind} ${p.state}` : p.kind) : p.session)), ...itemsSaved(t) };
     if (t.folder) s.folder = t.folder;
     if (t.id === l.shown || fronts?.has(t.id)) s.shown = true;
     return s;
@@ -472,7 +700,7 @@ export function selfCheckTabs(): void {
   };
   let n = 0;
   const fresh = () => `i${++n}`;
-  const sessionsOf = (l: Lay) => l.tabs.map((t) => (t.view ? `view:${t.view.key}` : t.file ? `file:${t.file.path}` : t.panes.map((p) => p.session).join(t.split === "row" ? "|" : "/")));
+  const sessionsOf = (l: Lay) => l.tabs.map((t) => (t.view ? `view:${t.view.key}` : t.panes.map((p) => p.session).join(t.split === "row" ? "|" : "/")));
   const shownOf = (l: Lay) => sessionsOf(l)[l.tabs.findIndex((t) => t.id === l.shown)];
   const focusOf = (l: Lay) => l.tabs.flatMap((t) => t.panes).find((p) => p.id === l.focus)?.session ?? null;
   const ok = (r: Lay | string): Lay => {
@@ -507,25 +735,24 @@ export function selfCheckTabs(): void {
   l = renameIn(l, l.tabs[0].id, "work");
   eq(tabName(l.tabs[0]), "work", "renamed");
   eq(tabName(renameIn(l, l.tabs[0].id, " ").tabs[0]), "e +2", "first +N");
-  l = fileIn(l, "C:/x/retry.ts", "e", fresh);
-  l = fileIn(l, "c:\\x\\retry.ts", "e", fresh);
-  eq([sessionsOf(l), l.focus], [["e/a/b", "file:C:/x/retry.ts"], null], "a file tab, once");
-  eq(typeof dropIn(l, { tab: l.tabs[1].id }, l.tabs[0].panes[0].id, "left", fresh), "string", "a file is never in a group");
   l = openIn(l, "z", fresh);
-  l = reorderIn(l, l.tabs[2].id, l.tabs[0].id);
-  eq(sessionsOf(l), ["z", "e/a/b", "file:C:/x/retry.ts"], "reorder");
-  eq(sessionsOf(closeRightIn(l, l.tabs[1].id)), ["z", "e/a/b"], "close to the right");
+  l = reorderIn(l, l.tabs[1].id, l.tabs[0].id);
+  eq(sessionsOf(l), ["z", "e/a/b"], "reorder");
+  eq(sessionsOf(closeRightIn(l, l.tabs[0].id)), ["z"], "close to the right");
   eq(sessionsOf(closeOthersIn(l, l.tabs[1].id)), ["e/a/b"], "close others");
   const c = closeTabIn(l, l.tabs[0].id);
-  eq([sessionsOf(c), shownOf(c)], [["e/a/b", "file:C:/x/retry.ts"], "e/a/b"], "close the shown tab: its neighbour shows");
-  eq(sessionsOf(followIn(l, ["a", "b", "e", "z"], ["a", "b2", "e", "z"])), ["z", "e/a/b2", "file:C:/x/retry.ts"], "a rename follows");
-  eq(sessionsOf(followIn(l, ["a", "b", "e", "z"], ["b", "e"])), ["e/b", "file:C:/x/retry.ts"], "deleted sessions' panes go");
+  eq([sessionsOf(c), shownOf(c)], [["e/a/b"], "e/a/b"], "close the shown tab: its neighbour shows");
+  eq(sessionsOf(followIn(l, ["a", "b", "e", "z"], ["a", "b2", "e", "z"])), ["z", "e/a/b2"], "a rename follows");
+  eq(sessionsOf(followIn(l, ["a", "b", "e", "z"], ["b", "e"])), ["e/b"], "deleted sessions' panes go");
   const saved = toSaved(l);
   eq(saved[1], { name: "work", split: "column", panes: ["e", "a", "b"] }, "saved group");
   eq(saved[0], { panes: ["z"], shown: true }, "saved shown");
-  eq(saved[2], { file: "C:/x/retry.ts", from: "e" }, "saved file");
-  const back = fromSaved(saved, ["e", "b", "z"], fresh);
-  eq([sessionsOf(back), shownOf(back), focusOf(back)], [["z", "e/b", "file:C:/x/retry.ts"], "z", "z"], "restored; a gone session dropped");
+  // An old `file = …` tab (before decision 0184) reads as a Files pane holding that file; it is saved as one.
+  const back = fromSaved([...saved, { file: "C:/x/retry.ts", from: "e" }], ["e", "b", "z"], fresh);
+  const fp = back.tabs[2].panes[0];
+  eq([sessionsOf(back).slice(0, 2), shownOf(back), focusOf(back)], [["z", "e/b"], "z", "z"], "restored; a gone session dropped");
+  eq([back.tabs[2].panes.length, fp.kind, fp.items, fp.item], [1, "files:editor", [{ id: "C:/x/retry.ts", title: "retry.ts" }], "C:/x/retry.ts"], "an old file tab: a Files pane with its item");
+  eq(toSaved(back)[2], { panes: ["files:editor"], items: { "files:editor": ["C:/x/retry.ts"] }, item: { "files:editor": "C:/x/retry.ts" } }, "never written back as a file tab");
   let v = viewIn(l, "git-graph:graph", "Git graph", fresh);
   v = openIn(v, "z", fresh);
   v = viewIn(v, "git-graph:graph", "Git graph", fresh);
@@ -535,33 +762,81 @@ export function selfCheckTabs(): void {
   eq(toSaved(v).length, l.tabs.length, "a view tab is not saved");
   eq(sessionsOf(closeTabIn(v, v.tabs.at(-1)!.id)), sessionsOf(l), "closed");
   eq(sessionsOf(fromSaved([{ panes: ["gone"] }, { panes: ["a"], shown: true }], ["a"], fresh)), ["a"], "a tab of a gone session is dropped");
-  // Web panes (decision 0178).
-  const shape = (x: Lay) => x.tabs.map((t) => t.panes.map((p) => (p.web !== undefined ? `web(${p.web})` : p.session)).join("|"));
-  let w = openIn(empty, "a", fresh);
-  w = webIn(w, w.focus, "", fresh);
-  eq([shape(w), tabName(w.tabs[0])], [["a|web()"], "a +1"], "a web pane right of the terminal, focused");
-  eq(toSaved(w)[0].panes, ["a"], "no address yet: not saved");
-  w = navigatedIn(w, w.focus!, "http://localhost:3000/");
-  eq(toSaved(w)[0], { split: "row", panes: ["a", "http://localhost:3000/"], shown: true }, "saved as its address");
-  eq(shape(fromSaved(toSaved(w), ["a"], fresh)), ["a|web(http://localhost:3000/)"], "read back as a web pane");
-  const moved = toNewTabIn(w, w.focus!, fresh);
-  eq([shape(moved), tabName(moved.tabs[1])], [["a", "web(http://localhost:3000/)"], "localhost:3000"], "moved to its own tab, named by its address");
-  const titled = navigatedIn(moved, moved.focus!, "http://localhost:3000/", "Retry queue");
-  eq([tabName(titled.tabs[1]), toSaved(titled)[1].panes], ["Retry queue", ["http://localhost:3000/"]], "named by its page's title once it has one; the title is not saved");
+  // Web pages (decision 0184 §9): the web extension's pane, its address its state; a bare address saved before is one.
+  const shape = (x: Lay) => x.tabs.map((t) => t.panes.map((p) => (p.kind === WEB_PAGE ? `web(${p.state ?? ""})` : p.session)).join("|"));
+  let w = openPaneIn(openIn(empty, "a", fresh), WEB_PAGE, {}, "w1").lay;
+  eq([shape(w), w.focus], [["a|web()"], "w1"], "a web page right of the terminal, focused");
+  eq(toSaved(w)[0].panes, ["a", "web:page"], "no address yet: saved as its kind");
+  w = setPaneIn(w, "w1", { state: "http://localhost:3000/", title: "Retry queue" });
+  eq(toSaved(w)[0], { split: "row", panes: ["a", "web:page http://localhost:3000/"], shown: true }, "saved as its kind and address; the title is not saved");
+  eq(shape(fromSaved(toSaved(w), ["a"], fresh)), ["a|web(http://localhost:3000/)"], "read back as a web page");
+  const moved = toNewTabIn(w, "w1", fresh);
+  eq([shape(moved), tabName(moved.tabs[1])], [["a", "web(http://localhost:3000/)"], "Retry queue"], "moved to its own tab, named by its page");
   let fullTab = ok(besideIn(openIn(empty, "a", fresh), "b", fresh));
   fullTab = ok(besideIn(fullTab, "c", fresh));
-  eq(shape(webIn(fullTab, fullTab.focus, "", fresh)), ["a|b|c", "web()"], "a full tab: the web pane gets its own");
-  eq(shape(followIn(w, ["a"], [])), ["web(http://localhost:3000/)"], "its session deleted: the web pane stays");
-  eq([toUrl("localhost:5173"), toUrl("example.com/x"), toUrl(" https://a.b "), toUrl("")], ["http://localhost:5173", "https://example.com/x", "https://a.b", ""], "a typed address gets its scheme");
-  eq([toUrl("file:///Users/x/a.html"), toUrl(" javascript://x "), hasOtherScheme("file:///a"), hasOtherScheme("javascript://x"), hasOtherScheme("localhost:5173"), hasOtherScheme("http://a")], ["file:///Users/x/a.html", "javascript://x", false, true, false, false], "a non-web scheme is kept as typed, not given https://; file: is not another scheme");
-  // Decision 0181: a file or folder of this computer.
-  eq(["/Users/me/a.html", "~/site", "~", "C:\\site\\i.html", "c:/site", "file:///C:/a", " file:///x "].map(isLocal), [true, true, true, true, true, true, true], "local addresses");
-  eq(["localhost:3000", "example.com/a", "http://a", "~me", "site/index.html", "C:site", "javascript://x"].map(isLocal), [false, false, false, false, false, false, false], "not local addresses");
-  eq([toUrl("C:\\site\\index.html"), toUrl(" ~/site "), toUrl("/tmp/a.html")], ["C:\\site\\index.html", "~/site", "/tmp/a.html"], "a local address is kept as typed");
-  const bases = { "http://127.0.0.1:5000/ab12/": "file:///C:/site/" };
-  eq(loopbackBase("http://127.0.0.1:5000/ab12/index.html"), "http://127.0.0.1:5000/ab12/", "the loopback base of a served url");
-  eq([fromLoopback("http://127.0.0.1:5000/ab12/docs/a%20b.html#x", bases), fromLoopback("http://127.0.0.1:5000/ab12/", bases), fromLoopback("http://127.0.0.1:5000/zz/x.html", bases), fromLoopback("https://example.com/", bases)], ["file:///C:/site/docs/a%20b.html#x", "file:///C:/site/", "http://127.0.0.1:5000/zz/x.html", "https://example.com/"], "a loopback address shown as the disk's");
-  eq([webName("file:///C:/site/a%20b.html"), webName("file:///C:/site/"), webName("http://localhost:3000/")], ["a b.html", "site", "localhost:3000"], "a local pane is named by its file or folder");
-  const restored = fromSaved([{ panes: ["a", "file:///C:/site/index.html"] }], ["a"], fresh);
-  eq(shape(restored), ["a|web(file:///C:/site/index.html)"], "a saved file: address is a web pane again");
+  eq(shape(openPaneIn(fullTab, WEB_PAGE, {}, "w2").lay), ["a|b|c", "web()"], "a full tab: the web page gets its own");
+  eq(shape(followIn(w, ["a"], [])), ["web(http://localhost:3000/)"], "its session deleted: the web page stays");
+  // A bare address saved before decision 0184 (and a file of this computer, decision 0181) is a web page at it.
+  eq(["http://a", "https://a/b", "/Users/me/a.html", "~/site", "C:\\site\\i.html", "c:/site", "file:///C:/a"].map(isAddress), [true, true, true, true, true, true, true], "bare addresses");
+  eq(["localhost:3000", "web:page", "files:editor x", "~me", "site/index.html", "C:site", "a"].map(isAddress), [false, false, false, false, false, false, false], "not bare addresses");
+  const restored = fromSaved([{ panes: ["a", "file:///C:/site/index.html", "http://localhost:5173/"] }], ["a"], fresh);
+  eq([shape(restored), toSaved(restored)[0].panes], [["a|web(file:///C:/site/index.html)|web(http://localhost:5173/)"], ["a", "web:page file:///C:/site/index.html", "web:page http://localhost:5173/"]], "an old bare address is a web page again, and saved as one");
+  // Extension panes (decision 0184 §2, §3, §5, §8).
+  const kinds = (x: Lay) => x.tabs.map((t) => t.panes.map(paneKind).join("|"));
+  const pn = (x: Lay, pane: string) => x.tabs.flatMap((t) => t.panes).find((p) => p.id === pane)!;
+  const fold = (x: Lay, i: number, folder: string): Lay => ({ ...x, tabs: x.tabs.map((t, n) => (n === i ? { ...t, folder } : t)) });
+  const plain = openIn(empty, "a", fresh);
+  const ed = openPaneIn(plain, "files:editor", { once: "tab", items: true }, "ed");
+  eq([kinds(ed.lay), ed.lay.focus === ed.pane, pn(ed.lay, "ed").session], [["terminal|files:editor"], true, "pane:ed"], "an extension pane beside the focused one; its session is pane:<id>");
+  const term = ed.lay.tabs[0].panes[0].id;
+  const again = openPaneIn({ ...ed.lay, focus: term }, "files:editor", { once: "tab" }, "ed2");
+  eq([again.pane, again.lay.focus, kinds(again.lay)], ["ed", "ed", ["terminal|files:editor"]], "once tab: the shown tab's pane is focused, nothing opened");
+  // once folder: the folder's tab shows, its pane focused; another folder gets its own.
+  let f = openPaneIn(fold(plain, 0, "/r"), "files:editor", {}, "f1").lay;
+  f = fold(openIn(f, "b", fresh), 1, "/r");
+  const hit = openPaneIn(f, "files:editor", { once: "folder" }, "f2");
+  eq([hit.pane, hit.lay.shown === f.tabs[0].id, kinds(hit.lay)], ["f1", true, ["terminal|files:editor", "terminal"]], "once folder: the folder's tab shows, its pane focused, nothing new");
+  eq(kinds(openPaneIn(fold(f, 1, "/s"), "files:editor", { once: "folder" }, "f3").lay), ["terminal|files:editor", "terminal|files:editor"], "once folder: another folder, its own pane");
+  // beside: the n + 1 rule; a full tab, a column, no anchor, `of`, a tab of its own.
+  const full = openPaneIn(openPaneIn(plain, "notes:pad", {}, "n1").lay, "notes:pad", {}, "n2").lay;
+  const own = openPaneIn(full, "notes:pad", {}, "n3");
+  eq([kinds(own.lay), own.lay.shown === own.lay.tabs[1].id, own.lay.focus], [["terminal|notes:pad|notes:pad", "notes:pad"], true, "n3"], "beside in a full tab: its own tab");
+  const c0 = openIn(empty, "a", fresh);
+  const col = ok(splitIn(c0, c0.tabs[0].panes[0].id, "column", "b", fresh));
+  eq([kinds(openPaneIn(col, "notes:pad", {}, "c1").lay), openPaneIn(col, "notes:pad", {}, "c1").lay.tabs[0].split], [["terminal|terminal", "notes:pad"], "column"], "beside in a column: its own tab, the column kept");
+  eq(kinds(openPaneIn(empty, "notes:pad", {}, "e0").lay), ["notes:pad"], "no tab: a tab of its own");
+  const ofP = openPaneIn(ed.lay, "notes:pad", { of: term }, "o1");
+  eq(kinds(ofP.lay), ["terminal|notes:pad|files:editor"], "beside the pane named by `of`");
+  const tabbed = openPaneIn(plain, "notes:pad", { where: "tab", title: "Pad", icon: "pad" }, "t1");
+  eq([kinds(tabbed.lay), tabbed.lay.shown === tabbed.lay.tabs[1].id, pn(tabbed.lay, "t1").title, pn(tabbed.lay, "t1").icon], [["terminal", "notes:pad"], true, "Pad", "pad"], "where tab: its own tab, with a title and icon");
+  // Items: opened twice is one item; the shown one hands over right, else left; the last closed closes the pane.
+  const ids = (x: Lay, pane: string) => { const p = pn(x, pane); return [p.items?.map((i) => i.id), p.item]; };
+  const it = openItemIn(openItemIn(plain, "files:editor", { id: "src/a.ts", title: "a.ts" }, { once: "tab" }, "ii").lay, "files:editor", { id: "src/b.ts", title: "b.ts" }, { once: "tab" }, "zz");
+  eq([kinds(it.lay), ids(it.lay, "ii")], [["terminal|files:editor"], [["src/a.ts", "src/b.ts"], "src/b.ts"]], "an item opened in a pane; the next one is shown");
+  const twice = openItemIn(it.lay, "files:editor", { id: "src/a.ts", title: "A.ts", icon: "file-type", dirty: true, props: { x: 1 } }, { once: "tab" }, "zz");
+  eq([twice.pane, pn(twice.lay, "ii").items, pn(twice.lay, "ii").item], ["ii", [{ id: "src/a.ts", title: "A.ts", icon: "file-type", props: { x: 1 } }, { id: "src/b.ts", title: "b.ts" }], "src/a.ts"], "an item open twice: shown and updated, not added again");
+  const trio = ["x1", "x2", "x3"].reduce((x, id) => openItemIn(x, "files:editor", { id, title: id }, { once: "tab" }, "tr").lay, openIn(empty, "a", fresh));
+  const close = (shown: string, gone: string) => ids(closeItemIn(showItemIn(trio, "tr", shown), "tr", gone), "tr");
+  eq([close("x1", "x1"), close("x3", "x3"), close("x2", "x2"), close("x3", "x1")], [[["x2", "x3"], "x2"], [["x1", "x2"], "x2"], [["x1", "x3"], "x3"], [["x2", "x3"], "x3"]], "closing the shown item: its right neighbour shows, else its left; another item closed: the shown stays");
+  const solo = openItemIn(openIn(empty, "a", fresh), "files:editor", { id: "q", title: "q" }, { where: "tab" }, "solo");
+  eq([kinds(solo.lay).length, kinds(closeItemIn(solo.lay, "solo", "q"))], [2, ["terminal"]], "the last item closed: its pane closes, and its tab with it");
+  // Panes: what a view sets, and what it finds.
+  const set = setPaneIn(trio, "tr", { title: "Notes", icon: "pad", badge: "2", state: "rev 3" });
+  eq([pn(set, "tr").title, pn(set, "tr").icon, pn(set, "tr").badge, pn(set, "tr").state], ["Notes", "pad", "2", "rev 3"], "a pane's title, icon, badge and state");
+  const wp: Pane = { id: "w", session: "pane:w", kind: WEB_PAGE, state: "http://x" };
+  eq([paneKind(wp),paneKind(trio.tabs[0].panes[0]), paneKind(pn(trio, "tr")), paneName(pn(trio, "tr")), paneName(pn(set, "tr"))], ["web:page", "terminal", "files:editor", "files:editor", "Notes"], "a pane's kind and name");
+  eq([findPanesIn(trio, { kind: "files:editor" }).map((p) => p.id), findPanesIn(trio, {}).length, findPanesIn(trio, { kind: "files:editor", tab: "nope" }).length, findPanesIn(trio, { kind: "terminal" }).length], [["tr"], 2, 0, 1], "panes by kind and by tab");
+  // Saved: kind and state (with a space), items by kind, the shown one; read back the same.
+  const sv = openItemIn(openIn(empty, "a", fresh), "files:editor", { id: "src/a.ts", title: "a.ts" }, { once: "tab", state: "rev 2" }, "sv");
+  const sv2 = openItemIn(sv.lay, "files:editor", { id: "src/b.ts", title: "b.ts" }, { once: "tab" }, "sv");
+  const savedX = toSaved(sv2.lay);
+  eq(savedX[0], { split: "row", panes: ["a", "files:editor rev 2"], items: { "files:editor": ["src/a.ts", "src/b.ts"] }, item: { "files:editor": "src/b.ts" }, shown: true }, "an extension pane saved as its kind and state, its items and shown item by kind");
+  const back2 = fromSaved(savedX, ["a"], fresh);
+  const rp = back2.tabs[0].panes[1];
+  eq([kinds(back2), paneKind(rp), rp.state, rp.items, rp.item, rp.session.startsWith("pane:")], [["terminal|files:editor"], "files:editor", "rev 2", [{ id: "src/a.ts", title: "a.ts" }, { id: "src/b.ts", title: "b.ts" }], "src/b.ts", true], "read back: kind, state with a space, items titled by file name, the shown one");
+  eq(toSaved(back2)[0], savedX[0], "saved again the same");
+  const fb = fromSaved([{ panes: ["files:editor"], items: { "files:editor": ["x/y.md", "z"] }, item: { "files:editor": "nope" } }], [], fresh);
+  eq([fb.tabs[0].panes[0].item, fb.tabs[0].panes[0].items?.map((i) => i.title)], ["x/y.md", ["y.md", "z"]], "a saved shown item that is gone: the first one");
+  eq(sessionsOf(fromSaved([{ panes: ["Gone", "a"], shown: true }], ["a"], fresh)), ["a"], "a token that is no kind and no session is dropped");
+  eq(sessionsOf(fromSaved([{ panes: ["files:tree"] }], ["files:tree"], fresh)), ["files:tree"], "a known session named like a kind is a session");
 }

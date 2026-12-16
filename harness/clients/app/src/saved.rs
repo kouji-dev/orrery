@@ -211,7 +211,7 @@ pub fn serve(core: &Core) {
         let s = c.shared.lock().expect("shared");
         call.resolve(json!({ "projects": s.saved.projects, "savedAgents": s.saved.agents }));
     });
-    // The Projects panel's Remove (`orrery.savedRemove { kind, name }`): the file, then every view's state.
+    // A view's Remove (`orrery.savedRemove { kind, name }`): the file, then every view's state.
     let c = core.clone();
     core.shell.handle("orrery.savedRemove", move |call| {
         let (kind, name) = (
@@ -224,7 +224,7 @@ pub fn serve(core: &Core) {
         }
         call.reply(r.map(|()| Value::Null));
     });
-    // The Projects panel's Add (`orrery.savedAdd { folder }`): the file, then every view's state.
+    // A view's Add (`orrery.savedAdd { folder }`): the file, then every view's state.
     let c = core.clone();
     core.shell.handle("orrery.savedAdd", move |call| {
         let folder = call.data()["folder"].as_str().unwrap_or_default().to_owned();

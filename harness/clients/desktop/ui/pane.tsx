@@ -6,7 +6,8 @@ import { signal, Text, View } from "nsh";
 import { AgentIcon, Icon, IconButton, Muted, ds, palette, type IconName, tip } from "@getorrery/app/ui";
 import { call, on, post } from "app/orrery.js";
 import { LOCAL, active, alive, popup as popupKey, say, statusWord, tabs, viewFocus, type Tab, type ViewInfo } from "app/state.js";
-import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
+import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, repoOf, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
+import { Actions } from "./ext-pane.js";
 import { isChanges, shortDir } from "./arrange.js";
 import { Dot, copyPath, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
 import { Note } from "./panes.js";
@@ -14,7 +15,7 @@ import { home, sessions } from "./sessions.js";
 import { noteOf } from "./needs.js";
 import { openFind, sizedElsewhere } from "app/terminal.js";
 import { canContinue, continueLast, start, stateOf, stop } from "./lifecycle.js";
-import { closePane, focusPane, focusedPane, openWeb, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { closePane, focusPane, focusedPane, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { boxOf, headerDrag } from "./groups.js";
 import { Mark, openSwitcher, switcherOn } from "./switcher.js";
 import { Stopped } from "./stopped.js";
@@ -204,8 +205,9 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
         // A count is what the view counts for the focused pane's session: the others show none.
         <ViewButton view={v} on={panelView(t())?.key === v.key} count={focused() ? counts()[v.ext] : undefined} onPress={() => press(v)} />
       ))}
-      {/* A page beside this session (decision 0178): a web pane on its right. */}
-      <IconButton icon="globe" size={24} title="Open a web page beside this session" label="Open a web page beside" onPress={() => openWeb(p.pane().id)} />
+      {/* Extensions' buttons for a terminal (decision 0184 §7), by their `when`; the pane is focused first, so the command reads this session. */}
+      {/* A page beside this session (decision 0178) is the Web pages extension's globe among them (0184 §9). */}
+      <Actions on={() => "pane:terminal"} facts={() => ({ running: st() !== "stopped", agent: !!runOf(t()), repo: !!repoOf(t()) })} pane={() => p.pane().id} />
       <Rule />
       {/* Only while a view is placed below: the pane has nothing else to show. */}
       {belowViews().length ? <IconButton icon="panel" size={24} title={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} label={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} active={belowOpen()} onPress={() => belowOpen.update((v) => !v)} /> : null}

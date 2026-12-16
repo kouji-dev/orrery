@@ -45,7 +45,6 @@ fn both_changes() -> (Node, Headless) {
             with("changes-rs:panel", "Changes (Rust)", "pane.right", "repository"),
             with("changes:panel", "Changes", "pane.right", "repository"),
             with("files:tree", "Files", "pane.left", "agent"),
-            view("files:file", "File", "tab"),
         ]),
     );
     node.terminals(json!([term("t-01", "api", "C:/p/pay", "claude")]));
@@ -94,8 +93,8 @@ struct Disk {
 }
 
 /// The view `entry` of Files, as the desktop window loads it (`window.rs`: `window` and `desktop` set), its host
-/// answered from `disk`; `shared` is what `@getorrery/app`'s `shared()` reads first.
-fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, shared: Value) -> Headless {
+/// answered from `disk`; `props` is what `@getorrery/app`'s `props()` reads (a pane's copy: its `__pane`).
+fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
     let channel = HostChannel::new();
     let mut params = serde_json::Map::new();
     params.insert("window".into(), json!(true));
@@ -111,8 +110,8 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, shared: Value) -> Headless {
             disk.settings.clone()
         };
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": settings, "shared": shared })),
-            "props" => call.resolve(json!({})),
+            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": settings, "shared": {} })),
+            "props" => call.resolve(props.clone()),
             _ => call.resolve(Value::Null),
         }
     });
@@ -149,7 +148,24 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, shared: Value) -> Headless {
     config.host = channel;
     config.ui_sets = vec![nsh_base::registry()];
     config.viewport = Size::new(Points(320.0), Points(600.0));
+    // A desktop, as the app is: a pointer to hover with.
+    config.environment.os = nsh_core::platform::Os::Windows;
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
     Headless::start(config).expect("the Files view starts")
+}
+
+/// The Files pane's own props (`__pane`, decision 0184) holding one item, the file at `path`, shown; `root` as the
+/// tree sends it (none: an item restored from `[[tabs]]`, which has its id only).
+fn pane_props(path: &str, root: Option<&str>) -> Value {
+    let props = match root {
+        Some(root) => json!({ "path": path, "root": root, "at": 1 }),
+        None => Value::Null,
+    };
+    let mut item = json!({ "id": path, "title": path.rsplit(['\\', '/']).next().unwrap_or(path) });
+    if !props.is_null() {
+        item["props"] = props;
+    }
+    json!({ "__pane": { "id": "ed", "tab": "t1", "kind": "files:editor", "title": "Files", "items": [item], "item": path, "shown": true } })
 }
 
 /// `C:\p\shop` holding `src\` (`a.ts` changed), `docs\` (nothing changed) and `b.ts`.
@@ -252,21 +268,28 @@ fn a_single_press_on_an_unchanged_file_opens_nothing() {
     app.press("text:b.ts").unwrap();
     app.wait(Duration::from_millis(800)).unwrap();
     let shared = asked(&disk, "setShared");
-    assert!(shared.iter().all(|c| c["key"] != "changes" && c["key"] != "open"), "{shared:?}");
-    assert!(asked(&disk, "openTab").is_empty());
+    assert!(shared.iter().all(|c| c["key"] != "changes"), "{shared:?}");
+    assert!(asked(&disk, "tabs").is_empty() && asked(&disk, "openTab").is_empty());
 }
 
-/// A double press on a file (changed or not) asks for a file tab, and never opens Changes.
+/// A double press on a file (changed or not) opens it as an item of the tab's Files pane (decision 0184): its path
+/// as the id, its name as the title, no icon (the app gives the file's), and never opens Changes.
 #[test]
-fn a_double_press_asks_for_a_file_tab() {
+fn a_double_press_opens_the_file_in_the_files_pane() {
     let (disk, mut app) = tree_with_src_open();
     app.press("text:a.ts").unwrap();
     app.press("text:a.ts").unwrap();
     app.wait(Duration::from_millis(800)).unwrap();
     let path = format!(r"{ROOT}\src\a.ts");
-    let shared = asked(&disk, "setShared");
-    assert!(shared.iter().any(|c| c["key"] == "open" && c["value"]["path"] == path.as_str()), "{shared:?}");
-    assert!(shared.iter().all(|c| c["key"] != "changes"), "the first press flashed Changes: {shared:?}");
+    let opens = asked(&disk, "tabs");
+    let open = opens.iter().find(|c| c["ask"] == "openItem").unwrap_or_else(|| panic!("no openItem: {opens:?}"));
+    assert_eq!(open["args"]["kind"], "files:editor");
+    assert_eq!(open["args"]["once"], "tab");
+    let item = &open["args"]["item"];
+    assert_eq!(json!([item["id"], item["title"], item["props"]["path"], item["props"]["root"]]), json!([path, "a.ts", path, ROOT]));
+    assert!(item.get("icon").is_none(), "{item}");
+    assert!(asked(&disk, "openTab").is_empty(), "a file tab of its own was asked for");
+    assert!(asked(&disk, "setShared").iter().all(|c| c["key"] != "changes"), "the first press flashed Changes");
 }
 
 /// The panel's foot says what a press does.
@@ -282,7 +305,7 @@ fn a_file_opened_in_the_file_tab_shows_its_text() {
     let disk = shop();
     let path = format!(r"{ROOT}\src\main.rs");
     disk.lock().unwrap().files.push((path.clone(), "fn main() {\n    let x = 1;\n}\n".to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
     app.wait_for("text:/main\\.rs/").unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
     let reads: Vec<Value> = disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.read").cloned().collect();
@@ -300,11 +323,36 @@ fn a_markdown_file_opens_in_the_file_tab() {
     let disk = shop();
     let path = format!(r"{ROOT}\docs\readme.md");
     disk.lock().unwrap().files.push((path.clone(), "# Title\n\nSome *text*, a [link](https://x.y) and ![a picture](p.png).\n".to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
-    app.wait_for("text:/readme\\.md/").unwrap();
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+    // Its name is on the pane's strip, the app's (decision 0184 §3): the view shows the text.
+    app.wait_for("text:/Title/").unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
     let shown = app.screen().texts().join(" | ");
     assert!(!shown.contains("could not read") && !shown.contains("✗"), "{shown}");
+}
+
+/// The outline at the preview's left (board \`files-markdown-outline\`): a row a heading, a tick at rest, opening under
+/// the pointer into its name; a file with one heading has none.
+#[test]
+fn a_markdown_files_outline_lists_its_headings_and_opens_under_the_pointer() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\docs\outline.md");
+    disk.lock().unwrap().files.push((path.clone(), "# Guide\n\ntext\n\n## Goals\n\ntext\n\n### Limits\n\ntext\n".to_owned()));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+    app.wait_for("label:Goals").unwrap();
+    let closed = rect(&app, "label:Goals");
+    assert!(closed.h <= 9.0, "resting, a row is a tick: {closed:?}");
+    app.hover("label:Goals").unwrap();
+    app.wait(Duration::from_millis(900)).unwrap();
+    let open = rect(&app, "label:Goals");
+    assert!(open.h >= 25.0 && open.w > closed.w + 100.0, "open, a row holds its name: {open:?} from {closed:?}");
+
+    let one = format!(r"{ROOT}\docs\one.md");
+    disk.lock().unwrap().files.push((one.clone(), "# Alone\n\ntext\n".to_owned()));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&one, Some(ROOT)));
+    app.wait_for("text:/Alone/").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(!app.screen().matches("label:Alone").unwrap(), "one heading: nothing to navigate");
 }
 
 /// A tab restored after a restart is opened with its path only (`[[tabs]] file`): it takes the folder of the running
@@ -315,7 +363,7 @@ fn a_restored_file_tab_takes_its_sessions_folder() {
     let disk = shop();
     let path = format!(r"{ROOT}\docs\readme.md");
     disk.lock().unwrap().files.push((path.clone(), "# Title\n".to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "at": 1 } }));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, None));
     app.wait_for("text:Source").unwrap();
     app.press("text:Source").unwrap();
     app.wait_for("text:/Title/").unwrap();
@@ -347,7 +395,7 @@ fn common_languages_are_highlighted() {
         let disk = shop();
         let path = format!(r"{ROOT}\src\{name}");
         disk.lock().unwrap().files.push((path.clone(), (*text).to_owned()));
-        let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+        let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
         // A Markdown file opens on its preview (decision 0168): its source is one press away.
         if name.ends_with(".md") {
             app.wait_for("text:Source").unwrap();
@@ -425,7 +473,7 @@ fn an_image_opens_as_a_picture() {
     let disk = shop();
     let path = format!(r"{ROOT}\logo.png");
     disk.lock().unwrap().images.push((path.clone(), PNG.to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
     app.wait_for("id:file-image").unwrap();
     app.wait_for("text:/ B/").unwrap();
     let reads: Vec<Value> = disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.read").cloned().collect();
@@ -442,7 +490,7 @@ fn autosave_delay_writes_once() {
         d.files.push((path.clone(), "fn main() {}\n".to_owned()));
         d.settings = json!({ "autosave": "delay" });
     }
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), json!({ "open": { "path": path, "root": ROOT, "at": 1 } }));
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
     app.wait_for("label:Text of main.rs").unwrap();
     app.type_text("label:Text of main.rs", "x").unwrap();
     app.wait(Duration::from_millis(400)).unwrap();

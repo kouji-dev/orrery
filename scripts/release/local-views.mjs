@@ -25,8 +25,6 @@ const USAGE = 'say one of: build [--only id,…], status, publish [--only id,…
 
 /** Folders of harness/extensions/views/ that are not released on their own, and why. */
 export const EXCLUDED = {
-  cost: 'broken: never released',
-  projects: 'ships inside the harness release as a built-in',
   performance: 'ships inside the harness release as a built-in',
 };
 /** View extensions outside harness/extensions/views/ (the product's Changes view; not examples/changes-rs, a sample). */

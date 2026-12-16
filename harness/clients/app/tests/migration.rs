@@ -94,7 +94,7 @@ fn the_first_run_asks_first_and_yes_brings_them_over() {
     app.wait_for("text:/1 skipped: their folders are gone/").unwrap();
     assert_eq!(app.screen().count("text:/Start an agent/").unwrap(), 0, "the question comes before Start");
     app.press("text:Bring them over").unwrap();
-    app.wait_for("text:/✓ 22 projects and 67 agents brought over; the Projects panel lists them/").unwrap();
+    app.wait_for("text:/✓ 22 projects and 67 agents brought over/").unwrap();
     app.wait_for("text:/Start an agent/").unwrap();
     assert_eq!(ops(&log, "migration"), vec![json!("check"), json!("import")]);
 }
@@ -176,7 +176,7 @@ fn a_saved_agent_on_a_launcher_with_no_resume_opens_fresh_and_says_so() {
     assert!(open.get("saved").is_none() && open.get("resume").is_none());
 }
 
-/// A view's `run(name, args)`, as the Projects panel sends it.
+/// A view's `run(name, args)`, as a view sends it.
 fn run(app: &mut Headless, id: &str, name: &str, args: Value) {
     app.send_host_event(
         "view.ask",

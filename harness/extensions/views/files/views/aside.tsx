@@ -53,8 +53,9 @@ import {
   untracked,
   View,
 } from "@getorrery/app/ui";
+import { Outline } from "./outline";
 import { askPicked, asking, marks, picked, type Box } from "./comment";
-import { baseName, hasLongLine, openInTab, sessionAt, type Doc } from "./files";
+import { baseName, hasLongLine, openInPane, sessionAt, type Doc } from "./files";
 import {
   age,
   committed,
@@ -71,7 +72,7 @@ import {
   type Got,
   type Snap,
 } from "./history";
-import { AUTO_DEAD, autoSpeed, blocksOf, capped, forPreview, gapAbove, imageAt, linkTo, PREVIEW_CAP, whereOf, type Block } from "./markdown";
+import { AUTO_DEAD, autoSpeed, blocksOf, capped, forPreview, gapAbove, headingsOf, imageAt, linkTo, PREVIEW_CAP, whereOf, type Block } from "./markdown";
 
 export type Aside = "blame" | "history" | "local";
 export const ASIDE_TITLE: Record<Aside, string> = { blame: "Blame", history: "History", local: "Local history" };
@@ -181,6 +182,8 @@ type Selected = { text?: string; start?: number; bounds?: Box | null };
 export function Preview(p: { text: () => string; path: string; root: string; shown?: () => boolean; keys?: () => boolean; y?: number; onY?: (y: number) => void }) {
   let sv: any;
   let sink: any;
+  /** The outline's keyboard route has the keys (`outline.tsx`): the page keys below stand down while it does. */
+  const kbd = signal(false);
   let at = { y: 0, size: 0, content: 0 };
   // Until the place is set again, a scroll heard is the first layout's (at the top), not the reader's.
   const want = p.y ?? 0;
@@ -190,8 +193,8 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
   const to = (y: number) => sv?.scrollTo({ y: Math.max(0, Math.min(Math.max(0, at.content - at.size), y)), animated: false });
   const page = () => Math.max(STEP, at.size - STEP);
   effect(() => {
-    // The comment dialog has the keys while it is open (space, the arrows).
-    if (asking()) return;
+    // The comment dialog, and the outline's list while its keyboard route is open, have the keys (space, the arrows).
+    if (asking() || kbd()) return;
     if (!p.keys?.()) return;
     // Asked again after the next layouts: nsh drops a focus asked for before the view is laid out.
     const later = [0, 50, 200].map((ms) => setTimeout(() => sink?.focus(), ms));
@@ -230,13 +233,20 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
   });
   const has = computed(() => !live() || md().trim() !== "");
   const blocks = computed(() => blocksOf(md()));
+  // The outline: the headings, each one's top in the content (from its block's layout), the scroll and the box.
+  const headings = computed(() => headingsOf(blocks()));
+  const tops = signal(new Map<string, number>());
+  const topOf = (key: string, y: number) => void (tops().get(key) !== y && tops.set(new Map(tops()).set(key, y)));
+  const scrollY = signal(0);
+  const boxH = signal(0);
+  const boxW = signal(0);
   /** The session a comment goes to: the one running in `root`, focused or not; none (no comment) for a file outside it. */
   const agent = () => sessionAt(p.root, p.path, agents(), focused());
   const load = (src: string) => images.get(src) ?? (images.set(src, loadImage(src, p.path)), images.get(src)!);
   const onLink = (e: { url?: string }) => {
     const to = linkTo(e?.url ?? "", p.path, p.root);
     if (!to) return;
-    if ("file" in to) return openInTab(to.file, p.root);
+    if ("file" in to) return void openInPane(to.file, p.root);
     void openUrl(to.web).then((r) => !r.ok && notify(`${to.web} did not open. ${failText(r)}`));
   };
   /** One block: its Markdown (a table in a sideways scroll of its own), Comment at its selection, its mark once commented. */
@@ -271,7 +281,14 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
       return desktop ? gapAbove(all[i - 1]?.kind, b().kind) : 0;
     };
     return (
-      <View style={{ flexDirection: "column", marginTop: above() }} onLayout={(e: { bounds?: { size?: { width: number } } }) => width.set(e?.bounds?.size?.width ?? 0)}>
+      <View
+        style={{ flexDirection: "column", marginTop: above() }}
+        onLayout={(e: { bounds?: { origin?: { y: number }; size?: { width: number } } }) => {
+          width.set(e?.bounds?.size?.width ?? 0);
+          // The block's top in the content (its parent, the content View, is the Scroll's first child).
+          if (b().kind === "heading" && e?.bounds?.origin) topOf(b().key, e.bounds.origin.y);
+        }}
+      >
         {b().kind === "table" || b().kind === "code" ? <Wide onMiddle={(by) => auto || (side = by)}>{body(false)}</Wide> : <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>{body(true)}</View>}
         {action()}
         {notes().length ? (
@@ -368,12 +385,15 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
     <Scroll
       // Only once it answers, as `Wide`'s: a ref nsh made and dropped never does.
       ref={(r: any) => void r?.measure?.().then(() => (sv = r), () => {})}
-      onLayout={(e: { bounds?: { size?: { height: number } } }) => {
+      onLayout={(e: { bounds?: { size?: { height: number; width?: number } } }) => {
         at.size = e?.bounds?.size?.height ?? at.size;
+        boxH.set(at.size);
+        boxW.set(e?.bounds?.size?.width ?? boxW());
         live.set(true);
       }}
       onScroll={(e: { offset?: { y: number }; size?: { height: number }; contentSize?: { height: number } }) => {
         at = { y: e?.offset?.y ?? at.y, size: e?.size?.height ?? at.size, content: e?.contentSize?.height ?? at.content };
+        scrollY.set(at.y);
         // Hidden (Source alone), its offset is the empty box's, not the reader's.
         if (settled && (p.shown?.() ?? true)) p.onY?.(at.y);
       }}
@@ -395,6 +415,7 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
         )}
       </View>
     </Scroll>
+    {desktop && (p.shown?.() ?? true) ? <Outline headings={headings} tops={tops} y={scrollY} size={boxH} width={boxW} onGo={(top) => sv?.scrollTo({ y: Math.max(0, Math.min(Math.max(0, at.content - at.size), top)), animated: true })} kbd={kbd} /> : null}
     {anchor() ? (
       // Over the page while it runs: the cursor says so, and a press ends it without following a link or selecting.
       <View testID="md-autoscroll" onPressDown={stop} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, cursor: "all-scroll" }}>

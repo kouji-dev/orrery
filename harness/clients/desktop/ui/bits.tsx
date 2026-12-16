@@ -68,12 +68,18 @@ export interface Question {
   text: string;
   yes: string;
   act: () => void;
+  /** Cancel, Esc or a press outside: whoever asked hears no. */
+  no?: () => void;
 }
 export const question = signal<Question | null>(null);
 export function Confirm() {
   const q = () => question();
   cleanup(overlay());
-  const no = () => question.set(null);
+  const no = () => {
+    const was = q()?.no;
+    question.set(null);
+    was?.();
+  };
   const yes = () => {
     const act = q()?.act;
     question.set(null);

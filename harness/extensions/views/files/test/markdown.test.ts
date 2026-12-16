@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_DEAD, autoSpeed, blocksOf, capped, forPreview, imageAt, isMarkdown, linkTo, nextMd, openingForm, whereOf, gapAbove } from "../views/markdown";
+import { AUTO_DEAD, autoSpeed, blocksOf, capped, filterHeadings, forPreview, imageAt, isMarkdown, linkTo, nextMd, openingForm, stepSel, whereOf, gapAbove, headingsOf, currentHeading, outlineFrame } from "../views/markdown";
 
 describe("markdown", () => {
   it("knows a Markdown file by its name", () => {
@@ -140,4 +140,44 @@ it("blocks drawn apart keep nsh's spacing", () => {
   expect(gapAbove("item", "item")).toBe(4);
   expect(gapAbove("paragraph", "item")).toBe(11);
   expect(gapAbove("paragraph", "heading")).toBe(24);
+});
+
+describe("the outline", () => {
+  const md = ["# **Title** `x`", "", "text", "", "### Deep [link](u) ###", "", "```", "# not one", "```", "", "## Sec", "", "#### Four", "", "##### Five", "", "###### Six", "", "# Next", "", "## Sub"].join("\n");
+  it("reads headings, strips marks, nests by the nearest shallower one, caps depth at 3", () => {
+    const h = headingsOf(blocksOf(md));
+    expect(h.map((x) => x.title)).toEqual(["Title x", "Deep link", "Sec", "Four", "Five", "Six", "Next", "Sub"]);
+    expect(h.map((x) => x.depth)).toEqual([1, 2, 2, 3, 3, 3, 1, 2]);
+    expect(h.map((x) => x.level)).toEqual([1, 3, 2, 4, 5, 6, 1, 2]);
+  });
+  it("finds the current heading from the scroll", () => {
+    expect(currentHeading([0, 100, 300], 0, 200)).toBe(0);
+    expect(currentHeading([0, 100, 300], 60, 200)).toBe(1);
+    expect(currentHeading([0, 100, 300], 260, 200)).toBe(2);
+    expect(currentHeading([], 0, 200)).toBe(0);
+  });
+  it("is one frame from k: rows 8 to 26 (5 when over 20), width 34 to 252, 226 narrow, never past the pane", () => {
+    expect(outlineFrame(0, 9, 800)).toMatchObject({ row: 8, width: 34, name: 0, slide: -10, panel: 0 });
+    expect(outlineFrame(1, 9, 800)).toMatchObject({ row: 26, width: 252, name: 1, slide: 0, panel: 1 });
+    expect(outlineFrame(0, 21, 800).row).toBe(5);
+    expect(outlineFrame(1, 9, 300).width).toBe(226);
+    expect(outlineFrame(1, 9, 200).width).toBe(184);
+    expect(outlineFrame(0.5, 9, 800).row).toBe(17);
+  });
+  it("filters the names by a case-insensitive substring; a blank query keeps all", () => {
+    const h = headingsOf(blocksOf(md));
+    expect(filterHeadings(h, "s").map((x) => x.title)).toEqual(["Sec", "Six", "Sub"]);
+    expect(filterHeadings(h, "  SIX ").map((x) => x.title)).toEqual(["Six"]);
+    expect(filterHeadings(h, "zzz")).toEqual([]);
+    expect(filterHeadings(h, "")).toBe(h);
+    expect(filterHeadings(h, "   ")).toBe(h);
+  });
+  it("moves the keys' row within the list and stops at its ends; none in an empty list", () => {
+    expect(stepSel(-1, 3, 1)).toBe(0);
+    expect(stepSel(-1, 3, -1)).toBe(0);
+    expect(stepSel(0, 3, -1)).toBe(0);
+    expect(stepSel(1, 3, 1)).toBe(2);
+    expect(stepSel(2, 3, 1)).toBe(2);
+    expect(stepSel(0, 0, 1)).toBe(-1);
+  });
 });

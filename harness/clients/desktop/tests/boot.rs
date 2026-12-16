@@ -246,3 +246,48 @@ fn the_caption_buttons_are_there_during_boot_and_a_close_quits_once() {
     app.wait(Duration::from_millis(300)).unwrap();
     assert_eq!(node.calls("quit").len(), 2);
 }
+
+/// One extension installed at 0.2.0 that the list has at 0.2.1, asking for nothing new.
+fn files_has_an_update(node: &Node) {
+    node.answer("extensions", json!({ "installed": [{ "id": "files", "title": "Files", "description": "", "version": "0.2.0", "requires": [{ "aspect": "read", "scope": true }] }], "broken": [] }));
+    node.answer("browse", json!([{ "id": "files", "name": "Files", "version": "0.2.0", "update": "0.2.1", "installed": true, "capabilities": ["read"] }]));
+}
+
+/// The last step of a start (`[updates] extensions`, on unless set): the installed extension the list has a newer
+/// version of is updated, the line names it, and the shell opens once it is placed.
+#[test]
+fn a_start_updates_an_extension_and_says_which() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "ready", "seq": 1 }));
+    files_has_an_update(&node);
+    let held: Arc<Mutex<Option<HostCall>>> = Arc::default();
+    let h = Arc::clone(&held);
+    node.channel.handle("orrery.install", move |call| *h.lock().unwrap() = Some(call));
+    let mut app = start(&node);
+    app.wait_for("text:Updating Files 0.2.1…").unwrap();
+    let call = held.lock().unwrap().take().expect("the install was asked");
+    assert_eq!(call.data()["id"], "files");
+    call.resolve(json!({ "text": "done" }));
+    app.wait_for_gone("text:/Updating/", Duration::from_secs(3)).unwrap();
+}
+
+/// `[updates] extensions = false`: nothing is installed at a start.
+#[test]
+fn with_extension_updates_off_a_start_installs_nothing() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "ready", "seq": 1 }));
+    files_has_an_update(&node);
+    let mut off = about();
+    off["updates"]["extensions"] = json!(false);
+    node.answer("about", off);
+    let asked: Arc<Mutex<bool>> = Arc::default();
+    let a = Arc::clone(&asked);
+    node.channel.handle("orrery.install", move |call| {
+        *a.lock().unwrap() = true;
+        call.resolve(json!({ "text": "done" }));
+    });
+    let mut app = start(&node);
+    app.wait(Duration::from_millis(1500)).unwrap();
+    assert!(!*asked.lock().unwrap(), "an extension was updated with the setting off");
+    assert!(!app.shows("Updating Files 0.2.1…"));
+}

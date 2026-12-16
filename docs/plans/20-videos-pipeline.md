@@ -414,13 +414,14 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   do.
 - `ade-window` (use/ade-window.md, `orrery --ade --window`): not recordable yet; the pipeline records the terminal
   and the site, not a desktop window.
+- `desktop-extension-panes` (use/desktop.md, the Files pane; extend/views.md, Panes): not recordable yet (the
+  desktop app): a file as a sub-tab with its icon, ctrl+w, the unsaved question.
 - `ade-file-tabs` (use/ade-extensions.md, Files: new, rename, delete in the tree; files in tabs, save all, recent,
   back and forward; blame, history, local history, the Markdown preview), `ade-changes` (stage, commit, push,
   branches, stashes, a hunk), `ade-search-replace`, `ade-pull-request-create`, `ade-worktree-new`,
   `ade-project-add`: the terminal ADE records them; they wait for the world with views installed, as `ade-files`
   does. `ade-pull-request-create` also needs `gh` signed in, which a take cannot do.
-- `ade-cost` (use/cost.md) and `ade-backlog` (use/backlog.md), in the terminal ADE: wait for the same world; Cost
-  also needs Claude Code session files in it (a fixture folder would do).
+- `ade-backlog` (use/backlog.md), in the terminal ADE: waits for the same world.
 - `ade-code-intelligence` (use/ade-extensions.md, Editor and language servers: hover, go to definition, references,
   outline, project symbols, diagnostics): the terminal ADE records it; waits for the world with `lsp` installed and
   a language server on its `PATH` (rust-analyzer or typescript-language-server), as `ade-files` does.

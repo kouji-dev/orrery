@@ -88,6 +88,8 @@ export const desktopCommands: {
   tab?: (k: string) => void;
   /** `open-file <path>`: the desktop's file tab (shown when open already). */
   openFile?: (path: string) => void;
+  /** A view's `tabs` call (decision 0184 §5): the desktop's panes; absent in the terminal, where it is refused. */
+  tabs?: (what: string, args: unknown) => Promise<unknown>;
 } = {};
 
 /** What `machines.rs` says of a machine. */

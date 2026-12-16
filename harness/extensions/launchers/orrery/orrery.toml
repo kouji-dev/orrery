@@ -20,7 +20,7 @@ detect  = ["orrery", "--version"]
 install = "https://getorrery.dev/docs/start/install/"
 # Continue picks up its last conversation in the directory (decision 0167): added after `args`.
 continue = ["--continue"]
-# Its icon where a list has no room for its title (the Projects panel): the wordmark's O, in the accent.
+# Its icon where a list has no room for its title: the wordmark's O, in the accent.
 glyph   = "◉"
 color   = "#c39afc"
 # New agent's Effort: `orrery --reasoning`, this run only. No models: they are the providers you set up.

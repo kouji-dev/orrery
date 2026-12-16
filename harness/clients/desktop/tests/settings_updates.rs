@@ -175,6 +175,8 @@ fn the_popup_offers_the_update_shows_the_download_and_later_closes_it() {
     assert!(pop.y > 300.0, "the popup is at the bottom: {pop:?}");
     app.wait_for("text:What's new").unwrap();
     app.wait_for("text:Later").unwrap();
+    let (title, later) = (rect(&app, "text:Orrery 0.31.0 is out"), rect(&app, "text:Later"));
+    assert!(later.x >= title.x + title.w, "at normal width the buttons sit right of the title: {title:?} {later:?}");
     app.press("text:Update now").unwrap();
     node.wait_call(&mut app, "update", |d| d["op"] == "install");
     app.wait_for("text:Downloading Orrery 0.31.0…").unwrap();

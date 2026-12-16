@@ -26,8 +26,8 @@ struct Repo {
     calls: Vec<Value>,
     /// The view's props: `{ path, at }` when Files opened the dialog on a file.
     props: Value,
-    /** Answers by the whole command line (`gh pr create …`, `git --no-optional-locks log …`), before git's below. */
-    runs: Vec<(String, Value)>,
+    /// HEAD's version of a file (`git show HEAD:<path>`); a file not listed here answers from `texts`.
+    head: Vec<(String, String)>,
 }
 
 const ROOT: &str = "C:/p/pay";
@@ -62,14 +62,7 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
         let args: Vec<String> = r["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let ok = |out: &str| json!({ "code": 0, "stdout": out, "stderr": "", "truncated": false });
-        let line = format!("{} {}", r["cmd"].as_str().unwrap_or_default(), args.join(" "));
         let answer = match r["t"].as_str().unwrap_or_default() {
-            "view.exec" if repo.runs.iter().any(|(l, _)| *l == line) => repo.runs.iter().find(|(l, _)| *l == line).unwrap().1.clone(),
-            // Marking a conflict resolved stages it, as git would: `UU path` becomes `M  path`.
-            "view.exec" if matches!(args.as_slice(), ["add", "-A", "--", _]) => {
-                repo.status = repo.status.replace(&format!("UU {}\0", args[3]), &format!("M  {}\0", args[3]));
-                ok("")
-            }
             "view.exec" => match args.as_slice() {
                 [.., "status", "--porcelain=v1", "-z", "--untracked-files=all"] => ok(&repo.status),
                 [.., "diff", "--numstat", "-z"] => ok(&repo.numstat),
@@ -78,7 +71,7 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
                 [.., "for-each-ref", _, _] => ok("origin/main\0ahead 2\n"),
                 [.., "rev-parse", "--show-toplevel"] => ok(&format!("{ROOT}\n")),
                 [.., "cat-file", "-s", _] => ok("100\n"),
-                [.., "show", spec] => ok(repo.texts.iter().find(|(p, _)| spec.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str())),
+                [.., "show", spec] => ok(repo.head.iter().chain(&repo.texts).find(|(p, _)| spec.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str())),
                 _ => ok(""),
             },
             "view.read" => {
@@ -210,13 +203,17 @@ fn a_rows_name_takes_its_git_colour_and_a_folder_the_strongest_of_what_it_holds(
 
 // ── The Changes dialog ────────────────────────────────────────────────────────────────────────────────────────────
 
-/// `src/q.ts` partly staged, `src/b.ts` changed, `src/i.ts` in conflict, `new.txt` new.
+/// `src/q.ts` partly staged (+2 −1 unstaged, +5 −2 staged), `src/b.ts` changed, `src/i.ts` in conflict, `new.txt` new.
 fn repo() -> Arc<Mutex<Repo>> {
     Arc::new(Mutex::new(Repo {
         status: "MM src/q.ts\0 M src/b.ts\0UU src/i.ts\0?? new.txt\0".to_owned(),
         numstat: "2\t1\tsrc/q.ts\x003\t0\tsrc/b.ts\0".to_owned(),
         cached: "5\t2\tsrc/q.ts\0".to_owned(),
-        texts: vec![("src/q.ts".to_owned(), "a\nb\n".to_owned())],
+        texts: vec![
+            ("src/q.ts".to_owned(), "a\nb\nadded line\n".to_owned()),
+            ("src/i.ts".to_owned(), "a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> main\nb\n".to_owned()),
+        ],
+        head: vec![("src/q.ts".to_owned(), "a\nb\n".to_owned()), ("src/i.ts".to_owned(), "a\nb\n".to_owned())],
         ..Repo::default()
     }))
 }
@@ -225,47 +222,51 @@ fn dialog(repo: Arc<Mutex<Repo>>) -> Headless {
     start(&changes_dir(), "views/desktop.tsx", repo)
 }
 
-fn git_runs(repo: &Arc<Mutex<Repo>>, verb: &str) -> Vec<Vec<String>> {
-    repo.lock()
-        .unwrap()
-        .calls
-        .iter()
-        .filter(|c| c["t"] == "view.exec")
-        .map(|c| c["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect::<Vec<_>>())
-        .filter(|a| a.first().map(String::as_str) == Some(verb))
-        .collect()
+/// Whether the view ran a git call with `arg` among its arguments.
+fn git_asked(repo: &Arc<Mutex<Repo>>, arg: &str) -> bool {
+    repo.lock().unwrap().calls.iter().any(|c| c["t"] == "view.exec" && c["args"].as_array().is_some_and(|a| a.iter().any(|x| x == arg)))
 }
 
 #[test]
-fn the_list_has_no_checkboxes_and_names_take_the_plain_rule() {
+fn one_tree_lists_each_changed_file_once_with_no_git_groups() {
     let repo = repo();
     let mut app = dialog(Arc::clone(&repo));
-    app.wait_for("text:STAGED").unwrap();
-    app.wait_for("text:UNSTAGED").unwrap();
-    for label in ["label:Unstage every file", "label:Stage every file", "label:Stage src/q.ts", "label:Stage src/b.ts", "label:Stage src/"] {
-        assert!(!app.screen().matches(label).unwrap(), "{label}: the dialog stages nothing by a checkbox");
+    app.wait_for("text:4 changes").unwrap();
+    assert!(app.screen().shows("+10 −3"), "the header sums staged and unstaged: {:?}", app.screen().texts());
+    for gone in ["STAGED", "UNSTAGED", "Staged", "Unstaged", "CONFLICTS", "Conflicts", "Commit", "Stage all", "Unstage all", "Discard"] {
+        assert!(!app.screen().shows(gone), "{gone}: the dialog is read-only, one list");
     }
+    for label in ["label:Stage src/q.ts", "label:Stage src/b.ts", "label:Stage src/", "label:Commit message", "label:More git"] {
+        assert!(!app.screen().matches(label).unwrap(), "{label}: nothing to stage or commit");
+    }
+    let once = app.screen().texts().iter().filter(|t| format!("{t}") == "q.ts").count();
+    assert_eq!(once, 1, "a file staged and unstaged is one row");
     assert_eq!(colour(&app, "text:i.ts >> nth=0"), ATTN, "a conflict keeps its colour");
     assert_eq!(colour(&app, "text:b.ts"), CHANGE, "a modified file is blue");
-    for gone in ["text:Stage all", "text:Unstage all", "text:Stage", "text:Discard"] {
-        assert!(app.wait_for_gone(gone, Duration::from_millis(50)).is_ok(), "{gone}: the dialog stages nothing");
-    }
     assert_ne!(colour(&app, "text:src >> nth=0"), CHANGE, "a folder is never coloured");
     assert_ne!(colour(&app, "text:src >> nth=0"), ATTN, "a folder is never coloured");
-    assert!(app.screen().matches("label:Commit message").map_or(true, |m| !m), "no commit box");
-    assert!(app.screen().matches("label:More git").map_or(true, |m| !m), "no git menu beside Tree / Flat");
+}
+
+#[test]
+fn a_file_both_staged_and_unstaged_shows_its_change_against_head() {
+    let repo = repo();
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:4 changes").unwrap();
+    app.press("text:q.ts").unwrap();
+    app.wait_for("text:added line").unwrap();
+    assert!(git_asked(&repo, "HEAD:src/q.ts"), "the old side is HEAD's blob");
+    assert!(repo.lock().unwrap().calls.iter().any(|c| c["t"] == "view.read" && c["path"].as_str().is_some_and(|p| p.ends_with("src/q.ts"))), "the new side is read from disk");
 }
 
 #[test]
 fn flat_lists_each_file_with_its_folder_and_saves_the_setting() {
     let repo = repo();
     let mut app = dialog(Arc::clone(&repo));
-    app.wait_for("text:UNSTAGED").unwrap();
+    app.wait_for("text:4 changes").unwrap();
     assert_eq!(checked(&app, "label:Tree"), Some(Checked::True), "Tree unless the setting says flat");
     app.press("label:Flat").unwrap();
     app.wait_for("text:b.ts").unwrap();
     assert_eq!(checked(&app, "label:Flat"), Some(Checked::True));
-    assert!(!app.screen().matches("label:Stage src/").unwrap(), "no folder rows in Flat");
     let saved = repo.lock().unwrap().calls.iter().any(|c| c["app"]["op"] == "setSetting" && c["app"]["key"] == "list" && c["app"]["value"] == "flat");
     assert!(saved, "the switch writes [extensions.changes] list");
 }
@@ -306,53 +307,19 @@ fn a_large_diff_is_folded_until_shown_anyway() {
     assert!(!app.screen().shows("Show anyway"));
 }
 
-/// The dialog's Create pull request: title and body from the branch's one commit, `gh pr create` with them, then the
-/// new pull request's number. gh answers from this test: nothing reaches GitHub.
+/// A conflicted file is a row with `U` and its diff against HEAD, markers and all: nothing to resolve here.
 #[test]
-fn a_conflict_shows_above_staged_and_is_resolved_hunk_by_hunk() {
-    let repo = Arc::new(Mutex::new(Repo {
-        status: "UU src/i.ts\0M  src/q.ts\0".to_owned(),
-        cached: "1\t0\tsrc/q.ts\0".to_owned(),
-        texts: vec![
-            ("src/i.ts".to_owned(), "a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> main\nb\n".to_owned()),
-            ("MERGE_HEAD".to_owned(), "0123456789abcdef\n".to_owned()),
-            ("MERGE_MSG".to_owned(), "Merge branch 'main' into fix\n".to_owned()),
-        ],
-        // git names the merge's head while it is in progress, conflicts or none.
-        runs: vec![(
-            "git --no-optional-locks rev-parse --revs-only --symbolic MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD".to_owned(),
-            json!({ "code": 0, "stdout": "MERGE_HEAD", "stderr": "", "truncated": false }),
-        )],
-        ..Repo::default()
-    }));
+fn a_conflicted_file_is_a_row_with_u_and_its_diff() {
+    let repo = repo();
     let mut app = dialog(Arc::clone(&repo));
-    app.wait_for("text:CONFLICTS").unwrap();
-    app.wait_for("text:Merging main into main").unwrap();
-    assert!(rect(&app, "text:CONFLICTS").y < rect(&app, "text:STAGED").y, "Conflicts sits above Staged");
-    assert_eq!(colour(&app, "text:i.ts >> nth=0"), ATTN, "the row in the list, before the pane's path");
-    app.wait_for("text:Conflict 1 · line 2").unwrap();
-
-    let continued = |repo: &Arc<Mutex<Repo>>| git_runs(repo, "-c").iter().any(|a| a.join(" ") == "-c core.editor=true merge --continue");
-    app.press("text:Continue").unwrap();
-    app.wait(Duration::from_millis(300)).unwrap();
-    assert!(!continued(&repo), "Continue is off while a file is unmerged");
-
-    app.press("text:Mark resolved").unwrap();
-    app.wait_for("text:src/i.ts still has 1 conflict.").unwrap();
-    assert!(git_runs(&repo, "add").is_empty(), "nothing staged while a marker is left");
-
-    app.press("text:Ours").unwrap();
-    app.wait_for("text:No conflict markers left").unwrap();
-    let wrote = repo.lock().unwrap().calls.iter().any(|c| c["t"] == "view.write" && c["path"].as_str().is_some_and(|p| p.ends_with("src/i.ts")) && c["text"] == "a\nours\nb\n");
-    assert!(wrote, "Ours writes the file with its side and no markers");
-
-    app.press("text:Mark resolved").unwrap();
-    app.wait(Duration::from_millis(300)).unwrap();
-    assert!(git_runs(&repo, "add").contains(&["add", "-A", "--", "src/i.ts"].map(str::to_owned).to_vec()));
-    app.wait(Duration::from_millis(300)).unwrap();
-    app.press("text:Continue").unwrap();
-    app.wait(Duration::from_millis(300)).unwrap();
-    assert!(continued(&repo), "Continue runs once nothing is unmerged: {:?}", git_runs(&repo, "-c"));
+    app.wait_for("text:4 changes").unwrap();
+    app.press("text:i.ts >> nth=0").unwrap();
+    app.wait_for("text:theirs").unwrap();
+    app.wait_for("text:U").unwrap();
+    for gone in ["Ours", "Theirs", "Both", "Continue", "Abort", "Mark resolved"] {
+        assert!(!app.screen().shows(gone), "{gone}: the conflicts flow is gone");
+    }
+    assert!(git_asked(&repo, "HEAD:src/i.ts"));
 }
 
 /// Many changed files in folders, as a long branch has: the dialog draws them and stays alive. `ORRERY_TEST_ROWS`
@@ -370,10 +337,10 @@ fn many_changed_files_draw_and_the_view_stays_alive() {
     let repo = Arc::new(Mutex::new(Repo { status, numstat, ..Repo::default() }));
     let started = std::time::Instant::now();
     let mut app = dialog(repo);
-    app.wait_for("text:UNSTAGED").unwrap();
+    app.wait_for(&format!("text:{n} changes")).unwrap();
     let drawn = started.elapsed();
     app.wait(std::time::Duration::from_secs(3)).unwrap();
-    assert!(app.shows("UNSTAGED"), "the view stopped");
+    assert!(app.shows(&format!("{n} changes")), "the view stopped");
     let nodes = app.screen().layout_nodes();
     eprintln!("{n} files: drawn in {drawn:?}, {} views on screen, {} made in all", nodes.len(), nodes.iter().map(|v| v.id).max().unwrap_or(0));
 }
@@ -393,7 +360,7 @@ fn a_file_handed_over_far_down_the_list_is_scrolled_to() {
     let props = json!({ "path": format!("{ROOT}/src/area11/part4/file299.ts"), "at": 1 });
     let repo = Arc::new(Mutex::new(Repo { status, numstat, props, ..Repo::default() }));
     let mut app = dialog(repo);
-    app.wait_for("text:UNSTAGED").unwrap();
+    app.wait_for("text:300 changes").unwrap();
     app.wait_for("text:file299.ts").unwrap();
     assert!(!app.shows("file000.ts"), "the top of the list is out of view: {:?}", app.screen().texts().iter().take(30).collect::<Vec<_>>());
 }
@@ -407,7 +374,7 @@ fn app_runs(repo: &Arc<Mutex<Repo>>) -> String {
 fn two_presses_only_pick_and_a_right_click_opens_the_rows_menu() {
     let repo = repo();
     let mut app = dialog(Arc::clone(&repo));
-    app.wait_for("text:UNSTAGED").unwrap();
+    app.wait_for("text:4 changes").unwrap();
     app.press("text:b.ts").unwrap();
     app.wait(Duration::from_millis(200)).unwrap();
     app.press("text:b.ts >> nth=0").unwrap();

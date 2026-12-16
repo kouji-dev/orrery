@@ -1106,6 +1106,27 @@ mod tests {
         assert_eq!(k(KeyCode::CapsLock, none), None);
     }
 
+    /// Shift with an arrow, Home or End reaches a shell as xterm's CSI 1;2
+    /// (PSReadLine's and zle's selection keys), never as the plain key.
+    #[test]
+    fn shift_arrows_home_and_end_reach_the_shell_as_csi_1_2() {
+        let shift = KeyModifiers::SHIFT;
+        for (code, bytes) in [
+            (KeyCode::Up, "\x1b[1;2A"),
+            (KeyCode::Down, "\x1b[1;2B"),
+            (KeyCode::Right, "\x1b[1;2C"),
+            (KeyCode::Left, "\x1b[1;2D"),
+            (KeyCode::Home, "\x1b[1;2H"),
+            (KeyCode::End, "\x1b[1;2F"),
+        ] {
+            assert_eq!(key_bytes(code, shift).as_deref(), Some(bytes), "shift+{code:?}");
+        }
+        assert_eq!(
+            key_bytes(KeyCode::Left, shift | KeyModifiers::CONTROL).as_deref(),
+            Some("\x1b[1;6D")
+        );
+    }
+
     /// A click on the agent reaches its program in the encoding it asked for,
     /// at the cell under the pointer inside the agent's terminal.
     #[test]

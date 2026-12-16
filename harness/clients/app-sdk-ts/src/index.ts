@@ -150,6 +150,179 @@ export interface AgentProcess extends ProcessRow {
 /** Stops a watch. */
 export type Unwatch = () => void;
 
+// ── Desk (decision 0184): the desktop app's folders, tabs and panes ─────────
+
+/** A folder: a group of tabs, one of the top bar's tabs (decision 0167). */
+export interface DeskFolder {
+  id: string;
+  name: string;
+  /** The folder on its machine. */
+  dir: string;
+  machine: string;
+  /** Its tabs' ids, in order. */
+  tabs: string[];
+}
+
+/** A tab: one pane, or up to three in a row or a column. Outside a folder when `folder` is absent. */
+export interface DeskTab {
+  id: string;
+  folder?: string;
+  title: string;
+  layout: "one" | "row" | "column";
+  /** Its panes' ids, in order. */
+  panes: string[];
+  /** Shown in front. */
+  active: boolean;
+}
+
+/** A pane of a tab: an extension's pane kind, or a session's terminal. Ids, kinds and titles only, never another pane's content. */
+export interface DeskPane {
+  id: string;
+  tab: string;
+  kind: string;
+  title: string;
+  icon?: string;
+  /** A short mark on the pane's header, set by its view (`setBadge`). */
+  badge?: string;
+  /** The session the pane belongs to, when it is a session's terminal. */
+  session?: string;
+  items: PaneItem[];
+  /** The item shown, when the pane holds items. */
+  item?: string;
+  focused: boolean;
+}
+
+/** A sub-tab of a pane (decision 0184 §3): the app draws its strip, the view draws the item shown. */
+export interface PaneItem {
+  id: string;
+  title: string;
+  icon?: string;
+  /** Unsaved changes: the app asks before it closes the item. An extension cannot veto the close. */
+  dirty?: boolean;
+  props?: Record<string, unknown>;
+}
+
+/** A session: an agent's terminal, saved in a folder. */
+export interface DeskSession {
+  id: string;
+  name: string;
+  dir: string;
+  machine: string;
+  folder?: string;
+  running: boolean;
+  /** The launcher's id, when the session runs an agent. */
+  agent?: string;
+}
+
+/** This view's own pane (`desk.pane()`): `state` is what it last saved, `shown` is false while the pane is not drawn. */
+export type SelfPane = DeskPane & { state?: string; shown: boolean };
+
+/** The desk as the shell posts it. `folder` and `tab` are the ids in front (null: none). Absent in the terminal app. */
+export interface DeskState {
+  folders: DeskFolder[];
+  tabs: DeskTab[];
+  panes: DeskPane[];
+  sessions: DeskSession[];
+  folder?: string | null;
+  tab?: string | null;
+}
+
+/** The asks of the one `tabs` op (decision 0184 §5). Each answers `{ pane }` for the two opens, `{}` for the rest. */
+export type TabsAsk = "openPane" | "openItem" | "closePane" | "focusPane" | "movePane" | "closeItem" | "showItem" | "setPane" | "updateItem";
+
+/** Options of `desk.openPane`. */
+export interface OpenPaneOptions {
+  /** The props the pane's view starts with (its `props()`). */
+  props?: Record<string, unknown>;
+  /** `beside` adds the pane to the tab; `tab` gives it a tab of its own (a full tab or a column group does too). */
+  where?: "beside" | "tab";
+  /** The pane to sit beside, for `beside`. */
+  of?: string;
+  side?: "right" | "down";
+  /** At most one pane of this kind in the tab, or in the folder. */
+  once?: "tab" | "folder";
+  /** The saved state the pane starts with (its `save`). */
+  state?: string;
+}
+
+/** Options of `desk.openItem`. */
+export interface OpenItemOptions {
+  /** Where the pane is looked for: one per tab, or one per folder. */
+  once?: "tab" | "folder";
+  where?: "beside" | "tab";
+  /** The pane to sit beside, when a new pane is opened. */
+  of?: string;
+}
+
+/** What `desk.findPanes` filters by; every field given must match. */
+export interface PaneQuery {
+  kind?: string;
+  tab?: string;
+  folder?: string;
+  session?: string;
+}
+
+/** What a view changes in its own pane (`desk.self`). Outside a pane every call is refused with the fix. */
+export interface DeskSelf {
+  /** Sets the pane's title. */
+  setTitle(title: string): Promise<Result<void>>;
+  /** Sets the pane's icon (a kit icon name). */
+  setIcon(icon: string): Promise<Result<void>>;
+  /** Sets the header's badge; `undefined` clears it. */
+  setBadge(badge: string | undefined): Promise<Result<void>>;
+  /** Saves the pane's state, kept in `[[tabs]]` and handed back on restore. Limit: one string, as given; no structure is read. */
+  save(state: string): Promise<Result<void>>;
+  /** The state last saved, or `undefined`. Reactive. */
+  saved(): string | undefined;
+  /** Changes one of the pane's items: its title, icon, or `dirty` (unsaved changes). A change, not a read. */
+  updateItem(id: string, patch: { title?: string; icon?: string; dirty?: boolean }): Promise<Result<void>>;
+  /** False while the pane is not drawn: stop the work. Reactive. */
+  shown(): boolean;
+}
+
+/** The desk: folders, tabs, panes and sessions (reactive), and the calls that change them (each answers a `Result`). */
+export interface Desk {
+  /** Every folder, in order. Empty in the terminal app. */
+  folders(): DeskFolder[];
+  /** Every tab, or the tabs of one folder. */
+  tabs(folder?: string): DeskTab[];
+  /** Every pane, or the panes of one tab. */
+  panes(tab?: string): DeskPane[];
+  /** Every session, or the sessions of one folder. */
+  sessions(folder?: string): DeskSession[];
+  /** The folder with this id, or the one in front when no id is given. */
+  folder(id?: string): DeskFolder | undefined;
+  /** The tab with this id, or the one in front when no id is given. */
+  tab(id?: string): DeskTab | undefined;
+  /** This view's own pane when no id is given (`SelfPane`); any pane by id otherwise. Undefined outside a pane. */
+  pane(): SelfPane | undefined;
+  pane(id: string): DeskPane | undefined;
+  /** The panes matching every field of `q`. */
+  findPanes(q: PaneQuery): DeskPane[];
+  /** The tab a pane is in. */
+  tabOf(pane: string): DeskTab | undefined;
+  /** The folder of a tab, a pane or a session id. Undefined when it has none. */
+  folderOf(id: string): DeskFolder | undefined;
+  /** The session a pane shows, when it is a session's terminal. */
+  sessionOf(pane: string): DeskSession | undefined;
+  /** Opens a pane of one of this extension's own kinds. Limit: another extension's kind is refused; open it through its command. */
+  openPane(kind: string, opts?: OpenPaneOptions): Promise<Result<{ pane: string }>>;
+  /** Finds the pane (by `once`) or opens it, then shows the item. */
+  openItem(kind: string, item: PaneItem, opts?: OpenItemOptions): Promise<Result<{ pane: string }>>;
+  /** Closes a pane and its items; a dirty item asks the person first. */
+  closePane(pane: string): Promise<Result<void>>;
+  /** Puts a pane in front, and its tab. */
+  focusPane(pane: string): Promise<Result<void>>;
+  /** Moves a pane to another tab; without `tab`, to a tab of its own. */
+  movePane(pane: string, to?: { tab?: string }): Promise<Result<void>>;
+  /** Closes one item of a pane; a dirty item asks the person first, and a view cannot veto it. */
+  closeItem(pane: string, item: string): Promise<Result<void>>;
+  /** Shows one item of a pane. */
+  showItem(pane: string, item: string): Promise<Result<void>>;
+  /** This view's own pane. */
+  readonly self: DeskSelf;
+}
+
 // ── The bridge ──────────────────────────────────────────────────────────────
 
 /** What the app (or the test double) provides. A view never implements it; it calls the functions below. */
@@ -163,6 +336,10 @@ export interface AppBridge {
   theme(): Theme;
   settings(): Readonly<Record<string, unknown>>;
   props(): Readonly<Record<string, unknown>>;
+  /** The desk as the shell last posted it; undefined in the terminal app. */
+  desk(): DeskState | undefined;
+  /** One ask of the `tabs` op. */
+  tabsAsk(ask: TabsAsk, args: Record<string, unknown>): Promise<Result<unknown>>;
 
   run(name: string, args: string[]): Promise<Result<unknown>>;
   command(name: string, handler: (args: string[]) => void | Promise<void>): () => void;
@@ -276,3 +453,77 @@ export const shared = <T = unknown>(key: string): T | undefined => bridge().shar
 export const setShared = (key: string, value: unknown): void => bridge().setShared(key, value);
 /** A short notice in the key bar. */
 export const notify = (text: string): void => bridge().notify(text);
+
+// ── Desk ────────────────────────────────────────────────────────────────────
+
+const EMPTY_DESK: DeskState = { folders: [], tabs: [], panes: [], sessions: [], folder: null, tab: null };
+const desktop = (): DeskState => bridge().desk() ?? EMPTY_DESK;
+/** This view's own pane, from the `__pane` the shell puts in its props. */
+const ownPane = (): SelfPane | undefined => bridge().props().__pane as SelfPane | undefined;
+const NOT_A_PANE: Refusal = { why: "this view is not a pane", fix: "declare it under [pane.<id>] in its orrery.toml" };
+const ask = <T = void>(a: TabsAsk, args: Record<string, unknown>): Promise<Result<T>> =>
+  bridge().tabsAsk(a, args) as Promise<Result<T>>;
+/** Runs `call` with this view's pane id; refused outside a pane. */
+function own<T>(call: (pane: string) => Promise<Result<T>>): Promise<Result<T>> {
+  const id = ownPane()?.id;
+  return id === undefined ? Promise.resolve<Result<T>>({ ok: false, refused: NOT_A_PANE }) : call(id);
+}
+function pane(): SelfPane | undefined;
+function pane(id: string): DeskPane | undefined;
+function pane(id?: string): DeskPane | SelfPane | undefined {
+  return id === undefined ? ownPane() : desktop().panes.find((p) => p.id === id);
+}
+
+const self: DeskSelf = {
+  setTitle: (title) => own((pane) => ask("setPane", { pane, title })),
+  setIcon: (icon) => own((pane) => ask("setPane", { pane, icon })),
+  setBadge: (badge) => own((pane) => ask("setPane", { pane, badge: badge ?? null })),
+  save: (state) => own((pane) => ask("setPane", { pane, state })),
+  saved: () => ownPane()?.state,
+  updateItem: (item, patch) => own((pane) => ask("updateItem", { pane, item, ...patch })),
+  shown: () => ownPane()?.shown ?? false,
+};
+
+export const desk: Desk = {
+  folders: () => desktop().folders,
+  tabs: (folder) => desktop().tabs.filter((t) => folder === undefined || t.folder === folder),
+  panes: (tab) => desktop().panes.filter((p) => tab === undefined || p.tab === tab),
+  sessions: (folder) => desktop().sessions.filter((s) => folder === undefined || s.folder === folder),
+  folder: (id) => desktop().folders.find((f) => f.id === (id ?? desktop().folder)),
+  tab: (id) => desktop().tabs.find((t) => t.id === (id ?? desktop().tab)),
+  pane,
+  findPanes: (q) => {
+    const d = desktop();
+    return d.panes.filter(
+      (p) =>
+        (q.kind === undefined || p.kind === q.kind) &&
+        (q.tab === undefined || p.tab === q.tab) &&
+        (q.session === undefined || p.session === q.session) &&
+        (q.folder === undefined || d.tabs.find((t) => t.id === p.tab)?.folder === q.folder),
+    );
+  },
+  tabOf: (id) => {
+    const d = desktop();
+    const tab = d.panes.find((p) => p.id === id)?.tab;
+    return d.tabs.find((t) => t.id === tab);
+  },
+  folderOf: (id) => {
+    const d = desktop();
+    const tab = d.tabs.some((t) => t.id === id) ? id : d.panes.find((p) => p.id === id)?.tab;
+    const folder = d.tabs.find((t) => t.id === tab)?.folder ?? d.sessions.find((s) => s.id === id)?.folder;
+    return d.folders.find((f) => f.id === folder);
+  },
+  sessionOf: (id) => {
+    const d = desktop();
+    const session = d.panes.find((p) => p.id === id)?.session;
+    return d.sessions.find((s) => s.id === session);
+  },
+  openPane: (kind, opts = {}) => ask<{ pane: string }>("openPane", { kind, ...opts }),
+  openItem: (kind, item, opts = {}) => ask<{ pane: string }>("openItem", { kind, item, ...opts }),
+  closePane: (id) => ask("closePane", { pane: id }),
+  focusPane: (id) => ask("focusPane", { pane: id }),
+  movePane: (id, to = {}) => ask("movePane", { pane: id, tab: to.tab }),
+  closeItem: (id, item) => ask("closeItem", { pane: id, item }),
+  showItem: (id, item) => ask("showItem", { pane: id, item }),
+  self,
+};

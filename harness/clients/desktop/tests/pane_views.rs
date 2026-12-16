@@ -188,6 +188,28 @@ fn changes_opens_as_the_dialog_and_esc_closes_it() {
     blocks_when(&node, &mut app, |b| b["popup"].is_null());
 }
 
+/// A Mac's pointer moves by fractions of a point: the dialog's size stays whole points, else the host drops the
+/// block (`host.rs` reads whole numbers only) and the dialog's view vanishes mid-drag and after the release.
+#[test]
+fn the_changes_dialog_sized_by_a_fraction_of_a_point_keeps_its_view() {
+    let (node, mut app) = agent_session();
+    app.wait_for("label:Changes").unwrap();
+    app.press("label:Changes").unwrap();
+    app.wait_for("text:Changes · stripe-retry").unwrap();
+    // 1232 by 736 at 24, 32 in the 1280 by 800 window: its right edge's handle is 6 wide from x 1256.
+    blocks_when(&node, &mut app, |b| b["popup"]["w"] == 1232 + 6);
+    let grip = at(&app, 1259.0, 400.0);
+    app.drag(&grip, nsh_core::geometry::point(nsh_core::Points(-80.3), nsh_core::Points(0.0))).unwrap();
+    // Centred, so 80.3 in sizes it by 160.6: 1071 rounded.
+    let b = blocks_when(&node, &mut app, |b| b["popup"]["w"] == 1071 + 6);
+    assert_eq!(block(&b, "changes:panel").map(|x| x["w"].clone()), Some(json!(1069)));
+    let n = |v: &Value| v.as_f64().is_some_and(|f| f.fract() == 0.0);
+    for b in node.calls("blocks").iter().filter(|b| !b["popup"].is_null()) {
+        let view = block(b, "changes:panel").unwrap_or_else(|| panic!("the dialog's view was dropped: {b}"));
+        assert!(["x", "y", "w", "h"].iter().all(|k| n(&view[*k]) && n(&b["popup"][*k])), "not whole points: {b}");
+    }
+}
+
 #[test]
 fn a_changed_file_pressed_in_files_opens_changes_on_it() {
     let (node, mut app) = agent_session();

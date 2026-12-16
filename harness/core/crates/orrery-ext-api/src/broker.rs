@@ -119,6 +119,7 @@ pub fn aspect_name(aspect: Aspect) -> &'static str {
         Aspect::SessionRead => "session.read",
         Aspect::SessionWrite => "session.write",
         Aspect::Intercept => "intercept",
+        Aspect::Web => "web",
         _ => "unknown",
     }
 }

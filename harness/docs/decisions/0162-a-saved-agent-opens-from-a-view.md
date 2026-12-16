@@ -4,6 +4,7 @@
 actions! but also remove", "display the icon of claude/agent instead of text", "the icon should be realistic
 corresponding to its colors", then "okey perfect! now work on this!")
 **Date.** 2026-11-29
+**Amended by.** decision [0185](0185-the-projects-panel-and-the-cost-view-are-removed.md): the Projects panel is removed.
 **Amends.** decision [0159](0159-the-ade-brings-over-the-old-ades-projects-and-agents.md) §6 (a saved agent no
 longer opens only through New agent) and §8 (what the Projects panel does); decision
 [0148](0148-every-agent-cli-comes-from-an-extension.md) (a launcher gains `glyph` and `color`)

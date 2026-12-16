@@ -20,7 +20,11 @@ import {
   nextChange,
   loadStatus,
   NO_STATUS,
+  EDITOR,
+  OLD_APP,
   OPEN_FILE,
+  openInPane,
+  openOf,
   ownerOf,
   parentOf,
   sessionAt,
@@ -241,20 +245,27 @@ describe("with the double", () => {
     expect(await readChange("/p/a.ts", () => ({ base: "mine\r\n", text: "mine\nmore" }))).toBe("same");
   });
 
-  it("opens a file another view sends with open-file, in the agent's folder by default", async () => {
+  /** The `openItem` asks the view made, as `[kind, item, once]`. */
+  const opened = () =>
+    app!.calls.filter((c) => c.fn === "tabsAsk" && c.args[0] === "openItem").map((c) => {
+      const a = c.args[1] as { kind: string; item: { id: string; title: string; icon?: string; props: { root: string; [k: string]: unknown } }; once?: string };
+      return [a.kind, a.item, a.once] as const;
+    });
+
+  it("opens a file another view sends with open-file as an item of the tab's Files pane, in the agent's folder by default", async () => {
     app = createDouble().install();
     const stop = serveOpenFile(() => "/p");
     expect(await app.runCommand(OPEN_FILE, ["/p/src/a.ts"])).toBe(true);
     expect(await app.runCommand(OPEN_FILE, ["/q/b.ts", "/q"])).toBe(true);
-    expect(app.calls.filter((c) => c.fn === "setShared" || c.fn === "openTab").map((c) => c.args)).toEqual([
-      ["open", { path: "/p/src/a.ts", root: "/p", at: expect.any(Number) }],
-      ["file", { title: "a.ts" }],
-      ["open", { path: "/q/b.ts", root: "/q", at: expect.any(Number) }],
-      ["file", { title: "b.ts" }],
+    // The path is the item's id, the name its title; no icon: the app draws the file's.
+    expect(opened()).toEqual([
+      [EDITOR, { id: "/p/src/a.ts", title: "a.ts", props: { path: "/p/src/a.ts", root: "/p", at: expect.any(Number) } }, "tab"],
+      [EDITOR, { id: "/q/b.ts", title: "b.ts", props: { path: "/q/b.ts", root: "/q", at: expect.any(Number) } }, "tab"],
     ]);
+    expect(app.calls.some((c) => c.fn === "openTab" || c.fn === "setShared")).toBe(false);
     // A line from Search puts the caret there.
     await app.runCommand(OPEN_FILE, ["/q/b.ts", "/q", "12"]);
-    expect(app.calls.filter((c) => c.fn === "setShared").at(-1)?.args[1]).toMatchObject({ path: "/q/b.ts", line: 12 });
+    expect(opened().at(-1)?.[1]).toMatchObject({ id: "/q/b.ts", props: { path: "/q/b.ts", line: 12 } });
     stop();
     expect(await app.runCommand(OPEN_FILE, ["/p/a.ts"])).toBe(false);
   });
@@ -265,8 +276,23 @@ describe("with the double", () => {
     await app.runCommand(OPEN_FILE, ["c:/w/fr/docs/readme.md"]);
     await app.runCommand(OPEN_FILE, ["C:\\w\\fr\\docs\\readme.md", "D:\\elsewhere"]);
     await app.runCommand(OPEN_FILE, ["D:\\x\\b.md"]);
-    expect(app.calls.filter((c) => c.fn === "setShared").map((c) => (c.args[1] as { root: string }).root)).toEqual(["C:\\w\\fr", "C:\\w\\fr", "D:\\x"]);
+    expect(opened().map(([, item]) => item.props.root)).toEqual(["C:\\w\\fr", "C:\\w\\fr", "D:\\x"]);
     stop();
+  });
+
+  it("says what went wrong when the app refuses the pane, and asks an app without panes to be updated", async () => {
+    app = createDouble({ answers: { [`openItem ${EDITOR}`]: refuse("files may not open files:editor", "declare [pane.editor]") } }).install();
+    await openInPane("/p/a.ts", "/p");
+    expect(app.notices).toEqual(["files may not open files:editor: declare [pane.editor]"]);
+    // An app from before the tabs API: its bridge has no `tabsAsk`.
+    (app.bridge as { tabsAsk?: unknown }).tabsAsk = undefined;
+    await openInPane("/p/a.ts", "/p");
+    expect(app.notices.at(-1)).toBe(OLD_APP);
+  });
+
+  it("reads an item back as the file it shows: its props, else its id (an item restored from [[tabs]])", () => {
+    expect(openOf({ id: "/p/a.ts", props: { path: "/p/a.ts", root: "/p", line: 3, at: 9 } })).toEqual({ path: "/p/a.ts", root: "/p", line: 3, at: 9 });
+    expect(openOf({ id: "C:/x/retry.ts" })).toEqual({ path: "C:/x/retry.ts", root: "" });
   });
 });
 

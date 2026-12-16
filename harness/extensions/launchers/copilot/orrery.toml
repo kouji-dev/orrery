@@ -22,7 +22,7 @@ install = "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli
 resume  = ["--resume={session}"]
 # Continue picks up its last conversation in the directory (decision 0167): added after `args`.
 continue = ["--continue"]
-# Its icon where a list has no room for its title (the Projects panel); no colour: GitHub's mark is black and white.
+# Its icon where a list has no room for its title; no colour: GitHub's mark is black and white.
 glyph   = "⊙"
 # New agent's Model, from the old ADE, not checked here (copilot is not installed where this was
 # written); a plan can refuse one, `auto` always works. No effort: its levels vary by model.

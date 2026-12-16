@@ -227,6 +227,24 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
             if t["shown"].as_bool() == Some(true) {
                 row.insert("shown", toml_edit::value(true));
             }
+            // `items` and `item` of an extension pane (decision 0184 §8): written only when there are some.
+            if let Some(items) = t["items"].as_object().filter(|o| !o.is_empty()) {
+                let mut sub = Table::new();
+                for (kind, ids) in items {
+                    let ids: toml_edit::Array = ids.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                    sub.insert(kind, toml_edit::value(ids));
+                }
+                row.insert("items", Item::Table(sub));
+            }
+            if let Some(item) = t["item"].as_object().filter(|o| !o.is_empty()) {
+                let mut sub = Table::new();
+                for (kind, id) in item {
+                    if let Some(id) = id.as_str() {
+                        sub.insert(kind, toml_edit::value(id));
+                    }
+                }
+                row.insert("item", Item::Table(sub));
+            }
             rows.push(row);
         }
         ade::edit(file, |doc| {
@@ -323,7 +341,9 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
             if open {
                 t.insert("open", toml_edit::value(true));
             } else {
-                t.remove("open");
+                // Written, not removed: a file where no folder has the key reads as one from before it, and
+                // `migrate_open` would open the first folder again.
+                t.insert("open", toml_edit::value(false));
             }
         }
         "folderRemove" => {
@@ -1007,6 +1027,25 @@ mod tests {
     }
 
     #[test]
+    fn extension_panes_and_their_items_are_saved_and_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
+        call(&file, &ws, "sessionSave", json!({ "session": { "name": "shop" } })).unwrap();
+        let list = json!([{
+            "panes": ["shop", "files:editor", "web:page https://example.com/a b"],
+            "items": { "files:editor": ["src/a.ts", "src/b.ts"] },
+            "item": { "files:editor": "src/b.ts" },
+        }]);
+        let v = tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap();
+        assert_eq!(v["tabs"], list);
+        assert!(std::fs::read_to_string(&file).unwrap().contains("[tabs.items]"));
+        assert_eq!(tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"], list);
+        // Without items, none is written.
+        tabs(&file, &ws, "tabsSave", &json!({ "tabs": [{ "panes": ["shop"] }] })).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("items"));
+    }
+
+    #[test]
     fn sessions_are_added_edited_renamed_moved_and_removed_in_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
@@ -1187,6 +1226,13 @@ worktrees = \"~/wt\"
         }
         let v = call(&file, &ws, "folderOpen", json!({ "name": "a", "open": false })).unwrap();
         assert_eq!(v["folders"], json!([{ "name": "a" }, { "name": "b", "open": true }]), "a new folder is open; closed: no key");
+        // The last open one closed stays closed: the next call does not open the first again.
+        call(&file, &ws, "folderOpen", json!({ "name": "b", "open": false })).unwrap();
+        let v = call(&file, &ws, "folderSave", json!({ "name": "d" })).unwrap();
+        assert_eq!(v["folders"][0], json!({ "name": "a" }), "closed stays closed");
+        assert_eq!(v["folders"][1], json!({ "name": "b" }));
+        call(&file, &ws, "folderRemove", json!({ "name": "d" })).unwrap();
+        call(&file, &ws, "folderOpen", json!({ "name": "b", "open": true })).unwrap();
         assert!(call(&file, &ws, "folderOpen", json!({ "name": "zz", "open": true })).unwrap_err().contains("gone already"));
         tabs(&file, &ws, "tabsSave", &json!({ "tabs": [], "folder": "a" })).unwrap();
         let v = call(&file, &ws, "folderSave", json!({ "was": "a", "name": "c" })).unwrap();

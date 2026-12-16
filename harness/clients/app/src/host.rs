@@ -51,6 +51,14 @@ pub struct Shared {
     pub focus: Value,
     /// Every tab, for the views' `tabs()`.
     pub tabs: Value,
+    /// The desktop's tabs as its shell posted them with `orrery.focus` (decision 0184 §4): `{ folders, tabs, panes,
+    /// sessions, folder, tab }`, passed to the views as `desk`; null from any other shell.
+    pub desk: Value,
+    /// Every open extension pane, as the desktop's shell names them (`orrery.panes`): `[{ key, ext, pane, id }]`.
+    /// The window's pass makes a view copy for each; the terminal reads none.
+    pub panes: Value,
+    /// The desktop app's window runs this host: its shell draws panes and answers the `tabs` op.
+    pub desktop: bool,
     /// What each tab's needs-you asks, by its id (`{ "t-01": "Claude needs your permission to use Bash" }`): for a
     /// notification's body only, never told to the views (decision 0173 §7).
     pub ask_texts: Value,
@@ -564,6 +572,7 @@ impl Core {
             let mut s = core.shared.lock().expect("shared");
             s.focus = call.data()["tab"].clone();
             s.tabs = call.data()["tabs"].clone();
+            s.desk = call.data()["desk"].clone();
             s.ask_texts = call.data()["asks"].clone();
             let theme = call.data()["theme"].clone();
             // The desktop went light or dark: every view loads again, with the new look in its params.
@@ -577,6 +586,12 @@ impl Core {
             for channel in s.channels.values() {
                 let _ = channel.send("app.state", state.clone());
             }
+        });
+        // `orrery.panes { panes: [{ key, ext, pane, id }] }`: the desktop's open extension panes; the window's pass
+        // makes and drops their view copies.
+        let core = self.clone();
+        ch.handle("orrery.panes", move |call| {
+            core.shared.lock().expect("shared").panes = call.data()["panes"].clone();
         });
         let core = self.clone();
         ch.handle("orrery.viewFocus", move |call| {
@@ -810,6 +825,33 @@ impl Core {
                     json!({ "key": k, "ext": e, "ask": d, "id": id }),
                 );
             }
+            // Decision 0184: the desktop's shell opens, moves and closes panes; the caller only reaches its own kinds.
+            "tabs" => {
+                let (desktop, desk) = {
+                    let s = self.shared.lock().expect("shared");
+                    (s.desktop, s.desk.clone())
+                };
+                if !desktop {
+                    return reply(Err(refusal(
+                        "panes are the desktop app's".to_owned(),
+                        "here, open the view as a tab with openTab".to_owned(),
+                    )));
+                }
+                let ask = d["ask"].as_str().unwrap_or_default().to_owned();
+                let args = d["args"].clone();
+                if let Err(why) = self.manifest_of(e).and_then(|m| tabs_check(&m, e, k, &ask, &args, &desk)) {
+                    return reply(Err(why));
+                }
+                let mut s = self.shared.lock().expect("shared");
+                s.next_ask += 1;
+                let id = format!("ask-{}", s.next_ask);
+                s.asks.insert(id.clone(), reply);
+                drop(s);
+                let _ = shell.send(
+                    "view.ask",
+                    json!({ "key": k, "ext": e, "ask": "tabs", "id": id, "what": ask, "args": args }),
+                );
+            }
             "command" | "notify" => {
                 if d["op"] == "command" {
                     let mut s = self.shared.lock().expect("shared");
@@ -1033,10 +1075,76 @@ fn open_url_check(manifest: &orrery_ext_api::ExtensionManifest, url: &str) -> Re
     )
 }
 
+/// A refusal as a view's call reads it: `{ refused: { why, fix } }`.
+fn refusal(why: String, fix: String) -> String {
+    json!({ "refused": { "why": why, "fix": fix } }).to_string()
+}
+
+/// The `tabs` op's asks (decision 0184).
+const TABS_ASKS: [&str; 9] =
+    ["openPane", "openItem", "closePane", "focusPane", "movePane", "closeItem", "showItem", "setPane", "updateItem"];
+
+/// Whether the view `key` of `ext` (its `manifest`) may make the `tabs` call `ask` with `args`: a new pane only of a
+/// kind it declares (`args.kind`); any other only on a pane of its own kinds (`args.pane`, looked up in `desk.panes`);
+/// `setPane` and `updateItem` only on its own copy. Each refusal says the fix.
+fn tabs_check(
+    manifest: &orrery_ext_api::ExtensionManifest,
+    ext: &str,
+    key: &str,
+    ask: &str,
+    args: &Value,
+    desk: &Value,
+) -> Result<(), String> {
+    if !TABS_ASKS.contains(&ask) {
+        return Err(refusal(format!("`{ask}` is not a tabs call"), format!("use one of: {}", TABS_ASKS.join(", "))));
+    }
+    let declared: Vec<String> = manifest.panes.iter().map(|p| format!("{ext}:{}", p.id)).collect();
+    let fix_kinds = || {
+        if declared.is_empty() {
+            format!("declare a [pane.<id>] in {ext}'s orrery.toml, then open it as `{ext}:<id>`")
+        } else {
+            format!("use a kind {ext} declares: {}", declared.join(", "))
+        }
+    };
+    if matches!(ask, "openPane" | "openItem") {
+        let kind = args["kind"].as_str().unwrap_or_default();
+        if !declared.iter().any(|d| d == kind) {
+            return Err(refusal(format!("`{ext}` declares no pane kind `{kind}`"), fix_kinds()));
+        }
+        return Ok(());
+    }
+    let pane = match &args["pane"] {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    let found = desk["panes"].as_array().into_iter().flatten().find(|p| match &p["id"] {
+        Value::String(s) => *s == pane,
+        other => other.to_string() == pane,
+    });
+    let Some(found) = found else {
+        return Err(refusal(
+            format!("no open pane `{pane}`"),
+            "pass the id of an open pane of yours (`pane()` names your own)".to_owned(),
+        ));
+    };
+    let kind = found["kind"].as_str().unwrap_or_default();
+    if kind.split_once(':').map(|(e, _)| e) != Some(ext) {
+        return Err(refusal(format!("pane `{pane}` is `{kind}`, not one of `{ext}`'s"), fix_kinds()));
+    }
+    if matches!(ask, "setPane" | "updateItem") && !key.ends_with(&format!("@{pane}")) {
+        return Err(refusal(
+            format!("`{ask}` changes only the caller's own pane, and `{key}` is not pane `{pane}`"),
+            format!("call {ask} from pane `{pane}`'s own view"),
+        ));
+    }
+    Ok(())
+}
+
 /// What a JSX view's `@getorrery/app` reads (`app.state`, op `state`).
 pub(crate) fn app_state(s: &Shared) -> Value {
     json!({
-        "focused": s.focus, "tabs": s.tabs, "theme": s.theme,
+        "focused": s.focus, "tabs": s.tabs, "theme": s.theme, "desk": s.desk,
         "projects": s.saved.projects, "savedAgents": s.saved.agents,
         "machines": view_machines(s),
     })
@@ -1417,6 +1525,52 @@ mod tests {
 
     fn refused(r: Result<(), String>) -> serde_json::Value {
         serde_json::from_str::<serde_json::Value>(&r.unwrap_err()).expect("JSON")["refused"].clone()
+    }
+
+    /// `docs` with one pane kind, `docs:editor`.
+    fn with_pane() -> orrery_ext_api::ExtensionManifest {
+        orrery_ext_api::ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Docs\"\n",
+            "orrery.toml",
+        )
+        .expect("a manifest")
+    }
+
+    #[test]
+    fn a_tabs_call_reaches_only_the_callers_own_kinds_and_panes() {
+        use super::tabs_check;
+        use serde_json::json;
+        let m = with_pane();
+        let desk = json!({ "panes": [{ "id": "p1", "kind": "docs:editor" }, { "id": "p2", "kind": "files:editor" }] });
+        let own = "docs:editor@p1";
+        let check = |ask: &str, args: serde_json::Value| tabs_check(&m, "docs", own, ask, &args, &desk);
+        // Allowed: its own kind, its own pane, its own copy.
+        check("openPane", json!({ "kind": "docs:editor" })).unwrap();
+        check("openItem", json!({ "kind": "docs:editor", "item": { "id": "a.md" } })).unwrap();
+        check("closePane", json!({ "pane": "p1" })).unwrap();
+        check("setPane", json!({ "pane": "p1", "title": "a.md" })).unwrap();
+        // Another extension's kind, or one it does not declare: the fix names the kinds it does.
+        for kind in ["files:editor", "docs:viewer"] {
+            let r = refused(check("openPane", json!({ "kind": kind })));
+            assert!(r["fix"].as_str().unwrap().contains("docs:editor"), "{kind}: {r}");
+        }
+        // Another's pane, or one that is not open.
+        let r = refused(check("closePane", json!({ "pane": "p2" })));
+        assert!(r["why"].as_str().unwrap().contains("files:editor"), "{r}");
+        assert!(refused(check("focusPane", json!({ "pane": "p9" })))["why"].as_str().unwrap().contains("p9"));
+        // Its own kind but another copy: setPane and updateItem are the copy's own.
+        let other = json!({ "panes": [{ "id": "p3", "kind": "docs:editor" }] });
+        assert!(tabs_check(&m, "docs", own, "closePane", &json!({ "pane": "p3" }), &other).is_ok());
+        assert!(tabs_check(&m, "docs", own, "updateItem", &json!({ "pane": "p3" }), &other).is_err());
+        assert!(refused(check("dropPane", json!({})))["fix"].as_str().unwrap().contains("openItem"));
+    }
+
+    #[test]
+    fn app_state_carries_the_desk_and_null_without_one() {
+        let mut s = super::Shared::default();
+        assert!(super::app_state(&s)["desk"].is_null());
+        s.desk = serde_json::json!({ "folder": "f1", "tab": "t1", "panes": [] });
+        assert_eq!(super::app_state(&s)["desk"]["tab"], "t1");
     }
 
     #[test]

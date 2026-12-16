@@ -292,6 +292,32 @@ fn deleting_a_folder_moves_its_sessions_home_and_undo_puts_it_back() {
     assert!(h < p && p < i, "home {h}, payments {p}, infra {i}");
 }
 
+/// Remove duplicate sessions: a folder's later session with the same folder and launcher as an earlier one goes; a
+/// shell (no launcher) is never a duplicate. Undo saves it back.
+#[test]
+fn remove_duplicate_sessions_keeps_the_first_and_undo_saves_it_back() {
+    let node = Node::new();
+    let store = Store::new(
+        &node,
+        json!([{ "name": "payments", "open": true }]),
+        json!([
+            { "name": "api", "folder": "payments", "dir": "C:/code/payments", "run": "claude" },
+            { "name": "api-2", "folder": "payments", "dir": "C:\\code\\payments", "run": "claude" },
+            { "name": "shell", "folder": "payments", "dir": "C:/code/payments" },
+        ]),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("id:rail >> text:payments").unwrap();
+    app.right_click("id:rail >> text:payments").unwrap();
+    app.press("id:menu >> label:Remove duplicate sessions").unwrap();
+    store.wait(&mut app, "sessionRemove", |d| *d == json!({ "name": "api-2" }));
+    app.wait_for("text:Removed 1 session that repeat another in payments").unwrap();
+    assert_eq!(store.calls("sessionRemove").len(), 1, "the first and the shell stay");
+
+    app.press("text:Undo").unwrap();
+    store.wait(&mut app, "sessionSave", |d| d["session"]["name"] == "api-2");
+}
+
 /// The header's `+`, the strip's `+` and a folder's "New session here…" all open the New session dialog.
 #[test]
 fn the_headers_plus_the_strips_plus_and_new_session_here_open_the_dialog() {

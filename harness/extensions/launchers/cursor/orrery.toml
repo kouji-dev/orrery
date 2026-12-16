@@ -22,7 +22,7 @@ install = "https://cursor.com/docs/cli/installation"
 resume  = ["--resume", "{session}"]
 # Continue picks up its last conversation in the directory (decision 0167): added after `args`.
 continue = ["--continue"]
-# Its icon where a list has no room for its title (the Projects panel); no colour: Cursor's mark is black and white.
+# Its icon where a list has no room for its title; no colour: Cursor's mark is black and white.
 glyph   = "◈"
 # New agent's Model: `--model` from `cursor-agent --help`; the ids are the old ADE's list (your account
 # may run others: `cursor-agent models`). No effort flag.

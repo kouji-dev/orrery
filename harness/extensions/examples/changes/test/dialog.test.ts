@@ -1,8 +1,8 @@
-// The desktop dialog's logic: the checkboxes of groups, folders and files, Tree and Flat, a large diff, and
-// `[extensions.changes] list` read and written. The drawing is checked headless in the desktop's tests.
+// The desktop dialog's logic: a group's line counts, Tree and Flat, a large diff, and `[extensions.changes] list`
+// read and written. The drawing is checked headless in the desktop's tests.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDouble, execOk, type Double } from "@getorrery/app/testing";
-import { boxOf, deskRows, fileBox, GIT, grouped, listOf, sums, stage, tooLarge, under, unstage, type FileChange } from "../views/changes";
+import { createDouble, type Double } from "@getorrery/app/testing";
+import { deskRows, GIT, grouped, listOf, mergedChanges, sums, tooLarge, type FileChange } from "../views/changes";
 import { listForm } from "../views/controller";
 
 const k = vi.hoisted(() => {
@@ -18,45 +18,32 @@ vi.mock("@getorrery/app/ui", () => ({ cleanup: () => undefined, desktop: true, e
 
 const f = (path: string, kind: FileChange["kind"] = "modified", added = 1, deleted = 0): FileChange => ({ path, kind, added, deleted });
 
-describe("the checkboxes", () => {
-  const staged = [f("src/config/queue.ts"), f("src/webhooks/stripe.ts", "modified", 34, 6)];
-  const unstaged = [f("src/config/queue.ts", "modified", 5, 2), f("src/config/index.ts", "conflict"), f("docs/README.md", "renamed")];
-  const inStaged = new Set(staged.map((c) => c.path));
-
-  it("a staged file is on; an unstaged one is some when part of it is staged, else off", () => {
-    expect(staged.map((c) => fileBox(true, c, inStaged))).toEqual(["on", "on"]);
-    expect(unstaged.map((c) => fileBox(false, c, inStaged))).toEqual(["some", "off", "off"]);
-  });
-
-  it("a group or a folder is on, off or some from its files", () => {
-    expect(boxOf(staged.map((c) => fileBox(true, c, inStaged)))).toBe("on");
-    expect(boxOf(unstaged.map((c) => fileBox(false, c, inStaged)))).toBe("some");
-    expect(boxOf(under(unstaged, "src/config/").map((c) => fileBox(false, c, inStaged)))).toBe("some");
-    expect(boxOf(under(unstaged, "docs/").map((c) => fileBox(false, c, inStaged)))).toBe("off");
-    expect(boxOf([])).toBe("off");
-  });
-
-  it("a folder holds the files under its key only", () => {
-    expect(under([f("src/a.ts"), f("src2/b.ts"), f("src/x/c.ts")], "src/").map((c) => c.path)).toEqual(["src/a.ts", "src/x/c.ts"]);
-  });
-
-  let app: Double | undefined;
-  afterEach(() => app?.uninstall());
-
-  it("a folder's box stages every file it holds in one git run, and unstages them so too", async () => {
-    app = createDouble({ answers: { "exec git add -- src/a.ts src/x/c.ts": execOk(""), "exec git reset -q -- src/a.ts src/x/c.ts": execOk("") } }).install();
-    const paths = under([f("src/a.ts"), f("src2/b.ts"), f("src/x/c.ts")], "src/").map((c) => c.path);
-    expect(await stage("/folder-box", paths)).toEqual({ ok: true });
-    expect(await unstage("/folder-box", paths)).toEqual({ ok: true });
-    const runs = app.calls.filter((c) => c.fn === "exec" && (c.args[1] as string[])[0] !== "--no-optional-locks");
-    expect(runs.map((c) => c.args[1])).toEqual([
-      ["add", "--", "src/a.ts", "src/x/c.ts"],
-      ["reset", "-q", "--", "src/a.ts", "src/x/c.ts"],
-    ]);
-  });
-
+describe("a group's line counts", () => {
   it("sums a group's lines, a binary file counting none", () => {
     expect(sums([f("a", "modified", 3, 1), { path: "b.png", kind: "modified", added: null, deleted: null }, f("c", "added", 4, 0)])).toEqual({ add: 7, del: 1 });
+  });
+});
+
+describe("every changed file once", () => {
+  it("joins a file staged and unstaged into one row, counts summed", () => {
+    expect(mergedChanges([f("a.ts", "modified", 2, 1)], [f("a.ts", "modified", 3, 0)])).toEqual([f("a.ts", "modified", 5, 1)]);
+  });
+
+  it("keeps the strongest kind: conflict, deleted, added or untracked, modified, renamed", () => {
+    const kind = (a: FileChange["kind"], b: FileChange["kind"]) => mergedChanges([f("x", a)], [f("x", b)])[0].kind;
+    expect(kind("added", "modified")).toBe("added");
+    expect(kind("modified", "deleted")).toBe("deleted");
+    expect(kind("renamed", "modified")).toBe("modified");
+    expect(kind("modified", "conflict")).toBe("conflict");
+    expect(kind("deleted", "untracked")).toBe("deleted");
+  });
+
+  it("keeps where a rename came from, a binary side makes it binary, and sorts by path", () => {
+    const renamed = { ...f("b/new.ts", "renamed"), from: "b/old.ts" };
+    const bin: FileChange = { path: "b/new.ts", kind: "modified", added: null, deleted: null };
+    const out = mergedChanges([f("z.ts"), renamed], [bin, f("a.ts")]);
+    expect(out.map((c) => c.path)).toEqual(["a.ts", "b/new.ts", "z.ts"]);
+    expect(out[1]).toMatchObject({ from: "b/old.ts", kind: "modified", added: null, deleted: null });
   });
 });
 

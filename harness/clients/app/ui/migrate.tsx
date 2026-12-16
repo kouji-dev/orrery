@@ -47,7 +47,7 @@ export function migrationModel() {
         if (!yes) return;
         const p = count(a?.imported?.projects ?? a?.projects);
         const g = count(a?.imported?.agents ?? a?.agents);
-        say(`✓ ${plural(p, "project")} and ${plural(g, "agent")} brought over; the Projects panel lists them`);
+        say(`✓ ${plural(p, "project")} and ${plural(g, "agent")} brought over`);
       },
       (e) => {
         next();

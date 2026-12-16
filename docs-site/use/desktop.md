@@ -24,7 +24,7 @@ Released since 0.30.1. From a checkout it runs with `pnpm desktop:dev`
 | macOS, Apple silicon | `Orrery_<version>_aarch64.dmg`: drag Orrery to Applications | `/Applications/Orrery.app` |
 
 The installer brings `orrery` (the harness) with the app, and Orrery's own extensions beside it (`extensions\`):
-the agents' launchers (Claude Code, Codex…), Projects and Performance, so an agent starts before anything is
+the agents' launchers (Claude Code, Codex…) and Performance, so an agent starts before anything is
 installed. Views such as Files and Changes come from **Extensions**, each at its own version.
 
 - **Limits:** an update replaces that `extensions` folder whole; an extension you installed yourself lives in
@@ -37,7 +37,7 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 | Part | What it holds |
 |---|---|
 | Top bar | The mode (**Agent** or **IDE**), previous and next session, Commands, **Feedback** while review comments wait, the Needs-you bell, the theme button (dark or light), **Pause** (it becomes **Run all** once it has stopped agents), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). |
-| Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a file, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
+| Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
 | Rail (left) | Your folders, one line each: its initial, the strongest state of its sessions, its name, how many sessions it holds. A press shows the folder (and puts its tab back in the top bar when it was closed). `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
 | Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, what a waiting agent asked for, and a button for each view that applies to it. |
 | Panel (right, inside the pane) | The view a header button opened, one at a time. Each pane of a split has its own. |
@@ -61,6 +61,8 @@ moving bar. The line follows the real steps, in order:
 2. **Reading your sessions…**
 3. **Restoring 2 of 3 sessions…**: each running session's terminal attaches again.
 4. **Loading the views…**
+5. **Checking your extensions for updates…**, then **Updating Files 0.2.1 (1 of 2)…** for each installed extension
+   the list has a newer version of. `[updates] extensions = false`, or **Settings › Updates › Extensions**, stops it.
 
 Then the screen fades into the window. The title bar's strip and its three buttons work all along. The screen
 stays at least 3.2 seconds (the mark plays once), so a start that takes no time still shows it.
@@ -99,6 +101,12 @@ stays at least 3.2 seconds (the mark plays once), so a start that takes no time 
 
 **Limits:**
 
+- **Extensions update at a start only, and only safely.** A newer version in the list of an extension installed
+  from it is updated; a linked folder, a built-in one and a newer build of the same version are left to
+  Extensions. One that asks for a permission it does not have waits for your consent there; a wider scope of a
+  permission it already has is not seen. The list has 4 seconds to answer: offline or slow, the start updates
+  nothing and says nothing. A failed update is said once the window is up and the extension stays as it was. It
+  adds one read of the list to every start.
 - **"Loading the views…" ends when the views are listed**, not when they are drawn: a view can still be building
   when the window shows.
 - **A terminal that never attaches holds the start 20 seconds at most;** its pane says why once the window shows.
@@ -180,6 +188,12 @@ Organizing:
 
 - **Rename a folder**: press its name twice, or `F2` on the selected row; `enter` keeps it, `esc` does not.
   **Rename a session**: **Rename** in its tab's menu, typed in the tab.
+- **Remove duplicate sessions**: in a folder's menu. It removes each later session with the same folder and the
+  same agent as an earlier one; **Undo** in the toast saves them back. Limits: shells never count; a duplicate with
+  a tab open stays (close the tab, then again); undone sessions go to the end of the list; two paths match only
+  when they are spelled the same, apart from slashes and a trailing slash. An import never adds a session that is
+  already there, by the same rule.
+- **Closing the last open folder** leaves the window empty until you open one; it stays closed after a restart.
 - **Edit session…** (a session tab's menu): the same dialog, filled in. A new directory, branch, shell or program
   applies when the session restarts; **Restart now** does it on Save.
 - **Move a session**: **Move to folder** in its tab's menu. Drag a folder among the folders to reorder them (the
@@ -240,11 +254,11 @@ Organizing:
 - **Dragging a tab** onto the strip lands it among the tabs drawn; to move one past them, drag it in steps or use
   the tab's menu.
 - The old ADE only scrolled its strip; the menu of every tab is this app's.
-- **A view's tab is not saved** in `[[tabs]]` (a file's tab is): reopen it after a restart. One tab per view: a view
+- **A view's tab is not saved** in `[[tabs]]`: reopen it after a restart. One tab per view: a view
   cannot show two sessions side by side.
 - **A view's tab is never in a group:** dragged onto a pane it stays a tab, and nothing drops onto it.
-- **A tab is under the folder of its first session;** a file's tab under the folder of the session it was opened
-  from; a view's tab and a web page alone under the folder they were opened in (`[[tabs]] folder`). A group may
+- **A tab is under the folder of its first session;** a view's tab and a web page alone under the folder they were
+  opened in (`[[tabs]] folder`). A group may
   hold sessions of other folders: it stays under its first one's.
 - **One more row:** the session strip takes 28 points of the terminal's height.
 - **Folder tabs are not dragged:** reorder the folders in the sidebar. Agent mode shows neither strip.
@@ -253,9 +267,10 @@ Organizing:
 
 ### A web page beside a session
 
-A pane can show a web page: the app your agent is building, its docs, a pull request.
+A pane can show a web page: the app your agent is building, its docs, a pull request. The web pane is the **Web pages**
+extension, shipped with the app: its pane and its globe are the extension's, and it is listed on the Extensions screen.
 
-- **Open one:** the globe on a session's header. The page opens in a pane right of that session, in the same tab.
+- **Open one:** the globe on a session's header (the extension's `web.open` action). The page opens in a pane right of that session, in the same tab.
   In a tab that already has three panes, or is a column, it opens in a tab of its own.
 - **Its bar:** Back, Forward, Reload (Stop while a page loads), the address, History, Open in your browser, close.
 - **The address:** type it and press Enter. `localhost:3000` becomes `http://localhost:3000`; any other name gets
@@ -282,6 +297,9 @@ A pane can show a web page: the app your agent is building, its docs, a pull req
 
 - `http`, `https` and files of this computer only: another scheme is refused with "Only web addresses (http or
   https) and files on this computer open in a web pane.", in the pane and from the `web` command.
+- Without the Web pages extension (removed, or turned off in Extensions) the pane says it is not installed, with a
+  button to Extensions; the globe and the `web` command say so too. Install it again and the pane opens where it was.
+- Each open page is one more running view: it keeps its process while its tab exists, even hidden.
 - A file's page sees only the folder it was opened from: a link or an asset above it (`../shared.css`) is refused
   with a page saying to open the folder that holds both. An absolute `/x.css` is read inside that folder.
 - A page from the disk runs its scripts, and can read every file under its folder (a browser's `file:` page
@@ -372,8 +390,24 @@ Review), a shell or an agent. A plain shell in your home folder shows none.
   stopped: a stopped session's folder is read without starting it. `esc` closes it. A
   changed file pressed in Files opens it on that file.
 - In **Files**, a changed file's name and the folders above it take its git colour. One press on a changed file
-  opens Changes on it; a double press on any file opens it in a tab of its own (highlighted, editable, `ctrl+s`
-  saves, a dot on the tab while unsaved).
+  opens Changes on it; a double press on any file opens it in the tab's **Files pane** (below).
+- **The Files pane.** A file opens in one Files pane a tab, right of the session: the first file opens the pane, each
+  next one is a sub-tab of it, with the file's own icon, its name, a dot while it is unsaved and a **✕**. A file
+  already open is shown, not opened twice. The file is editable; `ctrl+s` saves it and `ctrl+shift+s` saves every
+  open file. `ctrl+w` closes the shown file, and the pane when it was the last. Closing a file with unsaved changes
+  asks first (**Discard** or keep it). The pane comes from the Files extension ([Panes](../extend/views.md#panes)); a
+  tab saved by an older version with a file of its own opens as a Files pane with that file.
+- **A Markdown file's outline.** A Markdown file opens on its preview; `alt+p` cycles Source, Preview and Both. Its
+  headings are a column of ticks at the left of the text: point at them and the list opens; press a name and the text
+  scrolls to it. From the keyboard, `ctrl+shift+o` opens the list with the keys: `↑` and `↓` move, typing narrows it
+  by name (any case, part of a name is enough), `enter` goes to the heading and closes it, `esc` closes it.
+  - **Limits:** nothing shows under two headings. Only `#` headings are listed (underlined titles, HTML headings and
+    headings in code blocks are not); over 40 headings only the first two levels are. Not in Source: the outline is
+    drawn over the preview, in Preview and Both alone. A name too long for the list is cut, and its full name is a
+    tooltip on every row. The typed text is not drawn: an empty result says what was typed, and a blank filter lists
+    all. In Both the list takes the keys from the Source editor while it is open; after `esc` the focus is off the text
+    until you click it. A list opened by the keys stays open when the pointer leaves it, until `esc` or `enter`. The
+    outline reads the text in the tab, unsaved edits included, and only the first 256 KB.
 - **Changes** lists files as a tree (**Settings › Changes** or the switch in the dialog makes it a flat list:
   `[extensions.changes] list`); a checkbox stages or unstages a file, or everything under a folder. The file moves
   at once, before git answers; if git refuses, it moves back and the dialog says why.
@@ -667,14 +701,14 @@ The old ADE's git, Performance and split keys:
 | `split`: split the pane, or unsplit it | `s` | `ctrl+\` | `ctrl+\` |
 | `find`: the find row over the session's terminal | `/` | `ctrl+f` | `ctrl+f` |
 | `next-waiting`: the next session that needs you, around the end | `b` | `alt+n` | `alt+n` |
-| `back`: what was shown before (a session's pane, a file tab, a view tab) | none | `alt+shift+left` | `alt+shift+left` |
+| `back`: what was shown before (a session's pane, a file, a view tab) | none | `alt+shift+left` | `alt+shift+left` |
 | `forward`: forward again after Back | none | `alt+shift+right` | `alt+shift+right` |
 
 `alt+shift+left` and `alt+shift+right` are `back` and `forward` in the Orrery keys too. Back and Forward walk the last 50 places
 shown; a place closed since is skipped. Next session that needs you says "No session is waiting for you." when none
 is.
 
-Save is the file tab's own: `ctrl+s` saves the file, `ctrl+shift+s` every file tab.
+Save is the Files pane's own: `ctrl+s` saves the shown file, `ctrl+shift+s` every open file.
 
 A chord two commands would share, the leader's own, and the keys the window or an agent needs (`ctrl+c`, `ctrl+v`,
 `ctrl+d`, `ctrl+q`, `alt+f4`, `f11`) are refused, with the reason.
@@ -693,8 +727,8 @@ To leave a command's chord to the program in a terminal, turn off its **In a ter
 terminal = ["back", "forward"]   # while a terminal has the keys, these chords go to its program
 ```
 
-Unset, every chord is taken. While a session's terminal has the keys, a listed chord reaches its program; on a file
-tab, a view's tab, a view you gave the keys, or the shell, it runs as before. `find` has no switch: its `ctrl` and a
+Unset, every chord is taken. While a session's terminal has the keys, a listed chord reaches its program; in a Files
+pane, a view's tab, a view you gave the keys, or the shell, it runs as before. `find` has no switch: its `ctrl` and a
 letter already work only in a terminal (listed, the file is refused with the reason).
 
 ### Appearance
@@ -923,6 +957,7 @@ One row a setting, in this order:
 | The update card | While an update is out: *Orrery x.y.z is out*, the first line of its notes, **Install and restart** (it reads **Downloading 42%**, then **Restarting…**; a failed install shows its error on the card) and **What's new**, which opens What's new on that update. |
 | **New versions** | `[updates] mode`: **Tell me** (`notify`), **Install** (`auto`), **Never** (`off`). |
 | **Channel** | `[updates] channel`: **Stable** or **Beta**. |
+| **Extensions** | `[updates] extensions`: **Update them** (`true`, default) updates your installed extensions at a start; **Leave them** (`false`) leaves them to Extensions. |
 | **Service after an update** | `[updates] service`: **Restart it** (`restart`, default) restarts the node once its agents are idle and continues each session; **Ask me** (`ask`) never restarts by itself. |
 
 Each choice is one switch of words: press one, or focus it and use left and right. Each press writes its key once.
@@ -1156,9 +1191,12 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
 
 ## Limits
 
-- **Three panes a tab at most**, all side by side or all stacked; a file's or a view's tab is never in a group.
+- **Three panes a tab at most**, all side by side or all stacked; a view's tab is never in a group. A Files pane
+  counts as one: in a tab that has three panes already, or is a column, a file opens it in a tab of its own.
+- **Unsaved files are asked about:** closing the file, the pane or the tab asks in the app's own dialog; **Discard**
+  drops the changes. The Files extension cannot veto a close.
 - **`ctrl+w` is the program's while a terminal has the keys** (a shell's and Claude Code's delete-word): it closes
-  a file's or a view's tab, and a terminal's pane closes with the leader then `w`. **Settings › Keys**, the "In a
+  the shown file of a Files pane (then the pane) or a view's tab, and a terminal's pane closes with the leader then `w`. **Settings › Keys**, the "In a
   terminal" switch of Close pane, turns that off: `ctrl+w` then closes a terminal's pane too. Clicking into a
   view beside a session does not take the keys from its terminal.
 - **"Working" is what an agent's CLI reports:** a plain shell that prints shows as running.
@@ -1251,10 +1289,13 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
 - **A file outside every running session's folder does not open:** Files reads the folders sessions work in and
   nothing else, so its tab says the file may not be read, with Reload. Start a session in that folder, then press
   Reload.
-- **A file tab kept from the last time takes the folder of the running session that holds the file** (the deepest
+- **A file kept from the last time takes the folder of the running session that holds the file** (the deepest
   one when several do): its path is shown from there, and its comments go to that session. While that session is
-  not running, the tab is refused the same way (the file may not be read) and has no Comment; it clears once the
+  not running, the file is refused the same way (the file may not be read) and has no Comment; it clears once the
   session runs.
+- **Without the Files extension no file opens:** a Files pane saved in a tab says the extension is not installed,
+  with **Open Extensions**, and opens again where it was once the extension is back. An app from before panes
+  ignores the extension's pane and opens no file: update the app.
 - **Screen readers:** the window's buttons, tabs and rows have names; a terminal's text is not read out, and a
   dialog's title is announced as a button.
 - **Back and Forward are `alt+shift+left` and `alt+shift+right`, not VS Code's `alt+left` and `alt+right`:** the
@@ -1301,7 +1342,7 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
   while it is open. Its shadow stops at a view's edge.
 - **A menu over an agent's terminal:** the terminal keeps the keyboard, so what you type walks the menu instead of
   reaching the program; nothing typed while a menu is open reaches it. No item is lit until the first arrow.
-- **A view's own menus** (Files' right press, a file tab's) are drawn inside its window: they stop at its edges and
+- **A view's own menus** (Files' right press, a file's sub-tab) are drawn inside its window: they stop at its edges and
   take the pointer only.
 - **A menu is 180 to 320 points wide;** a longer item ends in an ellipsis and says itself whole in its tooltip.
 - **One line of text is cut with an ellipsis** in a narrow pane; widen the pane to read it all.

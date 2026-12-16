@@ -9,7 +9,7 @@ import { leaderKey } from "app/wiring.js";
 import { catchNow, COMMANDS, ctrlByte, IN_TERMINAL, LEADER, resolve, TERMINAL_DEFAULT, type Preset } from "./keys.js";
 import { changesFor, openChanges } from "./pane.js";
 import { mode, overlays, railOpen, setMode, toggleSplit } from "./shell.js";
-import { closePane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, shownTab, showTab } from "./tabs.js";
+import { closeExtItem, closeExtPane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, shownTab, showTab } from "./tabs.js";
 import { NO_HIST, remember, travel, type Spot } from "./nav.js";
 import { showNextWaiting } from "./needs.js";
 
@@ -92,7 +92,11 @@ export function watchKeys(run: (what: string) => void, openView?: (key: string) 
   // tab keys walk the desktop's own tabs. Neither stops a session.
   desktopCommands.close = () => {
     const f = untracked(focusedPane);
-    if (f) return closePane(f);
+    // An extension pane's unsaved items ask first (decision 0184 §5); any other pane goes at once.
+    // In a pane of items (Files) the key closes the shown one; the last one takes the pane with it.
+    const p = f ? untracked(deskTabs).flatMap((t) => t.panes).find((x) => x.id === f) : undefined;
+    if (p?.item) return void closeExtItem(p.id, p.item);
+    if (f) return void closeExtPane(f);
     const t = untracked(shownTab);
     if (t) closeTab(t);
   };

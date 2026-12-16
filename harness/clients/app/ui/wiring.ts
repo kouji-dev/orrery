@@ -223,6 +223,14 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     if (ask.op === "notify") say(`${a.ext}: ${ask.text}`);
     if (ask.op === "command") extCommands.update((l) => [...l.filter((c) => !(c.key === a.key && c.name === ask.name)), { key: a.key, ext: a.ext, name: ask.name }]);
     if (ask.op === "openTab") answer(a, openView(`${a.ext}:${ask.surface}`, ask.props));
+    // A view's tabs call (decision 0184 §5; the host checked the kind and pane are the caller's): `{ ask: "tabs", what,
+    // args }`, or the op as the view sent it. The desktop's panes act; the terminal has none.
+    const tabsAsk = a?.ask === "tabs" ? { what: a.what, args: a.args } : ask.op === "tabs" ? { what: ask.ask, args: ask.args } : null;
+    if (tabsAsk) {
+      const hook = desktopCommands.tabs;
+      if (!hook) answer(a, { ok: false, error: "panes are the desktop app's" });
+      else hook(String(tabsAsk.what ?? ""), tabsAsk.args ?? {}).then((value) => answer(a, { ok: true, value }), (e: unknown) => answer(a, { ok: false, error: explain(e) }));
+    }
     if (ask.op === "run") {
       const r = runAsked(String(a.ext ?? ""), String(ask.name ?? ""), Array.isArray(ask.args) ? ask.args.map(String) : [], (later) => answer(a, later));
       if (r) answer(a, r);

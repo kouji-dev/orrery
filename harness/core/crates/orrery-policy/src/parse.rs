@@ -51,6 +51,7 @@ pub fn aspect_of(word: &str) -> Option<Aspect> {
         "session.read" => Aspect::SessionRead,
         "session.write" => Aspect::SessionWrite,
         "intercept" => Aspect::Intercept,
+        "web" => Aspect::Web,
         _ => return None,
     })
 }
@@ -78,6 +79,7 @@ pub fn aspect_word(aspect: Aspect) -> &'static str {
         Aspect::SessionRead => "session.read",
         Aspect::SessionWrite => "session.write",
         Aspect::Intercept => "intercept",
+        Aspect::Web => "web",
         _ => "unknown",
     }
 }

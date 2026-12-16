@@ -228,7 +228,6 @@ Declaring the table loads the extension; its keys are settings that extension re
 | `extensions.changes.list` | How the desktop's Changes dialog lists the changed files: `"tree"` (folders, the default) or `"flat"` (one row a file, its folder after it). Written by the dialog's Tree / Flat switch and by Settings · Changes · Changes list; written by hand, the dialog shows it the next time it opens. Any other value reads as `"tree"`. |
 | `extensions.files.autosave` | When the Files File tab saves by itself: `"off"` (the default: only `ctrl+s`), `"focus"` (when the text or its tab loses the focus) or `"delay"` (a second after the last edit). Never a file that is not UTF-8, over 2 MB, an image, or changed on disk since it was read. Read when the File tab starts. Any other value reads as `"off"`. See [Files](../use/ade-extensions.md#what-each-one-shows). |
 | `extensions.<id>.<key>` (a view's own) | A key an extension's view writes itself, from its own screen (as Changes writes `list`): only a key its `orrery.toml` declares under `[settings]` (`list = ["tree", "flat"]`), with one of the values listed there, in your home's config.toml. Anything else is refused with the fix. |
-| `extensions.cost.claudeProjects` | The folder where Claude Code keeps its sessions (`<your home>/.claude/projects`), read by the ADE's [Cost](../use/cost.md) view on the agent's machine. Unset, the view says what to write. |
 | `extensions.lsp.servers.<ext>` | The language server for files ending `.<ext>` (`[extensions.lsp.servers.go]`): `command` (required: the program, on `PATH` or a full path), `args` (a list), `language` (the server's language id, default `<ext>`). It comes before the built-in ones (`rs` rust-analyzer, `ts` `tsx` `js` `jsx` typescript-language-server, `py` pyright-langserver), so it also replaces one. A row with no `command` is skipped. Read at each call; a server already running keeps its program until the extension stops. See [Editor and language servers](../use/ade-extensions.md#editor-and-language-servers). |
 | `extensions.<id>.resident` | `true` keeps the extension's process running for the whole session; `false` lets it park after a quiet spell. Default: the manifest's `resident` (false unless it says otherwise). Must be `true` or `false`. |
 
@@ -352,6 +351,7 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | `welcome.seen` · `welcome.version` | The desktop app only, written by it: `seen = true` once the first screen was shown or skipped; `version` is the last version whose notes What's new showed. Delete either to see that screen again. |
 | `updates.mode` | The desktop app only: `"notify"` (default) says when a new version is out and installs it when you ask; `"auto"` installs it; `"off"` never looks. The terminal ADE ignores it. |
 | `updates.channel` | The desktop app only: `"stable"` (default) or `"beta"`. |
+| `updates.extensions` | The desktop app only. `true` (default): a start updates the installed extensions the list has a newer version of, one at a time, on the loading screen. Never a linked folder, a built-in one, or one that asks for a permission it does not have. `false` leaves them to Extensions. Also Settings › Updates › Extensions. |
 | `updates.service` | The desktop app only: what an update does to the node that holds your sessions. `"restart"` (default) restarts it once its agents are idle, and each session continues with its agent's resume command (its screen is lost). `"ask"` never restarts by itself: the older node keeps the sessions until you restart it. A wrong word fails at load with the two it takes. Settings › Updates writes it. The terminal ADE ignores it. |
 | `notifications.needs-you` · `notifications.done` | The desktop app only: `true` (default) shows a system notification when an agent needs you, or is done; `false` does not. |
 | `notifications.sound` | The desktop app only: `true` (default) plays the system's notification sound with each notification; `false` shows it silently. See [Notifications](../use/desktop.md#notifications). |
@@ -369,8 +369,9 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | `[[folders]]` `name` | The desktop app only: a group of sessions in the rail, no directory. `name` unique in the file and not empty. The file's order is the top bar's. `open = true`: the folder has a tab in the top bar (unset: closed; a new folder is written open). `shown = true`: the folder in front, on one folder at most. |
 | `[[sessions]]` `name` | The desktop app only: a terminal you keep. `name` unique in the file and not empty; its terminal has the same name. The file's order is the rail's, within its folder. |
 | `[[sessions]]` `folder` · `dir` · `branch` | Optional: a `[[folders]]` name in the same file (unset: it goes to a `home` folder, added first when missing); the directory it starts in (unset: your home folder); the branch, shown. |
-| `[[tabs]]` `panes` · `split` · `name` · `shown` · `folder` | The desktop app only, written by it as tabs change: a top bar tab, in order. `panes`: 1 to 3 `[[sessions]]` names, or an `http://` or `https://` address for a web pane; `split`: `"row"` or `"column"` (with two or three panes); `name`: a group's name (unset: "first +N"); `shown = true`: the tab in front, one per folder. `folder`: the `[[folders]]` name the tab belongs to. |
-| `[[tabs]]` `file` · `from` | The desktop app only: a file's tab (no `panes`): the file's path, and the session it was opened from. |
+| `[[tabs]]` `panes` · `split` · `name` · `shown` · `folder` | The desktop app only, written by it as tabs change: a top bar tab, in order. `panes`: 1 to 3 entries, each a `[[sessions]]` name, a web page (saved as `"web:page <address>"`, the Web pages extension's pane; a bare `http://`, `https://` or `file:///` address from an older version is still read), or an extension's pane (`"<ext>:<pane>"`, like `"files:editor"`, or `"<ext>:<pane> <state>"`: the text after the first space is the pane's own saved state, kept as written); `split`: `"row"` or `"column"` (with two or three panes); `name`: a group's name (unset: "first +N"); `shown = true`: the tab in front, one per folder. `folder`: the `[[folders]]` name the tab belongs to. |
+| `[[tabs]]` `file` · `from` | Deprecated, read only: a file's tab from an older version (the file's path, and the session it was opened from; no `panes`). The desktop reads it as a Files pane (`"files:editor"`) holding that file, and writes it as one: it never writes `file` again. Use `[tabs.items]` for a file. |
+| `[tabs.items]` · `[tabs.item]` | The desktop app only: what an extension pane of the tab holds, by its kind (a quoted key). `[tabs.items] "files:editor" = ["src/a.ts", "src/b.ts"]` is the pane's items (its sub-tabs, in order, by id); `[tabs.item] "files:editor" = "src/b.ts"` is the one shown, which must be one of them. Each key is a kind in the tab's `panes`. Writing them by hand opens the same panes and files. |
 | `[[sessions]]` `run` · `shell` · `session` · `machine` | Optional: a launcher's id, an agent's CLI runs in it (unset: a shell); a `[[shells]]` name in the same file (unset: `terminal.shell`); the CLI's session id, resumed through its launcher; a `[machines.<name>]` (unset: this computer). |
 | `new-session.run` | The desktop app only: what New session's **Run** starts picked on, a launcher's id or a `[[shells]]` name. Not empty. Default: unset, the default shell; one not installed or not in `[[shells]]` falls back to it. Settings › New session writes it. |
 | `new-session.branch` | The desktop app only: proposed for a new branch; `{name}` is the session's typed name, slugged. Must be a branch name once `{name}` is put in. Default: unset, nothing proposed. |
@@ -470,7 +471,7 @@ effort = "high"
 - Under 100 columns a side block becomes an inner tab of the agent's tab, whatever its size.
 - `machines.<name>.ssh`: what `ssh` takes (`me@box`, a `Host` of your SSH config). The ADE connects with your own
   `ssh`, runs `orrery node up` there, and says SSH's own words when that fails.
-- The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `keys.terminal`, `look.theme`, `updates.mode`, `updates.channel`, `updates.service`, the
+- The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `keys.terminal`, `look.theme`, `updates.mode`, `updates.channel`, `updates.service`, `updates.extensions`, the
   `notifications` keys, `log.trace` and the five `new-session` keys to your file, never the
   workspace's, and nothing else: every other key is written by its own screen or by hand. A workspace's value still
   wins over what Settings wrote.
@@ -534,9 +535,14 @@ effort = "high"
   launcher). A project made later in the terminal ADE does not appear as a folder. The terminal ADE keeps
   `[[projects]]` and `[[agents]]`; after the import the two lists no longer follow each other.
 - `[[tabs]]`: the desktop writes the whole list about 300 ms after a change, to your file only. A file and `panes` in
-  one tab, no panes, more than 3, `from` without `file`, or `shown` on two tabs fail at load with the fix. A pane
-  naming a session that is gone is not an error: its pane is dropped at start (said in a warning), and a tab left
-  with none. Panes' sizes in a group are not saved: they last the run. A workspace's list replaces yours.
+  one tab, no panes, more than 3, `from` without `file`, or `shown` on two tabs fail at load with the fix. So do two
+  entries of an extension pane's items:
+  - `[tabs.items]` or `[tabs.item]` for a kind that is not in the tab's `panes`: `add "<kind>" to panes, or remove the entry`;
+  - `[tabs.item] "<kind>" = "<id>"` where `<id>` is not in `[tabs.items] "<kind>"`: `add "<id>" to [tabs.items] "<kind>", or pick one of them`.
+
+  A pane naming a session that is gone is not an error: its pane is dropped at start (said in a warning), and a tab left
+  with none. A session named like a pane kind (`files:editor`) is a session, not a pane. An extension's pane that is not
+  installed keeps its place and says so, with the fix; an entry whose pane is dropped goes with it. Panes' sizes in a group are not saved: they last the run. A workspace's list replaces yours.
 - A new `dir` or `run` applies when the session's terminal starts again. `dir` is the directory as written: the
   shell's own `cd` afterwards does not change it.
 

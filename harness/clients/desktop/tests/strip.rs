@@ -80,9 +80,10 @@ fn at_1024_wide_the_status_items_are_cut_not_overlapped() {
     assert_eq!(x + num(&line, "w"), 1024.0, "{line}");
     let machines = rect(&app, "text:1/1 machine");
     assert!(machines.x + machines.w <= x, "the machines under the view: {machines:?}, {line}");
-    // What does not fit is cut at the items' end (the long directory, then keys), never drawn under the view.
+    // What does not fit is cut (the long directory); the keys hint stays, inside the items' room, never under the view.
     let shown = app.screen().texts();
-    assert!(!shown.iter().any(|t| *t == "keys"), "keys drawn past the items' room: {shown:?}");
+    let keys = rect(&app, "text:keys");
+    assert!(keys.x + keys.w <= x, "keys under the view: {keys:?}, {line}");
     assert_eq!(shown.iter().filter(|t| **t == LONG).count(), 1, "only the pane's header says the long directory");
 }
 

@@ -27,7 +27,7 @@ interface AboutInfo {
   leader: string;
   keys?: { preset: Preset; bind: Record<string, string> };
   look?: { theme: string };
-  updates: { mode: string; channel: string; service?: string };
+  updates: { mode: string; channel: string; service?: string; extensions?: boolean };
   notifications: { "needs-you": boolean; done: boolean; when: string; sound?: boolean; cue?: string; volume?: number };
   log?: { trace: boolean };
   feedback?: { errors: boolean; on: boolean };
@@ -481,6 +481,9 @@ function Updates() {
       </SetRow>
       <SetRow label="Service after an update" config="[updates] service" hint="Restart it: the node restarts once its agents are idle and each session continues. Ask me: nothing restarts by itself.">
         {pick("service", "Service after an update", [["restart", "Restart it"], ["ask", "Ask me"]])}
+      </SetRow>
+      <SetRow label="Extensions" config="[updates] extensions" hint="On: at a start Orrery updates the extensions you installed from the list. One that asks for a new permission waits for you in Extensions.">
+        <OnOff on={about()?.updates?.extensions ?? true} label={about()?.updates?.extensions ?? true ? "Update them" : "Leave them"} onChange={(on) => write(["updates", "extensions"], String(on), (w) => failed.set(w))} />
       </SetRow>
       <SetRow label="Channel" config="[updates] channel" hint="Beta also gets the builds before a release.">
         {pick("channel", "Channel", [["stable", "Stable"], ["beta", "Beta"]])}

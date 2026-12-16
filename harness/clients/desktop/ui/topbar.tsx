@@ -94,7 +94,7 @@ function ModeSeg() {
   );
 }
 
-/** The board's `.ss-tab`: a tab fits its mark, name and ✕, from 96 to 220 points (the name then ends in an ellipsis). */
+/** A folder tab is at least 96 points; past that it takes the width its name needs, and only shrinks (ellipsis) when the tabs do not fit. */
 const TAB_MIN = 96;
 const MORE_W = 44;
 /** Under this much bar right of the sidebar, Commands gives its words to the tab strip. */
@@ -105,7 +105,6 @@ const besideStrip = signal(787);
  *  Commands and the mode switch give their room to the strip. Measured with them shown only, so it never flickers. */
 const squeeze = computed(() => mode() === "ide" && W() - railShownW() - besideStrip() < openFolders().length * TAB_MIN);
 const compact = () => tight() || squeeze();
-const TAB_MAX = 220;
 
 /** A folder's state (`.ss-ftab`'s dot): its sessions' strongest; stopped shows none. */
 const folderRun = (name: string): Run => strongest(sessions().filter((s) => folderOf(s.name) === name).map((s) => stateOf(s.name)));
@@ -163,7 +162,7 @@ function FolderStrip() {
               onContextMenu={(e: any) => folderMenuOf(f(), e)}
               accessibilityLabel={`Folder ${f()}`}
               hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
-              style={{ height: TOP - 1, minWidth: tabMin(), maxWidth: TAB_MAX, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: on() ? palette.bar : "transparent", cursor: "pointer" }}
+              style={{ height: TOP - 1, minWidth: tabMin(), flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: on() ? palette.bar : "transparent", cursor: "pointer" }}
             >
               {on() ? <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 2, backgroundColor: ds.ind }} /> : null}
               <Icon name="folder" size={13} tone={on() ? "ac" : "d"} />

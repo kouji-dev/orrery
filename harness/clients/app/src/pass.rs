@@ -73,13 +73,71 @@ pub struct View<A> {
     rebuild: Option<crate::wasm_views::Rebuild>,
     /// What a linked view's reload on save follows.
     stamp: Option<std::time::SystemTime>,
+    /// A pane copy's `[requires] web` schemes (decision 0184 §9): its engine gets a web view for them. Empty for a
+    /// surface's view, which never gets one.
+    web: Vec<String>,
+}
+
+/// The client's `orrery.serveLocal` (the desktop's loopback file server, decision 0181), served to a pane copy whose
+/// extension lists `file` under `[requires] web`. A client that sets none gives no copy the call.
+pub type ServeLocal = std::sync::Arc<dyn Fn(nsh_engine::HostCall) + Send + Sync>;
+static SERVE_LOCAL: std::sync::OnceLock<ServeLocal> = std::sync::OnceLock::new();
+
+/// Sets the client's `orrery.serveLocal` for pane copies (once; a second call is ignored).
+pub fn serve_local(handler: ServeLocal) {
+    let _ = SERVE_LOCAL.set(handler);
 }
 
 // shortcut: the view list repeats views.rs's for this backend (views.rs is
 // generic over the terminal's AppView only); fold it in once views.rs takes
 // either backend. A linked view reloads on save as in the terminal; a changed
 // `[requires]` is not asked again here (Reload asks the harness).
-fn rescan<S: Sys>(list: &mut Vec<View<S::Surface>>, sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) {
+/// A held view of `ext` installed again (a newer version, in the same folder or another): it loads again in place,
+/// so the new one shows without restarting the app. Its state in the old one is lost.
+fn refresh<A>(view: &mut View<A>, ext: &crate::extensions::Installed, entry: &str) {
+    let now = crate::views::stamp(&ext.dir, entry);
+    if view.dir != ext.dir || view.entry != entry || view.stamp != now {
+        (view.dir, view.entry, view.dev, view.stamp) = (ext.dir.clone(), entry.to_owned(), ext.dev, now);
+        view.loaded = false;
+    }
+}
+
+/// A new view's channel, served as `key` of `ext` (`surface`: its surface or pane id), with its params and its
+/// surface in the window; or why the window gave it none.
+fn open<S: Sys>(
+    sys: &mut S,
+    core: &Core,
+    look: &Look,
+    key: &str,
+    ext: &str,
+    surface: &str,
+) -> Result<(HostChannel, serde_json::Map<String, Value>, S::Surface), String> {
+    let channel = HostChannel::new();
+    // As the shell's: a view's text takes the window's colour and font from these.
+    let mut params = serde_json::Map::new();
+    params.insert("window".into(), json!(true));
+    params.insert("desktop".into(), json!(look.desktop));
+    if !look.desktop
+        && let Some(font) = font(font_installed)
+    {
+        params.insert("font".into(), font);
+    }
+    channel.set_params(params.clone());
+    core.serve_view(&channel, key, ext, surface);
+    let app = sys.surface(&channel)?;
+    Ok((channel, params, app))
+}
+
+/// The views of the installed extensions, and a copy of a pane for each one `wanted` names (the shell's `panes`:
+/// `[{ key, ext, pane, id }]`, decision 0184); the shell's `paneKinds` is returned.
+fn rescan<S: Sys>(
+    list: &mut Vec<View<S::Surface>>,
+    sys: &mut S,
+    core: &Core,
+    config: &AdeConfig,
+    look: &Look,
+    wanted: &Value,
+) -> Value {
     // Why views got no surface, each reason once (a system whose window runs none yet says so here).
     let mut refused: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let installed = crate::extensions::with_views(&core.workspace);
@@ -95,30 +153,12 @@ fn rescan<S: Sys>(list: &mut Vec<View<S::Surface>>, sys: &mut S, core: &Core, co
             if let Some(pos) = list.iter().position(|v| v.key == key) {
                 let mut view = list.remove(pos);
                 (view.place, view.order, view.title, view.shows) = (place, order, title, decl.shows.as_str());
-                // Installed again (a newer version, in the same folder or another): it loads again in place, so
-                // the new one shows without restarting the app. Its state in the old one is lost.
-                let now = crate::views::stamp(&ext.dir, &decl.entry);
-                if view.dir != ext.dir || view.entry != decl.entry || view.stamp != now {
-                    (view.dir, view.entry, view.dev, view.stamp) = (ext.dir.clone(), decl.entry.clone(), ext.dev, now);
-                    view.loaded = false;
-                }
+                refresh(&mut view, ext, &decl.entry);
                 next.push(view);
                 continue;
             }
-            let channel = HostChannel::new();
-            // As the shell's: a view's text takes the window's colour and font from these.
-            let mut params = serde_json::Map::new();
-            params.insert("window".into(), json!(true));
-            params.insert("desktop".into(), json!(look.desktop));
-            if !look.desktop
-                && let Some(font) = font(font_installed)
-            {
-                params.insert("font".into(), font);
-            }
-            channel.set_params(params.clone());
-            core.serve_view(&channel, &key, &ext.id, surface);
-                let app = match sys.surface(&channel) {
-                Ok(app) => app,
+            let (channel, params, app) = match open(sys, core, look, &key, &ext.id, surface) {
+                Ok(opened) => opened,
                 Err(why) => {
                     *refused.entry(why).or_default() += 1;
                     continue;
@@ -147,8 +187,78 @@ fn rescan<S: Sys>(list: &mut Vec<View<S::Surface>>, sys: &mut S, core: &Core, co
                 rebuild: crate::views::rebuild(ext, decl),
                 // A linked view's reload on save follows it; an installed one's reload after an install (`rescan`).
                 stamp: crate::views::stamp(&ext.dir, &decl.entry),
+                web: Vec::new(),
             });
         }
+    }
+    // A copy per open pane, its own VM and channel like a view's. A key naming an extension that is not installed,
+    // or a pane it does not declare, gets none: the shell draws that pane as missing.
+    for p in wanted.as_array().into_iter().flatten() {
+        let (Some(ext_id), Some(pane)) = (p["ext"].as_str(), p["pane"].as_str()) else {
+            continue;
+        };
+        let id = match &p["id"] {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        // The host makes the key: a post cannot take a surface's key, nor another extension's.
+        let key = format!("{ext_id}:{pane}@{id}");
+        if p["key"].as_str() != Some(key.as_str()) || next.iter().any(|v| v.key == key) {
+            continue;
+        }
+        let Some(ext) = installed.iter().find(|i| i.id == ext_id) else {
+            continue;
+        };
+        let Some(decl) = ext.manifest.panes.iter().find(|d| d.id == pane) else {
+            continue;
+        };
+        if let Some(pos) = list.iter().position(|v| v.key == key) {
+            let mut view = list.remove(pos);
+            view.title = decl.title.clone();
+            refresh(&mut view, ext, &decl.entry);
+            // shortcut: a newer version's `web` takes effect at its next load; `file` added later gets no
+            // `orrery.serveLocal` until the pane is opened again.
+            view.web = ext.manifest.web_schemes().to_vec();
+            next.push(view);
+            continue;
+        }
+        let (channel, params, app) = match open(sys, core, look, &key, &ext.id, pane) {
+            Ok(opened) => opened,
+            Err(why) => {
+                *refused.entry(why).or_default() += 1;
+                continue;
+            }
+        };
+        let web = ext.manifest.web_schemes().to_vec();
+        // The call is the client's; the copy's policy (`bundles::pane_view`) is what lets its VM reach it.
+        if let Some(serve) = SERVE_LOCAL.get().filter(|_| web.iter().any(|s| s == "file")) {
+            let serve = serve.clone();
+            channel.handle("orrery.serveLocal", move |call| serve(call));
+        }
+        next.push(View {
+            key,
+            ext: ext.id.clone(),
+            surface: pane.to_owned(),
+            title: decl.title.clone(),
+            place: PANE_PLACE.to_owned(),
+            shows: "always",
+            order: 0,
+            dev: ext.dev,
+            dir: ext.dir.clone(),
+            entry: decl.entry.clone(),
+            app,
+            channel,
+            params,
+            status: Status::Ready,
+            loaded: false,
+            good: false,
+            shown: None,
+            clipped: None,
+            wasm: None,
+            rebuild: None,
+            stamp: crate::views::stamp(&ext.dir, &decl.entry),
+            web,
+        });
     }
     for (why, n) in refused {
         crate::log::warn("host", &format!("{n} view(s) are not shown: {why}"));
@@ -168,7 +278,11 @@ fn rescan<S: Sys>(list: &mut Vec<View<S::Surface>>, sys: &mut S, core: &Core, co
         .map(|v| (v.key.clone(), v.channel.clone()))
         .collect();
     *list = next;
+    crate::extensions::pane_kinds(&installed)
 }
+
+/// The `place` the views list gives a pane's copy: the shell places it by its pane, never by a place.
+const PANE_PLACE: &str = "pane";
 
 fn load<A: Surface>(view: &mut View<A>, core: &Core) {
     view.loaded = true;
@@ -188,7 +302,7 @@ fn load<A: Surface>(view: &mut View<A>, core: &Core) {
         wasm.load(&view.dir.join(&view.entry));
         return;
     }
-    match crate::bundles::view(&view.dir, &view.entry) {
+    match crate::bundles::pane_view(&view.dir, &view.entry, &view.web) {
         Ok(bundle) if is_wasm => {
             let wasm = crate::wasm_views::WasmView::new(
                 core,
@@ -239,6 +353,11 @@ fn describe<A>(list: &[View<A>]) -> Value {
 pub struct Pass<S: Sys> {
     views: Vec<View<S::Surface>>,
     announced: Value,
+    /// The shell's `panes` the copies were last made for.
+    panes: Value,
+    /// `paneKinds` as of the last scan, and as last sent to the shell.
+    kinds: Value,
+    kinds_announced: Value,
     last_poll: std::time::Instant,
     focus: Option<String>,
     /// The open popup's frame in pixels, as of the last pass.
@@ -254,11 +373,16 @@ pub struct Pass<S: Sys> {
 impl<S: Sys> Pass<S> {
     /// The views found and given their surfaces; nothing loaded yet.
     pub fn new(sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> Self {
+        // Only the desktop's shell draws panes and answers the `tabs` op (decision 0184).
+        core.shared.lock().expect("shared").desktop = look.desktop;
         let mut views = Vec::new();
-        rescan(&mut views, sys, core, config, look);
+        let kinds = rescan(&mut views, sys, core, config, look, &Value::Null);
         Self {
             views,
             announced: Value::Null,
+            panes: Value::Null,
+            kinds,
+            kinds_announced: Value::Null,
             last_poll: std::time::Instant::now(),
             focus: None,
             frame: None,
@@ -275,7 +399,7 @@ impl<S: Sys> Pass<S> {
 
     /// One pass, every 50 ms or sooner: false when the app was asked to quit.
     pub fn tick(&mut self, sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> bool {
-        let (rescan_asked, reload, refused, blocks, quit, view_focus, popup, footers, hold) = {
+        let (rescan_asked, reload, refused, blocks, quit, view_focus, popup, footers, hold, panes) = {
             let mut s = core.shared.lock().expect("shared");
             (
                 std::mem::take(&mut s.rescan),
@@ -287,6 +411,7 @@ impl<S: Sys> Pass<S> {
                 s.popup.clone(),
                 s.footers.clone(),
                 s.hold_views,
+                s.panes.clone(),
             )
         };
         if quit {
@@ -303,8 +428,15 @@ impl<S: Sys> Pass<S> {
             self.menus_open = false;
             self.menu_asked = true;
         }
-        if rescan_asked {
-            rescan(&mut self.views, sys, core, config, look);
+        // shortcut: a change of the open panes reads the extensions from disk again, as an install does; cache the
+        // scan if opening a pane ever feels slow.
+        if rescan_asked || panes != self.panes {
+            self.kinds = rescan(&mut self.views, sys, core, config, look, &panes);
+            self.panes = panes;
+        }
+        if self.kinds != self.kinds_announced {
+            let _ = core.shell.send("paneKinds", self.kinds.clone());
+            self.kinds_announced = self.kinds.clone();
         }
         let poll = self.last_poll.elapsed() >= std::time::Duration::from_millis(500);
         if poll {
@@ -329,6 +461,7 @@ impl<S: Sys> Pass<S> {
                     Ok(bundle) => {
                         sys.reload_shell(bundle);
                         self.announced = Value::Null;
+                        self.kinds_announced = Value::Null;
                         eprintln!("orrery --dev: reloaded");
                     }
                     Err(why) => eprintln!(

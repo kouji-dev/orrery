@@ -1,6 +1,6 @@
 # Files (plan 53 step F5; decisions 0142, 0143, 0144): the focused session's folder (any session in a git
 # repository, a plain shell too) as a tree beside its tab, and a
-# file edited in a tab (ctrl+s saves; find, go to a line), or shown as its changes since the last commit.
+# file edited in the tab's Files pane (ctrl+s saves; find, go to a line), or shown as its changes since the last commit.
 # `listDir`, `readTextFile`, `watch` and `writeTextFile` on the session's machine, checked by its node against
 # `read` and `write` below, and `git` (through `exec`, so `spawn = ["git"]` asks for consent): `status` for the
 # marks on each row, `show HEAD:` and `diff HEAD` for a file's changes. Other views open a file with
@@ -16,16 +16,16 @@ runtime = "none"
 
 [extension]
 id = "files"
-version = "0.1.2"
+version = "0.2.0"
 
 [listing]
 title       = "Files"
-description = "A tree of the session's folder with each file's git status, and any file in it edited in a tab."
+description = "A tree of the session's folder with each file's git status, and any file in it edited beside the session."
 
 [requires]
 spawn = ["git"]
 read  = ["workspace"]
-# The File tab saves (`view.write`, checked as a write inside the folders agents work in).
+# The Files pane saves (`view.write`, checked as a write inside the folders agents work in).
 write = ["workspace"]
 # The preview's web and mail links; a comment on the preview into Review's queue.
 ui    = ["links", "run:review.comment"]
@@ -41,7 +41,11 @@ entry = "views/tree.tsx"
 place = "pane.left"
 title = "Files"
 
-[surface.file]
+# The file editor (decision 0184): one Files pane a tab, right of the session; each open file an item of it, whose
+# strip the app draws with the file's icon. An app from before panes ignores this table and opens no file.
+[pane.editor]
 entry = "views/file.tsx"
-place = "tab"
-title = "File"
+title = "Files"
+icon  = "file"
+items = true
+once  = "tab"

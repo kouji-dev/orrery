@@ -8,9 +8,8 @@ order: 6.55
 
 The features of the older desktop ADE come back to [the ADE](ade.md) as Workspace extensions ("Works with every
 agent"): each is a view that runs on the machine of the agent you are looking at, asks only for what it uses, and
-can be left out. Performance is new: what Orrery costs on this computer. Projects comes with Orrery and runs
-without an install; the others are installed one by one. [Cost](cost.md) and [Backlog](backlog.md) have pages of
-their own.
+can be left out. Performance is new: what Orrery costs on this computer. It comes with Orrery and runs without an
+install; the others are installed one by one. [Backlog](backlog.md) has a page of its own.
 
 | Extension | Where | What you get | Asks for |
 |---|---|---|---|
@@ -22,9 +21,7 @@ their own.
 | `pull-requests` | A tab | The repository's pull requests, filtered, with their checks, review and reviewers; one opened, checked out or created | run `gh` and `git` |
 | `search` | A tab | A text in every file of the folder, or only the files a glob names, with the line of each match; replaced on a line, in a file or everywhere | run `rg`, else `git`; read and write the agent's folders |
 | `worktrees` | A tab | The repository's worktrees; a new one for a new branch from a base, lock, prune, and New agent opened in one | run `git` |
-| `projects` | Left of the agent | Your projects and their saved agents; one reopened, a project added, cloned or made new | run `git` (to clone or make a project) |
 | `performance` | A line over the key bar, and a popup | The CPU and memory Orrery uses, its process count and a frame's time; pressed, every process grouped by parent | read the list of Orrery's processes |
-| `cost` | Right of the agent | Claude Code's tokens and their price by day, session and project ([Cost](cost.md)) | read Claude Code's session files |
 | `backlog` | A tab | The folder's tickets, to do, doing and done, with tags, and an agent started on one ([Backlog](backlog.md)) | read and write the folder's `.orrery/backlog.json` |
 
 From a checkout of Orrery, install one with its folder, or link it while you change it:
@@ -45,7 +42,7 @@ at once: see [Add-ons](desktop.md#add-ons).
 
 Limits:
 
-- `cost` is not in the list (it does not work yet); `projects` and `performance` come with Orrery, never from the list.
+- `performance` comes with Orrery, never from the list.
 - A view's version is its own: the list may hold a view older than the Orrery you run, and one built for a newer
   Orrery may ask for what yours does not have.
 - The bar moves by step, not by byte: a large download sits on its first third until it is whole, with the
@@ -74,9 +71,7 @@ A view's keys work while its block has the focus; every other key stays the agen
 | `pull-requests` | `↑` `↓` move, `enter` opens one, `escape` back to the list, `r` reads again, `f` filters (all, mine, review requested), `c` a new pull request. In one opened: `o` opens it on GitHub, `k` checks it out (asks). |
 | `search` | Type and `enter`; `/` types a new search; `alt+c` `alt+w` `alt+r` same case, whole words, regular expression; `i` and `x` type the files to include and to leave out; `↑` `↓` move through the matches; `enter` opens the match's file at its line; `r` searches again; `esc` stops a search that runs. `shift+r` types the replacement, then `s` replaces on the selected line, `f` in its file, `shift+a` in every file (asks, with the count). |
 | `worktrees` | `↑` `↓` move, `enter` opens New agent in the selected worktree, `n` makes a worktree for a new branch (type its name, pick its base, `enter`), `l` locks or unlocks the selected one, `p` prunes the ones whose folder is gone (asks), `r` reads again. |
-| `projects` | The first row is the filter, an input: click it (or press `/`) and type an agent's or a project's name. `↑` `↓` move, also while typing; `enter` opens the selected agent or folds a project; `n` on a project opens New agent in its folder; `a` adds a project; `escape` clears the filter. |
 | `performance` | On the line: a click, or `enter`, opens the popup. In the popup: `↑` `↓` move, `enter` folds or unfolds the group, `r` reads again, `esc` closes. |
-| `cost` | `t` changes the range (today, 7 days, 30 days), `r` reads again. |
 | `backlog` | `←` `→` the state shown, `↑` `↓` move, `a` adds, `e` edits, `[` `]` move it back or on, `d` deletes (asks), `s` starts an agent on it, `r` reads again; on the desktop `enter` opens the ticket's page, `esc` returns. |
 
 ## What each one shows
@@ -126,6 +121,8 @@ A view's keys work while its block has the focus; every other key stays the agen
     expression) are clicked, or `alt+c`, `alt+w`, `alt+r`; a regular expression that does not parse says why.
   - **Go to a line** (`ctrl+g`): type its number and `enter`; the caret goes there and the row closes. A number
     past the end says how many lines the file has.
+  - **JSON keys and values differ.** In a `.json`, `.jsonc` or `.json5` file a key is one colour, a text value
+    another, and a number, `true`, `false` or `null` a third.
   - **A file's changes.** A file that differs from the last commit opens on **Changes**, not on the file: the old
     and the new line number beside each row, removed rows red with `−`, added rows green with `+`, and the
     unchanged lines between two changes folded into one `⋯` row (a click shows them). The header counts them
@@ -136,6 +133,10 @@ A view's keys work while its block has the focus; every other key stays the agen
     Markdown beside the text, or alone. It follows your typing. An image beside the file (`![logo](./img/logo.png)`,
     a path relative to the file, an absolute path or a `file:` URL) is shown at its own size, never wider than the
     column; one that cannot be shown is its alt text.
+  - **Outline** (desktop, in Preview and Both): a column of ticks at the left centre of the preview, one per
+    heading, shorter and set in for a sub-heading, the brightest the one you are reading. Point at it and it
+    opens into the list of headings, sub-headings indented under theirs; press one and the preview scrolls to
+    it. It closes when the pointer leaves, or on `esc`.
     On the desktop it is drawn as the earlier Orrery ADE drew it: a reading column 760 points wide, centred;
     headings in their sizes (h5 and h6 in capitals); inline code in the accent on a chip; code blocks in a card
     with their language above and syntax colours; quotes with an accent bar; tables in a bordered box; task lists
@@ -284,75 +285,6 @@ Each view says what went wrong and what to do, in its own block:
 - **A command this Orrery does not have** (a new folder, a rename, a delete, a reveal in Files): "This Orrery cannot
   … yet. Update Orrery, or do it in the agent's terminal."
 - **The machine dropped**: "Check that the machine is connected, then press r."
-
-## Projects
-
-The `projects` panel lists the `[[projects]]` and `[[agents]]` of `config-ade.toml`: what
-[`orrery ade import`](ade.md) brought over from the old ADE, what you added here, and what you wrote there yourself.
-
-- Each project shows its name and how many agents it has, `▾` open and `▸` folded, with its agents under it. Agents
-  with no project, or one naming no `[[projects]]`, come last under **No project**.
-- An agent shows its CLI's icon, then its name: `✻` Claude Code, `⬡` Codex, `✦` Gemini CLI, `π` pi, `◉` Orrery,
-  each in its brand's colour. A [launcher](../extend/launchers.md) names its own; one that names none shows the
-  first letter of its title.
-- **The selected row shows what it can do on the row under it.** A click on a row selects it.
-
-  | Action | Key | What it does |
-  |---|---|---|
-  | **Resume** | `enter` | Opens the agent's tab and goes on with its session. Shown when the agent has one. |
-  | **Run** | `n` (`enter` when there is no session) | Opens its tab with a new session in the same folder. |
-  | **New agent here** | `n` on a project | Opens New agent with the project's folder filled in; you still press Start. |
-  | **Remove** | `x` | Asks `Remove it?`; `y` takes the agent or the project out of the list, `n` or `esc` keeps it. |
-
-  The tab opens at once, on this computer, and has the keys. The panel's last row says the selected row's keys
-  (`↵ resume · n run · x remove`; `↵` is `enter`).
-- **Add project** (`a`, or **+** by the filter on the desktop): type the project's folder, or press **This agent's
-  folder** (**Use this agent's folder** on the desktop) to fill in the focused agent's, then `enter` or **Add**. It is
-  written to `config-ade.toml` as a `[[projects]]` entry named after the folder (`shop`, then `shop-2` when the
-  name is taken). A folder saved already keeps the name it has.
-  After `a`, pick how: `f` an existing folder, `c` **Clone** (a repository's URL and the folder it goes into:
-  `git clone` runs there, then the project is added), `n` **New** (a parent folder and a name: `git init` makes it).
-  Clone takes `https://`, `ssh://` and `git@host:org/repo` addresses; plain `http://` is refused. A sign-in that
-  fails shows git's own words and says to set up your git credential helper: there is no password prompt.
-  A clone cannot be stopped once it runs; New refuses a folder that exists, even an empty one; neither works for
-  an agent on another machine.
-- **Remove changes the list only**: the entry leaves `config-ade.toml`, and it says so
-  (`✓ checkout-fix removed. Its folder and its session are kept.`). The folder, the CLI's own session and a tab
-  already open are not touched.
-- A project's agents stay when it is removed, under **No project**.
-- An agent whose folder is gone is dimmed and ends with `folder gone`: it has **Remove** only, and `enter` says
-  what to do.
-- With nothing saved it says: `No projects yet. Press a to add one. Coming from the old ADE? Run: orrery ade import`.
-- Without colour, bold and dim carry the same.
-
-### Limits
-
-- **A long list scrolls**: 71 agents are 71 rows plus their projects. `/` and part of a name is the quick way to
-  one; while filtering, every match shows, folded or not.
-- **A row is one line of the panel's default width** (32 columns): a long name is shortened with `…`, and a
-  project's path and an agent's branch are not shown (they are in `config-ade.toml`).
-- **Resume and Run open on this computer, in the saved folder.** For another machine or folder, use New agent
-  (`ctrl+space t`).
-- **Add project takes a folder on this computer** that exists; a path on another machine is refused. There is no
-  clone and no `git init` here: clone or make the folder first.
-- **An agent that is already open opens again**, in a second tab: the panel does not know which tab is which
-  agent.
-- **Opening takes a second or two**: the ADE first checks that the agent's CLI is installed, as New agent does.
-- **Nothing on a row says it has a session**: Resume is there when it has one. A launcher that cannot resume
-  opens it fresh and says so.
-- **Remove has no undo.** Write the entry again in `config-ade.toml`, or run `orrery ade import` for an agent the
-  old ADE had.
-- **The icon is one character**: a terminal draws no picture. Without colour it keeps its shape and loses its
-  colour.
-- **It shows beside an agent's tab**, as every panel does: right after bringing your agents over, start any agent
-  to see it.
-- **A missing folder is not repaired**: bring the folder back, or remove the agent from `config-ade.toml`.
-- **An agent whose launcher is not installed** is listed with the first letter of the launcher's id; Resume and
-  Run say the launcher is missing, and it opens once the launcher is installed.
-- **An edit of `config-ade.toml` by hand shows after a restart** or the next `orrery ade import`.
-- **Folds and the filter are not kept**: they start fresh each time the ADE opens.
-- **Projects' keys need the panel to have them**: click the panel (or its filter) first. Typing in the filter
-  selects the first agent that matches, so a name and `enter` is enough.
 
 ## Review and the feedback queue
 
@@ -581,6 +513,9 @@ asks first.
   inside a row are not marked, and the header's count is what says which change you are on. A row longer than
   the tab is cut with `…`. The File tab has no side-by-side form (Changes does, on the desktop), and no hunk is
   reverted from it: use Changes.
+- **JSON keys take their own colour in the file only**: in Changes and in a Markdown code block a key is
+  coloured as any text value. A key whose `:` is on the next line, a key written without quotes (JSON5), and
+  the keys of a file over 200 KB keep the value colour. The colours are fixed: no setting changes them.
 - **A file with a line over 10,000 characters has no syntax colours** (a generated or minified file), in File and
   in Changes: the tab's last row says `no syntax colours: a line is too long`. Its changes and its text still
   show. With the colours on, such a file left every file opened after it empty.
@@ -594,6 +529,11 @@ asks first.
   `.orrery/history/` (on its machine). Add `.orrery/` to `.gitignore` to keep the copies out of git. A copy is
   made by a save in the File tab only, not by the agent's writes; a text over 5 MB is not kept. A copy that fails
   is said, and the save stands.
+- **The Markdown outline is pointer only and reads `#` headings only**: no key opens it, and a title underlined
+  with `===` or `---` or written as HTML is not listed. A file with fewer than two headings has none; past 40
+  headings only the first two levels are listed. It is not shown in Source, nor in the terminal. A heading far
+  down a long file is reached in a few steps, as the preview lays the text out on the way. While open it covers
+  the start of the lines behind it.
 - **The Markdown preview shows png, jpg, gif, webp and svg images up to 5 MB**, read on the agent's machine under
   the extension's `read` grant (a file outside the agent's folders is its alt text). A file whose name and bytes
   disagree, a larger one or another type shows its alt text. An svg is drawn as a picture: nothing in it runs. An

@@ -1,6 +1,7 @@
 // The boot screen's status line (board `#boot`, its lede and frame 03): one line per step, sentence case, and after
 // `SLOW_MS` on one step what it waits for, with the seconds. Pure, so `boot.test.ts` runs it under node.
 import type { BootState, BootStep } from "./boot.js";
+import type { Row } from "app/extensions.js";
 
 /** One step this long and the line says what it waits for (and Open the log file shows). */
 export const SLOW_MS = 5000;
@@ -10,7 +11,7 @@ const DAEMON = "Running the daemon service…";
 
 const sessions = (n: number) => (n === 1 ? "session" : "sessions");
 
-function plain(step: BootStep, done?: number, total?: number): string {
+function plain(step: BootStep, done?: number, total?: number, name?: string): string {
   switch (step) {
     case "service":
       return "Finding the service…";
@@ -27,10 +28,13 @@ function plain(step: BootStep, done?: number, total?: number): string {
       return done === undefined ? `Restoring ${total} ${sessions(total)}…` : `Restoring ${done} of ${total} ${sessions(total)}…`;
     case "views":
       return "Loading the views…";
+    case "extensions":
+      if (total === undefined || done === undefined) return "Checking your extensions for updates…";
+      return total === 1 ? `Updating ${name}…` : `Updating ${name} (${done + 1} of ${total})…`;
   }
 }
 
-function waiting(step: BootStep, s: number, done?: number, total?: number): string {
+function waiting(step: BootStep, s: number, done?: number, total?: number, name?: string): string {
   switch (step) {
     case "service":
     case "starting":
@@ -45,6 +49,8 @@ function waiting(step: BootStep, s: number, done?: number, total?: number): stri
         : `Waiting for your sessions to come back (${s} s)…`;
     case "views":
       return `Waiting for the views to load (${s} s)…`;
+    case "extensions":
+      return name ? `Still updating ${name} (${s} s)…` : `Waiting for the list of extensions (${s} s)…`;
   }
 }
 
@@ -63,6 +69,15 @@ export function lineFor(state: BootState, now: number): { text: string; slow: bo
   if (state.phase === "outdated") return { text: OUTDATED.what, slow: false };
   if (state.phase === "old") return { text: oldWords(state.sessions).what, slow: false };
   const waited = Math.max(0, now - state.since);
-  if (waited < SLOW_MS) return { text: plain(state.step, state.done, state.total), slow: false };
-  return { text: waiting(state.step, Math.floor(waited / 1000), state.done, state.total), slow: true };
+  if (waited < SLOW_MS) return { text: plain(state.step, state.done, state.total, state.name), slow: false };
+  return { text: waiting(state.step, Math.floor(waited / 1000), state.done, state.total, state.name), slow: true };
+}
+
+/** The installed extensions a start updates by itself (`ext-update.ts`, where its limits are). */
+export function autoUpdatable(rows: Row[]): Row[] {
+  return rows.filter((r) => {
+    if (!r.installed || !r.update || r.dev || r.builtin || !r.version || r.version === r.current) return false;
+    const has = new Set(r.requires.map((q) => q.aspect));
+    return r.capabilities.every((c) => has.has(c));
+  });
 }

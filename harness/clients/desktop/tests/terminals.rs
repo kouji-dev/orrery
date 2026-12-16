@@ -144,6 +144,24 @@ fn a_press_on_a_terminal_reading_the_mouse_sends_its_press_and_release_in_sgr() 
 }
 
 #[test]
+fn shift_over_a_terminal_reading_the_mouse_hands_the_drag_to_the_selection_and_the_layer_comes_back_after() {
+    let node = Node::new();
+    let mut app = reads_the_mouse(&node, "\x1b[?1000h\x1b[?1006h");
+    app.wait_for(LAYER).unwrap();
+    // Shift held where the pointer rests: the layer goes, a drag over the terminal selects and reaches no program.
+    app.hold_keys("shift", true).unwrap();
+    app.hover(LAYER).unwrap();
+    app.wait_for_gone(LAYER, GONE).unwrap();
+    app.drag("id:term:t-01", nsh_core::geometry::point(nsh_core::Points(-60.0), nsh_core::Points(0.0))).unwrap();
+    node.never(&mut app, "input", |d| d["text"].as_str().is_some_and(|t| t.starts_with("\x1b[<")));
+    // Shift let go: the program has the mouse again, and the keys are still the terminal's.
+    app.hold_keys("shift", false).unwrap();
+    app.hover("id:term:t-01").unwrap();
+    app.wait_for(LAYER).unwrap();
+    sends_once(&node, &mut app, "shift+left", "\x1b[1;2D");
+}
+
+#[test]
 fn every_move_is_reported_under_1003() {
     let node = Node::new();
     let mut app = reads_the_mouse(&node, "\x1b[?1003h\x1b[?1006h");
@@ -405,6 +423,19 @@ fn arrows_send_csi_and_application_cursor_mode_sends_ss3() {
     app.wait(std::time::Duration::from_millis(300)).unwrap();
     sends_once(&node, &mut app, "up", "\x1bOA");
     sends_once(&node, &mut app, "left", "\x1bOD");
+}
+
+#[test]
+fn shift_arrows_home_and_end_send_csi_1_2_in_both_cursor_modes() {
+    let (node, mut app) = typing("");
+    for (k, b) in [("shift+up", "\x1b[1;2A"), ("shift+down", "\x1b[1;2B"), ("shift+right", "\x1b[1;2C"), ("shift+left", "\x1b[1;2D"), ("shift+home", "\x1b[1;2H"), ("shift+end", "\x1b[1;2F")] {
+        sends_once(&node, &mut app, k, b);
+    }
+    // Application cursor mode turns only the plain keys into SS3: a modified one stays CSI.
+    app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x1b[?1h" })).unwrap();
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    sends_once(&node, &mut app, "shift+left", "\x1b[1;2D");
+    node.never(&mut app, "input", |d| d["text"] == "\x1bOD" || d["text"] == "\x1b[D");
 }
 
 #[test]

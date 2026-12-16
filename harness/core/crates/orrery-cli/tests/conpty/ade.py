@@ -237,7 +237,7 @@ def layout_mode(tui, home, cols, check):
     """`ctrl+space l`, move Changes left, Done: `[layout]` lands in the person's config-ade.toml."""
 
     def pick_changes():
-        """Layout mode starts on the first block (Projects, on the left): tab to Changes."""
+        """Layout mode starts on the first block: tab to Changes."""
         for _ in range(4):
             if tui.wait_for("Changes: right, 39 columns", 3):
                 return True
@@ -259,7 +259,7 @@ def layout_mode(tui, home, cols, check):
     check(f"{cols}: Done says where it saved", tui.wait_for("Layout saved", 10), tui.text())
     path = os.path.join(home, ".orrery", "config-ade.toml")
     text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
-    # Projects is on the left too: Changes is one of the views of `left`.
+    # Changes is one of the views of `left`.
     left = next((line for line in text.split("\n") if line.strip().startswith("left = [")), "")
     check(f"{cols}: config-ade.toml holds the layout", '"changes:panel"' in left, text or f"no {path}")
 
@@ -396,7 +396,7 @@ def old_ade_db(env, ws, gone):
 
 def migration(exe, root, check):
     """Coming from the old ADE (decision 0159): `orrery ade import` from a shell, then the first run's question in
-    the ADE, asked once, and the Projects panel listing what came over."""
+    the ADE, asked once."""
     said = lambda r: (r.stdout[-600:] + r.stderr[-600:])
     read = lambda r: json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip().startswith("{") else {}
 
@@ -433,96 +433,9 @@ def migration(exe, root, check):
               and tui.wait_for("1 project", 10), tui.text())
         tui.proc.write("\r")
         check("migration: yes says what came", tui.wait_for("brought over", 30), tui.text())
-        # Views sit beside a tab: with an agent open, the Projects panel is there, on the left.
+        # An agent still starts once the question is answered.
         check("migration: an agent starts after the answer", choose(tui, "Echo agent") and tui.wait_for(MARK, 30),
               tui.text())
-        check("migration: the Projects panel lists the agent", tui.wait_for("checkout-fix", 30), tui.text())
-        # The panel's filter is an input: a click gives it the keys, its placeholder is muted, esc clears it,
-        # and a name typed then enter opens that agent in New agent, which then has the keys (its esc closes it).
-        tui.pump(1.0)
-        spot = lambda word: next(((l.index(word), y) for y, l in enumerate(tui.screen.display) if word in l[:40]), None)
-        fg = lambda at: tui.screen.buffer[at[1]][at[0]].fg if at else None
-        box, name = spot("filter"), spot("checkout-fix")
-        check("migration: the filter's placeholder is muted", bool(box and name) and fg(box) != fg(name),
-              f"{fg(box)} and {fg(name)}\n" + tui.text())
-        if box:
-            for end in "Mm":
-                tui.proc.write(f"\x1b[<0;{box[0] + 1};{box[1] + 1}{end}")
-                tui.pump(0.3)
-            tui.proc.write("zzz")
-            check("migration: a click on the filter and typing filters", tui.wait_for('Nothing matches "zzz"', 10), tui.text())
-            tui.proc.write(ESC)
-            tui.pump(1.0)
-            check("migration: esc clears the filter", spot("checkout-fix") is not None and spot("filter") is not None, tui.text())
-            tui.proc.write("che\r")
-            # Enter resumes it at once, in a tab of its own (decision 0162): the launcher's `resume`, its session put in.
-            check("migration: a name typed, then enter, resumes that agent in a second tab",
-                  tui.wait_for("resumed-sess-123", 30) and " 2 " in tui.screen.display[1], tui.text())
-            read_cfg = lambda: open(os.path.join(home, ".orrery", "config-ade.toml"), encoding="utf-8").read()
-
-            def click(at):
-                for end in "Mm":
-                    tui.proc.write(f"\x1b[<0;{at[0] + 1};{at[1] + 1}{end}")
-                    tui.pump(0.3)
-
-            def until(what, seconds=15):
-                end = time.time() + seconds
-                while time.time() < end:
-                    if what():
-                        return True
-                    tui.pump(0.3)
-                return False
-
-            # The keys are the new tab's: a click in the panel takes them back, and esc then clears the filter.
-            name = spot("checkout-fix")
-            if name:
-                click(name)
-            tui.proc.write(ESC)
-            tui.pump(1.0)
-            # The row: its CLI's icon in the launcher's colour, then its name; selected, its actions under it.
-            name = spot("checkout-fix")
-            icon = (name[0] - 2, name[1]) if name else None
-            check("migration: the agent's row starts with its launcher's icon, in its colour",
-                  bool(icon) and tui.screen.display[icon[1]][icon[0]] == "◆" and fg(icon) == "ff8800", f"{fg(icon)}\n" + tui.text())
-            if name:
-                click(name)
-            # Where the row is now: selecting it folds away the row of actions another row had, above it.
-            under = lambda: (lambda at: tui.screen.display[at[1] + 1] if at else "")(spot("checkout-fix"))
-            check("migration: the selected agent shows Resume, Run and Remove under it, and its keys on the last row",
-                  until(lambda: all(w in under() for w in ("Resume", "Run", "Remove")) and "↵ resume · n run · x remove" in tui.text()),
-                  tui.text())
-            # n: a new session in the same folder, in a third tab; nothing is resumed there.
-            tui.proc.write("n")
-            check("migration: n runs it with a new session, in a third tab",
-                  until(lambda: " 3 " in tui.screen.display[1], 30) and tui.wait_for(MARK, 20) and "resumed-" not in tui.text(), tui.text())
-            # x asks, n keeps, x then y removes: out of config-ade.toml, the project stays.
-            name = spot("checkout-fix")
-            if name:
-                click(name)
-            tui.pump(0.8)
-            tui.proc.write("x")
-            check("migration: x asks before removing", until(lambda: "Remove it?" in under() and "y remove · n keep" in tui.text()), tui.text())
-            tui.proc.write("n")
-            check("migration: n keeps it", until(lambda: "Remove it?" not in tui.text()) and 'name = "checkout-fix"' in read_cfg(), tui.text())
-            tui.proc.write("x")
-            until(lambda: "Remove it?" in under())
-            tui.proc.write("y")
-            check("migration: y removes the agent from the list and from config-ade.toml, and says what was kept",
-                  tui.wait_for("checkout-fix removed", 10) and until(lambda: 'name = "checkout-fix"' not in read_cfg())
-                  and until(lambda: not any("◆ checkout-fix" in l for l in tui.screen.display)) and 'name = "shop"' in read_cfg(),
-                  tui.text() + read_cfg()[-500:])
-            # A project: Remove only.
-            shop = spot("shop")
-            if shop:
-                click(shop)
-            check("migration: a project shows Remove alone",
-                  until(lambda: shop is not None and "Remove" in tui.screen.display[shop[1] + 1] and "Run" not in tui.screen.display[shop[1] + 1])
-                  and "↵ fold · x remove" in tui.text(), tui.text())
-            tui.proc.write("x")
-            until(lambda: "Remove it?" in tui.text())
-            tui.proc.write("y")
-            check("migration: y removes the project", until(lambda: "[[projects]]" not in read_cfg()) and tui.wait_for("shop removed", 10),
-                  tui.text() + read_cfg()[-500:])
         cfg = open(os.path.join(home, ".orrery", "config-ade.toml"), encoding="utf-8").read()
         check("migration: the answer is kept", 'old-ade = "imported"' in cfg, cfg[-600:])
     finally:

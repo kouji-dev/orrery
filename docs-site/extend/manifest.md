@@ -135,6 +135,69 @@ title = "Changes"
 - `entry` is a `.jsx`, `.tsx` or `.wasm` file inside the package; `place` and `title` apply to a view only.
 - `rust`, only with a `.wasm` entry: the crate folder `orrery ext dev` builds into `entry` ([Views](views.md)).
 
+## `[pane.<id>]`
+
+A pane an extension adds to the [desktop app](../use/desktop.md): a JSX view that fills a pane of a tab, beside the
+terminal, with sub-tabs when it asks ([Views: Panes](views.md#panes)).
+
+```toml
+[pane.editor]
+entry = "views/file.tsx"
+title = "Files"
+icon  = "file"
+items = true
+once  = "tab"
+```
+
+| Key | Required | Values | Default |
+|---|---|---|---|
+| id (`[pane.<id>]`) | Yes | Lowercase words joined by `-`, not the id of a `[surface.<id>]` of this manifest. The pane's kind is `<extension id>:<id>`: `files:editor`. | |
+| `entry` | Yes | A `.jsx` or `.tsx` file inside the package. | |
+| `title` | Yes | The label the pane's tab and header show; not empty. | |
+| `icon` | No | A kit icon name. | none |
+| `items` | No | `true`: the pane holds sub-tabs and the app draws their strip. | `false` |
+| `once` | No | `"tab"` (at most one of the kind in a tab) or `"folder"` (in a folder). Other words are refused with the two. | no limit |
+
+A mistake is refused at load with the fix:
+
+| You wrote | It says |
+|---|---|
+| `api = "orrery-ext/1"` | A pane needs `api = "orrery-ext/2"`: write it in `[extension]`. |
+| An id with capitals or `_` | A pane id is lowercase words joined by `-`, like `[pane.files]`. |
+| An id that a `[surface.<id>]` has | Rename one of them. |
+| A key not in the table above | Names the key and the five a pane takes. |
+| No `entry` | Needs `entry = "panes/<id>.tsx"`. |
+| `entry = "x.wasm"` | A pane is a JSX view for now: use a `.tsx` entry. |
+| An `entry` outside the package or not `.jsx` or `.tsx` | The entry is a `.jsx` or `.tsx` file inside the package. |
+| An empty `title` | Needs a non-empty `title`. |
+| `once = "page"` | Names the two values, or remove the key for no limit. |
+
+## `[action.<id>]`
+
+A button in the header of a pane: the terminal's, or one of this extension's panes. It runs a command when pressed.
+
+```toml
+[action.save]
+on    = "pane:terminal"
+icon  = "save"
+title = "Save"
+when  = "folder.repository"
+run   = "files.save"
+```
+
+| Key | Required | Values | Default |
+|---|---|---|---|
+| id (`[action.<id>]`) | Yes | Lowercase words joined by `-`. | |
+| `on` | Yes | `"pane:terminal"`, or `"pane:<id>"` of a pane this manifest declares. | |
+| `icon` | Yes | A kit icon name; not empty. | |
+| `title` | Yes | The button's label and tooltip; not empty. | |
+| `when` | No | `always`, `session.running` (the session's agent runs), `session.agent` (the session was made with an agent), `folder.repository` (the session's directory is in a git repository). | `always` |
+| `run` | Yes | The command it runs, as a view's `run` names one: `"files.save"`; not empty. | |
+
+A mistake is refused at load with the fix: a bad id, a key an action does not take (it names the five), a missing
+`on`, `icon`, `title` or `run`, an `on` that is not `pane:terminal` or a pane of this manifest (it lists the
+panes it declares), and a `when` outside the four (it lists them).
+
 ## What `orrery-ext/2` removed
 
 `orrery-ext/2` replaced the `orrery/1` components with A2UI.
@@ -161,8 +224,16 @@ What the extension asks for, by aspect. Each key takes `true` (the whole aspect)
 | `net` | Hosts it may reach. |
 | `creds` | Named credentials. |
 | `mem.read` · `mem.write` | Memory scopes. |
+| `web` | A web view in the extension's panes: a list of the schemes it may show, `"http"`, `"https"` and `"file"` (files of this computer). `true` is refused, and so is any other scheme, with the list to write. The view's `<WebView>` may show only these schemes. Asked at install, like the rest ([Views: Panes](views.md#panes)). |
+| `ui` | What a view may do in the app beyond drawing: `"links"` lets it open web and mail links (`openUrl`); `"run:<name>"` lets it run another extension's command (`run("<name>", args)`). A list of them, or `true` for every one. Anything else is refused with the entry to add ([Views](views.md#links)). |
 
 Install shows these requests and you grant or deny each. A denied request disables only the tools that need it.
+
+**`web` limits**
+
+- `http` or `https` alone allows both: to allow only one kind of page, the view must not rely on the other.
+- `file` lets a view show files of this computer; a file's page reaches only its own folder.
+- A web view is one more running view while its pane is open.
 
 ## `[grants]`
 
@@ -227,6 +298,9 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 - `[surface.<id>]` is checked at load (the id, the path); the file itself when the session starts, not by `orrery ext test`: use `orrery ui preview`. A refused file is drawn as its refusal, in its place.
 - A mod file is read once, at session start. A change to it shows in the next session.
 - An `orrery-ext/1` key that `/2` removed is refused before unknown keys are dropped, so it never loads silently with nothing shown.
+- A pane or an action is the desktop app's: the terminal ADE ignores `[action.<id>]` and refuses to open a pane (it points at `openTab`). An app from before panes ignores both tables and shows nothing.
+- A pane's `entry` is JSX only for now; Rust and `.wasm` panes are refused. Each open pane runs its own copy of the view: memory grows with the panes open.
+- An action's `run` is not checked at load: a name no command answers fails when the button is pressed, with the reason.
 - On Windows, Orrery's own `process` extensions start with no console, and a program they start through the broker gets no window. An extension that starts a console program itself, outside the broker, would open one.
 
 - **A `[lang.<name>]` key is not empty and has no `-`**: it ends the zip name. Write `[lang.nodejs]`, not `[lang.node-js]`.

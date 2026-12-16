@@ -83,6 +83,8 @@ pub enum Aspect {
     SessionWrite,
     /// Seeing or changing calls at an interception point (decision 0081).
     Intercept,
+    /// Showing web pages in an extension's pane (decision 0184 §9); its scope is the schemes.
+    Web,
 }
 
 impl Aspect {
@@ -108,6 +110,7 @@ impl Aspect {
                 | Aspect::SessionRead
                 | Aspect::SessionWrite
                 | Aspect::Intercept
+                | Aspect::Web
         )
     }
 }

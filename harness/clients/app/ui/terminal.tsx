@@ -219,16 +219,15 @@ export function AgentTerminal(p: {
   let grid = { cols: 0, rows: 0 };
   const lineHeight = Number(p.look?.lineHeight ?? 18);
   const shift = signal(false);
-  // On a Mac, Shift pressed or let go arrives as a mouse move where the pointer rests, and the terminal lost the
-  // keys there (not seen on Windows): it takes them back on every change of Shift.
-  // Never while a button is down: a selection is being dragged, and taking the keys again (or putting the mouse
-  // layer back under the pointer) ended it.
-  let dragging = false;
+  // Shift pressed or let go arrives as a mouse move where the pointer rests (nsh sends one only while no button is
+  // down). On a Mac the terminal lost the keys there: it takes them back at once, in that move. Never later (the old
+  // 50 and 200 ms retries): a Shift+click or Shift+drag comes right after Shift, and on a Mac an input focused while
+  // a button is down clears the selection (nsh-platform-macos `text_input.rs`), so the retry ended it.
+  // A move with a button down changes nothing: putting the mouse layer back under a drag would take its release.
   const shiftNow = (on: boolean, pressed = false) => {
-    dragging = pressed;
     if (pressed || on === untracked(shift)) return;
     shift.set(on);
-    for (const ms of [0, 50, 200]) setTimeout(() => !dragging && wants() && term?.focus(), ms);
+    if (wants()) term?.focus();
   };
   let lastMove = "";
   let wheel = 0;

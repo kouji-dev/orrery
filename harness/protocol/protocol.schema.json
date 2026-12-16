@@ -564,6 +564,13 @@
           "enum": [
             "intercept"
           ]
+        },
+        {
+          "description": "Showing web pages in an extension's pane (decision 0184 §9); its scope is the schemes.",
+          "type": "string",
+          "enum": [
+            "web"
+          ]
         }
       ]
     },

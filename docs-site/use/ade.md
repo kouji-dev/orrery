@@ -22,7 +22,7 @@ brings every tab back, on the first agent that needs you.
 type, icons, panes you drag, menus, system notifications (`[notifications]`), a dark, light or system theme
 (**Settings → Appearance**, `[look] theme`) and its own updates. Same node, agents, extensions and
 `config-ade.toml`: an agent started in one shows in the other. The views it adds to the old ADE's features are on
-[The ADE's own extensions](ade-extensions.md), [Cost](cost.md) and [Backlog](backlog.md).
+[The ADE's own extensions](ade-extensions.md) and [Backlog](backlog.md).
 
 ## The first run
 
@@ -38,23 +38,13 @@ Code, Codex, Cursor, GitHub Copilot, pi, Gemini CLI and Orrery; an agent whose C
 The first time `orrery --ade` starts on a computer where the old ADE kept its data, it asks one question before
 anything else: **Bring over your projects and agents?**, with how many it found and which agents it leaves behind
 because their folder is gone. **Bring them over** (`enter`) writes them into your `config-ade.toml` as
-`[[projects]]` and `[[agents]]` and says what came: `✓ 22 projects and 67 agents brought over; the Projects panel
-lists them`. **Not now** (`esc`) records the no. Either way `[migration] old-ade` is set and it never asks again;
+`[[projects]]` and `[[agents]]` and says what came: `✓ 22 projects and 67 agents brought over`. **Not now** (`esc`) records the no. Either way `[migration] old-ade` is set and it never asks again;
 `orrery ade import` does the same from a shell ([CLI](../reference/cli.md)).
 
 What comes over: each project's name and folder, and each agent's name, project, CLI, folder, branch and Claude
 Code session. Tickets, comments, models, efforts and the old ADE's own extensions stay behind.
 
-The **Projects** panel comes with Orrery, on the left: each project with its agents. It is there from the start,
-even before an import (empty, it says how to import); hide it with its **✕** like any view. Enter on an agent opens
-**New agent** filled in with it: its CLI picked, its folder set, and one line saying what Start does:
-
-- **resumes its session**: its launcher can resume ([Launchers](../extend/launchers.md), `resume`) and it has a
-  session; Claude Code's can.
-- **opens fresh: <CLI> cannot resume**: its launcher has no `resume`; it starts new in its folder.
-- **<folder> is gone** or **<CLI> has no launcher on this computer**: says what to do, and Start is refused.
-
-Nothing opens until you press Start.
+After an import, a saved agent opens with the command `agent.open saved:<name>` or `new-agent saved:<name>`.
 
 ### Limits
 
@@ -255,7 +245,7 @@ relayed machine has no Remove here: it is the relay's (`orrery node leave` on th
 - **What the ADE itself costs** (a debug build, one agent): about 35 MB with no view, 5 to 8 MB more for a JSX
   view and about 20 MB for a Rust view. It stayed near 45 MB through 240,000 lines of agent output. Many agents
   and many hours together are not measured.
-- **A screen takes the keys from a view**: when a view opens New agent (enter in Projects), the screen has them,
+- **A screen takes the keys from a view**: when a view opens New agent, the screen has them,
   and they go back to the agent when it closes, not to the view.
 - **After the leader the key bar lists every key on one row**, in short words and without the machines; under
   about 115 columns its end is cut (`ctrl+space ?` lists them all).

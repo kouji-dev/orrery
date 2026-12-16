@@ -189,7 +189,9 @@ pub struct ViewCall<'a> {
 /// [`Refused`], saying why and what to change in its `orrery.toml`.
 pub fn check_view_call(manifest: &ExtensionManifest, call: &ViewCall<'_>) -> Result<(), Refused> {
     let ext = manifest.name.as_str();
-    if !manifest.views.contains_key(call.surface) && !manifest.surfaces.contains_key(call.surface) {
+    // A pane (decision 0184) calls as a view does, under its pane id.
+    let pane = manifest.panes.iter().any(|p| p.id == call.surface);
+    if !pane && !manifest.views.contains_key(call.surface) && !manifest.surfaces.contains_key(call.surface) {
         let have: Vec<&str> = manifest
             .views
             .keys()

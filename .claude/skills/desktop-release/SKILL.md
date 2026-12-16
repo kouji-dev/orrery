@@ -52,7 +52,7 @@ per release, written by hand from the CHANGELOG section, never from commit subje
 ## extensions.json (same repository)
 
 - Every released view is listed at the version of its newest `<id>-vX.Y.Z` release; `updated` is that day.
-- `cost` is never listed (not working). `projects` and `performance` ship inside the app, never in the list.
+- `performance` ships inside the app, never in the list.
 - Compare: `gh release list -R kouji-dev/orrery-releases` against each entry's `version` and `source`.
 - Text rules (title, description) are the project's "Extension names and descriptions"; the list's CI checks them.
 

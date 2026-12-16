@@ -70,10 +70,10 @@ test('options: one verb, its own flags', () => {
   assert.throws(() => parseArgs(['biuld']), /unknown argument "biuld"/);
 });
 
-test('the views released: every folder but cost, projects and performance, plus the Changes example', () => {
+test('the views released: every folder but performance, plus the Changes example', () => {
   const names = readdirSync(join(root, 'harness', 'extensions', 'views'));
   const picked = pickFolders(names);
-  for (const n of ['cost', 'projects', 'performance']) assert.ok(!picked.includes(`harness/extensions/views/${n}`), n);
+  for (const n of ['performance']) assert.ok(!picked.includes(`harness/extensions/views/${n}`), n);
   assert.ok(picked.includes('harness/extensions/examples/changes'));
   assert.ok(!picked.some((p) => p.endsWith('changes-rs')));
   assert.ok(picked.includes('harness/extensions/views/files'));

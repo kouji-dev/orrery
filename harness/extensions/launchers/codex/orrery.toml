@@ -20,7 +20,7 @@ detect  = ["codex", "--version"]
 install = "https://github.com/openai/codex"
 # Continue picks up its last conversation in the directory (decision 0167): added after `args`.
 continue = ["resume", "--last"]
-# Its icon where a list has no room for its title (the Projects panel); no colour: OpenAI's mark is black and white.
+# Its icon where a list has no room for its title; no colour: OpenAI's mark is black and white.
 glyph   = "⬡"
 # New agent's Model and Effort, from the old ADE, not checked here (codex is not installed where this
 # was written): `--model`, and effort as a config override, there being no effort flag.

@@ -210,3 +210,82 @@ export function autoSpeed(d: number): number {
   const past = Math.abs(d) - AUTO_DEAD;
   return past <= 0 ? 0 : Math.sign(d) * Math.min(60, past / 6);
 }
+
+/** One heading of the outline: its block's `key`, its plain title, its nesting `depth` (1..3) and its `level` (1..6). */
+export interface Heading {
+  key: string;
+  title: string;
+  depth: 1 | 2 | 3;
+  level: number;
+}
+
+/** A heading line's text without its marks: `#`s, closing `#`s, links and images as their text, emphasis and code marks. */
+const plain = (s: string) =>
+  s
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[*_~`]/g, "")
+    .trim();
+
+/**
+ * The headings among `blocks` (ATX, never inside code: `blocksOf` makes those `code`). A heading nests under the nearest
+ * shallower one above it, a skipped level counts one step, depth stops at 3.
+ * shortcut: setext headings (`===`, `---` underlines) are not read (`blocksOf` makes them paragraphs); add when asked.
+ */
+export function headingsOf(blocks: Block[]): Heading[] {
+  const stack: { level: number; depth: number }[] = [];
+  const out: Heading[] = [];
+  for (const b of blocks) {
+    if (b.kind !== "heading") continue;
+    const m = b.text.split("\n")[0].match(/^\s{0,3}(#{1,6})(?:\s+(.*?))?\s*$/);
+    if (!m) continue;
+    const level = m[1].length;
+    while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
+    const depth = Math.min(3, (stack.length ? stack[stack.length - 1].depth : 0) + 1);
+    stack.push({ level, depth });
+    out.push({ key: b.key, title: plain((m[2] ?? "").replace(/\s+#+$/, "")) || "(untitled)", depth: depth as 1 | 2 | 3, level });
+  }
+  return out;
+}
+
+/** The current heading: the last whose top (`tops`, points from the content's top) is at or above `y` plus a quarter of `size`; the first if none. */
+export function currentHeading(tops: number[], y: number, size: number): number {
+  let at = 0;
+  for (let i = 0; i < tops.length; i++) if (tops[i] <= y + size / 4) at = i;
+  return at;
+}
+
+/** Past this many headings only the first two depths are listed. */
+export const OUTLINE_MAX = 40;
+/** The outline's opening or closing, in milliseconds. */
+export const OUTLINE_MS = 140;
+
+/** Every number of the outline at progress `k` (0 resting, 1 open): `count` rows listed, preview `width` points wide. */
+export function outlineFrame(k: number, count: number, width: number) {
+  const lerp = (a: number, b: number) => a + (b - a) * k;
+  const open = Math.max(34, Math.min(width < 360 ? 226 : 252, width - 16));
+  return {
+    row: lerp(count > 20 ? 5 : 8, 26),
+    width: lerp(34, open),
+    /** The name's opacity, and how far left of its place it is (points). */
+    name: k,
+    slide: 10 * (k - 1),
+    /** The panel's background and border, 0..1. */
+    panel: k,
+  };
+}
+
+/** `k` eased in-out (the board's cubic-bezier(.45,0,.2,1), close enough as a cubic). */
+export const easeOut = (t: number) => 1 - (1 - t) ** 3;
+
+/** The headings whose name holds `query` (trimmed, any case); all of them when it is blank. */
+export function filterHeadings(list: Heading[], query: string): Heading[] {
+  const q = query.trim().toLowerCase();
+  return q ? list.filter((h) => h.title.toLowerCase().includes(q)) : list;
+}
+
+/** The row `d` rows from `at` (-1 when none is picked: a move picks the first), kept to the list; -1 when it is empty. */
+export function stepSel(at: number, count: number, d: number): number {
+  if (count <= 0) return -1;
+  return Math.max(0, Math.min(count - 1, at < 0 ? 0 : at + d));
+}

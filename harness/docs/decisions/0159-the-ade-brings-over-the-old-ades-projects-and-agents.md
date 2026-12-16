@@ -3,6 +3,7 @@
 **Status.** accepted · 2026-11-23 (the user, in session: ask on first run; a Projects panel; projects, agents and
 their Claude sessions)
 **Date.** 2026-11-23
+**Amended by.** decision [0185](0185-the-projects-panel-and-the-cost-view-are-removed.md): the Projects panel is removed.
 **Amends.** decision [0146](0146-the-app-shell-tabs-layout-keys-machines.md) (`config-ade.toml` gains `[[projects]]`,
 `[[agents]]` and `[migration]`); decision [0148](0148-every-agent-cli-comes-from-an-extension.md) and
 [0151](0151-view-call-and-agent-state.md) (a launcher says how its CLI resumes a session); decision

@@ -16,23 +16,24 @@ and the file count. It reads again by itself when the folder changes.
 | `d` | The file's diff, split or unified: `[` `]` move by hunk, `h` stages or unstages it, `x` discards it (asks first) |
 | `t` · `enter` · `r` | Tree or flat · open the file or fold the folder · read again |
 
-In the desktop app Changes is a dialog over the window. Left: the file count with `+a −b`, the **Tree / Flat** switch,
-then **Staged** and **Unstaged**, each with its count and `+/−`. A file's name takes its state's colour (M blue, A or a new
-file green, D struck through, U the conflict colour); a folder's is never coloured, and shows a count. The dialog only
-shows the changes: no commit box, no checkboxes, no Stage all / Unstage all, no ⋯ menu, no per-hunk Stage or Discard,
-and no `commit` / `push` commands (the desktop's Commit and Push keys open the dialog and do no more). Right: the picked file's change, **Unified** or **Side by side**, and a trash button that discards the file's change (a new file is deleted), after a yes. A name is plain (git shows on the row's right: the counts and the letter; only a conflict colours its name). A press on a row picks it, however many times; **Open in a tab**, over its change, opens it in Files (a deleted file has none to open). A right click on a row opens its menu: **Open diff**, **Open file** · **Rename…** · **Open in default app**, **Show in file manager** · **Delete** (asks first). All but Open diff are off for a deleted file; the two that leave the app work on this computer only.
+In the desktop app Changes is a read-only dialog over the window: it shows what changed and nothing of git’s machinery.
+Left: the file count with `+a −b`, the **Tree / Flat** switch, then every changed file once. A file that is staged and unstaged is
+one row, its change taken against the last commit; the name takes its state’s colour (M blue, A or a new file green,
+D struck through, U the conflict colour) with its `+a −b`; a folder’s is never coloured, and shows a count. There are no
+groups, no checkboxes, no commit box, no branch, no stage, discard or conflict buttons. Right: the picked file’s change
+against the last commit, **Unified** or **Side by side** (a new file is all added, a deleted one all removed, a conflicted
+file as the folder has it, with its markers). A press on a row picks it; **Open in a tab**, over the change, opens it in
+Files (a deleted file has none to open). A right click opens the row’s menu: **Open diff**, **Open file** · **Rename…** ·
+**Open in default app**, **Show in file manager** · **Delete** (asks first). All but Open diff are off for a deleted file;
+the two that leave the app work on this computer only. The dialog reads again by itself when the folder changes.
 
-The desktop dialog also ends what git left half done. While a merge, a rebase or a cherry-pick has stopped,
-**Conflicts** sits above Staged: the count, what stopped (`Merging main into feat/x`, `Rebasing feat/x · 2 of 5`,
-read from the git folder), each file and its kind. A picked file shows each conflict (diff3's base too) with
-**Ours**, **Theirs**, **Both**, which write the file; **Take ours** / **Take theirs** (`git checkout --ours/--theirs`,
-or `git rm` for a side that deleted it), **Mark resolved** (`git add`, refused while a marker is left), **Open in a
-tab**; **Continue** once nothing is unmerged (a merge takes a message) and **Abort** (asks). In a session that runs
-an agent, **Resolve with the agent** types a prompt naming the operation and the files into its terminal through
-`agent.send` (the app asks first). ⋯ adds **Merge main into this branch** and **Rebase onto main** (the default
-branch, fetched first; diff3 markers; a rebase needs a clean tree, nothing is stashed for you). The branch list
-renames in place, deletes (asks; an unmerged branch asks again before `-D`; never the checked-out one) and sets
-the upstream (Publish, Track origin/x, Stop tracking).
+**Limits** of the desktop dialog:
+
+- **Read-only.** Stage, commit, discard and conflicts are done in the terminal or by the agent; the terminal panel above keeps its keys.
+- **A partly staged file is one row.** The diff is against the last commit, so staged and unstaged edits are not told apart; its `+a −b` are the two counts added, so a line edited twice counts twice.
+- **A repository with no commit yet** has no last commit: every file is new, so each shows all lines added.
+- **A renamed file** reads `old → new` (Flat: “from old”); its diff is the old file at the last commit against the new one.
+- **A conflicted file** is a U row; its diff is the file with its markers, with no way to resolve it here.
 
 The list is a tree unless the setting says otherwise:
 
@@ -67,13 +68,8 @@ pnpm -C harness/extensions/examples/changes test
 - **Never forced:** no force push, and a pull is fast-forward only. A push that is rejected says to pull first.
 - **While a merge, a rebase or a cherry-pick is in progress** the view says so and offers no discard, stash or
   branch switch. On a detached HEAD a push is refused.
-- **Conflicts are the desktop's**: the terminal panel lists a conflict as `U` and ends it in a shell. No 3-way
-  editor (a hunk is Ours, Theirs or Both, or edited in a tab); nested or out-of-order markers are refused, not
-  guessed; rename/rename and submodule conflicts get no view of their own (a submodule shows as text); a side over
-  20,000 characters is cut. In a rebase git's ours is the branch rebased onto.
-- **What stopped is read from the git folder**: a worktree's is outside the agent's folder and may be refused, and
-  Conflicts then names the operation only. A rebase stopped on `edit` with no conflict shows no Conflicts section.
-  It is read only while something is half done or in conflict: a quiet folder costs no extra git.
+- **Conflicts are ended in a shell**: both the terminal panel and the desktop dialog list a conflict as `U`; neither
+  resolves it.
 - **Merge or rebase onto the default branch** uses `origin`'s (else main, then master), fetches it first (offline,
   it stops) and never autostashes.
 - `views/conflicts.ts`: the operation, the marker parser, taking a side, Continue and Abort, update from the

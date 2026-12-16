@@ -235,26 +235,6 @@ fn a_session_tab_and_its_folders_tab_show_the_state() {
 }
 
 #[test]
-fn a_file_the_files_view_opens_gets_its_tab() {
-    let node = Node::new();
-    sessions(&node, &["alpha"]);
-    let log = tabs(&node, json!([{ "panes": ["alpha"], "shown": true }]));
-    node.terminals(running(&["alpha"]));
-    let mut app = start_desktop(&node);
-    app.wait_for("label:Tab alpha").unwrap();
-    app.send_host_event("view.shared", json!({ "ext": "files", "key": "open", "value": { "path": "C:/p/alpha/retry.ts", "root": "C:/p/alpha" } })).unwrap();
-    app.wait_for("label:Tab retry.ts").unwrap();
-    // The same file again (another call of the view's): still one tab.
-    app.send_host_event("view.shared", json!({ "ext": "files", "key": "open", "value": { "path": "C:/p/alpha/retry.ts", "root": "C:/p/alpha", "at": 2 } })).unwrap();
-    app.wait(GONE / 3).unwrap();
-    assert_eq!(all(&app, "Tab retry.ts").len(), 1);
-    // Unsaved edits in it (Files shares the list): its tab wears the dot.
-    app.send_host_event("view.shared", json!({ "ext": "files", "key": "unsaved", "value": ["C:/p/alpha/retry.ts"] })).unwrap();
-    app.wait_for("label:unsaved").unwrap();
-    saved(&mut app, &log, json!([{ "panes": ["alpha"] }, { "file": "C:/p/alpha/retry.ts", "from": "alpha", "shown": true }]));
-}
-
-#[test]
 fn the_splitter_between_two_panes_gives_one_the_others_room() {
     let node = Node::new();
     sessions(&node, &["alpha", "beta"]);
@@ -274,4 +254,39 @@ fn the_splitter_between_two_panes_gives_one_the_others_room() {
     let (a2, b2) = (rect(&app, "label:Pane alpha"), rect(&app, "label:Pane beta"));
     // The second pane starts 100 further left; the first stays where it was.
     assert!((b2.x - (b.x - 100.0)).abs() <= 10.0 && a2.x == a.x, "{a:?} {b:?} -> {a2:?} {b2:?}");
+}
+
+/// A folder's tab takes the width its name needs (it was capped at 220 points and cut the name short while the bar had room).
+#[test]
+fn a_folder_tab_takes_the_room_its_name_needs_before_the_ellipsis() {
+    let node = Node::new();
+    let name = "a-folder-whose-name-is-long-enough-to-pass-the-old-220-point-cap";
+    node.channel.handle("orrery.sessions", move |call| {
+        call.resolve(json!({ "folders": [{ "name": name, "open": true }], "sessions": [{ "name": "alpha", "folder": name }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    tabs(&node, json!([]));
+    let mut app = start_desktop(&node);
+    app.wait_for(&format!("id:folder-tab:{name}")).unwrap();
+    let tab = rect(&app, &format!("id:folder-tab:{name}"));
+    let strip = rect(&app, "id:folderstrip");
+    assert!(tab.w > 220.0, "the folder's tab stops at 220 points: {tab:?}");
+    assert!(tab.x >= strip.x && tab.x + tab.w <= strip.x + strip.w, "{tab:?} beyond the bar's strip {strip:?}");
+}
+
+/// Closing the only open folder keeps it closed: the host answers the folder still closed (`folderOpen` with no
+/// `open`), and no tab for it comes back. The host's own file rule is its spec's (`app/src/sessions.rs`).
+#[test]
+fn closing_the_last_open_folder_keeps_it_closed() {
+    let node = Node::new();
+    sessions(&node, &["alpha"]);
+    tabs(&node, json!([{ "panes": ["alpha"], "shown": true }]));
+    node.channel.handle("orrery.folderOpen", |call| {
+        call.resolve(json!({ "folders": [{ "name": "home" }], "sessions": [{ "name": "alpha", "folder": "home" }], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folder-tab:home").unwrap();
+    app.press("label:Close folder home").unwrap();
+    app.wait_for_gone("id:folder-tab:home", GONE).unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert!(app.screen().id("id:folder-tab:home").is_err(), "the closed last folder came back");
 }

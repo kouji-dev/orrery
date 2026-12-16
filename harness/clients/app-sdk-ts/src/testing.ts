@@ -10,6 +10,7 @@ import {
   installBridge,
   type Agent,
   type AppBridge,
+  type DeskState,
   type DirEntry,
   type ExecResult,
   type Machine,
@@ -17,7 +18,9 @@ import {
   type Project,
   type SavedAgent,
   type Result,
+  type SelfPane,
   type Tab,
+  type TabsAsk,
   type Theme,
   type Unwatch,
 } from "./index";
@@ -57,6 +60,8 @@ export interface DoubleState {
   theme: Theme;
   settings: Record<string, unknown>;
   props: Record<string, unknown>;
+  /** The desk; absent, as in the terminal app, unless a test sets it. */
+  desk?: DeskState;
 }
 
 export interface DoubleOptions {
@@ -65,6 +70,9 @@ export interface DoubleOptions {
    * `list <path>`, `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`, `openUrl <url>`. A machine or
    * extension call with no entry answers an error naming the missing key. `write`, `watch`, `run`,
    * `openTab` and `openUrl` answer ok when absent; `run processes` (what `processes()` reads) answers `noProcesses()`.
+   * Desk asks: `openPane <kind>` and `openItem <kind>` answer `{ pane: "pane-<kind>" }` when absent; `closePane <pane>`,
+   * `focusPane <pane>`, `movePane <pane>`, `closeItem <pane> <item>`, `showItem <pane> <item>`, `setPane <pane>` and
+   * `updateItem <pane> <item>` answer ok when absent.
    */
   answers?: Record<string, Answer>;
   state?: Partial<DoubleState>;
@@ -94,6 +102,8 @@ export interface Double {
   watching(): string[];
   /** What `processes()` answers from now on: a value, or `refuse(...)` / `fail(...)`. */
   setProcesses(answer: Processes | Answer): void;
+  /** Stand in for `props().__pane`: the pane this view is, or `undefined` for a view that is not a pane. */
+  setSelf(pane: SelfPane | undefined): void;
 }
 
 /** An empty `processes()` answer: the app alone, nothing else running. */
@@ -150,6 +160,13 @@ export function createDouble(options: DoubleOptions = {}): Double {
     theme: () => state.theme,
     settings: () => state.settings,
     props: () => state.props,
+    desk: () => state.desk,
+    async tabsAsk(ask, args) {
+      record("tabsAsk", ask, args);
+      const opens = ask === "openPane" || ask === "openItem";
+      const key = opens ? `${ask} ${args.kind}` : [ask, args.pane, args.item].filter((x) => x !== undefined).join(" ");
+      return answer(key, () => (opens ? { pane: `pane-${args.kind}` } : {}));
+    },
 
     async run(name, args) {
       record("run", name, args);
@@ -249,6 +266,9 @@ export function createDouble(options: DoubleOptions = {}): Double {
     watching: () => [...watches].map((w) => w.path),
     setProcesses(a) {
       answers["run processes"] = a;
+    },
+    setSelf(pane) {
+      state.props = { ...state.props, __pane: pane };
     },
   };
   return double;

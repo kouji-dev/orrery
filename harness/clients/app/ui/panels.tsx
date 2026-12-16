@@ -667,7 +667,8 @@ function described(t: Tab) {
  * and its branch, added to the tab a view is told of. The desktop sets it; the terminal never does.
  */
 /** `stopped`: the focused pane's session when it has no terminal (a stand-in with its name and folder), so its views read its folder without starting it. */
-export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null }; stopped?: () => Tab | undefined } = {};
+/** `desk`: the desktop's folders, tabs, panes and sessions as views read them (decision 0184 §4). */
+export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null }; stopped?: () => Tab | undefined; desk?: () => unknown } = {};
 
 export function trackFocus() {
   // The desktop: a view's tab (a file being edited) keeps the views on the agent it was opened from, so the
@@ -688,6 +689,8 @@ export function trackFocus() {
       machines: machines(),
       // `look`: the desktop's light or dark; a view is loaded with it, and again when it changes.
       theme: { colour: !mono, look: lookName() },
+      // The desktop's panes (decision 0184 §4); the terminal has none.
+      ...(params.desktop && focusExtra.desk ? { desk: focusExtra.desk() } : {}),
     });
   });
 }

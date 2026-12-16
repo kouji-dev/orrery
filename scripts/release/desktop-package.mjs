@@ -47,7 +47,7 @@ export function binDir(env, platform, profile, arch = process.arch) {
 }
 
 // A native build on Apple silicon: with `--target`, the first Codemagic build lost the proc-macro `rquickjs_macro`.
-/** Orrery's own extensions (launchers, Projects, Performance, providers) staged into `<target>/<profile>/extensions`,
+/** Orrery's own extensions (launchers, Performance, providers) staged into `<target>/<profile>/extensions`,
  *  as the harness archive carries them: the app reads them beside `orrery` (`shipped()`), so its agents can start
  *  before anything is installed. */
 export function stageArgs(profile) {

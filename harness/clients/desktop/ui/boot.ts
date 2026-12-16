@@ -6,10 +6,11 @@ import { computed, signal } from "nsh";
 import { call, on, post } from "app/orrery.js";
 import { sessionsFailed } from "./bits.js";
 import { loaded } from "./sessions.js";
+import { updateExtensions, type ExtStep } from "./ext-update.js";
 
-export type BootStep = "service" | "starting" | "connecting" | "replacing" | "sessions" | "restoring" | "views";
+export type BootStep = "service" | "starting" | "connecting" | "replacing" | "sessions" | "restoring" | "views" | "extensions";
 export type BootState =
-  | { phase: "loading"; step: BootStep; since: number; done?: number; total?: number }
+  | { phase: "loading"; step: BootStep; since: number; done?: number; total?: number; name?: string }
   | { phase: "failed"; what: string; fix: string }
   /** The service running here is an older Orrery's (frame 04b): `sessions` run in it (`null`: unknown). */
   | { phase: "old"; sessions: number | null }
@@ -81,6 +82,10 @@ const gaveUp = signal(false);
 let giveUpTimer: any = null;
 
 let viewsAsked = false;
+/** The extensions step (`ext-update.ts`): where it is, and whether it is over. */
+const extStep = signal<ExtStep>({});
+const extOver = signal(false);
+let extAsked = false;
 let lastStep = "";
 let lastSince = Date.now();
 let wasReady = false;
@@ -88,7 +93,7 @@ let wasReady = false;
 export const boot = computed<BootState>(() => {
   if (wasReady) return { phase: "ready" };
   const h = host();
-  const at = (step: BootStep, more: { done?: number; total?: number } = {}): BootState => {
+  const at = (step: BootStep, more: { done?: number; total?: number; name?: string } = {}): BootState => {
     if (step !== lastStep) {
       lastStep = step;
       lastSince = Date.now();
@@ -125,6 +130,11 @@ export const boot = computed<BootState>(() => {
   }
   const v = listed();
   if (v === null || v.some((x) => x?.state === "building")) return at("views");
+  if (!extAsked) {
+    extAsked = true;
+    updateExtensions((s) => extStep.set(s)).then(() => extOver.set(true), () => extOver.set(true));
+  }
+  if (!extOver()) return at("extensions", extStep());
   return ready();
 });
 function ready(): BootState {

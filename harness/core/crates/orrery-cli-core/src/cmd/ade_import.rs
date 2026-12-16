@@ -400,7 +400,7 @@ fn print_text(out: &Outcome, mode: Mode, config: &Path) {
         println!("{}", style::quiet(&format!("in {}", config.display())));
         println!(
             "{}",
-            Report::success("open them in the Projects panel")
+            Report::success("open them from the ADE")
                 .step("open the ADE", "orrery --ade")
                 .render()
                 .trim_end()

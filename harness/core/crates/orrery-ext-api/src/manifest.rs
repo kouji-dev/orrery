@@ -650,6 +650,87 @@ impl ViewShows {
     }
 }
 
+/// `[pane.<id>]`: a pane kind an extension declares (decision 0184 §2). The app keeps the tab,
+/// the strip and the saving; the `entry` view draws the content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaneDecl {
+    /// The pane kind: `files` in `[pane.files]`.
+    pub id: String,
+    /// The `.jsx` or `.tsx` module, relative to the package: `panes/files.tsx`.
+    pub entry: String,
+    /// The label its tab or header shows.
+    pub title: String,
+    /// The icon the app draws beside the title, when one is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// `items = true`: the pane holds sub-tabs, and the app draws their strip.
+    #[serde(default)]
+    pub items: bool,
+    /// `once`: most of this kind one tab (or folder) holds. `None` is no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub once: Option<PaneOnce>,
+}
+
+/// `[pane.<id>] once`: `"tab"` (at most one in a tab) or `"folder"` (at most one in a folder).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PaneOnce {
+    /// At most one of this kind in a tab.
+    Tab,
+    /// At most one of this kind in a folder.
+    Folder,
+}
+
+impl PaneOnce {
+    /// Every value, as a manifest spells it.
+    pub const ALL: &'static [&'static str] = &["tab", "folder"];
+}
+
+/// `[action.<id>]`: a button in a pane's header, or the terminal's (decision 0184 §7).
+/// It runs `run`, a command, when pressed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionDecl {
+    /// The action id: `commit` in `[action.commit]`.
+    pub id: String,
+    /// `pane:terminal`, or `pane:<id>` of a pane this manifest declares.
+    pub on: String,
+    /// The icon its button shows.
+    pub icon: String,
+    /// The label its button shows.
+    pub title: String,
+    /// The condition the button is shown under.
+    #[serde(default)]
+    pub when: ActionWhen,
+    /// The command it runs.
+    pub run: String,
+}
+
+/// `[action.<id>] when`: the condition a button is shown under (decision 0184 §7).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ActionWhen {
+    /// Always shown. The default.
+    #[default]
+    #[serde(rename = "always")]
+    Always,
+    /// Shown when the session's agent is running.
+    #[serde(rename = "session.running")]
+    SessionRunning,
+    /// Shown when the session is made with an agent.
+    #[serde(rename = "session.agent")]
+    SessionAgent,
+    /// Shown when the session's folder is a git repository.
+    #[serde(rename = "folder.repository")]
+    FolderRepository,
+}
+
+impl ActionWhen {
+    /// Every value, as a manifest spells it.
+    pub const ALL: &'static [&'static str] =
+        &["always", "session.running", "session.agent", "folder.repository"];
+}
+
 /// What a view's `entry` is written in.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ViewLang {
@@ -765,7 +846,7 @@ pub struct LauncherDecl {
     /// the directory (decision 0167): `["--continue"]`. Empty: no Continue.
     #[serde(default, rename = "continue", skip_serializing_if = "Vec::is_empty")]
     pub continue_args: Vec<String>,
-    /// Its icon where a list has no room for its title (the Projects panel):
+    /// Its icon where a list has no room for its title:
     /// one character, the nearest to its logo, like `✻`. Unset: the first
     /// letter of `title`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1156,6 +1237,10 @@ pub struct ExtensionManifest {
     pub surfaces: BTreeMap<String, SurfaceDecl>,
     /// `[surface.<id>] entry`: its views, by id (decision 0142).
     pub views: BTreeMap<String, ViewDecl>,
+    /// `[pane.<id>]`: its pane kinds, sorted by id (decision 0184 §2).
+    pub panes: Vec<PaneDecl>,
+    /// `[action.<id>]`: its pane and terminal buttons, sorted by id (decision 0184 §7).
+    pub actions: Vec<ActionDecl>,
     /// What it asks for, by aspect.
     pub requires: BTreeMap<Aspect, Requirement>,
     /// The domains a credential may sign a request to, by name, as
@@ -1315,6 +1400,15 @@ impl ExtensionManifest {
                 scope_matches(p, url) || scope_matches(p, &bare) || scope_matches(p, &host)
             }),
             _ => false,
+        }
+    }
+
+    /// The schemes `[requires] web` lists (`http`, `https`, `file`); empty when it asks for none.
+    #[must_use]
+    pub fn web_schemes(&self) -> &[String] {
+        match self.requires.get(&Aspect::Web) {
+            Some(Requirement::Scoped(schemes)) => schemes,
+            _ => &[],
         }
     }
 
@@ -1560,6 +1654,10 @@ struct RawManifest {
     lang: BTreeMap<String, RawLang>,
     #[serde(default)]
     surface: BTreeMap<String, RawSurface>,
+    #[serde(default)]
+    pane: BTreeMap<String, RawPane>,
+    #[serde(default)]
+    action: BTreeMap<String, RawAction>,
     /// `[settings]`: the keys it may keep in `[extensions.<id>]`, each with
     /// its values; read as written, then checked by [`validate_settings`].
     #[serde(default)]
@@ -1577,6 +1675,30 @@ struct RawSurface {
     title: Option<String>,
     rust: Option<String>,
     shows: Option<String>,
+}
+
+/// `[pane.<id>]` as written. Unknown keys are kept, not dropped, so [`validate_panes`] refuses them.
+#[derive(Deserialize)]
+struct RawPane {
+    entry: Option<String>,
+    title: Option<String>,
+    icon: Option<String>,
+    items: Option<bool>,
+    once: Option<String>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, toml::Value>,
+}
+
+/// `[action.<id>]` as written. Unknown keys are kept, not dropped, so [`validate_actions`] refuses them.
+#[derive(Deserialize)]
+struct RawAction {
+    on: Option<String>,
+    icon: Option<String>,
+    title: Option<String>,
+    when: Option<String>,
+    run: Option<String>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, toml::Value>,
 }
 
 /// `[lang.<name>]` as written: a runtime, and `[process]`'s keys or
@@ -1805,6 +1927,8 @@ impl RawManifest {
         validate_keys(&file, &self.provides.keys)?;
         validate_placements(&file, &self.provides.placements)?;
         let (surfaces, views) = validate_surfaces(&file, api, self.surface)?;
+        let panes = validate_panes(&file, api, self.pane, &surfaces, &views)?;
+        let actions = validate_actions(&file, self.action, &panes)?;
         validate_launchers(&file, &self.provides.launchers)?;
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
@@ -1837,6 +1961,9 @@ impl RawManifest {
                         .collect(),
                 ),
             };
+            if aspect == Aspect::Web {
+                validate_web(&file, &requirement)?;
+            }
             requires.insert(aspect, requirement);
         }
 
@@ -1848,6 +1975,8 @@ impl RawManifest {
             provides: self.provides,
             surfaces,
             views,
+            panes,
+            actions,
             requires,
             cred_domains,
             process,
@@ -1859,6 +1988,23 @@ impl RawManifest {
             settings,
             warnings: Vec::new(),
         })
+    }
+}
+
+/// The schemes `[requires] web` may list (decision 0184 §9): `http` and `https` pages, `file` this computer's files.
+pub const WEB_SCHEMES: &[&str] = &["http", "https", "file"];
+
+/// `[requires] web`: a list of [`WEB_SCHEMES`], never `true` (a person is asked for what it names).
+fn validate_web(file: &str, requirement: &Requirement) -> Result<(), ManifestError> {
+    let bad = |message: String| ManifestError::Invalid { file: file.to_owned(), message };
+    let fix = "list its schemes, like `web = [\"http\", \"https\", \"file\"]`";
+    match requirement {
+        Requirement::Unqualified(true) => Err(bad(format!("`[requires] web = true` names no scheme: {fix}"))),
+        Requirement::Unqualified(false) => Ok(()),
+        Requirement::Scoped(schemes) => match schemes.iter().find(|s| !WEB_SCHEMES.contains(&s.as_str())) {
+            Some(s) => Err(bad(format!("`[requires] web` lists `{s}`: use {}", WEB_SCHEMES.join(", ")))),
+            None => Ok(()),
+        },
     }
 }
 
@@ -2015,11 +2161,7 @@ fn validate_surfaces(
     let mut surfaces = BTreeMap::new();
     let mut views = BTreeMap::new();
     for (id, s) in raw {
-        if id.is_empty()
-            || !id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
+        if !is_kebab_id(&id) {
             return Err(bad(format!(
                 "`[surface.{id}]`: a surface id is lowercase words joined by `-`, like `[surface.pr-board]`"
             )));
@@ -2114,6 +2256,171 @@ fn validate_surfaces(
         }
     }
     Ok((surfaces, views))
+}
+
+/// An id like a surface's or a pane's: non-empty lowercase words joined by `-`.
+fn is_kebab_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// `[pane.<id>]`: a kebab id not used by a surface of this manifest, a JSX or TSX `entry` in the
+/// package (`.wasm` is refused for now), a non-empty `title`, and the optional `icon`, `items`
+/// and `once`. Needs `api = "orrery-ext/2"`, as a view does.
+fn validate_panes(
+    file: &str,
+    api: ApiVersion,
+    raw: BTreeMap<String, RawPane>,
+    surfaces: &BTreeMap<String, SurfaceDecl>,
+    views: &BTreeMap<String, ViewDecl>,
+) -> Result<Vec<PaneDecl>, ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    let mut panes = Vec::new();
+    for (id, p) in raw {
+        if !is_kebab_id(&id) {
+            return Err(bad(format!(
+                "`[pane.{id}]`: a pane id is lowercase words joined by `-`, like `[pane.files]`"
+            )));
+        }
+        if api.major < 2 {
+            return Err(bad(format!(
+                "`[pane.{id}]` is a pane (a JSX view), which needs `api = \"orrery-ext/2\"`: write it in [extension]"
+            )));
+        }
+        if surfaces.contains_key(&id) || views.contains_key(&id) {
+            return Err(bad(format!(
+                "`[pane.{id}]` has the same id as a `[surface.{id}]` of this manifest: rename one of them"
+            )));
+        }
+        if let Some(key) = p.extra.keys().next() {
+            return Err(bad(format!(
+                "`[pane.{id}]` has the key `{key}`, which a pane does not take: it takes `entry`, `title`, `icon`, `items` and `once`"
+            )));
+        }
+        let Some(entry) = p.entry else {
+            return Err(bad(format!(
+                "`[pane.{id}]` needs `entry = \"panes/{id}.tsx\"`: the JSX module that draws the pane"
+            )));
+        };
+        if entry.ends_with(".wasm") {
+            return Err(bad(format!(
+                "`[pane.{id}] entry = \"{entry}\"`: a pane is a JSX view for now: use a .tsx entry"
+            )));
+        }
+        if !inside_package(&entry, &[".jsx", ".tsx"]) {
+            return Err(bad(format!(
+                "`[pane.{id}] entry = \"{entry}\"`: the entry is a .jsx or .tsx file inside the package, like `entry = \"panes/{id}.tsx\"`"
+            )));
+        }
+        let Some(title) = p.title.filter(|t| !t.trim().is_empty()) else {
+            return Err(bad(format!(
+                "`[pane.{id}]` needs a non-empty `title`: the label its tab shows, like `title = \"Files\"`"
+            )));
+        };
+        let once = match p.once.as_deref() {
+            None => None,
+            Some("tab") => Some(PaneOnce::Tab),
+            Some("folder") => Some(PaneOnce::Folder),
+            Some(w) => {
+                return Err(bad(format!(
+                    "`[pane.{id}] once = \"{w}\"` is not a choice: use {}, or remove the key for no limit",
+                    PaneOnce::ALL.join(", ")
+                )));
+            }
+        };
+        panes.push(PaneDecl {
+            id,
+            entry,
+            title,
+            icon: p.icon,
+            items: p.items.unwrap_or(false),
+            once,
+        });
+    }
+    Ok(panes)
+}
+
+/// `[action.<id>]`: a kebab id, `on` (`pane:terminal`, or `pane:<id>` of a pane this manifest
+/// declares), `icon`, `title` and `run` (each non-empty), and an optional `when` of four.
+fn validate_actions(
+    file: &str,
+    raw: BTreeMap<String, RawAction>,
+    panes: &[PaneDecl],
+) -> Result<Vec<ActionDecl>, ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    let mut actions = Vec::new();
+    for (id, a) in raw {
+        if !is_kebab_id(&id) {
+            return Err(bad(format!(
+                "`[action.{id}]`: an action id is lowercase words joined by `-`, like `[action.commit]`"
+            )));
+        }
+        if let Some(key) = a.extra.keys().next() {
+            return Err(bad(format!(
+                "`[action.{id}]` has the key `{key}`, which an action does not take: it takes `on`, `icon`, `title`, `when` and `run`"
+            )));
+        }
+        let Some(on) = a.on else {
+            return Err(bad(format!(
+                "`[action.{id}]` needs `on = \"pane:terminal\"` or `on = \"pane:<id>\"`: where its button sits"
+            )));
+        };
+        let on_pane = on
+            .strip_prefix("pane:")
+            .is_some_and(|p| p == "terminal" || panes.iter().any(|d| d.id == p));
+        if !on_pane {
+            let declared: Vec<&str> = panes.iter().map(|d| d.id.as_str()).collect();
+            let declared = if declared.is_empty() {
+                "this manifest declares no pane".to_owned()
+            } else {
+                format!("its panes are {}", declared.join(", "))
+            };
+            return Err(bad(format!(
+                "`[action.{id}] on = \"{on}\"` is not a place for a button: use `\"pane:terminal\"`, or `\"pane:<id>\"` with the id of a pane this manifest declares ({declared})"
+            )));
+        }
+        let Some(icon) = a.icon.filter(|s| !s.trim().is_empty()) else {
+            return Err(bad(format!(
+                "`[action.{id}]` needs a non-empty `icon`: the icon its button shows, like `icon = \"commit\"`"
+            )));
+        };
+        let Some(title) = a.title.filter(|s| !s.trim().is_empty()) else {
+            return Err(bad(format!(
+                "`[action.{id}]` needs a non-empty `title`: the label its button shows"
+            )));
+        };
+        let when = match a.when.as_deref() {
+            None | Some("always") => ActionWhen::Always,
+            Some("session.running") => ActionWhen::SessionRunning,
+            Some("session.agent") => ActionWhen::SessionAgent,
+            Some("folder.repository") => ActionWhen::FolderRepository,
+            Some(w) => {
+                return Err(bad(format!(
+                    "`[action.{id}] when = \"{w}\"` is not a condition: use {}, or remove the key for always",
+                    ActionWhen::ALL.join(", ")
+                )));
+            }
+        };
+        let Some(run) = a.run.filter(|s| !s.trim().is_empty()) else {
+            return Err(bad(format!(
+                "`[action.{id}]` needs a non-empty `run`: the command the button runs, like `run = \"files.commit\"`"
+            )));
+        };
+        actions.push(ActionDecl {
+            id,
+            on,
+            icon,
+            title,
+            when,
+            run,
+        });
+    }
+    Ok(actions)
 }
 
 /// `[[provides.launchers]]`: a plain unique id, a title and a command, and an
@@ -2469,6 +2776,158 @@ command = "./bg"
         let off = format!("{BASE}cache_offers = false\n");
         let m = ExtensionManifest::from_toml_str(&off, "bg/orrery.toml").unwrap();
         assert!(!m.process.unwrap().cache_offers);
+    }
+}
+
+#[cfg(test)]
+mod pane_action_tests {
+    use super::*;
+
+    const BASE: &str = r#"
+[extension]
+api     = "orrery-ext/2"
+name    = "files"
+version = "0.1.0"
+"#;
+
+    const PANE: &str = "[pane.files]\nentry = \"panes/files.tsx\"\ntitle = \"Files\"\n";
+
+    /// The refusal message for `BASE` plus `extra`; the test fails when it loads.
+    fn refused(extra: &str) -> String {
+        ExtensionManifest::from_toml_str(&format!("{BASE}{extra}"), "files/orrery.toml")
+            .expect_err("the manifest must be refused")
+            .to_string()
+    }
+
+    #[test]
+    fn a_pane_and_actions_parse_to_their_decls() {
+        let src = format!(
+            "{BASE}{PANE}icon  = \"file\"\nitems = true\nonce  = \"folder\"\n\
+             [action.open-files]\non = \"pane:files\"\nicon = \"file\"\ntitle = \"Open files\"\nrun = \"files.open\"\n\
+             [action.commit]\non = \"pane:terminal\"\nicon = \"git\"\ntitle = \"Commit\"\nwhen = \"session.running\"\nrun = \"files.commit\"\n"
+        );
+        let m = ExtensionManifest::from_toml_str(&src, "files/orrery.toml").unwrap();
+        assert_eq!(
+            m.panes,
+            vec![PaneDecl {
+                id: "files".into(),
+                entry: "panes/files.tsx".into(),
+                title: "Files".into(),
+                icon: Some("file".into()),
+                items: true,
+                once: Some(PaneOnce::Folder),
+            }]
+        );
+        assert_eq!(
+            m.actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["commit", "open-files"]
+        );
+        assert_eq!(
+            m.actions[0],
+            ActionDecl {
+                id: "commit".into(),
+                on: "pane:terminal".into(),
+                icon: "git".into(),
+                title: "Commit".into(),
+                when: ActionWhen::SessionRunning,
+                run: "files.commit".into(),
+            }
+        );
+        assert_eq!(m.actions[1].when, ActionWhen::Always);
+    }
+
+    #[test]
+    fn a_manifest_without_panes_has_none() {
+        let m = ExtensionManifest::from_toml_str(BASE, "files/orrery.toml").unwrap();
+        assert!(m.panes.is_empty() && m.actions.is_empty());
+    }
+
+    #[test]
+    fn each_refusal_names_its_fix() {
+        let cases: Vec<(String, &str)> = vec![
+            (
+                "[pane.files]\nentry = \"panes/files.wasm\"\ntitle = \"Files\"\n".into(),
+                "use a .tsx entry",
+            ),
+            (
+                format!("{PANE}colour = \"red\"\n"),
+                "it takes `entry`, `title`, `icon`, `items` and `once`",
+            ),
+            (
+                format!("[surface.files]\nentry = \"views/files.tsx\"\n{PANE}"),
+                "rename one of them",
+            ),
+            (
+                "[pane.files]\ntitle = \"Files\"\n".into(),
+                "needs `entry = \"panes/files.tsx\"`",
+            ),
+            (
+                "[pane.files]\nentry = \"panes/files.tsx\"\ntitle = \" \"\n".into(),
+                "needs a non-empty `title`",
+            ),
+            (
+                format!("{PANE}once = \"window\"\n"),
+                "use tab, folder",
+            ),
+            (
+                "[pane.Files]\nentry = \"panes/files.tsx\"\ntitle = \"Files\"\n".into(),
+                "a pane id is lowercase words joined by `-`",
+            ),
+            (
+                "[action.commit]\non = \"pane:nope\"\nicon = \"git\"\ntitle = \"Commit\"\nrun = \"x\"\n".into(),
+                "use `\"pane:terminal\"`",
+            ),
+            (
+                format!("{PANE}[action.commit]\non = \"pane:nope\"\nicon = \"git\"\ntitle = \"Commit\"\nrun = \"x\"\n"),
+                "its panes are files",
+            ),
+            (
+                format!("{PANE}[action.commit]\non = \"pane:files\"\nicon = \"git\"\ntitle = \"Commit\"\nwhen = \"always-on\"\nrun = \"x\"\n"),
+                "use always, session.running, session.agent, folder.repository",
+            ),
+            (
+                format!("{PANE}[action.commit]\non = \"pane:files\"\nicon = \"git\"\ntitle = \"Commit\"\nrun = \"x\"\ncolour = \"red\"\n"),
+                "it takes `on`, `icon`, `title`, `when` and `run`",
+            ),
+            (
+                format!("{PANE}[action.commit]\non = \"pane:files\"\nicon = \"git\"\ntitle = \"Commit\"\nrun = \" \"\n"),
+                "needs a non-empty `run`",
+            ),
+            (
+                format!("{PANE}[action.commit]\nicon = \"git\"\ntitle = \"Commit\"\nrun = \"x\"\n"),
+                "needs `on = \"pane:terminal\"`",
+            ),
+        ];
+        for (extra, fix) in &cases {
+            let msg = refused(extra);
+            assert!(msg.contains(fix), "`{fix}` missing from: {msg}");
+        }
+    }
+
+    #[test]
+    fn a_pane_needs_api_two_like_a_view() {
+        let src = "[extension]\napi = \"orrery-ext/1\"\nname = \"files\"\nversion = \"0.1.0\"\n";
+        let src = format!("{src}{PANE}");
+        let msg = ExtensionManifest::from_toml_str(&src, "files/orrery.toml")
+            .expect_err("refused")
+            .to_string();
+        assert!(msg.contains("needs `api = \"orrery-ext/2\"`"), "{msg}");
+    }
+
+    #[test]
+    fn requires_web_lists_its_schemes() {
+        let m = ExtensionManifest::from_toml_str(&format!("{BASE}[requires]\nweb = [\"http\", \"https\", \"file\"]\n"), "files/orrery.toml").unwrap();
+        assert_eq!(m.web_schemes(), ["http", "https", "file"]);
+        let none = ExtensionManifest::from_toml_str(BASE, "files/orrery.toml").unwrap();
+        assert!(none.web_schemes().is_empty());
+    }
+
+    #[test]
+    fn requires_web_refuses_true_and_other_schemes_with_the_fix() {
+        let msg = refused("[requires]\nweb = true\n");
+        assert!(msg.contains("names no scheme") && msg.contains("web = [\"http\", \"https\", \"file\"]"), "{msg}");
+        let msg = refused("[requires]\nweb = [\"https\", \"ftp\"]\n");
+        assert!(msg.contains("lists `ftp`: use http, https, file"), "{msg}");
     }
 }
 

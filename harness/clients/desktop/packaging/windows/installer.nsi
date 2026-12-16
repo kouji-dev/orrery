@@ -163,7 +163,7 @@ Section "Install"
   !insertmacro ASIDE "orrery.exe"
   File "/oname=${EXE}" "${STAGE}\orrery-desktop.exe"
   File "/oname=orrery.exe" "${STAGE}\orrery.exe"
-  ; Orrery's own extensions beside orrery.exe (launchers, Projects, Performance): replaced whole, so none is left over.
+  ; Orrery's own extensions beside orrery.exe (launchers, Performance): replaced whole, so none is left over.
   RMDir /r "$INSTDIR\extensions"
   SetOutPath "$INSTDIR\extensions"
   File /r "${STAGE}\extensions\*.*"

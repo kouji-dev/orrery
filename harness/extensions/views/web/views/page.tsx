@@ -1,0 +1,253 @@
+// A web page (decisions 0178, 0181; the Web pages extension's `[pane.page]`, 0184 §9; board `design/desktop/desktop.dc.html`
+// › webbrowser-tab, webbrowser-states): a page beside a session. The app draws the pane's card and header (its title,
+// close); this draws the browser's bar under it: Back, Forward, Reload or Stop, the address (a lock for https, a globe
+// for http, a file for this computer), History, Open in your browser. The address is the pane's saved state
+// (`desk.self.save`, kept in `[[tabs]]` as `web:page <address>`); the page's title names its tab (`desk.self.setTitle`).
+//
+// Keys, while the pane has the keyboard: Ctrl+L selects the address, Ctrl+R reloads, Ctrl+H opens History, Alt+Left and
+// Alt+Right go back and forward, Esc puts the page's address back, closes History or stops a load.
+//
+// Limits: the keys are fixed (not in `[keys.bind]`) and a page that uses one of them keeps it while it has the keyboard;
+// a page stays loaded while its pane is hidden, so each open web page holds its memory (a VM and a web view); History is
+// this pane's, for the run (12 pages); no downloads, no developer tools, no find in page. http and https addresses load
+// here, and a file or folder of this computer: the app serves its folder on loopback (`orrery.serveLocal`) and the bar
+// shows its `file:///…` address; another scheme typed in the bar is refused with the reason. Where the app has no web
+// view (Linux, `orrery --ade` in a terminal) the pane says so in the page's place.
+import * as nsh from "nsh";
+import { cleanup, effect, keymap, signal, Text, untracked, View, WebView } from "nsh";
+import { desk, notify, openUrl } from "@getorrery/app";
+import { Button, Empty, Icon, IconButton, Input, ds, palette } from "@getorrery/app/ui";
+import { ago, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, toUrl, webName, type Seen } from "./address";
+
+/** `orrery.serveLocal`: the app's, reached by this pane because its extension lists `file` under `[requires] web`. */
+const host = (nsh as any).host as { call(name: string, data: unknown): Promise<any> };
+const payload = (e: any) => e?.nativeEvent ?? e ?? {};
+const HIST_MAX = 12;
+const hostOf = (u: string) => u.replace(/^https?:\/\//i, "").split("/")[0];
+/** A rejected host call in a person's words: the host's own text, or the `error` / `refused` of a JSON reply. */
+function explain(e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e);
+  try {
+    const r = JSON.parse(message);
+    if (r?.refused) return `${r.refused.why}. ${r.refused.fix}`;
+    if (typeof r?.error === "string") return r.error;
+  } catch {
+    // Not JSON: the host's own words.
+  }
+  return message;
+}
+
+/** The address the pane is at (its saved state; "" before the first one). */
+const url = signal("");
+/** The first address: what the web view is made with. Later ones are loaded through its ref. */
+const first = signal("");
+/** What is typed and not yet entered; null shows the page's address. */
+const draft = signal<string | null>(null);
+const loading = signal(false);
+/** Why the last load failed. */
+const failed = signal("");
+const back = signal(false);
+const forward = signal(false);
+/** The pages visited, newest first. */
+const hist = signal<Seen[]>([]);
+/** History is open over the page. */
+const histOn = signal(false);
+let ref: any = null;
+let input: any = null;
+/** Each served root's loopback base → its `file:///…/`: the web view's moves under it are shown as the disk's. */
+const served: Record<string, string> = {};
+
+/** The pane is at `shown`, titled `title`: saved and named, only when it changed. */
+function remember(shown: string, title = "") {
+  if (untracked(url) !== shown) {
+    url.set(shown);
+    void desk.self.save(shown);
+  }
+  void desk.self.setTitle(title || webName(shown));
+}
+/** Loads `src` in the web view; `shown` is what the bar, History and `[[tabs]]` get. */
+function show(src: string, shown: string) {
+  failed.set("");
+  // Listed at once: a page that never answers reports no move, and is still where the pane went.
+  hist.update((h) => [{ url: shown, title: h.find((x) => x.url === shown)?.title ?? "", at: Date.now() }, ...h.filter((x) => x.url !== shown)].slice(0, HIST_MAX));
+  if (!untracked(first)) first.set(src);
+  else ref?.load?.({ src });
+  remember(shown);
+}
+function go(typed: string) {
+  const to = toUrl(typed);
+  draft.set(null);
+  histOn.set(false);
+  input?.blur?.();
+  if (!to) return;
+  // Not a web address (a custom scheme): nothing loads; the pane says why in its failure state.
+  if (hasOtherScheme(to)) return failed.set("Only web addresses (http or https) and files on this computer open in a web page.");
+  if (!isLocal(to)) return show(to, to);
+  // A file or folder: the app serves its folder; the bar shows the disk's address, never the loopback one.
+  failed.set("");
+  host.call("orrery.serveLocal", { path: to }).then(
+    (r: { url: string; address: string; root: string }) => ((served[loopbackBase(r.url)] = r.root), show(r.url, r.address)),
+    (e: unknown) => (remember(to), failed.set(explain(e))),
+  );
+}
+function moved(e: any) {
+  const s = payload(e);
+  if (typeof s.loading === "boolean") loading.set(s.loading);
+  back.set(!!s.canGoBack);
+  forward.set(!!s.canGoForward);
+  const raw = String(s.url ?? "");
+  if (!/^https?:/i.test(raw)) return;
+  const at = fromLoopback(raw, served);
+  const title = String(s.title ?? "");
+  // A page that is still loading reports the address it is going to with the last page's title.
+  remember(at, s.loading ? "" : title);
+  hist.update((h) => [{ url: at, title: s.loading ? (h.find((x) => x.url === at)?.title ?? "") : title, at: Date.now() }, ...h.filter((x) => x.url !== at)].slice(0, HIST_MAX));
+}
+function history() {
+  if (!untracked(hist).length) return notify("No page visited in this pane yet");
+  draft.set(null);
+  histOn.update((on) => !on);
+  // The address takes the keyboard, so Esc reaches the pane and closes History.
+  if (untracked(histOn)) input?.focus?.();
+}
+/** A local page that failed to be served is served again; anything else is the web view's reload. */
+const reload = () => (untracked(failed) && isLocal(untracked(url)) ? go(untracked(url)) : (failed.set(""), ref?.reload?.()));
+function select() {
+  histOn.set(false);
+  input?.focus?.();
+  input?.setSelection?.(0, untracked(url).length);
+}
+function escape() {
+  if (untracked(draft) !== null || untracked(histOn)) return draft.set(null), histOn.set(false), input?.blur?.();
+  ref?.stopLoading?.();
+}
+function outside() {
+  if (isLocal(url())) return notify("✗ A file from this computer opens in this pane only: open it from your file manager");
+  if (url()) void openUrl(url()).then((r) => r.ok || notify("✗ Your browser did not open: copy the address from the bar"));
+}
+
+export default function Page() {
+  // The saved address (a restored pane, or `openPane`'s `state`): loaded once, when the pane first knows it, unless an
+  // address was already entered here (its own save comes back as the saved one).
+  let started = false;
+  effect(() => {
+    const saved = desk.self.saved();
+    if (started || !saved || untracked(url)) return;
+    started = true;
+    untracked(() => go(saved));
+  });
+  // The pane's keys: only while this pane has the keyboard (its own window), so a terminal keeps Ctrl+L and Ctrl+R.
+  let unbind: (() => void) | undefined;
+  effect(() => {
+    unbind?.();
+    const keys: Record<string, () => void> = { "ctrl+l": select, "ctrl+r": reload, "ctrl+h": history, "alt+left": () => ref?.goBack?.(), "alt+right": () => ref?.goForward?.() };
+    if (draft() !== null || histOn() || loading()) keys.escape = escape;
+    try {
+      unbind = keymap.bind(keys, { when: "always" });
+    } catch (e) {
+      unbind = undefined;
+      notify(`✗ The web page's keys are not bound (${String(e)})`);
+    }
+  });
+  cleanup(() => unbind?.());
+  const rows = () => (histOn() ? hist() : draft() === null ? [] : matching(hist(), draft()!));
+  const mark = () => (failed() ? "warning" : isLocal(url()) ? "file" : /^https:/i.test(url()) ? "lock" : "globe");
+  return (
+    <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, flexDirection: "column", backgroundColor: ds.bg, overflow: "hidden" }}>
+      <View focusable={false} style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: 6, paddingRight: 4, backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
+        <IconButton icon="arrow-left" size={24} title="Back · Alt+←" label="Back" tone={back() ? "d" : "dd"} onPress={() => ref?.goBack?.()} />
+        <IconButton icon="arrow-right" size={24} title="Forward · Alt+→" label="Forward" tone={forward() ? "d" : "dd"} onPress={() => ref?.goForward?.()} />
+        {loading() ? (
+          <IconButton icon="close" size={24} title="Stop loading · Esc" label="Stop loading" onPress={() => ref?.stopLoading?.()} />
+        ) : (
+          <IconButton icon="refresh" size={24} title="Reload · Ctrl+R" label="Reload" tone={url() ? "d" : "dd"} onPress={reload} />
+        )}
+        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, marginHorizontal: 4, flexDirection: "row" }}>
+          <Input
+            ref={(r: any) => (input = r)}
+            value={draft() ?? url()}
+            placeholder="Type a URL · Ctrl+L"
+            accessibilityLabel="Address"
+            autoFocus={!untracked(url)}
+            submitBehavior="submit"
+            onSubmit={(e: any) => go(String(payload(e).value ?? untracked(draft) ?? untracked(url)))}
+            onChange={({ value }: any) => (histOn.set(false), draft.set(value))}
+            onFocus={() => input?.setSelection?.(0, untracked(url).length)}
+            // Esc in the field is the field's own key: the pane's binding never hears it there.
+            onKeyDown={(e: any) => /^esc/i.test(String(payload(e).key ?? "")) && escape()}
+            onBlur={() => draft.set(null)}
+            hoverStyle={{ borderColor: ds.hair2 }}
+            focusStyle={{ borderColor: ds.ind }}
+            style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, paddingLeft: 26, paddingRight: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg, fontFamily: ds.mono, fontSize: 12, color: palette.ink, placeholderColor: palette.dd }}
+          />
+          <View style={{ position: "absolute", left: 8, top: 5 }}>
+            <Icon name={mark()} size={12} color={failed() ? palette.at : palette.d} />
+          </View>
+        </View>
+        <IconButton icon="history" size={24} title="History · Ctrl+H" label="History" active={histOn()} onPress={history} />
+        <IconButton icon="external" size={24} title="Open in your browser" label="Open in your browser" tone={url() && !isLocal(url()) ? "d" : "dd"} onPress={outside} />
+      </View>
+      {loading() ? <View style={{ height: 2, backgroundColor: ds.ind, flexShrink: 0 }} /> : null}
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, alignItems: "center", justifyContent: "center" }}>
+        {first() ? (
+          <WebView
+            ref={(r: any) => (ref = r)}
+            src={untracked(first)}
+            onLoadStart={() => (loading.set(true), failed.set(""))}
+            onLoad={() => loading.set(false)}
+            onError={(e: any) => (loading.set(false), failed.set(String(payload(e).description ?? payload(e).message ?? "The page did not load")))}
+            onNavigationStateChange={moved}
+            style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: "#ffffff" }}
+          />
+        ) : (
+          <Empty icon="globe" text="No page yet" body="Type an address above and press Enter. A page on this computer works too: localhost:3000, or a file or folder: ~/site/index.html." />
+        )}
+        {/* The last page, dimmed while the next one loads (`.ss-webpage[data-loading]`). */}
+        {loading() && first() ? <View focusable={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.scrim }} /> : null}
+        {failed() ? (
+          <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.bg, alignItems: "center", justifyContent: "center" }}>
+            {isLocal(url()) ? (
+              <Empty icon="file" text="Cannot open this file" body={`${failed().replace(/\.+$/, "")}.`} action={<Button text="Try again" onPress={reload} />} />
+            ) : url() ? (
+              <Empty icon="globe" text={`Cannot reach ${hostOf(url())}`} body={`${failed().replace(/\.+$/, "")}. Start its server in the session, or check the address, then try again.`} action={<Button text="Try again" onPress={reload} />} />
+            ) : (
+              <Empty icon="globe" text="Cannot open this address" body={`${failed().replace(/\.+$/, "")}. Type another address above.`} />
+            )}
+          </View>
+        ) : null}
+        {/* `.ss-webdrop`: History under its button, what is typed matched against it under the address. */}
+        {rows().length ? (
+          <View style={{ position: "absolute", left: 8, right: 8, top: 4, flexDirection: "row", justifyContent: histOn() ? "flex-end" : "flex-start", paddingLeft: histOn() ? 0 : 78 }}>
+            <View accessibilityLabel={histOn() ? "History of this pane" : "From history"} style={{ width: 460, flexShrink: 1, minWidth: 0, flexDirection: "column", padding: 4, borderRadius: 8, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
+              <Text style={{ paddingHorizontal: 8, paddingTop: 4, paddingBottom: 5, color: palette.dd, fontSize: 10.5, letterSpacing: 1.2 }}>{histOn() ? "HISTORY · THIS PANE" : "FROM HISTORY"}</Text>
+              {rows().map((h, i) => (
+                <View
+                  onPress={() => go(h.url)}
+                  accessibilityLabel={`Go to ${h.url}`}
+                  hoverStyle={{ backgroundColor: ds.elevHover }}
+                  style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 5, cursor: "pointer", backgroundColor: (histOn() ? h.url === url() : i === 0) ? ds.elevHover : "transparent" }}
+                >
+                  <Icon name={isLocal(h.url) ? "file" : /^https:/i.test(h.url) ? "lock" : "globe"} size={12} tone="d" />
+                  {h.title ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, color: palette.ink, fontSize: 12.5 }}>{h.title}</Text> : null}
+                  <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, color: palette.dd, fontFamily: ds.mono, fontSize: 11.5 }}>{h.url}</Text>
+                  {histOn() ? <Text style={{ flexShrink: 0, color: palette.dd, fontSize: 11.5 }}>{ago(Date.now() - h.at)}</Text> : null}
+                </View>
+              ))}
+              {histOn() ? (
+                <View
+                  onPress={() => (hist.update((h) => h.filter((x) => x.url === untracked(url))), histOn.set(false))}
+                  accessibilityLabel="Clear this pane's history"
+                  hoverStyle={{ backgroundColor: ds.elevHover }}
+                  style={{ height: 28, marginTop: 4, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderTopWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
+                >
+                  <Icon name="trash" size={12} tone="d" />
+                  <Text style={{ color: palette.ink, fontSize: 12.5 }}>Clear this pane’s history</Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}

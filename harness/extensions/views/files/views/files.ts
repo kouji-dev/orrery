@@ -1,16 +1,16 @@
 // What the Files views know, apart from drawing: read a folder, turn what was read into the Tree's items, read and
-// write a file as text, open a file in the File tab, and run one read per folder at a time.
+// write a file as text, open a file in the tab's Files pane, and run one read per folder at a time.
 
 import {
   agents,
   command,
+  desk,
   exec,
   listDir,
-  openTab,
+  notify,
   readImage,
   readTextFile,
   run,
-  setShared,
   writeTextFile,
   type DirEntry,
   type Result,
@@ -30,7 +30,7 @@ export interface Item {
   disabled?: boolean;
 }
 
-/** What the person is shown in the file tab, shared by the tree and the tab (`setShared("open", …)`). */
+/** A file the Files pane shows: an item's props (`openOf`). */
 export interface Open {
   path: string;
   /** The agent's folder, to show the path inside it. */
@@ -328,12 +328,37 @@ export function hasLongLine(text: string): boolean {
 
 /** The command another view runs to open a file here: `run("open-file", [path, root])`. */
 export const OPEN_FILE = "open-file";
+/** The Files pane (decision 0184): one a tab, each open file an item of it, its id the file's path. */
+export const EDITOR = "files:editor";
+/** What an app from before the tabs API says to opening a file (it has no `desk.openItem`). */
+export const OLD_APP = "Opening a file needs a newer Orrery, one with panes from extensions: update the app, then open the file again.";
 
-/** Show `path` in the File tab, at `line` (from 1); `root` is the folder its name is shown inside (default the file's own folder). */
-export function openInTab(path: string | undefined, root: string | undefined, line?: number): void {
+/**
+ * The file an item of the Files pane shows: its props' `path`, else its id. An item restored from `[[tabs]]` has no
+ * props: its `root` is empty, and the view takes the folder of the running session that holds the file.
+ */
+export function openOf(item: { id: string; props?: Record<string, unknown> }): Open {
+  const p = item.props ?? {};
+  const path = typeof p.path === "string" && p.path ? p.path : item.id;
+  const root = typeof p.root === "string" ? p.root : "";
+  return { path, root, ...(typeof p.line === "number" && p.line > 0 ? { line: p.line } : {}), ...(typeof p.at === "number" ? { at: p.at } : {}) };
+}
+
+/**
+ * Show `path` in the tab's Files pane (opened right of the session when the tab has none), at `line` (from 1); `root`
+ * is the folder its name is shown inside (default the file's own folder). What went wrong is notified.
+ */
+export async function openInPane(path: string | undefined, root: string | undefined, line?: number): Promise<void> {
   if (!path || path.includes("\0")) return;
-  setShared("open", { path, root: root || parentOf(path), at: Date.now(), ...(line && line > 0 ? { line } : {}) } satisfies Open);
-  void openTab("file", { title: baseName(path) });
+  const props = { path, root: root || parentOf(path), at: Date.now(), ...(line && line > 0 ? { line } : {}) } satisfies Open;
+  let r: Result<{ pane: string }>;
+  try {
+    r = await desk.openItem(EDITOR, { id: path, title: baseName(path), props: { ...props } }, { once: "tab" });
+  } catch {
+    // An app from before decision 0184: `desk` or its bridge call is not there.
+    return notify(OLD_APP);
+  }
+  if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
 }
 
 /** The running session whose folder holds `path`, the deepest folder when several do; exited ones never. */
@@ -357,7 +382,7 @@ export function sessionAt<T extends { id: string; cwd: string; state: string }>(
 export function serveOpenFile(fallbackRoot: () => string | undefined): () => void {
   return command(OPEN_FILE, ([path, root, line]) => {
     const own = path && !(root && inside(root, path)) ? ownerOf(path, agents())?.cwd : undefined;
-    openInTab(path, own || root || fallbackRoot(), Number(line) || undefined);
+    return openInPane(path, own || root || fallbackRoot(), Number(line) || undefined);
   });
 }
 

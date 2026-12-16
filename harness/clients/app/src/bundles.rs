@@ -150,6 +150,43 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
         .with_policy(policy(VIEW_CAPABILITIES)))
 }
 
+/// A pane's copy (decision 0184): as [`view`], and with nsh's web view when its extension's `[requires] web` lists
+/// schemes (§9). `http`/`https`: every host (the person types the address); `file` alone: the loopback the host
+/// serves files on (`orrery.serveLocal`), which it may then call.
+///
+/// Limit: nsh 0.6.1 grants web views by host, not by scheme, so `http` or `https` alone opens both.
+///
+/// # Errors
+///
+/// As [`view`].
+pub fn pane_view(dir: &Path, entry: &str, web: &[String]) -> Result<Bundle, String> {
+    let bundle = view(dir, entry)?;
+    // A Rust view's block keeps its own capabilities: the web view is JSX's.
+    if crate::wasm_views::is_wasm(entry.trim_start_matches("./")) {
+        return Ok(bundle);
+    }
+    Ok(match web_capabilities(web) {
+        Some(caps) => bundle.with_policy(policy(&caps)),
+        None => bundle,
+    })
+}
+
+/// The capabilities of a pane copy whose extension lists `web` schemes; `None` for none.
+pub fn web_capabilities(web: &[String]) -> Option<String> {
+    let has = |s: &str| web.iter().any(|w| w == s);
+    let hosts = if has("http") || has("https") {
+        r#"["*"]"#
+    } else if has("file") {
+        r#"["127.0.0.1"]"#
+    } else {
+        return None;
+    };
+    let serve = if has("file") { r#", "orrery.serveLocal""# } else { "" };
+    Some(format!(
+        r#"{{ "host": ["orrery.view", "orrery.app"{serve}], "webview": {{ "hosts": {hosts}, "input": true }} }}"#
+    ))
+}
+
 /// A Rust view's block: `ui/tree.tsx`, which draws the tree the view's
 /// component renders and sends the person's input back (`wasm_views`).
 pub fn tree() -> Bundle {
@@ -163,4 +200,27 @@ pub fn tree() -> Bundle {
     )
     .with_chunks(chunks)
     .with_policy(policy(TREE_CAPABILITIES))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_capabilities;
+
+    fn access(web: &[&str]) -> nsh_engine::Access {
+        let web: Vec<String> = web.iter().map(|s| (*s).to_owned()).collect();
+        let caps = web_capabilities(&web).expect("a web grant");
+        nsh_engine::Access { declared: nsh_engine::parse_capabilities(&caps).unwrap(), granted: None }
+    }
+
+    #[test]
+    fn a_pane_gets_a_web_view_only_for_the_schemes_its_extension_lists() {
+        assert!(web_capabilities(&[]).is_none());
+        let all = access(&["http", "https", "file"]);
+        assert!(all.allows_webview("https://example.com/") && all.allows_webview("http://localhost:3000/"));
+        assert!(!all.allows_webview("file:///C:/Windows/win.ini"));
+        // `file` alone: the loopback the host serves files on, and nothing else.
+        let files = access(&["file"]);
+        assert!(files.allows_webview("http://127.0.0.1:5000/tok/index.html"));
+        assert!(!files.allows_webview("https://example.com/"));
+    }
 }

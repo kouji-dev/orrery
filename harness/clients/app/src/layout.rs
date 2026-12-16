@@ -185,6 +185,11 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
             Ok(v) if v <= 100 => Ok(toml_edit::value(i64::from(v))),
             _ => Err(format!("`{value}` is not a volume: a whole number from 0 to 100")),
         },
+        ["updates", "extensions"] => match value {
+            "true" => Ok(toml_edit::value(true)),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!("`{value}` is not on or off for [updates] extensions: true or false")),
+        },
         ["feedback", "errors"] => match value {
             "true" => Ok(toml_edit::value(true)),
             "false" => Ok(toml_edit::value(false)),
@@ -276,6 +281,7 @@ pub fn serve(core: &crate::host::Core) {
                 "mode": file.updates.mode.unwrap_or_default(),
                 "channel": file.updates.channel.unwrap_or_default(),
                 "service": file.updates.service.unwrap_or_default(),
+                "extensions": file.updates.extensions.unwrap_or(true),
             },
             "notifications": {
                 "needs-you": file.notifications.needs_you.unwrap_or(true),
@@ -439,6 +445,8 @@ other = 1
         assert!(setting(&["updates", "mode"], "sometimes").unwrap_err().contains("auto, notify or off"));
         assert!(setting(&["updates", "channel"], "beta").is_ok());
         assert!(setting(&["updates", "service"], "ask").is_ok());
+        assert!(setting(&["updates", "extensions"], "false").is_ok());
+        assert!(setting(&["updates", "extensions"], "no").unwrap_err().contains("true or false"));
         assert!(setting(&["updates", "service"], "now").unwrap_err().contains("restart or ask"));
         // A switch is written as a TOML boolean, so the file reads it back.
         assert_eq!(setting(&["notifications", "done"], "false").unwrap().as_bool(), Some(false));

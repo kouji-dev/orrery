@@ -2,7 +2,7 @@
 // window can cover it, and the popup at the bottom centre (the old ADE's; board `#updates-popup`). Settings and
 // What's new read the same state and run the same install (`installUpdate`, `installLabel`). Nothing is drawn while there is nothing to say: a build that was
 // not installed never updates itself, and `[updates] mode = "off"` never looks.
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View, windowSize } from "nsh";
 import { Button, Icon, ds, palette } from "@getorrery/app/ui";
 import { call, explain, on } from "app/orrery.js";
 import { flyoutAt } from "./bits.js";
@@ -122,6 +122,15 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
   const left = () => Math.round((W() - width()) / 2);
   cleanup(() => flyoutAt("update", null));
   const failed = () => u().state === "failed";
+  // The mockup's row: text left, buttons right. Under 480 px of window the buttons go under the text instead.
+  const inline = () => windowSize().width >= 480 && !installing();
+  const actions = () => (
+    <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexShrink: 0, gap: 6 }}>
+      {failed() ? null : <Button text="What's new" kind="ghost" size="sm" onPress={() => p.open("update")} />}
+      <Button text="Later" kind="ghost" size="sm" onPress={() => later.set(true)} />
+      <Button text={failed() ? "Try again" : "Update now"} kind="primary" size="sm" onPress={() => void installUpdate()} />
+    </View>
+  );
   const title = () =>
     u().state === "downloading" ? `Downloading Orrery ${offered()}…` : u().state === "ready" ? "Restarting to finish the update…" : failed() ? "The update did not install" : `Orrery ${offered()} is out`;
   const sub = () =>
@@ -131,9 +140,9 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
       accessibilityLabel="Update"
       // Over the views' windows, as a menu is (`watchMenus`).
       onLayout={(e: any) => flyoutAt("update", { x: left(), y: H() - STATUS - 12 - Math.round(e?.bounds?.size?.height ?? 0), w: width(), h: Math.round(e?.bounds?.size?.height ?? 0) })}
-      style={{ position: "absolute", left: left(), bottom: STATUS + 12, width: width(), gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: failed() ? palette.er : ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}
+      style={{ position: "absolute", left: left(), bottom: STATUS + 12, width: width(), gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: failed() ? palette.er : ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}
     >
-      <View style={{ flexDirection: "row", gap: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: inline() ? "center" : "stretch", gap: 10 }}>
         <Icon name={failed() ? "alert" : "download"} size={16} tone={failed() ? "er" : "ac"} />
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
           <Text style={{ color: palette.ink, fontWeight: "500" }}>{title()}</Text>
@@ -141,18 +150,15 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
           {!failed() && (u().sessions ?? 0) > 0 ? <Text style={{ fontSize: 12, color: palette.d2 }}>{sessionsLine(u().sessions!)}</Text> : null}
         </View>
         {u().state === "downloading" && u().percent != null ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{`${u().percent}%`}</Text> : null}
+        {inline() ? actions() : null}
       </View>
       {installing() ? (
         // The bar: what is here of the download; whole and faint while the size is not known and while restarting.
         <View style={{ height: 4, borderRadius: 2, backgroundColor: ds.hair, overflow: "hidden" }}>
           <View style={{ height: 4, borderRadius: 2, backgroundColor: palette.pri, width: `${u().state === "downloading" && u().percent != null ? u().percent : 100}%`, opacity: u().state === "downloading" && u().percent != null ? 1 : 0.4 }} />
         </View>
-      ) : (
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-          {failed() ? null : <Button text="What's new" kind="ghost" size="sm" onPress={() => p.open("update")} />}
-          <Button text="Later" kind="ghost" size="sm" onPress={() => later.set(true)} />
-          <Button text={failed() ? "Try again" : "Update now"} kind="primary" size="sm" onPress={() => void installUpdate()} />
-        </View>
+      ) : inline() ? null : (
+        actions()
       )}
     </View>
   );

@@ -4,6 +4,23 @@ The [`changes`](../changes) extension written in Rust with the `orrery-view` cra
 panel, the same words, keys and order. In the terminal ADE it is the panel in the right pane (the port of
 `views/panel.tsx`); in the desktop client, the Changes dialog (the port of `views/desktop.tsx`).
 
+In the desktop client Changes is a read-only dialog: it shows what changed and nothing of git's machinery. One tree
+(or a flat list, the **Tree / Flat** switch) lists every changed file once, each with its change against the last
+commit (`+a −b`, status letter and colour); the header says the file count with the total. The picked file's change
+shows on the right, **Unified** or **Side by side**, with **Open in a tab**. No staging, discard, commit, branch or
+conflict actions: a conflicted file is a row with a `U` and its diff (the file with its markers). The terminal panel
+keeps its keys below.
+
+**Limits** (the desktop dialog)
+
+- Read-only: to stage, discard, commit or resolve, use the terminal panel or git.
+- A partly staged file is one row; its counts are staged plus unstaged, which can differ from `git diff HEAD` when a
+  line was staged and then reverted.
+- The diff is against the last commit; in a repository with no commit yet every file reads as new.
+- A file over 1 MB or a binary file shows a notice instead of the diff; a diff over 2,000 lines is folded until
+  **Show anyway**.
+- No right-click menu in the Rust view.
+
 The panel shows the focused agent's folder: staged and unstaged files with their `+8 -3` line counts, as a tree of
 folders or a flat list of paths. The header holds the ` Tree  Flat ` switch, how far the branch is from its remote
 (`↑2 ↓1`, `no upstream`, `upstream gone`) and `branch · n files` (`detached <sha>` off a branch). It reads again by
@@ -69,5 +86,5 @@ Tree or flat is `[extensions.changes-rs] list = "tree" | "flat"` in `config.toml
 - Changes the watch reports during a read wait for the next window; a folder that changes constantly is read once a
   second.
 - The whole tree is sent after every event: thousands of changed files make a large tree.
-- `[requires] spawn = ["git", "gh"]`: git (and gh for the desktop's pull request) must be on the agent machine's
+- `[requires] spawn = ["git", "gh"]`: git (gh is not used by the desktop dialog any more) must be on the agent machine's
   `PATH`.

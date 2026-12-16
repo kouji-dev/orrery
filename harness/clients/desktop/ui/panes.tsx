@@ -233,9 +233,11 @@ export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => str
         </View>
       </View>
     </View>
-      {/* Changes is dragged by its right and bottom edges; it stays centred, so an edge moved by d sizes it by 2d. */}
-      {!sizable ? null : <Splitter axis="x" style={() => ({ left: f().x + f().w, top: f().y, width: 6, height: f().h })} start={() => f().w / 2} move={(half) => popupSize.update((s) => ({ ...s, w: half * 2 }))} />}
-      {!sizable ? null : <Splitter axis="y" style={() => ({ left: f().x, top: f().y + f().h, width: f().w, height: 6 })} start={() => f().h / 2} move={(half) => popupSize.update((s) => ({ ...s, h: half * 2 }))} />}
+      {/* Changes is dragged by its right and bottom edges; it stays centred, so an edge moved by d sizes it by 2d.
+          Rounded: a Mac's pointer gives fractions of a point, and the host drops a block that is not whole points
+          (`host.rs` `block`), which hid the dialog's view until a later move landed on a whole point. */}
+      {!sizable ? null : <Splitter axis="x" style={() => ({ left: f().x + f().w, top: f().y, width: 6, height: f().h })} start={() => f().w / 2} move={(half) => popupSize.update((s) => ({ ...s, w: Math.round(half * 2) }))} />}
+      {!sizable ? null : <Splitter axis="y" style={() => ({ left: f().x, top: f().y + f().h, width: f().w, height: 6 })} start={() => f().h / 2} move={(half) => popupSize.update((s) => ({ ...s, h: Math.round(half * 2) }))} />}
     </View>
   );
 }

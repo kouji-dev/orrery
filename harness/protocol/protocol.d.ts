@@ -1589,7 +1589,8 @@ export type Aspect =
   | "run.send"
   | "session.read"
   | "session.write"
-  | "intercept";
+  | "intercept"
+  | "web";
 export type PromptId = string;
 export type Subject = string;
 /**
