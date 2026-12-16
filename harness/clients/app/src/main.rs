@@ -55,6 +55,8 @@ fn main() -> ExitCode {
         Ok(started) => started,
         Err(why) => return fail(&why),
     };
+    // `orrery command` reaches the actions through the node (decision 0188).
+    core.serve_actions();
     if args.window {
         return window::run(&core, &config);
     }

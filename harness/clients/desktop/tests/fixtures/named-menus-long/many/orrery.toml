@@ -1,0 +1,112 @@
+# A fixture extension for `tests/named_menus.rs` (decision 0190): sixteen items on `app.tab`, so a tab's menu is
+# taller than a short window and scrolls. Never published.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "many"
+version = "0.1.0"
+
+[listing]
+title = "Many items"
+description = "A fixture that adds sixteen items to a tab's menu."
+
+[action.about]
+title = "About"
+description = "Says what the extension is about."
+
+[[menu]]
+on = "app.tab"
+title = "Item 01"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 02"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 03"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 04"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 05"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 06"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 07"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 08"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 09"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 10"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 11"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 12"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 13"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 14"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 15"
+icon = "info"
+action = "about"
+
+[[menu]]
+on = "app.tab"
+title = "Item 16"
+icon = "info"
+action = "about"

@@ -10,7 +10,7 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 export const sizedElsewhere = signal<Record<string, boolean>>({});
 import { alive, CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
-import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, colourReplies, colourState, faint, findMatches, MATCH_CAP, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Caret, type Match, type Modes, type TermColours } from "./sgr.js";
+import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, colourReplies, colourState, dragStep, faint, findMatches, fittedFontSize, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
 
 /** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
@@ -26,6 +26,26 @@ const windowLook = (): TermColours => ({
   fg: palette.ink,
   bg: desktop ? ds.bg : palette.term,
 });
+
+/** The font size fitted to nsh's cells (`fittedFontSize`), by the size and family asked for: measured once each. */
+const fitted = new Map<string, number>();
+/** `look` with its font size moved to one nsh's Terminal keeps on its cells: a window's only. */
+function gridLook(look: Record<string, unknown> | undefined): Record<string, unknown> {
+  const size = Number(look?.fontSize);
+  if (!params.window || !look || !(size > 0)) return look ?? {};
+  const family = String(look.fontFamily ?? "monospace");
+  const key = `${size} ${family}`;
+  if (!fitted.has(key)) {
+    // nsh exports the canvas from its module (it is no global); with none, the size stays as given.
+    let c: any;
+    fitted.set(key, fittedFontSize(size, family, (font, text) => {
+      c ??= new ((nsh as any).OffscreenCanvas ?? (globalThis as any).OffscreenCanvas)(1, 1).getContext("2d");
+      c.font = font;
+      return c.measureText(text).width;
+    }));
+  }
+  return { ...look, fontSize: fitted.get(key)! };
+}
 
 /** The tab whose terminal shows the find row (the desktop's). */
 export const findOpen = signal<string | null>(null);
@@ -295,14 +315,72 @@ export function AgentTerminal(p: {
       />
     ) : null;
   };
+  // A drag over the layer selects text, as it does where the program reads no mouse: the app's own selection (nsh's
+  // cannot start under the layer), copied as nsh's is (Ctrl+C, a right click). A press let go in its cell is the
+  // program's click, sent at the release. Alt held at the press: the drag is the program's (a split's edge in tmux).
+  // shortcut: a column is a character, the rows are the live screen's, and output after the drag leaves the mark
+  // where it was; upgrade when nsh's Terminal can be given a selection to show.
+  let drag: DragState = { press: null, sel: null };
+  let downEvent: any = null;
+  const dragSel = signal<DragState["sel"]>(null);
+  const cellOf = (e: any): Cell => {
+    const { w, h } = size();
+    return cellAt(e?.position?.x ?? 0, e?.position?.y ?? 0, w, h, grid.cols, grid.rows, lineHeight);
+  };
+  const ordered = (s: { a: Cell; b: Cell }): [Cell, Cell] => (s.a[1] < s.b[1] || (s.a[1] === s.b[1] && s.a[0] <= s.b[0]) ? [s.a, s.b] : [s.b, s.a]);
+  /** One step of the mouse (`dragStep`): the selection drawn follows, and what the program hears comes back. */
+  const step = (kind: "down" | "move" | "up", e: any) => {
+    const r = dragStep(drag, { kind, cell: cellOf(e), alt: !!e?.modifiers?.alt, held: !!e?.pressedButton });
+    drag = r.state;
+    if (untracked(dragSel) !== drag.sel) dragSel.set(drag.sel);
+    return r.send;
+  };
+  const clearSel = () => {
+    drag = { ...drag, sel: null };
+    dragSel.set(null);
+  };
+  const pressDown = (e: any) => {
+    selected = "";
+    downEvent = e;
+    for (const k of step("down", e)) send(k, e);
+  };
+  const pressUp = (e: any) => {
+    for (const k of step("up", e)) k === "click" ? (send("down", downEvent), send("up", e)) : send(k, e);
+    const s = drag.sel;
+    if (!s) return;
+    Promise.resolve(term?.text?.()).then(
+      // Blank cells alone stay marked, as in any terminal; there is nothing to copy then.
+      (text: unknown) => (selected = textBetween(String(text ?? "").split("\n"), grid.rows, ...ordered(s))),
+      clearSel,
+    );
+  };
+  // Under the mouse layer, so it takes no press: the first row from its cell, the rows between whole, the last to its cell.
+  const selShown = () => {
+    const s = params.window && p.visible() && (modesRev(), tab.mouse) ? dragSel() : null;
+    if (!s || !grid.cols) return null;
+    const [a, b] = ordered(s);
+    const { w, h } = size();
+    const cw = w / (grid.cols + 0.5);
+    const bar = (key: string, row: number, rows: number, from: number, to: number) => (
+      <View testID={`${key}:${id}`} focusable={false} style={{ position: "absolute", left: from * cw, top: h - (grid.rows - row) * lineHeight, width: (to - from + 1) * cw, height: rows * lineHeight, backgroundColor: palette.ac, opacity: 0.35 }} />
+    );
+    const last = grid.cols - 1;
+    return (
+      <View testID={`selection:${id}`} focusable={false} style={{ position: "absolute", left: p.box().x * uw, top: p.box().y * uh, width: w, height: h }}>
+        {bar("sel-first", a[1], 1, a[0], a[1] === b[1] ? b[0] : last)}
+        {b[1] - a[1] > 1 ? bar("sel-mid", a[1] + 1, b[1] - a[1] - 1, 0, last) : null}
+        {b[1] > a[1] ? bar("sel-last", b[1], 1, 0, b[0]) : null}
+      </View>
+    );
+  };
   const mouseLayer = () =>
     params.window && (modesRev(), tab.mouse) && !shift() ? (
       <View
         testID={`mouse:${id}`}
         focusable={false}
         {...(desktop ? { onFileDrop: dropped } : {})}
-        onPressDown={(e: any) => send("down", e)}
-        onPressUp={(e: any) => send("up", e)}
+        onPressDown={pressDown}
+        onPressUp={pressUp}
         // The keys come with the press, as a press on the terminal itself gives them.
         onPress={() => (p.onPressed?.(), term?.focus())}
         // The right button opens no menu here: the program has it, pressed and let go.
@@ -313,7 +391,7 @@ export function AgentTerminal(p: {
         }}
         onMouseMove={(e: any) => {
           if (!e.pressedButton) shiftNow(!!e.modifiers?.shift);
-          send(e.pressedButton ? "drag" : "move", e, e.pressedButton ?? "left");
+          for (const k of step("move", e)) send(k, e, e.pressedButton ?? "left");
         }}
         // A notch is a line; a touchpad's points add up to one. At most 10 reports a turn.
         onWheel={(e: any) => {
@@ -458,6 +536,7 @@ export function AgentTerminal(p: {
     if (!selected) return false;
     copy(selected);
     selected = "";
+    clearSel();
     return true;
   };
   const pasteClipboard = () =>
@@ -471,6 +550,8 @@ export function AgentTerminal(p: {
     // so a "needs you" holds and the size is not taken back.
     if (/^\x1b\[(?:\d+;\d+R|0n|\?62;22c)$/.test(data)) return void typeTo(tab.machine, tab.terminal, data);
     if (params.window && data === "\x03" && copySelection()) return;
+    // Typing ends the app's own selection (`dragSel`), as it ends nsh's.
+    if (untracked(dragSel)) (clearSel(), (selected = ""));
     // Ctrl+V pastes, as in Windows Terminal (nsh's Terminal sends it as SYN).
     if (params.window && data === "\x16") return void pasteClipboard();
     if (desktop && data && data === untracked(findBytes)) return openFind(tab);
@@ -535,10 +616,11 @@ export function AgentTerminal(p: {
       {...(params.window ? {} : { lineHeight: CH })}
       // `lookName()` first: the palette changes in place with the look, so the caret follows it.
       cursorStyle={params.window && lookName() ? caretStyle(shape(), wants() && windowActive(), palette.ink, caretLit) : undefined}
-      {...(p.look ?? {})}
+      {...gridLook(p.look)}
       style={{ width: size().w, height: size().h }}
     />
     </View>
+    {selShown()}
     {mouseLayer()}
     {linkLayer()}
     {markShown()}

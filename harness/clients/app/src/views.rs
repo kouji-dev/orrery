@@ -170,6 +170,11 @@ impl Views {
             ))
         });
         let mut shared = core.shared.lock().expect("shared");
+        // Described actions are known from the manifests, before any view loads (decision 0186 §6).
+        shared.manifest_actions = installed
+            .iter()
+            .flat_map(|i| i.manifest.described.iter().map(|a| (i.id.clone(), a.clone())))
+            .collect();
         shared.channels = next
             .iter()
             .map(|v| (v.key.clone(), v.channel.clone()))

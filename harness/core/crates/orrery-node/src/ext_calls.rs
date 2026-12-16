@@ -120,12 +120,13 @@ impl ExtProcesses {
                     (Arc::clone(other), Some(host))
                 }
                 _ => {
-                    let old = hosts.insert(
-                        ext.to_owned(),
-                        (manifest.clone(), Arc::clone(&host), watch),
-                    );
+                    let old =
+                        hosts.insert(ext.to_owned(), (manifest.clone(), Arc::clone(&host), watch));
                     // A rebuilt one is only dropped: a call in flight holds it to its end.
-                    (host, old.and_then(|(m, h, _)| (m != *manifest).then_some(h)))
+                    (
+                        host,
+                        old.and_then(|(m, h, _)| (m != *manifest).then_some(h)),
+                    )
                 }
             }
         };
@@ -290,7 +291,10 @@ mod tests {
         assert_eq!(stamp(dir.path(), Some("bin.exe")), was, "not what it runs");
         touch(&dir.path().join("bin.exe"), t0 + Duration::from_secs(9));
         assert_ne!(stamp(dir.path(), Some("bin.exe")), was, "rebuilt");
-        touch(&dir.path().join("orrery.toml"), t0 + Duration::from_secs(20));
+        touch(
+            &dir.path().join("orrery.toml"),
+            t0 + Duration::from_secs(20),
+        );
         assert_eq!(
             stamp(dir.path(), Some("bin.exe")),
             Some(t0 + Duration::from_secs(20)),
@@ -310,7 +314,11 @@ mod tests {
     #[test]
     fn installed_is_not_watched_linked_is() {
         let (dir, _) = folder();
-        assert_eq!(watch(dir.path(), Some("bin.exe")), None, "a copy is not checked");
+        assert_eq!(
+            watch(dir.path(), Some("bin.exe")),
+            None,
+            "a copy is not checked"
+        );
         let link = dir.path().with_extension("link");
         #[cfg(windows)]
         let made = std::os::windows::fs::symlink_dir(dir.path(), &link);

@@ -57,7 +57,12 @@ impl<T> Registry<T> {
 
     /// Every terminal, oldest first.
     pub fn all(&self) -> Vec<Arc<T>> {
-        self.table.lock().expect("terminals").values().cloned().collect()
+        self.table
+            .lock()
+            .expect("terminals")
+            .values()
+            .cloned()
+            .collect()
     }
 
     /// How many.
@@ -79,12 +84,12 @@ pub fn renamed(old: &str, wanted: &str) -> Result<String, String> {
         return Err(if plain {
             format!("a plain terminal's name starts `{PLAIN_PREFIX}`: send `{PLAIN_PREFIX}<name>`")
         } else {
-            format!("an agent's name cannot start `{PLAIN_PREFIX}` (that marks a plain terminal): pick another name")
+            format!(
+                "an agent's name cannot start `{PLAIN_PREFIX}` (that marks a plain terminal): pick another name"
+            )
         });
     }
-    let shown = wanted
-        .strip_prefix(PLAIN_PREFIX)
-        .map_or(wanted, str::trim);
+    let shown = wanted.strip_prefix(PLAIN_PREFIX).map_or(wanted, str::trim);
     if shown.is_empty() {
         return Err("terminal.rename: the name is empty; type one".to_owned());
     }
@@ -125,7 +130,11 @@ mod tests {
         assert_eq!((a.as_str(), b.as_str()), ("t-01", "t-02"));
         reg.insert(b.clone(), Arc::new(2));
         reg.insert(a.clone(), Arc::new(1));
-        assert_eq!(reg.all().iter().map(|t| **t).collect::<Vec<_>>(), [2, 1], "in insertion order");
+        assert_eq!(
+            reg.all().iter().map(|t| **t).collect::<Vec<_>>(),
+            [2, 1],
+            "in insertion order"
+        );
         reg.remove(&b);
         assert_eq!(reg.len(), 1);
         assert!(reg.get(&b).unwrap_err().contains("terminal.list"));
@@ -135,7 +144,10 @@ mod tests {
     fn names_keep_their_kind() {
         assert_eq!(renamed("claude", "  review  ").unwrap(), "review");
         assert!(renamed("claude", "terminal:x").is_err());
-        assert_eq!(renamed("terminal:pwsh", "terminal: b ").unwrap(), "terminal:b");
+        assert_eq!(
+            renamed("terminal:pwsh", "terminal: b ").unwrap(),
+            "terminal:b"
+        );
         assert!(renamed("terminal:pwsh", "agent").is_err());
         assert!(renamed("a", "two\nlines").unwrap_err().contains("one line"));
     }

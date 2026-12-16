@@ -54,6 +54,12 @@ const ANSWER: Duration = Duration::from_secs(30);
 
 /// The reserved `run` name orrery-view's `set_setting` sends (no new WIT call): it never reaches the command list.
 const SET_SETTING: &str = "orrery:set-setting";
+/// orrery-view's `command_with`: `[name, descriptor JSON]`, a described command (decision 0186).
+const DESCRIBE: &str = "orrery:describe";
+/// orrery-view's `run_action`: `[name, input JSON]`, answered with the handler's result.
+const ACTION: &str = "orrery:action";
+/// orrery-view's `answer`: `[call id, { ok, value | error }]`, a described command's result to its caller.
+const ANSWER_CALL: &str = "orrery:answer";
 
 /// What a view's thread needs to answer its imports.
 #[derive(Clone)]
@@ -840,9 +846,25 @@ impl bindings::orrery::view::app::Host for Guest {
 
     fn run(&mut self, name: String, args: Vec<String>) -> Outcome {
         // orrery-view's `set_setting`: the kit's `saveSetting`, with its checks against the manifest's `[settings]`.
+        let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         if name == SET_SETTING {
-            let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
             let op = json!({ "op": "setSetting", "key": arg(0), "value": arg(1) });
+            return outcome(self.app(op), |v| v);
+        }
+        // orrery-view's described commands (decision 0186), over the same `run` (no new WIT call).
+        let json_arg = |i: usize| serde_json::from_str::<Value>(&arg(i)).unwrap_or(Value::Null);
+        let op = match name.as_str() {
+            DESCRIBE => Some(json!({ "op": "command", "name": arg(0), "action": json_arg(1) })),
+            ACTION => Some(json!({ "op": "run", "name": arg(0), "input": json_arg(1) })),
+            ANSWER_CALL => {
+                let mut a = json_arg(1);
+                a["op"] = json!("answer");
+                a["call"] = json!(arg(0));
+                Some(a)
+            }
+            _ => None,
+        };
+        if let Some(op) = op {
             return outcome(self.app(op), |v| v);
         }
         outcome(

@@ -6,7 +6,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { ANSI_DARK, caretShape, caretStyle, cellAt, clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, faint, findMatches, pathOfUri, quotePath, trackModes, urlAt, windowColours, type Modes } from "./sgr.ts";
+import { ANSI_DARK, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, faint, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type DragState, windowColours, type Modes } from "./sgr.ts";
 
 const DARK = { ansi: ANSI_DARK, fg: "#dee0e2", bg: "#121315" };
 const run = (...chunks: string[]) => {
@@ -173,6 +173,21 @@ test("mouse: a point in a window terminal is the cell under it, rows at the bott
   assert.deepEqual(at(900, 900), [79, 23]);
 });
 
+test("font size: ten advances measure just under a whole point, so nsh's rounded cell stays on the text", () => {
+  // nsh's cell: ten zeros measured, rounded up to a point by the text engine, over ten.
+  const cell = (s: number, k: number) => Math.ceil(10 * k * s) / 10;
+  for (const [want, k] of [[13, 0.5859375], [13, 0.6], [14, 0.55], [12.5, 0.6021], [9, 0.5]] as const) {
+    const s = gridFontSize(want, k);
+    assert.ok(Math.abs(s - want) / want < 0.01, `${want} became ${s}`);
+    // 200 columns stay within a fifth of a point of the text.
+    assert.ok(200 * (cell(s, k) - k * s) < 0.2, `${want}/${k}: drift ${200 * (cell(s, k) - k * s)}`);
+  }
+  // Cascadia Mono at 13 points, as given: 0.08 a column, 16 points over 200.
+  assert.ok(200 * (cell(13, 0.5859375) - 0.5859375 * 13) > 16);
+  // Not measured: the size as given.
+  assert.equal(gridFontSize(13, 0), 13);
+});
+
 test("links: the web or mail link under a column, its sentence's end left out, never file: or another scheme", () => {
   const line = "see https://example.com/a?b=1, then (docs: https://en.wikipedia.org/wiki/Rust_(language)).";
   assert.deepEqual(urlAt(line, 4), { url: "https://example.com/a?b=1", start: 4, end: 29 });
@@ -246,4 +261,82 @@ test("?1004: focus reports are tracked on and off, the last one said winning, an
   assert.equal(m.focus, true);
   trackModes(m, "\x1b[?1004h\x1b[?1004l");
   assert.equal(m.focus, false);
+});
+
+test("textBetween: a drag's text, both cells included, the screen being the last rows of the text", () => {
+  const lines = ["scrolled away", "first row  ", "second row", "third row"];
+  assert.equal(textBetween(lines, 3, [6, 0], [8, 0]), "row");
+  assert.equal(textBetween(lines, 3, [6, 0], [5, 2]), "row\nsecond row\nthird", "trailing blanks cut");
+  assert.equal(textBetween(lines, 3, [0, 1], [99, 1]), "second row", "past the row's end is its end");
+  assert.equal(textBetween(["one"], 3, [0, 2], [2, 2]), "", "a row the screen does not have");
+});
+
+// A text engine as Windows' and Linux's are: every measured width rounded up to a whole point.
+const engine = (perPoint: number) => (font: string, text: string) => Math.ceil(parseFloat(font) * perPoint * text.length);
+/** How far the caret sits from the text at `cols`, with the cell nsh takes: ten zeros measured, over ten. */
+const drift = (size: number, perPoint: number, cols: number) => (engine(perPoint)(`${size}px x`, "0000000000") / 10 - size * perPoint) * cols;
+
+test("fittedFontSize: the caret and backgrounds stay on the text, whatever the font and the size", () => {
+  // Cascadia Mono, Consolas, Menlo, a narrow and a wide one; the sizes people set.
+  for (const k of [0.58594, 0.5498, 0.60205, 0.5, 0.6667])
+    for (const size of [10, 12, 13, 14, 16, 20]) {
+      const fit = fittedFontSize(size, "Any Mono", engine(k));
+      assert.ok(Math.abs(fit - size) / size < 0.02, `${size} at ${k}: the size moves by under 2% (${fit})`);
+      assert.ok(Math.abs(drift(fit, k, 200)) < 0.5, `${size} at ${k}: under half a point over 200 columns (${drift(fit, k, 200)})`);
+    }
+  assert.ok(drift(13, 0.58594, 120) > 9, "as it was: Cascadia Mono at 13 put the caret 10 points off at column 120");
+});
+
+test("fittedFontSize: the font is named as nsh's Terminal names it, and a failed measure keeps the size", () => {
+  const fonts: string[] = [];
+  fittedFontSize(13, "Cascadia Mono", (font, text) => (fonts.push(font), engine(0.586)(font, text)));
+  fittedFontSize(13, "monospace", (font, text) => (fonts.push(font), engine(0.586)(font, text)));
+  assert.deepEqual(fonts, ['13px "Cascadia Mono"', "13px monospace"]);
+  assert.equal(fittedFontSize(13, "x", () => { throw new TypeError("not a function"); }), 13, "no canvas to measure with");
+  assert.equal(fittedFontSize(13, "x", () => 0), 13, "a measure that answers nothing");
+});
+
+/** Runs steps from an empty state; returns what the program heard at each, and the state after. */
+function mouse(steps: Parameters<typeof dragStep>[1][], from: DragState = { press: null, sel: null }) {
+  let s = from;
+  const heard = steps.map((e) => {
+    const r = dragStep(s, e);
+    s = r.state;
+    return r.send.join("+");
+  });
+  return { heard, s };
+}
+
+test("dragStep: a plain drag selects text and the program hears nothing", () => {
+  const r = mouse([{ kind: "down", cell: [2, 4] }, { kind: "move", cell: [5, 4], held: true }, { kind: "move", cell: [9, 5], held: true }, { kind: "up", cell: [9, 5] }]);
+  assert.deepEqual(r.heard, ["", "", "", ""]);
+  assert.deepEqual(r.s, { press: null, sel: { a: [2, 4], b: [9, 5] } });
+  // Back onto the first cell: still a selection, of that one cell.
+  const back = mouse([{ kind: "down", cell: [2, 4] }, { kind: "move", cell: [3, 4], held: true }, { kind: "move", cell: [2, 4], held: true }, { kind: "up", cell: [2, 4] }]);
+  assert.deepEqual([back.heard, back.s.sel], [["", "", "", ""], { a: [2, 4], b: [2, 4] }]);
+});
+
+test("dragStep: a press let go in its cell is the program's click, sent at the release", () => {
+  const r = mouse([{ kind: "down", cell: [2, 4] }, { kind: "move", cell: [2, 4], held: true }, { kind: "up", cell: [2, 4] }]);
+  assert.deepEqual(r.heard, ["", "", "click"]);
+  assert.equal(r.s.sel, null);
+});
+
+test("dragStep: alt at the press gives the drag to the program", () => {
+  const r = mouse([{ kind: "down", cell: [2, 4], alt: true }, { kind: "move", cell: [8, 4], held: true }, { kind: "up", cell: [8, 4] }]);
+  assert.deepEqual(r.heard, ["down", "drag", "up"]);
+  assert.equal(r.s.sel, null);
+});
+
+test("dragStep: a press on a selection only takes it away; the next click is the program's again", () => {
+  const sel: DragState = { press: null, sel: { a: [0, 0], b: [4, 0] } };
+  const r = mouse([{ kind: "down", cell: [7, 7], alt: true }, { kind: "up", cell: [7, 7] }, { kind: "down", cell: [7, 7] }, { kind: "up", cell: [7, 7] }], sel);
+  assert.deepEqual(r.heard, ["", "", "", "click"]);
+  assert.equal(r.s.sel, null);
+});
+
+test("dragStep: a move with no button is the program's hover, and a release with no press says nothing", () => {
+  assert.deepEqual(mouse([{ kind: "move", cell: [1, 1] }, { kind: "up", cell: [1, 1] }]).heard, ["move", ""]);
+  // A button held from outside the terminal: the program's drag, as before.
+  assert.deepEqual(mouse([{ kind: "move", cell: [1, 1], held: true }]).heard, ["drag"]);
 });

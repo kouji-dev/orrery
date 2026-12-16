@@ -55,6 +55,8 @@ pub struct View<A> {
     place: String,
     /// `[surface.<id>] shows` (decision 0164 §6).
     shows: &'static str,
+    /// A sidebar section's height (`"25%"`, `"240px"`): `[layout.height]`, else the manifest's (decision 0191 §3).
+    height: String,
     order: usize,
     dev: bool,
     dir: PathBuf,
@@ -145,14 +147,20 @@ fn rescan<S: Sys>(
     for ext in &installed {
         for (surface, decl) in &ext.manifest.views {
             let key = format!("{}:{surface}", ext.id);
-            let (place, order) = config.place(&key, decl.place.as_str());
+            // Only the desktop has a sidebar: elsewhere a sidebar view is at `pane.left` (decision 0191 §7).
+            let (place, order) = if look.desktop {
+                config.place_with_sidebar(&key, decl.place.as_str())
+            } else {
+                config.place(&key, decl.place.as_str())
+            };
+            let height = config.height(&key, decl.height).to_string();
             let title = decl
                 .title
                 .clone()
                 .unwrap_or_else(|| crate::extensions::title_case(surface));
             if let Some(pos) = list.iter().position(|v| v.key == key) {
                 let mut view = list.remove(pos);
-                (view.place, view.order, view.title, view.shows) = (place, order, title, decl.shows.as_str());
+                (view.place, view.order, view.title, view.shows, view.height) = (place, order, title, decl.shows.as_str(), height);
                 refresh(&mut view, ext, &decl.entry);
                 next.push(view);
                 continue;
@@ -171,6 +179,7 @@ fn rescan<S: Sys>(
                 title,
                 place,
                 shows: decl.shows.as_str(),
+                height,
                 order,
                 dev: ext.dev,
                 dir: ext.dir.clone(),
@@ -242,6 +251,7 @@ fn rescan<S: Sys>(
             title: decl.title.clone(),
             place: PANE_PLACE.to_owned(),
             shows: "always",
+            height: String::new(),
             order: 0,
             dev: ext.dev,
             dir: ext.dir.clone(),
@@ -342,7 +352,7 @@ fn describe<A>(list: &[View<A>]) -> Value {
                 };
                 json!({
                     "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
-                    "place": v.place, "shows": v.shows, "dev": v.dev, "state": state, "detail": detail,
+                    "place": v.place, "shows": v.shows, "height": v.height, "dev": v.dev, "state": state, "detail": detail,
                 })
             })
             .collect(),
@@ -716,5 +726,45 @@ mod tests {
         std::fs::write(dir.join("panel.tsx"), "export default function V() { return undefined; }\n").unwrap();
         assert_eq!(tick(false), first, "not before the install says so");
         assert_eq!(tick(true), first + 1, "the new version loads in place");
+    }
+
+    /// A view placed in the sidebar (decision 0191): the desktop gets its place and height, the person's `[layout]`
+    /// moves and sizes it, and a client with no sidebar gets it at `pane.left`.
+    #[test]
+    fn a_sidebar_view_is_listed_with_its_place_and_height_and_falls_back_to_the_left_pane() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("backlog");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"backlog\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.list]\nentry = \"list.tsx\"\nplace = \"sidebar.top\"\nheight = \"140px\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("list.tsx"), "export default function V() { return null; }\n").unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let listed = |config: &AdeConfig, desktop: bool| {
+            let mut look = Look::cells();
+            look.desktop = desktop;
+            let mut sys = Counting(std::rc::Rc::default());
+            let mut pass = Pass::new(&mut sys, &core, config, &look);
+            assert!(pass.tick(&mut sys, &core, config, &look));
+            let views = core.shared.lock().unwrap().views.clone();
+            let v = views.as_array().and_then(|l| l.iter().find(|v| v["key"] == "backlog:list")).cloned().expect("listed");
+            pass.close();
+            (v["place"].as_str().unwrap_or_default().to_owned(), v["height"].as_str().unwrap_or_default().to_owned())
+        };
+        let plain = AdeConfig { leader: String::new(), file: Default::default() };
+        assert_eq!(listed(&plain, true), ("sidebar.top".into(), "140px".into()));
+        let moved = AdeConfig {
+            leader: String::new(),
+            file: orrery_config::ade::AdeConfig::parse(
+                "[layout]\nsidebar-bottom = [\"backlog:list\"]\n[layout.height]\n\"backlog:list\" = \"30%\"\n",
+                "t",
+            )
+            .unwrap(),
+        };
+        assert_eq!(listed(&moved, true), ("sidebar.bottom".into(), "30%".into()));
+        assert_eq!(listed(&plain, false).0, "pane.left", "no sidebar: the left pane");
     }
 }

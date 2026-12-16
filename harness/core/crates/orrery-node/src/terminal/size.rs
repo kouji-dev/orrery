@@ -67,7 +67,11 @@ impl<Id: Copy + PartialEq> SizeRule<Id> {
     /// `who` typed: it decides now. The new size when its own differs.
     pub fn typed(&mut self, who: Id) -> Option<TerminalSize> {
         self.typist = Some(who);
-        let wanted = self.wanted.iter().find(|(w, _)| *w == who).map(|(_, s)| *s)?;
+        let wanted = self
+            .wanted
+            .iter()
+            .find(|(w, _)| *w == who)
+            .map(|(_, s)| *s)?;
         self.set(wanted)
     }
 
@@ -111,7 +115,11 @@ mod tests {
         // Now A's waits.
         assert_eq!(rule.ask(Some(A), s(100, 30)), None);
         assert_eq!(rule.typed(A), Some(s(100, 30)));
-        assert_eq!(rule.ask(Some(A), s(100, 30)), None, "no change, nothing to say");
+        assert_eq!(
+            rule.ask(Some(A), s(100, 30)),
+            None,
+            "no change, nothing to say"
+        );
     }
 
     #[test]
@@ -119,7 +127,11 @@ mod tests {
         let mut rule = SizeRule::new(s(80, 24));
         rule.ask(Some(A), s(90, 24));
         rule.typed(A);
-        assert_eq!(rule.ask(None, s(70, 20)), Some(s(70, 20)), "applied at once");
+        assert_eq!(
+            rule.ask(None, s(70, 20)),
+            Some(s(70, 20)),
+            "applied at once"
+        );
         rule.gone(A);
         assert_eq!(rule.typed(A), None, "forgotten");
         assert_eq!(rule.ask(Some(B), s(50, 10)), None, "A typed last");

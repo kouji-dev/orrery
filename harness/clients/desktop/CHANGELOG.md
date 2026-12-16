@@ -3,6 +3,18 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.17
+
+- Agents can use the app: inside a session, `orrery command list`, `show` and `run` list and run the app's actions. Files, Changes and the web pane offer 44 of them: open a file, stage and commit, open a page and more.
+- On first start Orrery offers to install its skill into your agent CLIs, so an agent knows these commands. Settings › Skill installs or removes it later.
+- Dragging in Claude Code and other programs that read the mouse selects text, without Shift. Ctrl+C or a right click copies it; Alt and drag gives the drag to the program.
+- The caret and coloured backgrounds stay on their text on long lines. They no longer drift to the right.
+- Pressing a notification opens its session in its folder, even when the folder is closed or two sessions share a name.
+- A pane can hold an extension's view. The web pane is now an extension.
+- Extensions can add items to the app's menus and sections to the sidebar.
+- The Projects panel and the Cost view are removed.
+- Fixed: the Changes dialog on a scaled screen, the update popup's buttons, folder tabs' width, closing the last folder, duplicate sessions, and the Markdown outline's keys and filter.
+
 ## 0.30.16
 
 - After an update, Orrery restarts its service by itself and opens your sessions again, each agent with its resume command. Settings › Updates can make it ask first.

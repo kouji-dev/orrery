@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use orrery_config::ade;
+use orrery_ext_api::ViewHeight;
 
 /// The app's setup, both layers read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,26 +22,47 @@ impl AdeConfig {
     pub fn load(workspace: &Path) -> Result<Self, String> {
         let file = ade::AdeConfig::load(Some(workspace))
             .map_err(|e| format!("{}: {}", e.file, e.message))?;
+        // The file checks the keys; a height's value is the manifest's own kind (decision 0191 §3).
+        for (key, h) in &file.layout.height {
+            h.parse::<ViewHeight>()
+                .map_err(|why| format!("config-ade.toml: [layout.height] \"{key}\" = \"{h}\": {why}"))?;
+        }
         Ok(Self {
             leader: file.leader().to_owned(),
             file,
         })
     }
 
-    /// Where `key` (`changes:panel`) goes: the person's layout first, then
-    /// the manifest's `place`, and its order among its neighbours.
+    /// Where `key` (`changes:panel`) goes in a client with no sidebar (the terminal): as [`Self::place_with_sidebar`],
+    /// a sidebar section at `pane.left` instead (decision 0191 §7, the fallback order of decision 0091).
     pub fn place(&self, key: &str, manifest: &str) -> (String, usize) {
+        let (place, i) = self.place_with_sidebar(key, manifest);
+        if place.starts_with("sidebar.") {
+            return ("pane.left".to_owned(), i);
+        }
+        (place, i)
+    }
+
+    /// Where `key` goes: the person's layout first, then the manifest's `place`, and its order among its neighbours.
+    pub fn place_with_sidebar(&self, key: &str, manifest: &str) -> (String, usize) {
         let l = &self.file.layout;
         for (place, list) in [
             ("pane.right", &l.right),
             ("pane.left", &l.left),
             ("below", &l.below),
+            ("sidebar.top", &l.sidebar_top),
+            ("sidebar.bottom", &l.sidebar_bottom),
         ] {
             if let Some(i) = list.as_ref().and_then(|l| l.iter().position(|k| k == key)) {
                 return (place.to_owned(), i);
             }
         }
         (manifest.to_owned(), usize::MAX)
+    }
+
+    /// A sidebar section's height: `[layout.height]` first (checked by [`Self::load`]), then the manifest's, then 25%.
+    pub fn height(&self, key: &str, manifest: Option<ViewHeight>) -> ViewHeight {
+        self.file.layout.height.get(key).and_then(|h| h.parse().ok()).or(manifest).unwrap_or_default()
     }
 
     /// Columns (sides) or rows (below) of a block, with the screens' defaults
@@ -76,7 +98,7 @@ pub fn save(workspace: &Path, draft: &serde_json::Value) -> Result<std::path::Pa
     let ws = ade::workspace_path(workspace);
     let places_views = ade::AdeConfig::read(&ws).is_ok_and(|f| {
         let l = f.layout;
-        l.right.is_some() || l.left.is_some() || l.below.is_some()
+        l.right.is_some() || l.left.is_some() || l.below.is_some() || l.sidebar_top.is_some() || l.sidebar_bottom.is_some()
     });
     let path = if places_views {
         ws
@@ -157,6 +179,14 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
         }
         ["look", "theme"] if ["dark", "light", "system"].contains(&value) => text(),
         ["look", "theme"] => Err(format!("`{value}` is not a theme: dark, light or system")),
+        // The sidebar's folded sections, the whole list, commas between; empty: every section open.
+        ["layout", "folded"] => {
+            let list: Vec<&str> = value.split(',').map(str::trim).filter(|k| !k.is_empty()).collect();
+            match list.iter().find(|k| k.split_once(':').is_none_or(|(e, s)| e.is_empty() || s.is_empty() || s.contains(':'))) {
+                Some(k) => Err(format!("`{k}` is not a view: write each as <extension>:<surface>, like backlog:list")),
+                None => Ok(toml_edit::value(list.into_iter().collect::<toml_edit::Array>())),
+            }
+        }
         ["layout", "rail"] if ["full", "icons"].contains(&value) => text(),
         ["layout", "rail"] => Err(format!("`{value}` is not a rail: full or icons")),
         ["layout", "mode"] if ["ide", "agent"].contains(&value) => text(),
@@ -273,6 +303,7 @@ pub fn serve(core: &crate::host::Core) {
             "layout": {
                 "right": file.layout.right, "left": file.layout.left,
                 "below": file.layout.below, "hidden": file.layout.hidden,
+                "folded": file.layout.folded.unwrap_or_default(),
                 "rail": file.layout.rail.unwrap_or_default(),
                 "mode": file.layout.mode.unwrap_or_default(),
                 "motion": file.layout.motion.unwrap_or_default(),
@@ -528,6 +559,41 @@ motion = \"fast\"
         assert_eq!(c.place("ci:board", "tab").0, "tab");
         assert_eq!(c.sizes().0, 40);
         assert_eq!(c.leader, "ctrl+space");
+    }
+
+    #[test]
+    fn a_sidebar_view_is_placed_and_sized_by_the_layout_first_and_falls_back_to_the_left_pane() {
+        let file = ade::AdeConfig::parse(
+            "[layout]\nsidebar-bottom = [\"files:tree\"]\nleft = [\"prs:list\"]\n[layout.height]\n\"backlog:list\" = \"240px\"\n",
+            "t",
+        )
+        .unwrap();
+        let c = AdeConfig { leader: String::new(), file };
+        // The desktop: the manifest's place, or the layout's move to or from the sidebar.
+        assert_eq!(c.place_with_sidebar("backlog:list", "sidebar.top"), ("sidebar.top".into(), usize::MAX));
+        assert_eq!(c.place_with_sidebar("files:tree", "pane.left"), ("sidebar.bottom".into(), 0));
+        assert_eq!(c.place_with_sidebar("prs:list", "sidebar.top"), ("pane.left".into(), 0));
+        // The terminal has no sidebar: the left pane (decision 0191 §7).
+        assert_eq!(c.place("backlog:list", "sidebar.top"), ("pane.left".into(), usize::MAX));
+        assert_eq!(c.place("files:tree", "pane.left"), ("pane.left".into(), 0));
+        // The height: the layout's, the manifest's, then a quarter.
+        assert_eq!(c.height("backlog:list", Some(ViewHeight::Percent(30))), ViewHeight::Pixels(240));
+        assert_eq!(c.height("prs:list", Some(ViewHeight::Percent(30))), ViewHeight::Percent(30));
+        assert_eq!(c.height("prs:list", None), ViewHeight::Percent(25));
+        // Folding is written as the list the file takes; a wrong key is refused with the fix.
+        let folded = setting(&["layout", "folded"], "backlog:list, prs:list").unwrap();
+        assert_eq!(folded.as_array().map(toml_edit::Array::len), Some(2));
+        assert_eq!(setting(&["layout", "folded"], "").unwrap().as_array().map(toml_edit::Array::len), Some(0));
+        assert!(setting(&["layout", "folded"], "backlog").unwrap_err().contains("<extension>:<surface>"));
+    }
+
+    #[test]
+    fn a_wrong_layout_height_is_refused_at_load_with_its_key_and_the_fix() {
+        let ws = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(ws.path().join(".orrery")).unwrap();
+        std::fs::write(ade::workspace_path(ws.path()), "[layout.height]\n\"backlog:list\" = \"tall\"\n").unwrap();
+        let err = AdeConfig::load(ws.path()).unwrap_err();
+        assert!(err.contains("[layout.height] \"backlog:list\" = \"tall\"") && err.contains("240px"), "{err}");
     }
 
     #[test]

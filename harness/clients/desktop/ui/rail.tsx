@@ -14,6 +14,7 @@ import { act, draft, folderOf, folders, loaded, moveFolder, moveSession, removeF
 import { stateOf, type Run } from "./lifecycle.js";
 import { showFolder, shownFolder } from "./tabs.js";
 import { strongest } from "./spawn.js";
+import { Sections } from "./sidebar.js";
 
 /** A folder row's height (board `.ss-fold` in `data-layout="folders"`). */
 const ROW = 28;
@@ -125,16 +126,10 @@ function removeDuplicates(name: string) {
   );
 }
 
-/** A folder's menu (`menus.ts`), with Remove duplicate sessions after Rename. Shaped here: `menus.ts` owns the list, see the report. */
-const folderItems = (): Entry[] => {
-  const m = folderMenu();
-  return [...m.slice(0, 2), { id: "dedupe", label: "Remove duplicate sessions", icon: "copy" }, ...m.slice(2)];
-};
-
 // The menu (`menus.ts` says which items): the kit's drawn menu, at the pointer (`bits.tsx`'s `popup`); the top bar's folder tabs use it too.
 export function folderMenuOf(name: string, e?: any) {
   popup(
-    folderItems(),
+    folderMenu(name),
     (id) => {
       if (id === "new-here") dialog({ folder: name });
       else if (id === "rename") renameFrom(name);
@@ -631,6 +626,9 @@ export function Rail(p: { run: (command: string) => void; ask?: Asked }) {
   });
   // Made once each: beside the parts that change with the form, they would be made again each time it does.
   const toastBox = <View style={{ flexShrink: 0 }}>{toast() ? <Toast /> : null}</View>;
+  // The views placed at the sidebar's ends (decision 0191): none in icons only (`sections` is empty there).
+  const top = <Sections at="top" />;
+  const bottom = <Sections at="bottom" />;
   const ghost = <Ghost />;
   // Its place in the layout (`railW`); drawn at `railShownW`, over the centre while it moves (fixed: above the panes
   // and terminals drawn after it), its content at the full width and clipped, so nothing reflows mid-way.
@@ -638,6 +636,7 @@ export function Rail(p: { run: (command: string) => void; ask?: Asked }) {
     <View testID="rail" style={{ width: railW(), height: body().h, flexShrink: 0 }}>
       <View style={{ position: railDraw() === null ? "absolute" : "fixed", left: 0, top: railDraw() === null ? 0 : TOP, width: railShownW(), height: body().h, overflow: "hidden", backgroundColor: ds.panel, borderRightWidth: 1, borderColor: ds.hair }}>
       <View style={{ width: (icons() ? RAIL_ICONS : railFullW()) - 1, height: body().h, flexDirection: "column", flexShrink: 0 }}>
+      {top}
       {icons() ? (
         <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
           <View style={{ height: RAIL_HEAD, alignItems: "center", justifyContent: "center", borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
@@ -652,6 +651,7 @@ export function Rail(p: { run: (command: string) => void; ask?: Asked }) {
         </View>
       )}
       {toastBox}
+      {bottom}
       </View>
       </View>
       {ghost}

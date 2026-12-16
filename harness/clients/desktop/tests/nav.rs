@@ -115,3 +115,29 @@ fn back_skips_a_tab_closed_since() {
     chord(&mut app, "alt+shift+left");
     shown(&mut app, "a");
 }
+
+/// A pressed notification (`terminal.show`, by the terminal's id) shows that session in its own folder: `c` has no
+/// tab and its folder is closed, so the leader's third tab (what a press used to pick) is not it.
+#[test]
+fn a_pressed_notification_shows_its_session_in_its_folder() {
+    let node = Node::new();
+    let list = json!([{ "name": "a", "run": "claude", "folder": "home" }, { "name": "b", "run": "claude", "folder": "home" }, { "name": "c", "run": "claude", "folder": "work" }]);
+    node.channel.handle("orrery.sessions", move |call| {
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }, { "name": "work", "open": false }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    let saved = json!([{ "panes": ["a"], "shown": true }, { "panes": ["b"] }]);
+    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
+    node.channel.handle("orrery.tabsSave", |call| {
+        let tabs = call.data()["tabs"].clone();
+        call.resolve(json!({ "tabs": tabs, "dropped": [] }))
+    });
+    node.channel.handle("orrery.folderOpen", |call| call.resolve(json!(null)));
+    node.terminals(json!([agent("t-01", "a", "C:/p/a", "running"), agent("t-02", "b", "C:/p/b", "running"), agent("t-03", "c", "C:/p/c", "done")]));
+    let mut app = start_desktop(&node);
+    app.wait_for("label:Tab b").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.send_host_event("terminal.show", json!({ "terminal": "t-03" })).unwrap();
+    shown(&mut app, "c");
+    app.send_host_event("terminal.show", json!({ "terminal": "t-01" })).unwrap();
+    shown(&mut app, "a");
+}

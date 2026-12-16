@@ -96,7 +96,8 @@ last state the agent reported shows again. The launcher's `state` says where the
 | `hooks` | The bell, and the CLI's own hooks, which run `orrery node notify --state working\|needs-you\|done`. OSC is ignored, so the two never disagree. |
 
 Every program in a terminal gets its terminal's id in `ORRERY_TERMINAL`, and `orrery node notify` reads it, so a
-hook needs no id. Outside a node's terminal (the same CLI started by hand) `notify` does nothing.
+hook needs no id. Outside a node's terminal (the same CLI started by hand) `notify` does nothing. The same
+programs also get `ORRERY_SESSION` and `ORRERY_NODE_ID` ([Environment](../reference/environment.md#set-by-orrery-for-what-it-starts)).
 
 Claude Code's launcher uses `hooks`: it passes `--settings` with hooks for that run only, which say working on
 `UserPromptSubmit` and `PostToolUse`, needs you on a `Notification` for a permission or a question, and done on

@@ -14,6 +14,7 @@ import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSi
 import { Confirm, Splitter, keptBehind, loadSessions, question } from "./bits.js";
 import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
+import { sidebarBlocks } from "./sidebar.js";
 import { Strip } from "./strip.js";
 import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored, whereOf } from "./session.js";
 import { BelowPane, PopupFrame } from "./panes.js";
@@ -21,6 +22,7 @@ import { isChanges, paneKind } from "./arrange.js";
 import { openWebPage, watchExtPanes } from "./ext-pane.js";
 import { StatusBar } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
+import { SkillsFirstStart } from "./skills.js";
 import { NeedsQueue, watchQueue } from "./needs.js";
 import { UpdatePopup, updateOffered, watchUpdates } from "./update.js";
 import { openChangelog } from "./screens/changelog.js";
@@ -225,7 +227,7 @@ function App() {
     const pop = frame ? { key: frame.view.key, x: frame.x + 1, y: frame.y + 40, w: frame.w - 2, h: frame.h - 41 } : null;
     const foot = covered() || screen() || overlays() > 0 ? [] : footerBlocks();
     const payload = {
-      blocks: covered() ? [] : [...viewBlocks().filter((b) => b.key !== pop?.key), ...foot, ...(pop ? [pop] : [])],
+      blocks: covered() ? [] : [...viewBlocks().filter((b) => b.key !== pop?.key), ...sidebarBlocks(), ...foot, ...(pop ? [pop] : [])],
       // 6 more on the right and below a dialog that can be sized: its resize handles, where a press must not count as outside it.
       popup: frame ? { key: frame.view.key, x: frame.x, y: frame.y, w: frame.w + (frame.view.place === "popup" ? 0 : 6), h: frame.h + (frame.view.place === "popup" ? 0 : 6) } : null,
       footers: foot.map((b) => b.key),
@@ -326,6 +328,7 @@ function App() {
       {/* A question before something is removed or stopped: last, so it is over the bars and any screen. */}
       {question() ? <Confirm /> : null}
       {feedbackOpen() ? <Feedback /> : null}
+      <SkillsFirstStart />{/* Orrery's skill, asked once on the first start (decision 0189 §6) */}
       {/* In a window the agent's terminal is a real control: hidden behind a screen it kept the keys. */}
       {/* Not for a screen that is its own search field (Commands, Go to): that field takes the keys itself, and
           this catcher, focusing after it, took them away (typing after a click on Commands went nowhere). */}

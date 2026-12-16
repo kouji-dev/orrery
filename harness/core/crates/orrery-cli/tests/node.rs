@@ -46,6 +46,8 @@ fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
         .env_remove("ORRERY_ENDPOINT")
         .env_remove("ORRERY_TOKEN")
         .env_remove("ORRERY_NODE_TOKEN")
+        .env_remove("ORRERY_NODE_ID")
+        .env_remove("ORRERY_SESSION")
 }
 
 /// A foreground `orrery node run`, and where it listens.
@@ -258,7 +260,56 @@ fn node_status_exit_code_and_version_json() {
     assert_eq!(v["name"], "orrery");
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
     assert!(v["os"].is_string() && v["providers"].is_array(), "{v}");
-    assert_eq!(v["build"], orrery_transport::BUILD, "the build `node.info` answers too");
+    assert_eq!(
+        v["build"],
+        orrery_transport::BUILD,
+        "the build `node.info` answers too"
+    );
+}
+
+/// The first node started becomes the default (decision 0187): `node list`
+/// marks it, `node default` prints it, an unknown id is refused with the fix,
+/// and the key is in `config.toml`.
+#[test]
+fn the_first_node_is_the_default_and_node_default_names_it() {
+    let (dir, home) = (workspace(), home_with(""));
+    let none = orrery(dir.path(), home.path(), &["node", "default"]);
+    assert_eq!(none.status.code(), Some(1), "no default before any node");
+    assert!(String::from_utf8_lossy(&none.stderr).contains("orrery node up"));
+
+    let running = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let list = orrery(dir.path(), home.path(), &["node", "list", "--json"]);
+    assert!(
+        list.status.success(),
+        "{}",
+        String::from_utf8_lossy(&list.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&list.stdout).expect("one JSON object");
+    let id = v["nodes"][0]["id"].as_str().expect("an id").to_owned();
+    assert_eq!(v["nodes"].as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(v["nodes"][0]["running"], true, "{v}");
+    assert_eq!(
+        v["nodes"][0]["default"], true,
+        "the first node started: {v}"
+    );
+    assert_eq!(v["default"], id.as_str());
+
+    let printed = orrery(dir.path(), home.path(), &["node", "default"]);
+    assert!(printed.status.success());
+    assert_eq!(String::from_utf8_lossy(&printed.stdout).trim(), id);
+    let config = std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
+    assert!(config.contains(&format!("default = \"{id}\"")), "{config}");
+
+    let wrong = orrery(dir.path(), home.path(), &["node", "default", "nope"]);
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("orrery node list"));
+    let again = orrery(dir.path(), home.path(), &["node", "default", &id]);
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    drop(running);
 }
 
 /// Two `orrery attach` on one session: one watches, the other submits, and

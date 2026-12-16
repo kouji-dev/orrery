@@ -511,9 +511,21 @@ mod host {
     pub(crate) fn state() -> String {
         "{}".into()
     }
-    pub(crate) fn run(name: &str, _: &[String]) -> RawOutcome {
+    pub(crate) fn run(name: &str, args: &[String]) -> RawOutcome {
+        let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
+        match name {
+            crate::DESCRIBE => return RawOutcome::Ok("null".into()),
+            crate::ANSWER => {
+                let reply = serde_json::from_str(&arg(1)).unwrap_or(crate::Value::Null);
+                crate::testing::ANSWERS.with(|a| a.borrow_mut().push((arg(0), reply)));
+                return RawOutcome::Ok("null".into());
+            }
+            _ => {}
+        }
+        // `run_action` answers by the action's id, as `run` does by its name.
+        let name = if name == crate::ACTION { arg(0) } else { name.to_owned() };
         crate::testing::RUN
-            .with(|r| r.borrow().get(name).cloned())
+            .with(|r| r.borrow().get(&name).cloned())
             .unwrap_or_else(none)
     }
     pub(crate) fn open_tab(_: &str, _: &str) -> RawOutcome {
@@ -549,8 +561,9 @@ mod host {
 }
 
 /// The native test double: what [`run`] (and so [`processes`]) answers in a plain `cargo test`. Per thread, so
-/// tests running side by side do not see each other's answers. Limit: only `run`; every other call still answers
-/// the "WebAssembly build only" error.
+/// tests running side by side do not see each other's answers. [`run_action`] answers by the action's id, as `run`
+/// does; [`answered`](testing::answered) keeps what [`answer`] sent. Limit: only `run` and these; every other call
+/// still answers the "WebAssembly build only" error.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod testing {
     use super::{RawOutcome, Value};
@@ -559,6 +572,12 @@ pub mod testing {
 
     thread_local! {
         pub(crate) static RUN: RefCell<HashMap<String, RawOutcome>> = RefCell::new(HashMap::new());
+        pub(crate) static ANSWERS: RefCell<Vec<(String, Value)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// What [`crate::answer`] sent on this thread, in order: the call id and `{ ok, value | error }`.
+    pub fn answered() -> Vec<(String, Value)> {
+        ANSWERS.with(|a| a.borrow().clone())
     }
 
     /// `run(name, …)` answers `value` on this thread, `processes()` when `name` is `"processes"`.
@@ -585,6 +604,7 @@ pub mod testing {
     /// Forget every answer set on this thread.
     pub fn reset() {
         RUN.with(|r| r.borrow_mut().clear());
+        ANSWERS.with(|a| a.borrow_mut().clear());
     }
 }
 
@@ -662,6 +682,61 @@ pub fn processes() -> Outcome<Processes> {
 /// Add a command to the command list; running it is reported as the event `command:<name>`.
 pub fn command(name: &str) {
     host::command(name)
+}
+
+/// A command's descriptor (decision 0186): the keys of `[action.<id>]` in `orrery.toml`. When both describe one id
+/// they must agree, or [`command_with`] is refused naming both lines.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Action {
+    /// The command's name, as `run` names it: `review.comment` (`[action.comment]` of extension `review`).
+    pub id: String,
+    /// What a menu, the palette and `orrery command list` show.
+    pub title: String,
+    /// One sentence on what it does, for a person and an agent.
+    pub description: String,
+    /// Its input's fields, by name: `json!({ "path": "string", "note": { "type": "string", "optional": true } })`.
+    /// Types: `string`, `number`, `boolean`, `object`, `array`.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub input: Value,
+    /// The result's fields, checked when given.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub returns: Value,
+    /// `orrery command` lists, shows and runs it (decision 0188).
+    pub exposed: bool,
+}
+
+/// The reserved `run` names of described commands (no new call across the boundary).
+const DESCRIBE: &str = "orrery:describe";
+const ACTION: &str = "orrery:action";
+const ANSWER: &str = "orrery:answer";
+
+/// Add a described command (decision 0186). The app checks each call's input against `action.input`, then reports
+/// it as the event `command:<id>` whose data is `{ input, caller, call }`; answer it with [`answer`]. A wrong
+/// descriptor, or one the manifest describes otherwise, is [`Outcome::Refused`] with the fix, and nothing is added.
+///
+/// Limit: a view that runs its own described command with [`run_action`] waits for itself: the call fails after 30 s.
+pub fn command_with(action: &Action) -> Outcome<()> {
+    let descriptor = serde_json::to_string(action).unwrap_or_default();
+    host::run(DESCRIBE, &[action.id.clone(), descriptor]).parse::<Value>().map(|_| ())
+}
+
+/// Answer the described command's call `e` carries (its `command:<id>` event) with the handler's result, or the
+/// error. The app checks the result against `returns` before the caller gets it. An event with no call is ignored.
+pub fn answer(e: &Event, result: Result<Value, String>) {
+    let Some(call) = e.data["call"].as_str() else {
+        return;
+    };
+    let reply = match result {
+        Ok(value) => json!({ "ok": true, "value": value }),
+        Err(error) => json!({ "ok": false, "error": error }),
+    };
+    let _ = host::run(ANSWER, &[call.to_owned(), reply.to_string()]);
+}
+
+/// Run a described command with its input; the answer is its handler's result. An input that does not fit is
+/// [`Outcome::Refused`] naming the field. Another extension's needs `[requires] ui = ["run:<id>"]`.
+pub fn run_action(id: &str, input: &Value) -> Outcome<Value> {
+    host::run(ACTION, &[id.to_owned(), input.to_string()]).parse()
 }
 
 /// Bind a key chord while the view has the keys; pressing it is reported as the event `key:<chord>`.
@@ -894,6 +969,29 @@ mod tests {
         assert!(partial.agents.is_empty());
         testing::refuse_run("processes", "no", "add read = [\"processes\"]");
         assert!(matches!(processes(), Outcome::Refused { .. }));
+        testing::reset();
+    }
+
+    #[test]
+    fn a_described_command_is_declared_run_and_answered() {
+        let action = Action {
+            id: "review.comment".into(),
+            title: "Comment".into(),
+            description: "Adds a comment.".into(),
+            input: json!({ "path": "string" }),
+            returns: Value::Null,
+            exposed: true,
+        };
+        let sent = serde_json::to_value(&action).unwrap();
+        assert_eq!(sent["input"], json!({ "path": "string" }));
+        assert!(sent.get("returns").is_none(), "no returns, no key");
+        assert_eq!(command_with(&action), Outcome::Ok(()));
+        testing::answer_run("review.comment", &json!({ "id": "c1" }));
+        assert_eq!(run_action("review.comment", &json!({ "path": "a.rs" })), Outcome::Ok(json!({ "id": "c1" })));
+        let call = Event::new("command:review.comment", r#"{ "input": { "path": "a.rs" }, "caller": { "kind": "agent" }, "call": "call-1" }"#);
+        answer(&call, Ok(json!({ "id": "c2" })));
+        answer(&Event::new("command:x", "[]"), Ok(Value::Null));
+        assert_eq!(testing::answered(), vec![("call-1".to_owned(), json!({ "ok": true, "value": { "id": "c2" } }))]);
         testing::reset();
     }
 

@@ -97,7 +97,11 @@ impl Signals {
     pub fn ask(&mut self, kind: AskKind, text: Option<String>) {
         self.say(Activity::NeedsYou);
         self.last_ask += 1;
-        self.asked = Some(Asked { id: self.last_ask, kind, text });
+        self.asked = Some(Asked {
+            id: self.last_ask,
+            kind,
+            text,
+        });
     }
 
     /// What the needs-you asks, while it holds.
@@ -279,17 +283,27 @@ mod tests {
         assert!(s.asked().is_none(), "input ends it");
         s.ask(AskKind::Permission, None);
         s.read(b"\x07");
-        assert_eq!(s.asked().map(|a| a.id), Some(3), "a bell keeps a standing ask");
+        assert_eq!(
+            s.asked().map(|a| a.id),
+            Some(3),
+            "a bell keeps a standing ask"
+        );
         s.typed();
         s.read(b"\x07");
-        assert!(s.asked().is_none(), "a bell alone is a needs-you that asks nothing");
+        assert!(
+            s.asked().is_none(),
+            "a bell alone is a needs-you that asks nothing"
+        );
         assert_eq!(s.activity(false), Activity::NeedsYou);
         s.ask(AskKind::Permission, None);
         s.say(Activity::Working);
         assert!(s.asked().is_none(), "a later notify ends it");
         s.ask(AskKind::Permission, None);
         s.say(Activity::NeedsYou);
-        assert!(s.asked().is_none(), "a needs-you without an ask replaces it");
+        assert!(
+            s.asked().is_none(),
+            "a needs-you without an ask replaces it"
+        );
         let mut osc = Signals::new(Route::Osc);
         osc.ask(AskKind::Permission, None);
         osc.read(b"\x1b]9;Waiting\x07");
@@ -305,6 +319,10 @@ mod tests {
         hooks.read(b"\x1b]9;4;1;5\x07");
         assert_eq!(hooks.activity(false), Activity::Running);
         hooks.read(b"\x07");
-        assert_eq!(hooks.activity(false), Activity::NeedsYou, "the bell always counts");
+        assert_eq!(
+            hooks.activity(false),
+            Activity::NeedsYou,
+            "the bell always counts"
+        );
     }
 }

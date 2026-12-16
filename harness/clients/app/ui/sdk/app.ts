@@ -107,8 +107,9 @@ export const settings = (): Readonly<Record<string, unknown>> => own();
 
 // Commands: the shell's own (`new-agent`, `agent.send <agent> <text>`, `agent.new <folder>`,
 // `agent.open saved:<name> [new]`, `saved.remove agent|project <name>`, …), answered with what happened.
-export function run(name: string, args: string[] = []): Promise<Result<unknown>> {
-  return app("run", { name, args });
+// A described command (decision 0186) takes an input object and answers its handler's result.
+export function run(name: string, args: string[] | Record<string, unknown> = []): Promise<Result<unknown>> {
+  return app("run", Array.isArray(args) ? { name, args } : { name, input: args });
 }
 /** A process Orrery runs (decision 0160 §8): `cpu` a percentage of one core since the last call, `memory` bytes. */
 type Proc = { name: string; pid: number; cpu: number; memory: number };
@@ -129,12 +130,48 @@ export function openUrl(url: string): Promise<Result<void>> {
 }
 /** The props the tab that shows this view was opened with (`openTab`). */
 export const props = (): Readonly<Record<string, unknown>> => given();
-const handlers = new Map<string, (args: string[]) => void | Promise<void>>();
-host.on("command", (c: any) => handlers.get(c?.name)?.(c?.args ?? []));
-export function command(name: string, handler: (args: string[]) => void | Promise<void>): () => void {
+/** A described command (decision 0186): mirrors `Action` in app-sdk-ts/src/index.ts. */
+type Action = { id: string; title: string; description: string; input?: Record<string, unknown>; returns?: Record<string, unknown>; exposed?: boolean };
+type Caller = { kind: string; ext?: string; session?: string; node?: string };
+const handlers = new Map<string, (...a: any[]) => unknown>();
+// A call with an id is a described command's (the host checked its input): the handler gets the input and the
+// caller, and what it returns goes back to the caller (`answer`). Without one: the args, nothing returned.
+host.on("command", (c: any) => {
+  const h = handlers.get(c?.name);
+  if (c?.call === undefined) return void h?.(c?.args ?? []);
+  const call = c.call;
+  if (!h) return void app("answer", { call, ok: false, error: `${c.name} has no handler in this view` });
+  Promise.resolve()
+    .then(() => h(c.input ?? {}, (c.caller ?? { kind: "extension" }) as Caller))
+    .then(
+      (value) => app("answer", { call, ok: true, value: value ?? null }),
+      (e: unknown) => app("answer", { call, ok: false, error: e instanceof Error ? e.message : String(e) }),
+    );
+});
+export function command(what: string | Action, handler: (...a: any[]) => unknown): () => void {
+  const name = typeof what === "string" ? what : what.id;
   handlers.set(name, handler);
-  app("command", { name });
+  // A descriptor the host refuses (a mistake, or one the manifest says otherwise) is said in the view's block.
+  app("command", typeof what === "string" ? { name } : { name, action: what });
   return () => handlers.delete(name);
+}
+/** An item added to a published menu: mirrors `MenuItem` in app-sdk-ts/src/index.ts. */
+type MenuItem = { ext: string; extTitle: string; title: string; icon: string; action: string; input: string[]; when?: string | null; stopped: boolean };
+/**
+ * Publishes this view's menu `name` as `<extension>.<name>` with its subject's fields (decision 0190 §5): the host
+ * answers the items extensions add to it (`items`, reactive) and runs one for a `menu` caller (`run`). Mirrors
+ * `publishMenu` in app-sdk-ts/src/index.ts.
+ */
+export function publishMenu(name: string, subject: Record<string, unknown>) {
+  const list = signal<MenuItem[]>([]);
+  app<{ items?: MenuItem[] }>("menu", { name, subject }).then((r) => r.ok && list.set(r.value?.items ?? []));
+  const holds = (w: string | null | undefined, s: Record<string, unknown>) =>
+    !w || Object.values(s).some((v) => typeof v === "string" && (v === w || v.toLowerCase().endsWith(`.${w.toLowerCase()}`)));
+  return {
+    items: (s: Record<string, unknown> = {}) => list().filter((i) => holds(i.when, s)),
+    run: (item: MenuItem, s: Record<string, unknown>): Promise<Result<unknown>> =>
+      app("menu", { name, subject, run: item.action, input: Object.fromEntries(item.input.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])) }),
+  };
 }
 export function openTab(surface: string, props: Record<string, unknown> = {}): Promise<Result<{ tab: string }>> {
   return app<{ tab?: string }>("openTab", { surface, props }).then((r) =>

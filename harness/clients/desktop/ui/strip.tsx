@@ -10,10 +10,10 @@ import { draft, folderOf, sessions } from "./sessions.js";
 import { stateOf, type Run } from "./lifecycle.js";
 import { closeOthers, closeRight, closeTab as closeDeskTab, folderTabs, kindOf, moveTab, openSession, renameTab, showTab, shownFolder, shownTab, tabName, whereOpen, type DeskTab, type Pane } from "./tabs.js";
 import { cancelDrag, dragOver, dropAt, startDrag } from "./groups.js";
-import { overflowMenu, type Entry } from "./menus.js";
+import { overflowMenu, tabAdded, type Entry } from "./menus.js";
 import { isExt, paneKind, paneName, paneless } from "./arrange.js";
 import { iconOf } from "./pane.js";
-import { renameSession, renamingSession, sessionAct, sessionEntries } from "./session-menu.js";
+import { renameSession, renamingSession, sessionAct, sessionEntries, sessionSubject } from "./session-menu.js";
 
 /** The board's `.ss-tab`: a tab fits its mark, name and ✕, from 96 to 220 points (the name then ends in an ellipsis). */
 const TAB_MIN = 96;
@@ -103,6 +103,8 @@ function deskTabMenu(t: DeskTab, rename: () => void, e?: any) {
     { id: "close-others", label: "Close others", icon: "x", disabled: list.length < 2 },
     { id: "close-right", label: "Close to the right", icon: "arrow-right", disabled: i >= list.length - 1 },
     ...(mine ? ["sep" as Entry, ...sessionEntries(mine)] : []),
+    // `app.tab` (and `app.session` for one session alone): what extensions add, one group last.
+    ...tabAdded({ tab: t.id, name: tabName(t), kind: t.view ? "view" : t.panes.length > 1 ? "group" : "session", session: mine ?? undefined }, mine ? sessionSubject(mine) : undefined),
   ];
   popup(entries, (id) => {
     if (id === "close") closeDeskTab(t.id);

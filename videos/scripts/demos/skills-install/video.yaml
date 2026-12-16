@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+kind: demo
+title: Install Orrery's skill into your agents
+docs: automate/agents-in-the-app.md
+world:
+  home: fresh                      # the take's HOME is its own folder, so the agent folders below are never yours
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:                         # two agent CLIs "found": each is found when its own folder exists
+      - run: |-
+          New-Item -ItemType Directory -Force "$env:USERPROFILE/.claude","$env:USERPROFILE/.codex" | Out-Null; Write-Output ('set' + ' done')
+        until: set done            # the script's own print, not the product's
+    terminal:
+      - run: orrery skills status
+        until: not installed       # source: harness/core/crates/orrery-cli-core/src/cmd/skills.rs (status: the state words)
+        caption: skills status lists the agents found, and where the skill stands
+        say: Skills status lists the agent command line tools Oruh-ree found, and where its skill stands in each.
+      - pause: 2s
+      - run: orrery skills install --yes
+        until: installed           # source: harness/core/crates/orrery-cli-core/src/cmd/skills.rs (run: the `installed` word)
+        caption: skills install writes the skill and a short marked block, for every agent found
+        say: Skills install writes a short skill, and a few marked lines in each agent's instructions file, so the agent knows it can ask the app to do things.
+      - pause: 3s
+      - run: orrery skills status
+        until: installed
+        caption: Run it again and nothing changes. uninstall removes exactly what it wrote
+        say: Run it again and nothing changes. Skills uninstall removes exactly what it wrote, and nothing else.
+      - pause: 2s

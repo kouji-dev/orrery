@@ -86,6 +86,8 @@ export const desktopCommands: {
   close?: () => void;
   /** A tab key after the leader (`1`-`9`, `n`, `p`): the desktop's tabs are its own. */
   tab?: (k: string) => void;
+  /** A pressed notification's terminal (`terminal.show`): the desktop shows its session, in its folder. */
+  showTerminal?: (t: Tab) => void;
   /** `open-file <path>`: the desktop's file tab (shown when open already). */
   openFile?: (path: string) => void;
   /** A view's `tabs` call (decision 0184 §5): the desktop's panes; absent in the terminal, where it is refused. */
@@ -117,7 +119,9 @@ export interface ViewInfo {
   surface: string;
   title: string;
   /** `footer`: one row over the key bar; `popup`: over the workspace when opened (decision 0160 §6, §7). */
-  place: "pane.left" | "pane.right" | "below" | "tab" | "footer" | "popup";
+  place: "pane.left" | "pane.right" | "below" | "tab" | "footer" | "popup" | "sidebar.top" | "sidebar.bottom";
+  /** A sidebar section's height, `"25%"` or `"240px"` (decision 0191 §3); the desktop's only. */
+  height?: string;
   dev: boolean;
   /** `[layout] hidden` lists it. */
   hidden?: boolean;

@@ -396,6 +396,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `serve-run` · automate/serve-attach.md · Start a run over HTTP with curl
 - [x] `trust-cli` · work-safely/trust.md · Revoke and grant a workspace trust
 - [x] `registry-sign` · work-safely/supply-chain.md · Make and sign an index for your organisation
+- [ ] `skills-install` · automate/agents-in-the-app.md · Install Orrery's skill into your agents · to render: script written (plan 64 step 7); the page does not embed it until it is rendered; the world's HOME holds only the two agent folders its setup makes
+- [ ] `command-run` · automate/agents-in-the-app.md · Ask the app to do something from a session · to render: script written; it shows the refusals (no node, no session) because a call that reaches an action needs the desktop window, which the pipeline cannot record yet
 
 **Demoable, no clip yet** (each needs something the take's world does not have; a row moves up when it gets one)
 

@@ -99,11 +99,43 @@ These work on every subcommand.
 | `orrery node up [--install] [--listen <addr>]` | Start this machine's node in the background. |
 | `orrery node down [--uninstall]` | Stop it. |
 | `orrery node status` | Whether it runs, where, and its sessions. Exits 1 when no node runs. |
+| `orrery node list [--json]` | The nodes this machine knows: each id (its key's fingerprint), whether it runs, its process and address, and which is the default (`*`). `--json`: `{"nodes": [{id, default, running, pid, http, version}], "default": id}`. Limit: one node per Orrery home today; several nodes on one machine take one `ORRERY_HOME` each. |
+| `orrery node default [<id>]` | Print the default node's id, or make `<id>` the default (writes [`node.default`](config-keys.md#node-and-session)). The default is the node a command reaches when neither `--node` nor `ORRERY_NODE_ID` names one; the first node started becomes it. Without an id and with no default yet: exits 1 and says how to set one. An id this machine does not know is refused (exit 2) with `orrery node list`. |
 | `orrery node token [--name <name>]` | Issue a token for a client on another machine. |
 | `orrery node run [--listen <addr>]` | Run the node in the foreground. |
 | `orrery node --stdio` | Carry one connection between stdin and stdout and this machine's node, one JSON message per line: how the ADE reaches a machine (`ssh <host> orrery node --stdio`). It starts the node when none runs, so nothing else is needed on that machine. |
 | `orrery node notify --state <working\|needs-you\|done> [--terminal <id>] [--ask permission] [--text <words>] [--stdin]` | Tell the node what the agent in one of its terminals is doing: what an agent CLI's hooks run ([Launchers](../extend/launchers.md#state)). The terminal is `$ORRERY_TERMINAL` when `--terminal` is not given; outside a node's terminal it does nothing. `--ask permission` (with `--state needs-you` only) says the needs-you is a permission prompt, which the desktop's Needs you can answer with the launcher's [`answers`](../extend/launchers.md#answers); `--text` gives its words, kept to 300 characters; `--stdin` reads the hook's JSON from stdin (at most 64 KiB) and takes its `message` as the words when `--text` is not given (JSON that does not read is no words). Stdin is never read without `--stdin`. Prints nothing; a failure, `--ask` without `--state needs-you` included, says why on stderr and exits 1, never 2. |
 | `orrery node join [<relay>] [--cloud <url>] [--name <name>] [--env-file <path>] [--force] [--no-autostart]` | Enrol this machine with Orrery Cloud through a relay, once: joined already prints `already joined as <name>` and exits 0 (`--json`: `{"already": true}`). `--force` pairs again as a new machine. It installs the autostart unless `--no-autostart`. See [Orrery Cloud](../use/cloud.md). |
+
+### Which node and which session
+
+`orrery command` (below) acts for a node and, to run an action, a session. The node is the first that is named, most specific first:
+
+1. `--node <id>`;
+2. `ORRERY_NODE_ID`, which a node sets in every terminal it starts ([Environment](environment.md#set-by-orrery-for-what-it-starts));
+3. `node.default`.
+
+The session is `--session <id>`, else `ORRERY_SESSION`. Nothing falls back silently. A named node that is gone, one that is not running, a terminal that outlived its node (a stale `ORRERY_NODE_ID`) and a missing session are each refused with exit 2 and the fix on stderr.
+
+## The app's actions
+
+What an agent, a script or a person typing in a session can ask the app to do ([What agents can do in the app](../automate/agents-in-the-app.md)).
+
+| Command | Does |
+|---|---|
+| `orrery command list [--node <id>] [--json]` | Every action extensions exposed, with its title and description. `--json` prints what the node answered, for a script. |
+| `orrery command show <id> [--node <id>]` | One action in full: its description, the extension it comes from, its input and what it returns. |
+| `orrery command run <id> [--input '<json>'] [--node <id>] [--session <id>]` | Run it for a session and print its result as JSON. `--input` is a JSON object (default `{}`); single quotes keep the shell off it. |
+
+Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refused by the node or the app (no window open, an unknown or unexposed action, an input that does not fit, no answer in time), `6` the node could not be reached. Every refusal prints the fix on stderr.
+
+**Limits**
+- The Orrery app must be open on this machine: with no window the call is refused at once. Only this machine's node is reached.
+- A window takes up to 1 second to be reachable after it connects, and up to 15 seconds after a node restarts. A call in that time can be refused; run it again.
+- The session is a terminal id shown in a window's tabs; one the app does not show is refused.
+- `list` and `show` wait up to 10 seconds, `run` up to 40.
+- Only actions with `exposed = true` are listed, shown or run. An action that is not exposed answers as unknown.
+- Nothing asks the person before an exposed action runs, and there is no switch or log: `exposed` is the only guard, and any program in a session can run an exposed action.
 
 ## Orrery Cloud
 
@@ -168,6 +200,20 @@ These work on every subcommand.
 | `orrery mcp login <server>` | Sign in to a server declared with `oauth = true`: opens the authorization page, catches the answer on a local port, and keeps the token outside the config. |
 | `orrery skills list [--agent <name>]` | Discovered skills. |
 | `orrery skills show <name>` | One skill. |
+| `orrery skills install [--agent <id>]… [--yes]` | Write Orrery's own skill, and a short marked block in the instructions file, for the agent CLIs on this machine (Claude Code, Codex, GitHub Copilot, pi, Gemini CLI), so they know `orrery command`. Always your user-level folders, never a project. Asks which agents unless `--agent` (repeatable) or `--yes` (every agent found) answers; with no terminal and neither, exits 2 and shows both. Saves the answer as [`skills.install`](config-keys.md#skills). Run again, it writes nothing new. |
+| `orrery skills update [--agent <id>]…` | Write the current text where Orrery's skill is installed. |
+| `orrery skills uninstall [--agent <id>]… [--yes]` | Remove exactly what `install` wrote. Asks first unless `--agent` or `--yes`. |
+| `orrery skills status [--json]` | For each agent CLI found: not installed, installed, update available, changed by you (kept), or markers damaged. `--json`: one object a line, every known agent. |
+
+**`skills install` limits**
+- It writes into other tools' folders, in your real home folder even when `ORRERY_HOME` is set: a dev build writes the real agent folders, and only the `skills.install` key stays in `ORRERY_HOME`. An agent is found when its own folder exists there.
+- Where it writes: Claude Code `~/.claude/skills` and `~/.claude/CLAUDE.md`; Codex `~/.agents/skills` and `~/.codex/AGENTS.md`; GitHub Copilot `~/.copilot/skills` and `~/.copilot/copilot-instructions.md`; pi `~/.pi/agent/skills` and `~/.pi/agent/AGENTS.md`; Gemini CLI `~/.gemini/skills` and `~/.gemini/GEMINI.md`. Cursor is not supported.
+- `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and the like are ignored: the default folders are the ones written.
+- Codex reads user skills only from `~/.agents/skills`, which pi and Gemini CLI also read: with Codex installed, those two see the skill twice, under one name and with the same text.
+- Orrery edits only between one `<!-- orrery:start -->` line and one `<!-- orrery:end -->` line. A file with a marker missing or doubled is refused (that agent only) with the fix; text you wrote inside the markers is overwritten; an instructions file that `uninstall` leaves empty is deleted.
+- A skill file you changed is kept and said, by install, update and uninstall; delete it to get Orrery's text back.
+- An agent installed later is picked up at the next install, or at a desktop start when the key is `"all"`.
+- The block tells the agent to do nothing when `ORRERY_SESSION` is not set, so it costs the agent a few lines outside Orrery.
 
 **`ext browse` limits**
 - Read-only: it installs, updates and removes nothing; `orrery install <id>` does.

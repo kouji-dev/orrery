@@ -377,6 +377,33 @@ written with forward slashes (`C:/p/shop`). Typing still works the same. A picke
 - Windows only for now: on macOS the button says the path must be typed.
 - The terminal client (`orrery --ade`) has no picker: type the path there.
 
+### Sections in the sidebar
+
+An extension's view can sit in the sidebar, in a section over the folders and sessions (`sidebar.top`) or under them (`sidebar.bottom`): a backlog, the pull requests waiting. It belongs to no session, so it shows whichever session you are on. Each section is a header with the view's title, and the view under it:
+
+- **A press on the header folds it** to the header alone, and opens it again. The fold is kept (`[layout] folded`).
+- **Each section has a set height,** a share of the sidebar (`30%`) or pixels (`240px`), 25% when the extension gives none. Set another in `[layout.height]`. The view scrolls inside its section, if it draws a scroll area; a view that does not loses what is past its height.
+- **The folders and sessions stay in the middle** and fill what the sections leave. They always keep their header and three rows. When the sections ask for more than the rest, each is cut by the same share.
+- **Several sections stack** at each end, in the order of `[layout] sidebar-top` and `sidebar-bottom`.
+
+```toml
+[layout]
+sidebar-top = ["backlog:list"]
+sidebar-bottom = []
+folded = []
+
+[layout.height]
+"backlog:list" = "30%"
+```
+
+Limits:
+
+- **A share follows the window:** a `30%` section changes height when the window does; a `240px` one does not.
+- **A section is as narrow as the sidebar.** It is hidden with the sidebar, and not drawn in the icons-only rail or a window too narrow for the rail; its view keeps running, as any hidden view does.
+- **The Layout dialog cannot move a view into the sidebar:** write `[layout]` by hand. A hand edit to `[layout]` takes a restart.
+- **A view that has not drawn yet** shows an empty section.
+- **The terminal ADE has no sidebar:** it shows these views at `pane.left`.
+
 ### Views on a session
 
 A view (Files, Changes, Review…) belongs to a session, not to the window. A button for it shows in the pane's
@@ -465,6 +492,8 @@ at the pointer, and above it or to its left when there is no room below or to th
 | a letter | the next item that starts with it |
 | `Esc` | close the submenu, then the menu |
 
+**Items from extensions.** An extension can add items to the menus of a session, a folder, a session's tab, a pane's view tab, the tab overflow and the caret ([the names](../extend/manifest.md#menu)). They sit at the bottom, under a rule, in their own group, icon then text, in the order the extensions are listed, and never replace one of the app's. A menu with many scrolls when it is taller than the window. An item whose extension is turned off is dimmed and says "stopped"; choosing it says how to start the extension in Add-ons. The terminal ADE has no context menus: items on a session's tab appear in its Commands list; the others do not appear there.
+
 A press outside, a press on a view, or another app taking the focus closes it, nothing chosen. A submenu also
 opens when the pointer rests on its item. A dropdown (a Pick in a dialog or a screen) opens the same menu under
 it, its choice checked; past ten choices a field over them keeps the ones that hold what you type.
@@ -546,12 +575,15 @@ Write-Host "`e[0mtyped `e[97;2;3mpredicted`e[0m `e[93mGet-Item`e[0m `e[90m-Path`
 A program that reads the mouse (Claude Code's clickable panels and links, `htop`, `vim` with `set mouse=a`, any
 mouse-aware TUI) gets it in the session's terminal, as in Windows Terminal:
 
-- **Press and release** of the left button, and the right button's press and release together; the right button
-  opens no menu there.
-- **Drag** while a button is held, when the program asks for it (`?1002`); **every move**, for hover, only when it
-  asks for that (`?1003`). A move inside the same cell sends nothing.
+- **A click** of the left button (pressed and let go in the same cell), sent when it is let go, and the right
+  button's press and release together; the right button opens no menu there.
+- **A drag selects text,** as in a terminal whose program reads no mouse: `ctrl+c` or a right click copies it, and
+  typing or the next press takes the selection away (that press is not sent to the program). The program hears nothing of the drag.
+- **Alt held at the press:** the drag is the program's, when it asks for it (`?1002`): a split's edge in tmux, a
+  selection in vim.
+- **Every move**, for hover, only when the program asks for that (`?1003`). A move inside the same cell sends nothing.
 - **The wheel** goes to the program, a notch a line.
-- **Shift** held: the mouse is the terminal's again, so a drag selects text to copy.
+- **Shift** held: the mouse is the terminal's own again, with its own selection.
 
 A program that does not ask for the mouse leaves the terminal as it was: a drag selects, the wheel scrolls back.
 Closing and opening the window again keeps it: the node keeps the modes the program set.
@@ -565,7 +597,12 @@ Closing and opening the window again keeps it: the node keeps the modes the prog
   not read the mouse.
 - The cell under the pointer is worked out from the terminal's size: at the far right of a wide terminal a click
   can land half a cell off.
-- While the program reads the mouse, text cannot be selected without Shift, and the wheel no longer scrolls back.
+- While the program reads the mouse, the wheel no longer scrolls back.
+- **A drag's selection there is the app's own,** not the terminal's: it covers the rows on screen only (not the
+  scrollback), counts a column as one character (a row with wide characters, CJK or emoji, is off by them), and its
+  mark stays where it was drawn when new output moves the text.
+- **The program's click arrives at the release,** not at the press: a program that acts on the press alone (a held
+  button) reacts late. A program's own drag selection (Claude Code's) needs Alt.
 
 ### Links in a session
 
@@ -654,8 +691,8 @@ sequence, OSC 52), the text lands on this computer's clipboard.
 - **A key bound to a command wins:** under the VS Code preset `ctrl+enter` is Commit, not a new line,
   unless `[keys] terminal` lists `commit`.
 - **Selecting with `shift`+arrow** is the program's, not the window's: select with the mouse to copy.
-- **A program that reads the mouse** (Claude Code, vim with `mouse=a`) gets the drag and the right click: hold
-  `shift` to select instead, or copy the program's way.
+- **A program that reads the mouse** (Claude Code, vim with `mouse=a`) gets the click and the right click; a drag
+  selects text, and `alt` held gives the drag to the program.
 - **The selection stays drawn after `ctrl+c`;** a second `ctrl+c` interrupts the program.
 - **`ctrl+v` is always a paste:** a program that reads the SYN byte itself (vim's literal insert) does not get it.
 - **A drag starts at the nearest character edge**, as in a text editor, not by cell: press on the left half of
@@ -667,6 +704,9 @@ sequence, OSC 52), the text lands on this computer's clipboard.
 - **A program cannot read the clipboard** (an OSC 52 query gets no answer): only its writes are honoured.
 - **Windows draws the terminal in Cascadia Mono, a Mac in Menlo** (one font, so the caret sits on its cell); without
   it, the UI's font is used. Linux takes the system's monospace font.
+- **The terminal's font size is fitted to its cells:** it is moved by under 1% (13 becomes about 12.97 in Cascadia
+  Mono) so the caret and a program's highlighted cells stay under their letters at any scaling. A character the
+  font lacks (some symbols, CJK, emoji) draws in another font, and the rest of that line can sit off its cells.
 
 ### Feedback
 
@@ -768,6 +808,21 @@ Limits:
 - **A view also listed under Views to add** appears there alone, with its tick.
 
 After an update, **What's new** shows the releases you crossed once (`[welcome] version`). Both are in Commands.
+
+### Orrery's skill in your agents
+
+Agents you run in a session (Claude Code, Codex, GitHub Copilot, pi, Gemini CLI) can ask the app to do things with `orrery command`, but only if they know it exists. **Orrery's skill** tells them: a short skill and a few lines in the agent's own instructions file ([What agents can do in the app](../automate/agents-in-the-app.md)).
+
+- **On the first start,** when an agent is found, **Install Orrery's skill** asks for whom, with two check boxes: **All agents found** (the default) or **Only the ones I tick**. **Install** writes at once, with no further question. **Not now**, `esc` or the close button installs nothing, writes `skills.install = "off"` if the key is not set yet, and Orrery never asks again. The dialog waits until no screen is open.
+- **Settings › Skill** (group **Orrery's skill**) does it at any time: a row per agent found with its state (Not installed, Installed, Update available, Changed by you and kept, Markers damaged) and **Install**, **Update** or **Remove**, and **Install for all** on top. It runs what `orrery skills` runs, whatever you answered on the first start. An agent the computer lacks is not listed.
+- **The answer is a key:** `[skills] install` in `config.toml` (`"all"`, `"off"` or a list). Every desktop start installs, for what the key names, the skill that is not there yet.
+
+Limits:
+
+- **It writes into other tools' folders,** in your real home folder even when `ORRERY_HOME` is set: a dev build writes the real agent folders. Only the key is in `ORRERY_HOME`. Where, and what it does with a changed or damaged file: [CLI](../reference/cli.md#extensions).
+- **An agent installed later** is picked up at a start only when the key is `"all"`; with a list or `"off"`, use Settings › Skill.
+- **With Codex installed,** pi and Gemini CLI see the skill twice, under one name: they also read Codex's folder.
+- **Cursor is not supported.** `COPILOT_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the like are ignored.
 
 ### Coming from another app
 
@@ -1045,7 +1100,8 @@ cue of Orrery's is picked.
   the app cannot tell.
 - **A dev build shows as its AppUserModelID**, not as Orrery.
 - **The focus check is Windows only:** elsewhere `"unfocused"` shows every one, as `"always"` does.
-- **A press goes to the tab only among the first nine;** a later tab's only brings the window forward.
+- **A press opens that session in its own folder,** opening the folder when it is closed. The notification of several
+  agents at once, or of a session closed since, only brings the window forward.
 - **Coalescing waits:** a notification shows up to 2 seconds after the change.
 - **`cue = "system"` is the system's sound,** as its settings say (Windows: **Settings → System → Notifications**);
   **Play** does not play it. Focus Assist mutes it, but not Orrery's cue, which plays even when the toast is hidden.
@@ -1215,6 +1271,7 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
 - **Windows and macOS only.** On Linux use `orrery --ade`.
 - **A row does not show its directory:** it is in the row's tooltip and in the pane's header once the session
   shows. Ports and a program's notifications are not shown yet.
+- **Sidebar sections are an extension's views:** see [their limits](#sections-in-the-sidebar). They are hidden by the icons-only rail.
 - **The compact sidebar has no drag and no rename in place:** widen it first. A window too narrow for the rail
   hides it whatever the setting says.
 - **The sidebar's slide (0.2 s) is drawn over the session:** the terminal keeps its size until the rail has opened

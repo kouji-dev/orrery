@@ -1397,6 +1397,8 @@ export interface MenuItemEntry {
   /** ✓ at its end: the choice that holds now. */
   checked?: boolean;
   sub?: MenuEntry[];
+  /** Greyed as `disabled`, but it can still be chosen (an added item whose extension stopped says how to start it). */
+  dim?: boolean;
 }
 /** Where a menu opens: under this box, in the window's points (a pointer is a box of 1). */
 export type MenuAt = { x: number; y: number; w?: number; h?: number };
@@ -1583,7 +1585,7 @@ function OpenMenu(p: { m: Opened }) {
       if (!isItem(e)) return <MenuLabel text={e.section} />;
       const keyedHere = () => (level === 0 ? at() : subAt()) === k;
       const look = () => ({ borderRadius: 5, flexShrink: 0, ...(keyedHere() ? menuLit() : {}) });
-      const line = <ItemLine text={e.label} icon={e.icon} keys={e.keys} checked={e.checked} danger={e.danger} disabled={e.disabled} sub={!!e.sub} />;
+      const line = <ItemLine text={e.label} icon={e.icon} keys={e.keys} checked={e.checked} danger={e.danger} disabled={e.disabled || e.dim} sub={!!e.sub} />;
       if (e.sub)
         return (
           <NshSubmenu
@@ -1625,7 +1627,10 @@ function OpenMenu(p: { m: Opened }) {
       popupStyle={{ width, ...menuSurface() }}
       trigger={<View focusable ref={anchor} style={{ position: "absolute", left: a.x, top: a.y, width: Math.max(1, a.w ?? 1), height: Math.max(1, a.h ?? 1), pointerEvents: "none" }} />}
     >
-      <View testID="menu">{items(m.entries, 0)}</View>
+      {/* Taller than the window less 16 points (many added items, decision 0190): it scrolls inside. */}
+      <Scroll testID="menu-scroll" style={{ maxHeight: Math.max(48, room().h - 16), flexShrink: 1 }}>
+        <View testID="menu">{items(m.entries, 0)}</View>
+      </Scroll>
     </NshContextMenu>
   );
 }

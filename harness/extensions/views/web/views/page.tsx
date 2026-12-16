@@ -7,6 +7,8 @@
 // Keys, while the pane has the keyboard: Ctrl+L selects the address, Ctrl+R reloads, Ctrl+H opens History, Alt+Left and
 // Alt+Right go back and forward, Esc puts the page's address back, closes History or stops a load.
 //
+// An agent drives the pane through the `web.*` described actions (`views/actions.ts`, registered by `open.tsx`).
+//
 // Limits: the keys are fixed (not in `[keys.bind]`) and a page that uses one of them keeps it while it has the keyboard;
 // a page stays loaded while its pane is hidden, so each open web page holds its memory (a VM and a web view); History is
 // this pane's, for the run (12 pages); no downloads, no developer tools, no find in page. http and https addresses load
@@ -15,7 +17,8 @@
 // view (Linux, `orrery --ade` in a terminal) the pane says so in the page's place.
 import * as nsh from "nsh";
 import { cleanup, effect, keymap, signal, Text, untracked, View, WebView } from "nsh";
-import { desk, notify, openUrl } from "@getorrery/app";
+import { desk, notify, openUrl, setShared, shared } from "@getorrery/app";
+import { keys as mail, type Ans, type Cmd, type PageState } from "./actions";
 import { Button, Empty, Icon, IconButton, Input, ds, palette } from "@getorrery/app/ui";
 import { ago, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, toUrl, webName, type Seen } from "./address";
 
@@ -135,6 +138,28 @@ export default function Page() {
     if (started || !saved || untracked(url)) return;
     started = true;
     untracked(() => go(saved));
+  });
+  // What an agent's `web.*` actions need (views/actions.ts): this pane publishes its state and runs the orders sent to it.
+  effect(() => {
+    const pane = desk.pane()?.id;
+    if (!pane) return;
+    const s: PageState = { url: url(), title: desk.pane()?.title ?? "", loading: loading(), error: failed(), back: back(), forward: forward(), visits: hist() };
+    untracked(() => setShared(mail(pane).state, s));
+  });
+  effect(() => {
+    const pane = desk.pane()?.id;
+    const c = pane ? shared<Cmd>(mail(pane).cmd) : undefined;
+    if (!pane || !c) return;
+    untracked(() => {
+      // An order already answered (this pane restarted with it still stored) is not run again.
+      if (shared<Ans>(mail(pane).ans)?.n === c.n) return;
+      let error = "";
+      if (c.op === "go") go(c.arg);
+      else if (c.op === "reload") reload();
+      else if (!(c.op === "back" ? back() : forward())) error = `Nothing to go ${c.op === "back" ? "back" : "forward"} to.`;
+      else c.op === "back" ? ref?.goBack?.() : ref?.goForward?.();
+      setShared(mail(pane).ans, { n: c.n, ok: !error, ...(error ? { error } : {}) } satisfies Ans);
+    });
   });
   // The pane's keys: only while this pane has the keyboard (its own window), so a terminal keeps Ctrl+L and Ctrl+R.
   let unbind: (() => void) | undefined;

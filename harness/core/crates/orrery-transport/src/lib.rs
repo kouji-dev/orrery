@@ -23,6 +23,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod actions;
 pub mod auth;
 pub mod coalesce;
 pub mod error;

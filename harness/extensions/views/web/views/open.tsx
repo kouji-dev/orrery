@@ -8,6 +8,7 @@
 import { signal, Text, View } from "nsh";
 import { command, desk, notify } from "@getorrery/app";
 import { Input, ds, palette } from "@getorrery/app/ui";
+import { registerActions } from "./actions";
 
 const KIND = "web:page";
 
@@ -18,6 +19,8 @@ async function open(of = "", address = "") {
 }
 
 command("web.open", ([of, address]) => open(of, address));
+// The described actions an agent runs (`orrery command run web.<id>`, views/actions.ts): here because this entry is always loaded.
+registerActions();
 
 export default function Open() {
   const typed = signal("");

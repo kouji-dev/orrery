@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# The take has no app window, so it shows the refusals and their fixes; a call that reaches the app needs the
+# desktop window, which the pipeline cannot record yet.
+kind: demo
+title: Ask the app to do something from a session
+docs: automate/agents-in-the-app.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - terminal:
+      - run: orrery command list
+        until: no node to reach    # source: harness/core/crates/orrery-cli-core/src/cmd/cluster.rs (pick_node)
+        caption: command list asks the node. With none running it says how to start one
+        say: Command list asks this machine's node what the app can do. With none running, it says how to start one.
+      - pause: 3s
+      - run: orrery command run review.comment --input '{"path":"a.rs"}'
+        until: no session named    # source: harness/core/crates/orrery-cli-core/src/cmd/cluster.rs (pick_session)
+        caption: command run needs a session. Orrery sets ORRERY_SESSION in every terminal it starts
+        say: Command run acts for a session. Inside an Oruh-ree session, the session variable is already set; here it is not, and the error says both ways to give it.
+      - pause: 3s

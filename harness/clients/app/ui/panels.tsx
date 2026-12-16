@@ -605,16 +605,49 @@ export function listEntries(kind: "commands" | "keys"): ListEntry[] {
   const theirs = extCommands().map((c) => ({ key: c.ext, title: c.name, what: `ext:${c.key}:${c.name}`, leader: false }));
   // A view Layout mode hid (`[layout] hidden`) comes back from here.
   const hidden = hiddenViews().map((k) => ({ key: "", title: `Show ${views().find((v) => v.key === k)?.title ?? k}`, what: `show:${k}`, leader: false }));
-  return [...own, ...hidden, ...theirs];
+  // What extensions add to the tab's menu: a terminal has no context menu (decision 0190 §7), so they are here.
+  const t = current();
+  const added = t && !params.desktop ? tabItems(t).map((i, n) => ({ key: i.ext, title: i.stopped ? `${i.title} (stopped)` : i.title, what: `menu:${n}`, leader: false })) : [];
+  return [...own, ...hidden, ...theirs, ...added];
+}
+
+/** An item an extension adds to a named menu (`[[menu]]`), as the host lists it (`orrery.menuItems`). */
+type MenuItem = { menu: string; ext: string; extTitle?: string; title: string; action: string; input: string[]; when?: string | null; stopped?: boolean };
+/** The items added to the app's menus, read when Commands opens. */
+export const menuItems = signal<MenuItem[]>([]);
+/** The shown tab as `app.tab`'s subject (the desktop's `MENUS` in desktop/ui/menus.ts): its id, name and kind. */
+const tabSubject = (t: Tab): Record<string, unknown> => ({ tab: t.id, name: t.name, kind: t.kind === "view" ? "view" : "session" });
+/** `app.tab`'s items whose fixed `when` holds for `t` (a text field equal to it, or a path ending in `.<when>`). */
+function tabItems(t: Tab): MenuItem[] {
+  const s = Object.values(tabSubject(t));
+  const holds = (w?: string | null) => !w || s.some((v) => typeof v === "string" && (v === w || v.toLowerCase().endsWith(`.${w.toLowerCase()}`)));
+  return menuItems().filter((i) => i.menu === "app.tab" && holds(i.when));
+}
+/** Runs the added item `n` (of `tabItems`) on the shown tab, for a palette caller; a failure, or a stopped extension, is said. */
+function runMenuItem(n: number) {
+  const t = current();
+  const i = t && tabItems(t)[n];
+  if (!t || !i) return;
+  const action = i.action;
+  screen.set(null);
+  if (i.stopped) return say(`✗ ${i.extTitle ?? i.ext} is stopped: start it in Extensions (leader e), then try again`);
+  const subject = tabSubject(t);
+  const input = Object.fromEntries(i.input.filter((k) => subject[k] !== undefined).map((k) => [k, subject[k]]));
+  call("runAction", { id: action, input, caller: { kind: "palette" } }).then(
+    () => undefined,
+    (e) => say(`✗ ${explain(e)}`),
+  );
 }
 
 export function ListPanel(p: { kind: "commands" | "keys"; run: (what: string) => void }) {
   const pick = signal(0);
   const entries = () => listEntries(p.kind);
+  if (p.kind === "commands") call<{ items: MenuItem[] }>("menuItems").then((r) => menuItems.set(r?.items ?? []), () => undefined);
+  const go = (what: string) => (what.startsWith("menu:") ? runMenuItem(Number(what.slice(5))) : p.run(what));
   useKeys({
     up: () => pick.update((i) => Math.max(0, i - 1)),
     down: () => pick.update((i) => Math.min(entries().length - 1, i + 1)),
-    enter: () => p.run(entries()[pick()]?.what ?? ""),
+    enter: () => go(entries()[pick()]?.what ?? ""),
     escape: () => screen.set(null),
   });
   return (
@@ -641,7 +674,7 @@ export function ListPanel(p: { kind: "commands" | "keys"; run: (what: string) =>
             </View>
           ) : (
             <View style={{ height: CH, flexDirection: "row", backgroundColor: bg() }}>
-              <Text onPress={() => p.run(e().what)} style={{ ...clamp(1), flexGrow: 1, fontWeight: on() ? "700" : "400" }}>
+              <Text onPress={() => go(e().what)} style={{ ...clamp(1), flexGrow: 1, fontWeight: on() ? "700" : "400" }}>
                 {`${on() && mono ? "▌" : " "} ${e().title}`}
               </Text>
               {e().leader ? <Kbd k={params.leader} /> : null}

@@ -91,7 +91,7 @@ use orrery_transport::node::{Push, Terminals};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, broadcast};
 
-pub use pty::TERMINAL_ENV;
+pub use pty::{NODE_ID_ENV, SESSION_ENV, TERMINAL_ENV};
 
 use log::{ChunkSeq, Log, Utf8Carry};
 use pty::Pty;
@@ -105,10 +105,18 @@ use wire::Ask;
 /// What a terminal publishes, to v1 connections and v2 subscriptions alike.
 #[derive(Clone, Debug)]
 enum Event {
-    Output { seq: ChunkSeq, data: Arc<[u8]> },
-    State { activity: Activity, asked: Option<Asked> },
+    Output {
+        seq: ChunkSeq,
+        data: Arc<[u8]>,
+    },
+    State {
+        activity: Activity,
+        asked: Option<Asked>,
+    },
     Renamed(String),
-    Exit { code: i64 },
+    Exit {
+        code: i64,
+    },
     Size(TerminalSize),
 }
 
@@ -176,7 +184,10 @@ impl Live {
     }
 
     fn sub_of(&self, conn: &Push) -> Option<SubId> {
-        self.subs.iter().find(|s| s.conn.same_channel(conn)).map(|s| s.id)
+        self.subs
+            .iter()
+            .find(|s| s.conn.same_channel(conn))
+            .map(|s| s.id)
     }
 }
 
@@ -227,7 +238,11 @@ impl Shared {
         live.signals.read(data);
         let data: Arc<[u8]> = data.into();
         for s in &live.subs {
-            s.link.sub.lock().expect("subscription").offer(seq, Arc::clone(&data));
+            s.link
+                .sub
+                .lock()
+                .expect("subscription")
+                .offer(seq, Arc::clone(&data));
             s.link.wake.notify_one();
         }
         // Sent under the lock, so an attach sees each chunk once: kept or live.
@@ -282,7 +297,10 @@ struct Term {
 impl Term {
     /// `size` is the terminal's now: to the pty, the screen and every v2 subscription.
     fn apply(&self, live: &mut Live, size: TerminalSize) -> Result<(), String> {
-        let resized = self.pty.resize(size).map_err(|why| format!("`{}` {why}", self.id));
+        let resized = self
+            .pty
+            .resize(size)
+            .map_err(|why| format!("`{}` {why}", self.id));
         live.screen.resize(size.cols, size.rows);
         self.shared.publish(live, Event::Size(size));
         resized
@@ -300,6 +318,8 @@ pub struct TerminalTable {
     next_sub: AtomicU64,
     /// The machine's processes between two `node.processes`.
     sampler: Mutex<crate::processes::Sampler>,
+    /// This node's id, put in every terminal's `ORRERY_NODE_ID` (decision 0187).
+    node: Option<String>,
 }
 
 impl std::fmt::Debug for TerminalTable {
@@ -317,6 +337,15 @@ impl TerminalTable {
         Self::default()
     }
 
+    /// Every terminal it starts gets `ORRERY_NODE_ID=<node>`; without, none does.
+    #[must_use]
+    pub fn with_node(mut self, node: impl Into<String>) -> Self {
+        self.node = Some(node.into());
+        self
+    }
+
+    /// `session` absent: the terminal is its own session (its id in `ORRERY_SESSION`).
+    #[allow(clippy::too_many_arguments)]
     fn open(
         &self,
         command: &str,
@@ -325,6 +354,7 @@ impl TerminalTable {
         size: TerminalSize,
         name: Option<&str>,
         route: Route,
+        session: Option<&str>,
     ) -> Result<String, String> {
         let cwd = pty::folder(cwd)?;
         let id = self.terminals.next_id();
@@ -346,6 +376,8 @@ impl TerminalTable {
             args,
             size,
             id: &id,
+            session: session.filter(|s| !s.is_empty()).unwrap_or(&id),
+            node: self.node.as_deref(),
         };
         let pty = Pty::start(
             &spec,
@@ -447,7 +479,8 @@ impl TerminalTable {
                 return;
             }
             if let Some(code) = exit {
-                let _ = send(wire::v1::event(&terminal, &Event::Exit { code }).unwrap_or_default()).await;
+                let _ = send(wire::v1::event(&terminal, &Event::Exit { code }).unwrap_or_default())
+                    .await;
                 return;
             }
             if send(wire::v1::event(&terminal, &state).unwrap_or_default())
@@ -496,7 +529,10 @@ impl TerminalTable {
             }
             let snapshot = live.screen.snapshot(SNAPSHOT_TAIL_LINES);
             if let Some(code) = live.exit {
-                link.sub.lock().expect("subscription").note(Event::Exit { code });
+                link.sub
+                    .lock()
+                    .expect("subscription")
+                    .note(Event::Exit { code });
             }
             live.subs.push(Sub {
                 id,
@@ -520,7 +556,11 @@ impl TerminalTable {
             }
             subs.insert(id, (term.id.clone(), Arc::clone(&link)));
         }
-        let (shared, subs, terminal) = (Arc::clone(&term.shared), Arc::clone(&self.subs), term.id.clone());
+        let (shared, subs, terminal) = (
+            Arc::clone(&term.shared),
+            Arc::clone(&self.subs),
+            term.id.clone(),
+        );
         tokio::runtime::Handle::current().spawn(async move {
             forward(&shared, &terminal, id, &link, &push).await;
             shared.unsubscribe(id);
@@ -544,7 +584,10 @@ async fn forward(shared: &Shared, terminal: &str, id: SubId, link: &Link, push: 
                     () = push.closed() => return,
                 }
             }
-            Some(Next::Chunk(seq, data)) => (wire::v2::event(terminal, id, &Event::Output { seq, data }), false),
+            Some(Next::Chunk(seq, data)) => (
+                wire::v2::event(terminal, id, &Event::Output { seq, data }),
+                false,
+            ),
             Some(Next::Note(event)) => {
                 let last = matches!(event, Event::Exit { .. });
                 (wire::v2::event(terminal, id, &event), last)
@@ -578,11 +621,24 @@ impl Terminals for TerminalTable {
                 size,
                 name,
                 route,
+                session,
             } => {
-                let id = self.open(&command, &args, cwd.as_deref(), size, name.as_deref(), route)?;
+                let id = self.open(
+                    &command,
+                    &args,
+                    cwd.as_deref(),
+                    size,
+                    name.as_deref(),
+                    route,
+                    session.as_deref(),
+                )?;
                 Ok(json!({ "terminal": id }))
             }
-            Ask::Answer { terminal, ask, input } => {
+            Ask::Answer {
+                terminal,
+                ask,
+                input,
+            } => {
                 let term = self.terminals.get(&terminal)?;
                 let mut claimed = false;
                 // Checked and ended under the lock: two answers, or an answer and the
@@ -622,7 +678,9 @@ impl Terminals for TerminalTable {
                 let who = push.as_ref().and_then(|p| live.sub_of(p));
                 if who.is_none() {
                     // v1: applied at once, as before.
-                    term.pty.resize(size).map_err(|why| format!("`{terminal}` {why}"))?;
+                    term.pty
+                        .resize(size)
+                        .map_err(|why| format!("`{terminal}` {why}"))?;
                 }
                 if let Some(now) = live.size.ask(who, size) {
                     let applied = term.apply(&mut live, now);
@@ -640,7 +698,11 @@ impl Terminals for TerminalTable {
                 self.terminals.remove(&terminal);
                 Ok(json!({ "closed": terminal }))
             }
-            Ask::Notify { terminal, said, asked } => {
+            Ask::Notify {
+                terminal,
+                said,
+                asked,
+            } => {
                 let term = self.terminals.get(&terminal)?;
                 term.shared.change(|live| {
                     if live.exit.is_none() {

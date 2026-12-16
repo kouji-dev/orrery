@@ -39,7 +39,8 @@
 //! `bell` (a bell is `needs-you`), `osc` (the default: the bell, and OSC 9;4
 //! progress and OSC 9 / 777 notifications), or `hooks` (the bell, and what
 //! the CLI's own hooks report with `orrery node notify`). Every terminal's
-//! process gets its id in `ORRERY_TERMINAL`.
+//! process gets its id in `ORRERY_TERMINAL`, its session in [`SESSION_ENV`]
+//! and its node's id in [`NODE_ID_ENV`] (decision 0187).
 //!
 //! The request's `id` is read by the transport, not here.
 
@@ -47,6 +48,14 @@ use serde::{Deserialize, Serialize};
 
 /// The tag prefix every terminal request carries.
 pub const TERMINAL_PREFIX: &str = "terminal.";
+
+/// The variable a terminal's process finds its session in: `terminal.open`'s
+/// `session`, else the terminal's own id (decision 0187).
+pub const SESSION_ENV: &str = "ORRERY_SESSION";
+
+/// The variable a terminal's process finds the id of the node that started it in
+/// (decision 0187).
+pub const NODE_ID_ENV: &str = "ORRERY_NODE_ID";
 
 /// What Orrery runs on the node's machine (decision 0160 §8), answered by the
 /// node's terminal table beside `terminal.*`: `{"t":"node.processes","app":24608}`
@@ -101,6 +110,10 @@ pub enum TerminalRequest {
         /// How its state is read: its launcher's `state`. Absent: `osc`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state: Option<StateRoute>,
+        /// The session it belongs to, put in `ORRERY_SESSION` (decision 0187).
+        /// Absent: the terminal's own id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     /// What a terminal's CLI says it is doing (`orrery node notify`, from its
     /// hooks): `working`, `needs-you` or `done`. Answers `{}`.
@@ -447,9 +460,17 @@ mod tests {
             hooks,
             TerminalRequest::Open {
                 state: Some(StateRoute::Hooks),
+                session: None,
                 ..
             }
         ));
+        let session: TerminalRequest =
+            serde_json::from_str(r#"{"t":"terminal.open","command":"sh","session":"shop"}"#)
+                .unwrap();
+        assert!(
+            matches!(&session, TerminalRequest::Open { session: Some(s), .. } if s == "shop"),
+            "{session:?}"
+        );
         let frame = TerminalFrame::State {
             terminal: "t-01".into(),
             state: TerminalState::Working,
@@ -477,18 +498,30 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(unknown.contains("permission"), "names what exists: {unknown}");
-        let answer: TerminalRequest =
-            serde_json::from_str(r#"{"t":"terminal.answer","id":"r1","terminal":"t-01","ask":3,"input":"MQ=="}"#)
-                .unwrap();
+        assert!(
+            unknown.contains("permission"),
+            "names what exists: {unknown}"
+        );
+        let answer: TerminalRequest = serde_json::from_str(
+            r#"{"t":"terminal.answer","id":"r1","terminal":"t-01","ask":3,"input":"MQ=="}"#,
+        )
+        .unwrap();
         assert_eq!(
             answer,
-            TerminalRequest::Answer { terminal: "t-01".into(), ask: 3, input: "MQ==".into() }
+            TerminalRequest::Answer {
+                terminal: "t-01".into(),
+                ask: 3,
+                input: "MQ==".into()
+            }
         );
         let frame = TerminalFrame::State {
             terminal: "t-01".into(),
             state: TerminalState::NeedsYou,
-            ask: Some(TerminalAsk { id: 3, kind: AskKind::Permission, text: Some("Allow Bash?".into()) }),
+            ask: Some(TerminalAsk {
+                id: 3,
+                kind: AskKind::Permission,
+                text: Some("Allow Bash?".into()),
+            }),
         };
         assert_eq!(
             serde_json::to_string(&frame).unwrap(),
@@ -522,7 +555,10 @@ mod tests {
         );
         let v1: TerminalRequest =
             serde_json::from_str(r#"{"t":"terminal.attach","terminal":"t-01"}"#).unwrap();
-        assert_eq!(serde_json::to_string(&v1).unwrap(), r#"{"t":"terminal.attach","terminal":"t-01"}"#);
+        assert_eq!(
+            serde_json::to_string(&v1).unwrap(),
+            r#"{"t":"terminal.attach","terminal":"t-01"}"#
+        );
         let ack: TerminalRequest =
             serde_json::from_str(r#"{"t":"terminal.ack","sub":7,"seq":42}"#).unwrap();
         assert_eq!(ack, TerminalRequest::Ack { sub: 7, seq: 42 });
@@ -533,7 +569,10 @@ mod tests {
             terminal: "t-01".into(),
             sub: 7,
             seq: 97,
-            size: TerminalSize { cols: 120, rows: 30 },
+            size: TerminalSize {
+                cols: 120,
+                rows: 30,
+            },
             snapshot: "G2M=".into(),
         };
         assert_eq!(
@@ -555,9 +594,10 @@ mod tests {
     #[test]
     fn a_rename_and_its_frame_round_trip() {
         let wire = r#"{"t":"terminal.rename","terminal":"t-01","name":"new name"}"#;
-        let rename: TerminalRequest =
-            serde_json::from_str(r#"{"t":"terminal.rename","id":"r1","terminal":"t-01","name":"new name"}"#)
-                .unwrap();
+        let rename: TerminalRequest = serde_json::from_str(
+            r#"{"t":"terminal.rename","id":"r1","terminal":"t-01","name":"new name"}"#,
+        )
+        .unwrap();
         assert_eq!(
             rename,
             TerminalRequest::Rename {

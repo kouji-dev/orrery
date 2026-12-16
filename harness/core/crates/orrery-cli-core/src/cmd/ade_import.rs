@@ -40,7 +40,9 @@ pub fn default_db(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<Pa
     let base = match os {
         "windows" => set("APPDATA")?,
         "macos" => set("HOME")?.join("Library").join("Application Support"),
-        _ => set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| h.join(".local").join("share")))?,
+        _ => {
+            set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| h.join(".local").join("share")))?
+        }
     };
     Some(base.join(DATA).join(DB))
 }
@@ -92,8 +94,12 @@ pub fn read(path: &Path) -> Result<Old, Report> {
     use rusqlite::OpenFlags;
     let retry = format!("orrery ade import --from \"{}\"", path.display());
     if !path.is_file() {
-        return Err(Report::failure(format!("there is no {}", path.display()))
-            .step("name the old ADE's database", "orrery ade import --from <orrery.db>"));
+        return Err(
+            Report::failure(format!("there is no {}", path.display())).step(
+                "name the old ADE's database",
+                "orrery ade import --from <orrery.db>",
+            ),
+        );
     }
     let mut wal = path.as_os_str().to_owned();
     wal.push("-wal");
@@ -104,8 +110,14 @@ pub fn read(path: &Path) -> Result<Old, Report> {
     let not_db = |e: rusqlite::Error| {
         Report::failure(format!("{} is not the old ADE's database", path.display()))
             .note(e.to_string())
-            .step("name the old ADE's orrery.db", "orrery ade import --from <orrery.db>")
-            .step("if the old ADE is writing it, close it and try again", retry.clone())
+            .step(
+                "name the old ADE's orrery.db",
+                "orrery ade import --from <orrery.db>",
+            )
+            .step(
+                "if the old ADE is writing it, close it and try again",
+                retry.clone(),
+            )
     };
     let db = rusqlite::Connection::open_with_flags(uri(path, !running), flags).map_err(not_db)?;
     let mut projects: Vec<Project> = Vec::new();
@@ -117,7 +129,13 @@ pub fn read(path: &Path) -> Result<Old, Report> {
             )
             .map_err(not_db)?;
         let rows = q
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
             .map_err(not_db)?;
         for row in rows {
             let (id, name, path) = row.map_err(not_db)?;
@@ -125,9 +143,10 @@ pub fn read(path: &Path) -> Result<Old, Report> {
                 continue;
             }
             let want = if name.trim().is_empty() {
-                Path::new(&path)
-                    .file_name()
-                    .map_or_else(|| "project".to_owned(), |n| n.to_string_lossy().into_owned())
+                Path::new(&path).file_name().map_or_else(
+                    || "project".to_owned(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
             } else {
                 name.trim().to_owned()
             };
@@ -298,7 +317,12 @@ pub fn run(db: Option<&Path>, config: &Path, mode: Mode) -> Result<Outcome, Repo
 
 /// Run `orrery ade <command>`.
 pub fn dispatch(cli: &Cli, command: &AdeCommand) -> ! {
-    let AdeCommand::Import { check, from, skip, source } = command;
+    let AdeCommand::Import {
+        check,
+        from,
+        skip,
+        source,
+    } = command;
     if *source == crate::args::ImportSource::Cmux {
         super::cmux_import::dispatch(cli, from.as_deref(), *check, *skip);
     }
@@ -323,7 +347,10 @@ pub fn dispatch(cli: &Cli, command: &AdeCommand) -> ! {
             &Report::failure("the old ADE's database is not there")
                 .note(looked)
                 .step("name it", "orrery ade import --from <orrery.db>")
-                .step("or record that there is nothing to bring", "orrery ade import --skip"),
+                .step(
+                    "or record that there is nothing to bring",
+                    "orrery ade import --skip",
+                ),
         );
     }
     let db = match (mode, db) {
@@ -361,7 +388,10 @@ fn print_text(out: &Outcome, mode: Mode, config: &Path) {
             return;
         }
         _ if !out.found => {
-            println!("{}", style::quiet("the old ADE's database is not there: nothing to bring"));
+            println!(
+                "{}",
+                style::quiet("the old ADE's database is not there: nothing to bring")
+            );
             return;
         }
         _ => {}
@@ -378,7 +408,11 @@ fn print_text(out: &Outcome, mode: Mode, config: &Path) {
         n(out.agents, "agent"),
         style::quiet(&format!("in {from}"))
     );
-    let verb = if mode == Mode::Check { "would bring" } else { "brought over" };
+    let verb = if mode == Mode::Check {
+        "would bring"
+    } else {
+        "brought over"
+    };
     println!(
         "{} {} and {}",
         style::good(verb),
@@ -386,7 +420,12 @@ fn print_text(out: &Outcome, mode: Mode, config: &Path) {
         n(out.imported.agents, "new agent")
     );
     for s in &out.skipped {
-        println!("  {} {}: {}", style::quiet("left behind"), style::id(&s.name), s.why);
+        println!(
+            "  {} {}: {}",
+            style::quiet("left behind"),
+            style::id(&s.name),
+            s.why
+        );
     }
     if mode == Mode::Check {
         println!(
@@ -453,7 +492,12 @@ mod tests {
     #[test]
     fn the_old_place_comes_from_the_variables_only() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| OsString::from(v))
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| OsString::from(v))
+            }
         };
         assert_eq!(
             default_db("windows", env(&[("APPDATA", "C:/a")])),
@@ -461,7 +505,11 @@ mod tests {
         );
         assert_eq!(
             default_db("macos", env(&[("HOME", "/h")])),
-            Some(Path::new("/h/Library/Application Support").join(DATA).join(DB))
+            Some(
+                Path::new("/h/Library/Application Support")
+                    .join(DATA)
+                    .join(DB)
+            )
         );
         assert_eq!(
             default_db("linux", env(&[("HOME", "/h")])),
@@ -494,16 +542,36 @@ mod tests {
         let check = ok(run(Some(&db), &config, Mode::Check));
         assert!(check.found);
         assert_eq!((check.projects, check.agents), (1, 4));
-        assert_eq!(check.imported, Imported { projects: 1, agents: 3 });
+        assert_eq!(
+            check.imported,
+            Imported {
+                projects: 1,
+                agents: 3
+            }
+        );
         assert_eq!(check.migration, None);
-        assert_eq!((check.old.projects.len(), check.old.agents.len()), (1, 3), "the rows, for the desktop's preview");
+        assert_eq!(
+            (check.old.projects.len(), check.old.agents.len()),
+            (1, 3),
+            "the rows, for the desktop's preview"
+        );
         assert!(!config.exists(), "--check writes nothing");
         assert_eq!(check.skipped.len(), 1);
         assert_eq!(check.skipped[0].name, "lost");
-        assert!(check.skipped[0].why.contains("is gone"), "{:?}", check.skipped);
+        assert!(
+            check.skipped[0].why.contains("is gone"),
+            "{:?}",
+            check.skipped
+        );
 
         let out = ok(run(Some(&db), &config, Mode::Import));
-        assert_eq!(out.imported, Imported { projects: 1, agents: 3 });
+        assert_eq!(
+            out.imported,
+            Imported {
+                projects: 1,
+                agents: 3
+            }
+        );
         assert_eq!(out.migration, Some(OldAde::Imported));
         let c = ade::AdeConfig::read(&config).unwrap();
         let names: Vec<_> = c.agents.iter().map(|a| a.name.as_str()).collect();
@@ -516,7 +584,11 @@ mod tests {
         assert_eq!(c.agents[0].branch.as_deref(), Some("feat/x"));
 
         let again = ok(run(Some(&db), &config, Mode::Import));
-        assert_eq!(again.imported, Imported::default(), "a second run adds nothing");
+        assert_eq!(
+            again.imported,
+            Imported::default(),
+            "a second run adds nothing"
+        );
         assert_eq!(ade::AdeConfig::read(&config).unwrap(), c);
 
         let mut wal = db.as_os_str().to_owned();
@@ -564,12 +636,21 @@ mod tests {
         );
         let not_db = dir.path().join("orrery.db");
         std::fs::write(&not_db, "not sqlite").unwrap();
-        let err = run(Some(&not_db), &config, Mode::Check).err().unwrap().render();
-        assert!(err.contains("is not the old ADE's database") && err.contains("--from"), "{err}");
+        let err = run(Some(&not_db), &config, Mode::Check)
+            .err()
+            .unwrap()
+            .render();
+        assert!(
+            err.contains("is not the old ADE's database") && err.contains("--from"),
+            "{err}"
+        );
         let missing = run(Some(&dir.path().join("none.db")), &config, Mode::Import)
             .err()
             .unwrap()
             .render();
-        assert!(missing.contains("there is no") && missing.contains("--from"), "{missing}");
+        assert!(
+            missing.contains("there is no") && missing.contains("--from"),
+            "{missing}"
+        );
     }
 }

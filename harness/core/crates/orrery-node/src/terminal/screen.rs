@@ -80,7 +80,12 @@ impl Vt100Screen {
     #[must_use]
     pub fn new(cols: u16, rows: u16) -> Self {
         Self {
-            parser: vt100::Parser::new_with_callbacks(nz(rows), nz(cols), SCROLLBACK_LINES, Title::default()),
+            parser: vt100::Parser::new_with_callbacks(
+                nz(rows),
+                nz(cols),
+                SCROLLBACK_LINES,
+                Title::default(),
+            ),
             held: Vec::new(),
             at: Rest::Ground,
         }
@@ -195,7 +200,11 @@ impl Rest {
                 _ => Rest::Ground,
             },
             Rest::Utf8(n) if b & 0xc0 == 0x80 => {
-                if n == 1 { Rest::Ground } else { Rest::Utf8(n - 1) }
+                if n == 1 {
+                    Rest::Ground
+                } else {
+                    Rest::Utf8(n - 1)
+                }
             }
             // Not a continuation: the character is broken; the byte starts afresh.
             Rest::Utf8(_) => Rest::Ground.step(b),
@@ -261,7 +270,11 @@ fn grid_after(p: &mut vt100::Parser) -> Around {
             after.push_str("\x1b[?6h");
         }
         let (crow, ccol) = cursor;
-        let crow = if origin { crow.saturating_sub(top) } else { crow };
+        let crow = if origin {
+            crow.saturating_sub(top)
+        } else {
+            crow
+        };
         let cols = p.screen().size().1.get();
         let _ = write!(after, "\x1b[{};{}H", crow + 1, ccol.min(cols - 1) + 1);
     }
@@ -297,7 +310,10 @@ fn write_tail(screen: &mut vt100::Screen, tail: usize, out: &mut String) {
 fn write_row(screen: &vt100::Screen, cols: u16, attrs: &mut Sgr, out: &mut String) {
     let cell = |col| screen.cell(0, col);
     let plain = |c: &vt100::Cell| !c.has_contents() && Sgr::of(c) == Sgr::default();
-    let Some(last) = (0..cols).rev().find(|&col| cell(col).is_some_and(|c| !plain(c))) else {
+    let Some(last) = (0..cols)
+        .rev()
+        .find(|&col| cell(col).is_some_and(|c| !plain(c)))
+    else {
         return;
     };
     let mut col = 0;
@@ -339,7 +355,13 @@ impl Sgr {
         Self {
             fg: colour(cell.fgcolor()),
             bg: colour(cell.bgcolor()),
-            flags: [cell.bold(), cell.dim(), cell.italic(), cell.underline(), cell.inverse()],
+            flags: [
+                cell.bold(),
+                cell.dim(),
+                cell.italic(),
+                cell.underline(),
+                cell.inverse(),
+            ],
         }
     }
 
@@ -353,7 +375,9 @@ impl Sgr {
         for (colour, base, bright, ext) in [(self.fg, 30, 90, 38), (self.bg, 40, 100, 48)] {
             let _ = match colour {
                 Some(vt100::Color::Idx(i)) if i < 8 => write!(out, ";{}", base + u16::from(i)),
-                Some(vt100::Color::Idx(i)) if i < 16 => write!(out, ";{}", bright + u16::from(i) - 8),
+                Some(vt100::Color::Idx(i)) if i < 16 => {
+                    write!(out, ";{}", bright + u16::from(i) - 8)
+                }
                 Some(vt100::Color::Idx(i)) => write!(out, ";{ext};5;{i}"),
                 Some(vt100::Color::Rgb(r, g, b)) => write!(out, ";{ext};2;{r};{g};{b}"),
                 Some(vt100::Color::Default) | None => Ok(()),
@@ -398,19 +422,39 @@ mod tests {
 
     fn assert_same(a: &mut Vt100Screen, b: &mut Vt100Screen) {
         let (x, y) = (a.emulator(), b.emulator());
-        assert_eq!(x.contents_formatted(), y.contents_formatted(), "cells and cursor");
+        assert_eq!(
+            x.contents_formatted(),
+            y.contents_formatted(),
+            "cells and cursor"
+        );
         assert_eq!(x.cursor_position(), y.cursor_position(), "cursor");
         assert_eq!(x.hide_cursor(), y.hide_cursor(), "cursor shown");
-        assert_eq!(x.alternate_screen(), y.alternate_screen(), "alternate screen");
-        assert_eq!(x.input_mode_formatted(), y.input_mode_formatted(), "input modes");
-        assert_eq!(x.attributes_formatted(), y.attributes_formatted(), "current SGR");
+        assert_eq!(
+            x.alternate_screen(),
+            y.alternate_screen(),
+            "alternate screen"
+        );
+        assert_eq!(
+            x.input_mode_formatted(),
+            y.input_mode_formatted(),
+            "input modes"
+        );
+        assert_eq!(
+            x.attributes_formatted(),
+            y.attributes_formatted(),
+            "current SGR"
+        );
         assert_eq!(a.title(), b.title(), "title");
         assert_eq!(scrollback(a), scrollback(b), "scrollback");
         // The same bytes after it land the same way on both.
         for s in [&mut *a, &mut *b] {
             s.feed(b"\x1b[?47l\r\nafter\x1b[2;1Hx\r\n\r\n\r\n");
         }
-        assert_eq!(a.emulator().contents_formatted(), b.emulator().contents_formatted(), "what follows");
+        assert_eq!(
+            a.emulator().contents_formatted(),
+            b.emulator().contents_formatted(),
+            "what follows"
+        );
     }
 
     fn round_trip(cols: u16, rows: u16, bytes: &[u8]) {
@@ -471,7 +515,10 @@ mod tests {
         let mut b = screen(cols, rows, b"");
         b.feed(&a.snapshot(3));
         assert_eq!(scrollback(&mut b).len(), 3, "only the tail");
-        assert_eq!(scrollback(&mut b), scrollback(&mut a)[scrollback(&mut a).len() - 3..]);
+        assert_eq!(
+            scrollback(&mut b),
+            scrollback(&mut a)[scrollback(&mut a).len() - 3..]
+        );
     }
 
     #[test]

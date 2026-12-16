@@ -24,73 +24,90 @@ mockup first.
 
 ### 1 · Described actions (0186)
 
-- [ ] `orrery-ext-api`: `[action.<id>]` in the manifest (title, description, input, returns, exposed); a mistake
+- [x] `orrery-ext-api`: `[action.<id>]` in the manifest (title, description, input, returns, exposed); a mistake
       names the key and the fix.
-- [ ] `@getorrery/app`: `command(action, handler)` with the descriptor; `run` resolves to the result; the caller
+- [x] `@getorrery/app`: `command(action, handler)` with the descriptor; `run` resolves to the result; the caller
       passed to the handler. The undescribed form unchanged.
-- [ ] Rust view SDK: the same descriptor and handler.
-- [ ] Host: the registry of actions (manifest ones before any view loads), the input check, the result's return,
+- [x] Rust view SDK: the same descriptor and handler.
+- [x] Host: the registry of actions (manifest ones before any view loads), the input check, the result's return,
       loading a view on a call, code and manifest disagreeing refused at load.
-- [ ] The SDK's test double answers described commands.
-- [ ] Docs: `docs-site/extend/views.md`, `extend/manifest.md`.
+- [x] The SDK's test double answers described commands.
+- [x] Docs: `docs-site/extend/views.md`, `extend/manifest.md`.
 
 ### 2 · Session and node ids (0187)
 
-- [ ] The node gets a stable id; `ORRERY_SESSION` and `ORRERY_NODE_ID` set in every session terminal.
-- [ ] Several nodes on one machine: where each keeps its state; `orrery node list`.
-- [ ] `orrery node default [<id>]` and its key in `config.toml`; the first node started is the default.
-- [ ] The resolution order (`--node`, the variable, the default; `--session`, the variable) in one place the CLI
+- [x] The node gets a stable id; `ORRERY_SESSION` and `ORRERY_NODE_ID` set in every session terminal.
+- [x] `orrery node list`.
+- [ ] Several nodes on one machine: not built (the fallback under Risks). A node is one per home; a second node needs
+      its own `ORRERY_HOME`. Left: the node's folder, port and pipe per id.
+- [x] `orrery node default [<id>]` and its key in `config.toml`; the first node started is the default.
+- [x] The resolution order (`--node`, the variable, the default; `--session`, the variable) in one place the CLI
       uses, each refusal with its fix.
-- [ ] Docs: `reference/environment.md`, `reference/cli.md`, `reference/config-keys.md`.
+- [x] Docs: `reference/environment.md`, `reference/cli.md`, `reference/config-keys.md`.
 
 ### 3 · `orrery command` (0188)
 
-- [ ] The node relays an action call to the app holding its handler; no window: refused at once.
-- [ ] `orrery command list [--json]`, `show <id>`, `run <id> [--input]`; non-zero exit and the fix on a refusal.
-- [ ] `exposed = true | false` (default false): only exposed actions are listed, shown and run; the app checks it.
+- [x] The node relays an action call to the app holding its handler; no window: refused at once.
+- [x] `orrery command list [--json]`, `show <id>`, `run <id> [--input]`; non-zero exit and the fix on a refusal.
+- [x] `exposed = true | false` (default false): only exposed actions are listed, shown and run; the app checks it.
       No permission question, switch or log: de-scoped (decision 0188 §5).
-- [ ] E2E: a fixture extension with an exposed and an unexposed action, driven through the real binary (ConPTY for the
-      interactive mode, `--json` for the other).
-- [ ] Docs: `reference/cli.md`, a page on what agents can do in the app.
+- [x] E2E through the real binary, `--json` and readable output, against a real node and a stand-in window speaking the
+      relay (`orrery-cli/tests/command.rs`); the real app's checks in `clients/app/src/host.rs`.
+- [ ] No ConPTY run: the command has no interactive screen. No test drives a real window end to end.
+- [x] Docs: `reference/cli.md`, a page on what agents can do in the app.
 
 ### 4 · The skill (0189)
 
-- [ ] The skill's text and the marked block; one adapter per agent CLI (its skills folder, its instructions file).
-- [ ] `orrery skills install [--agent]… [--yes]` (asks which agents unless told), `update`, `uninstall`: repeatable, never outside the markers, a
+- [x] The skill's text and the marked block; one adapter per agent CLI (its skills folder, its instructions file).
+- [x] `orrery skills install [--agent]… [--yes]` (asks which agents unless told), `update`, `uninstall`: repeatable, never outside the markers, a
       changed skill kept and said.
-- [ ] The key in `config.toml`; a start installs what the key names and lacks.
-- [ ] Mockup: the first-start dialog and the Settings rows (`design/desktop/desktop.dc.html`).
-- [ ] Desktop: the dialog on first start asks only for whom (all agents found, or the ticked ones) and installs.
-- [ ] Settings: a row per agent found (installed or not) with Install, Update and Remove, and one button for all,
+- [x] The key in `config.toml` (`skills.install`); a start of the desktop app installs what the key names and lacks.
+      A start of the CLI does not.
+- [x] Mockup: the first-start dialog and the Settings rows (`design/desktop/desktop.dc.html`).
+- [x] Desktop: the dialog on first start asks only for whom (all agents found, or the ticked ones) and installs.
+- [x] Settings: a row per agent found (installed or not) with Install, Update and Remove, and one button for all,
       at any time.
-- [ ] Docs: `reference/cli.md`, `reference/config-keys.md`, `docs-site/use/desktop.md`.
+- [x] Docs: `reference/cli.md`, `reference/config-keys.md`, `docs-site/use/desktop.md`.
 
 ### 5 · Menus (0190)
 
-- [ ] Mockup: an app menu with an added group, and a long one that scrolls.
-- [ ] The app's six menus named, built through one registry (`clients/desktop/ui/menus.ts`).
-- [ ] `[[menu]]` in the manifest; `app.*` checked against each menu's subject; `*` refused.
-- [ ] The added group in the shell; the stopped-extension case; the terminal ADE's palette fallback and its fixture.
-- [ ] The kit's call for a view to publish a menu; Files publishes its file menu.
-- [ ] Docs: `extend/manifest.md`, `extend/views.md`, the list of menu names.
+- [x] Mockup: an app menu with an added group, and a long one that scrolls.
+- [x] The app's six menus named, built through one registry (`clients/desktop/ui/menus.ts`).
+- [x] `[[menu]]` in the manifest; `app.*` checked against each menu's subject; `*` refused.
+- [x] The added group in the shell; the stopped-extension case; the terminal ADE's palette fallback (`app.tab` items
+      only) and its fixture.
+- [x] The kit's call for a view to publish a menu; Files publishes its file menu.
+- [x] Docs: `extend/manifest.md`, `extend/views.md`, the list of menu names.
 
 ### 6 · The sidebar's places (0191)
 
-- [ ] Mockup: a section at the top and at the bottom, folded and open, several stacked.
-- [ ] `sidebar.top` and `sidebar.bottom` in the manifest and `[layout]`.
-- [ ] `height` on the view (`%` or `px`, default `25%`) and its override in `[layout]`; a wrong value is refused with the fix.
-- [ ] Host placing and the shell's sections (fold, set height, the view scrolls inside, sessions fill the middle and keep three rows, hidden with the sidebar).
-- [ ] The terminal ADE's `pane.left` fallback and its conformance fixture.
-- [ ] Docs: `extend/views.md` (Places, Limits), `extend/manifest.md`, `docs-site/use/desktop.md`.
+- [x] Mockup: a section at the top and at the bottom, folded and open, several stacked.
+- [x] `sidebar.top` and `sidebar.bottom` in the manifest and `[layout]`.
+- [x] `height` on the view (`%` or `px`, default `25%`) and its override in `[layout]`; a wrong value is refused with the fix.
+- [x] Host placing and the shell's sections (fold, set height, the view scrolls inside, sessions fill the middle and keep three rows, hidden with the sidebar).
+- [x] The terminal ADE's `pane.left` fallback, with a Rust test (`clients/app/src/pass.rs`); no conformance fixture:
+      `ui-placements.jsonl` covers the harness's placements, not the ADE's views.
+- [x] Docs: `extend/views.md` (Places, Limits), `extend/manifest.md`, `docs-site/use/desktop.md`.
 
 ### 7 · The docs, whole
 
-- [ ] Every page that names commands, menus, places, the node or skills reads true after steps 1 to 6:
+- [x] Every page that names commands, menus, places, the node or skills reads true after steps 1 to 6:
       `docs-site/extend/` (overview, views, manifest, launchers), `docs-site/use/` (desktop, ade, ade-extensions),
       `docs-site/reference/` (cli, config-keys, environment), `docs-site/automate/`.
-- [ ] `node scripts/site/build-docs.mjs` passes.
-- [ ] Clips: `orrery command` and `orrery skills install` are terminal flows, so each gets a script and a row in
+- [x] `node scripts/site/build-docs.mjs` passes.
+- [x] Clips: `orrery command` and `orrery skills install` are terminal flows, so each gets a script and a row in
       plan 20's Clip coverage (`docs/plans/20-videos-pipeline.md`); marked `to render` if it cannot be rendered.
+      Both scripts written (`command-run`, `skills-install`), both `to render`.
+
+## Left open after the build (2026-12-16)
+
+- Several nodes on one machine (step 2).
+- The Layout dialog cannot move a view into the sidebar; a hand edit to `[layout]` needs a restart.
+- Go to may open a sidebar view elsewhere (`desktop/ui/goto.tsx`, not checked).
+- A section's own count in its header (drawn on the board) has no API.
+- Cursor has no adapter (no confirmed user-level place); agent override variables are ignored.
+- Menu items are 24 px as every app menu, not the board's 28; the Files tree's own menu does not scroll.
+- Nothing was checked in a real window or on a Mac; the two clips are not rendered.
 
 ## Order and what can run side by side
 

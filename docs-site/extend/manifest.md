@@ -127,13 +127,14 @@ Or a view: a JSX module the [ADE](../use/ade.md) draws, with its own logic ([Vie
 ```toml
 [surface.panel]
 entry = "views/panel.tsx"
-place = "pane.right"   # pane.left, pane.right (default), below, tab, footer or popup
+place = "pane.right"   # pane.left, pane.right (default), below, tab, footer, popup, sidebar.top or sidebar.bottom
 title = "Changes"
 ```
 
 - Exactly one of `path` and `entry`: both, or neither, is refused with the fix.
 - `entry` is a `.jsx`, `.tsx` or `.wasm` file inside the package; `place` and `title` apply to a view only.
 - `rust`, only with a `.wasm` entry: the crate folder `orrery ext dev` builds into `entry` ([Views](views.md)).
+- `height`, for a view in the desktop's sidebar: `"30%"` (a share of the sidebar, 1% to 100%) or `"240px"` (1px to 10000px). Default `"25%"`. A wrong value is refused at load, with both forms. At any other `place` it does nothing. See [Places](views.md#places).
 
 ## `[pane.<id>]`
 
@@ -174,7 +175,14 @@ A mistake is refused at load with the fix:
 
 ## `[action.<id>]`
 
-A button in the header of a pane: the terminal's, or one of this extension's panes. It runs a command when pressed.
+One table, two uses, told apart by their keys.
+
+- **A button** in the header of a pane (the terminal's, or one of this extension's panes) has `on`, `icon`, `title` and `run`. It runs a command when pressed.
+- **A described action** has `title`, `description` and, if wanted, `input`, `returns` and `exposed`, and none of the button's keys. It describes a view's command so that a menu, the palette or an agent can use it. Its name is `<extension>.<id>`: `[action.comment]` of extension `review` is `review.comment` ([Described commands](views.md#described-commands)).
+
+A table that mixes the two (a `description` with an `on`, `icon`, `when` or `run`) is refused: a button runs a command, so describe that command in an `[action.<id>]` of its own.
+
+### A button
 
 ```toml
 [action.save]
@@ -197,6 +205,81 @@ run   = "files.save"
 A mistake is refused at load with the fix: a bad id, a key an action does not take (it names the five), a missing
 `on`, `icon`, `title` or `run`, an `on` that is not `pane:terminal` or a pane of this manifest (it lists the
 panes it declares), and a `when` outside the four (it lists them).
+
+### A described action
+
+```toml
+[action.comment]
+title       = "Comment on a line"
+description = "Adds a review comment on one line of a file."
+exposed     = true
+
+[action.comment.input]
+path = "string"
+line = { type = "number", description = "1-based" }
+note = { type = "string", optional = true }
+
+[action.comment.returns]
+id = "string"
+```
+
+| Key | Required | Values | Default |
+|---|---|---|---|
+| id (`[action.<id>]`) | Yes | Lowercase words joined by `-`. | |
+| `title` | Yes | What a menu, the palette and `orrery command list` show; not empty. | |
+| `description` | Yes | One sentence on what it does, for a person and an agent; not empty. | |
+| `input` | No | A table of fields. Each is a type (`"string"`) or `{ type = "string", description = "…", optional = true }`. Types: `string`, `number`, `boolean`, `object`, `array`. | none: it takes no input |
+| `returns` | No | The same table form, for the result. Checked when given. | not checked |
+| `exposed` | No | `true` lets `orrery command` list, show and run it ([What agents can do in the app](../automate/agents-in-the-app.md)). | `false` |
+
+A mistake is refused at load, naming the key and the fix: a missing `title` or `description`, an unknown key, a type outside the five, an `exposed` that is not `true` or `false`.
+
+The same descriptor can be given in code, `command(action, handler)` ([Views](views.md#described-commands)). When both describe one id they must agree, or the view's `command` is refused with the two lines named.
+
+## `[[menu]]`
+
+An item the extension adds to a menu of the desktop app. It runs one of this manifest's described actions.
+
+```toml
+[[menu]]
+on     = ["app.session", "app.folder"]
+title  = "Comment"
+icon   = "comment"
+action = "comment"
+when   = "rs"
+```
+
+| Key | Required | Values |
+|---|---|---|
+| `on` | Yes | One menu name, or a list: an app menu (below), `app.*` (every app menu; the action must fit them all), or `<extension>.<name>`, a menu another extension's view published ([Menus](views.md#menus)). `"*"` is refused. |
+| `title` | Yes | The item's text; not empty. |
+| `icon` | Yes | The icon before the text; not empty. |
+| `action` | Yes | The `<id>` of one of this manifest's described `[action.<id>]` (without the extension's name). |
+| `when` | No | A fixed condition on the thing the menu is for: the item shows when one of its text fields equals it, or is a path ending in `.<when>` (`when = "rs"` for Rust files). Not empty. |
+
+The app's menus, and what each gives the action:
+
+| Name | Menu of | Fields it gives (`?` may be missing) |
+|---|---|---|
+| `app.session` | A session | `session`, `state`, `folder?`, `dir?`, `agent?`, `machine?` |
+| `app.folder` | A folder | `folder` |
+| `app.tab` | A tab of the strip | `tab`, `name`, `kind`, `session?` |
+| `app.pane-tab` | A view's tab in a pane | `view`, `ext`, `title` |
+| `app.overflow` | The tab overflow | `items` (an array), `shown?` |
+| `app.caret` | The caret beside New session | none |
+
+All fields are strings except `items`. The app fills the action's input from the fields of the same name, and passes only the ones the action takes. A field the action needs must be one the menu always gives, of the same type; an optional field may be missing.
+
+A mistake in the manifest is refused at load with the fix: an unknown key, a bad `on` (it lists the six), an `action` that is not one of this manifest's (it lists them), an empty `title`, `icon` or `when`. An item whose action does not fit a menu's fields is left out of that menu, logged, and named with the fix (take the menu out of `on`, or make the field `optional`); `app.*` with an action that does not fit every app menu is refused naming the first menu it misses, and the item is added to none: in practice `app.*` is for an action that needs no input.
+
+Limits:
+
+- Items are added in their own group at the bottom of the menu, under a rule, icon then text, in the order the extensions are listed. They never hide, replace or move the app's own items.
+- There is no limit on how many. A long menu scrolls when it is taller than the window.
+- `when` is fixed. An item cannot grey out from live state.
+- An item whose extension is turned off shows greyed with "stopped", and says how to start it when chosen.
+- Items are read from the installed manifests when a menu opens, never from a running extension.
+- The terminal ADE has no context menus. Items on `app.tab` appear in its Commands list (`ctrl+space :`) for the tab shown; items on the other menus do not appear there.
 
 ## What `orrery-ext/2` removed
 
@@ -298,9 +381,9 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 - `[surface.<id>]` is checked at load (the id, the path); the file itself when the session starts, not by `orrery ext test`: use `orrery ui preview`. A refused file is drawn as its refusal, in its place.
 - A mod file is read once, at session start. A change to it shows in the next session.
 - An `orrery-ext/1` key that `/2` removed is refused before unknown keys are dropped, so it never loads silently with nothing shown.
-- A pane or an action is the desktop app's: the terminal ADE ignores `[action.<id>]` and refuses to open a pane (it points at `openTab`). An app from before panes ignores both tables and shows nothing.
+- A pane, a button or a menu item is the desktop app's: the terminal ADE ignores `[action.<id>]` and refuses to open a pane (it points at `openTab`). An app from before panes ignores both tables and shows nothing.
 - A pane's `entry` is JSX only for now; Rust and `.wasm` panes are refused. Each open pane runs its own copy of the view: memory grows with the panes open.
-- An action's `run` is not checked at load: a name no command answers fails when the button is pressed, with the reason.
+- A button's `run` is not checked at load: a name no command answers fails when the button is pressed, with the reason.
 - On Windows, Orrery's own `process` extensions start with no console, and a program they start through the broker gets no window. An extension that starts a console program itself, outside the broker, would open one.
 
 - **A `[lang.<name>]` key is not empty and has no `-`**: it ends the zip name. Write `[lang.nodejs]`, not `[lang.node-js]`.

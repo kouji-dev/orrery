@@ -168,6 +168,17 @@ pub enum NodeCommand {
     /// Whether the node runs, where, and the sessions it holds. `--json`
     /// for a script.
     Status,
+    /// The nodes this machine knows, their ids, whether each runs, and which
+    /// is the default. `--json` for a script.
+    List,
+    /// Print the default node's id, or make `<ID>` the default: the node a
+    /// command reaches when neither `--node` nor `ORRERY_NODE_ID` names one
+    /// (`node.default` in config.toml).
+    Default {
+        /// The node's id, as `orrery node list` shows it.
+        #[arg(value_name = "ID")]
+        id: Option<String>,
+    },
     /// Issue a token a client on another machine attaches with.
     Token {
         /// Who it is for, as it will be named in the node's records.
@@ -648,11 +659,19 @@ pub enum Command {
         #[command(subcommand)]
         command: ProfileCommand,
     },
-    /// Inspect the skills the discovery pass found.
+    /// Inspect the skills the discovery pass found, and install Orrery's own
+    /// skill for the agent CLIs on this machine.
     Skills {
         /// What to do with them.
         #[command(subcommand)]
         command: SkillsCommand,
+    },
+    /// The app's and its extensions' exposed actions: list, show and run
+    /// them from a session's terminal (decision 0188).
+    Command {
+        /// What to do.
+        #[command(subcommand)]
+        command: CommandCommand,
     },
     /// Check and run declared workflows.
     Workflow {
@@ -1285,6 +1304,70 @@ pub enum SkillsCommand {
         #[arg(value_name = "NAME")]
         name: String,
     },
+    /// Install Orrery's skill, and a short marked block in the instructions
+    /// file, for the agent CLIs on this machine (decision 0189). Asks which
+    /// unless `--agent` or `--yes` says.
+    Install {
+        /// Only this agent CLI (repeatable): its launcher id, e.g. `claude`.
+        #[arg(long = "agent", value_name = "AGENT")]
+        agents: Vec<String>,
+        /// Every agent found, without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Write the current text of Orrery's skill where it is installed.
+    Update {
+        /// Only this agent CLI (repeatable).
+        #[arg(long = "agent", value_name = "AGENT")]
+        agents: Vec<String>,
+    },
+    /// Whether Orrery's skill is installed in each agent CLI found. `--json` for a script.
+    Status,
+    /// Remove exactly what `install` wrote.
+    Uninstall {
+        /// Only this agent CLI (repeatable).
+        #[arg(long = "agent", value_name = "AGENT")]
+        agents: Vec<String>,
+        /// Every agent, without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// `orrery command ...` (decision 0188): the node, chosen by `--node`, then
+/// `ORRERY_NODE_ID`, then `node.default` (decision 0187).
+#[derive(Debug, Subcommand)]
+pub enum CommandCommand {
+    /// Every exposed action, with its description. `--json` for a script.
+    List {
+        /// The node to ask, by id (`orrery node list`).
+        #[arg(long, value_name = "ID")]
+        node: Option<String>,
+    },
+    /// One action in full: its description, input and result.
+    Show {
+        /// The action's id, as `list` shows it.
+        #[arg(value_name = "ID")]
+        id: String,
+        /// The node to ask, by id.
+        #[arg(long, value_name = "ID")]
+        node: Option<String>,
+    },
+    /// Run one action and print its result as JSON.
+    Run {
+        /// The action's id.
+        #[arg(value_name = "ID")]
+        id: String,
+        /// Its input, a JSON object.
+        #[arg(long, value_name = "JSON")]
+        input: Option<String>,
+        /// The node to ask, by id.
+        #[arg(long, value_name = "ID")]
+        node: Option<String>,
+        /// The session it acts for; `ORRERY_SESSION` when unset.
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+    },
 }
 
 /// `orrery workflow ...`
@@ -1343,8 +1426,8 @@ mod tests {
     #[test]
     fn node_stdio_takes_a_machine_and_the_machine_needs_stdio() {
         use clap::Parser;
-        let cli = super::Cli::try_parse_from(["orrery", "node", "--stdio", "--machine", "box"])
-            .unwrap();
+        let cli =
+            super::Cli::try_parse_from(["orrery", "node", "--stdio", "--machine", "box"]).unwrap();
         assert!(matches!(
             cli.command,
             Some(super::Command::Node { stdio: true, machine: Some(ref m), command: None }) if m == "box"
@@ -1383,10 +1466,18 @@ mod tests {
                 }
             })
         ));
-        let cli = super::Cli::try_parse_from(["orrery", "ade", "import", "--source", "cmux", "--from", "s.json"]).unwrap();
+        let cli = super::Cli::try_parse_from([
+            "orrery", "ade", "import", "--source", "cmux", "--from", "s.json",
+        ])
+        .unwrap();
         assert!(matches!(
             cli.command,
-            Some(super::Command::Ade { command: super::AdeCommand::Import { source: super::ImportSource::Cmux, .. } })
+            Some(super::Command::Ade {
+                command: super::AdeCommand::Import {
+                    source: super::ImportSource::Cmux,
+                    ..
+                }
+            })
         ));
         assert!(super::Cli::try_parse_from(["orrery", "--ade"]).unwrap().ade);
         assert!(

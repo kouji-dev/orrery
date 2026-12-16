@@ -8,12 +8,16 @@
 
 import {
   installBridge,
+  type Action,
+  type ActionField,
   type Agent,
+  type Caller,
   type AppBridge,
   type DeskState,
   type DirEntry,
   type ExecResult,
   type Machine,
+  type MenuItem,
   type Processes,
   type Project,
   type SavedAgent,
@@ -72,7 +76,8 @@ export interface DoubleOptions {
    * `openTab` and `openUrl` answer ok when absent; `run processes` (what `processes()` reads) answers `noProcesses()`.
    * Desk asks: `openPane <kind>` and `openItem <kind>` answer `{ pane: "pane-<kind>" }` when absent; `closePane <pane>`,
    * `focusPane <pane>`, `movePane <pane>`, `closeItem <pane> <item>`, `showItem <pane> <item>`, `setPane <pane>` and
-   * `updateItem <pane> <item>` answer ok when absent.
+   * `updateItem <pane> <item>` answer ok when absent. `menu <name>`: the items `publishMenu(name)` lists (none when
+   * absent); running one runs its described action when the double holds it, else answers `run <action>`.
    */
   answers?: Record<string, Answer>;
   state?: Partial<DoubleState>;
@@ -98,6 +103,11 @@ export interface Double {
   change(path: string): void;
   /** Run a command a view added with `command(...)`. False when none has that name. */
   runCommand(name: string, args?: string[]): Promise<boolean>;
+  /**
+   * Run a described command a view added with `command(action, handler)`, as the app does: the input checked against
+   * `action.input` (a refusal names the field), the handler given the input and `caller`, its result answered.
+   */
+  runAction(name: string, input?: Record<string, unknown>, caller?: Caller): Promise<Result<unknown>>;
   /** The live watches' paths. */
   watching(): string[];
   /** What `processes()` answers from now on: a value, or `refuse(...)` / `fail(...)`. */
@@ -132,6 +142,22 @@ export function createDouble(options: DoubleOptions = {}): Double {
   const writes: { path: string; text: string }[] = [];
   const sharedValues = new Map<string, unknown>();
   const commands = new Map<string, (args: string[]) => void | Promise<void>>();
+  const actions = new Map<string, { action: Action; handler: (input: any, caller: Caller) => unknown }>();
+
+  async function runAction(name: string, input: unknown, caller: Caller): Promise<Result<unknown>> {
+    const found = actions.get(name);
+    if (!found) return { ok: false, refused: { why: `no action \`${name}\``, fix: "add it with command(action, handler) first" } };
+    const wrong = misfit(found.action.input ?? {}, input);
+    if (wrong) {
+      const [field, wants] = wrong;
+      return { ok: false, refused: { why: `\`${name}\`: its input \`${field}\` wants ${wants}`, fix: `pass the input as \`${name}\` describes it` } };
+    }
+    try {
+      return { ok: true, value: (await found.handler(input ?? {}, caller)) ?? null };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
   const watches = new Set<{ path: string; onChange: (path: string) => void }>();
 
   const record = (fn: keyof AppBridge, ...args: unknown[]) => void calls.push({ fn, args });
@@ -170,12 +196,35 @@ export function createDouble(options: DoubleOptions = {}): Double {
 
     async run(name, args) {
       record("run", name, args);
+      // A described command this double holds answers as the app would; `run <name>` in the table still wins.
+      if (!(`run ${name}` in answers) && actions.has(name)) return runAction(name, Array.isArray(args) ? {} : args, { kind: "extension" });
       return answer(`run ${name}`, () => (name === "processes" ? noProcesses() : null));
     },
-    command(name, handler) {
-      record("command", name);
-      commands.set(name, handler);
-      return () => void commands.delete(name);
+    command(what, handler) {
+      const name = typeof what === "string" ? what : what.id;
+      if (typeof what === "string") {
+        record("command", name);
+        commands.set(name, handler as (args: string[]) => void | Promise<void>);
+      } else {
+        record("command", name, what);
+        actions.set(name, { action: what, handler });
+      }
+      return () => void (commands.delete(name), actions.delete(name));
+    },
+    publishMenu(name, subject) {
+      record("publishMenu", name, subject);
+      const listed = answer<MenuItem[]>(`menu ${name}`, () => []);
+      const holds = (w: string | null | undefined, s: Record<string, unknown>) =>
+        !w || Object.values(s).some((v) => typeof v === "string" && (v === w || v.toLowerCase().endsWith(`.${w.toLowerCase()}`)));
+      return {
+        items: (s = {}) => (listed.ok ? listed.value : []).filter((i) => holds(i.when, s)),
+        async run(item, s) {
+          const input = Object.fromEntries(item.input.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]));
+          record("publishMenu", name, "run", item.action, input);
+          if (item.stopped) return { ok: false, refused: { why: `${item.extTitle} is turned off`, fix: "turn it on in Extensions, then try again" } };
+          return actions.has(item.action) ? runAction(item.action, input, { kind: "menu" }) : answer(`run ${item.action}`, () => null);
+        },
+      };
     },
     async openTab(surface, props) {
       record("openTab", surface, props);
@@ -263,6 +312,7 @@ export function createDouble(options: DoubleOptions = {}): Double {
       await h(args);
       return true;
     },
+    runAction: (name, input = {}, caller = { kind: "extension" }) => runAction(name, input, caller),
     watching: () => [...watches].map((w) => w.path),
     setProcesses(a) {
       answers["run processes"] = a;
@@ -272,4 +322,20 @@ export function createDouble(options: DoubleOptions = {}): Double {
     },
   };
   return double;
+}
+
+/** The first field of `input` that does not fit `fields` and what it wants, as the app checks it; none when it fits. */
+function misfit(fields: Record<string, ActionField>, input: unknown): [string, string] | undefined {
+  if (input !== undefined && input !== null && (typeof input !== "object" || Array.isArray(input))) return ["", "an object of fields"];
+  const o = (input ?? {}) as Record<string, unknown>;
+  const kind = (v: unknown) => (Array.isArray(v) ? "array" : typeof v);
+  for (const [name, f] of Object.entries(fields)) {
+    const { type, optional } = typeof f === "string" ? { type: f, optional: false } : { type: f.type, optional: !!f.optional };
+    const v = o[name];
+    if (v === undefined || v === null) {
+      if (!optional) return [name, `a ${type}, and it is missing`];
+    } else if (kind(v) !== type) return [name, `a ${type}, not ${kind(v)}`];
+  }
+  const extra = Object.keys(o).find((k) => !(k in fields));
+  return extra === undefined ? undefined : [extra, "no such field"];
 }

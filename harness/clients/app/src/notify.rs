@@ -4,7 +4,8 @@
 //! transition becomes a notification once; three or more within [`WINDOW`] become one. nsh shows notifications
 //! from JS only (`Notifications.show` in the app that was opened with `notifications: true`, the shell), so the
 //! host sends the shell `notify.show { id, title, body }` and the shell posts `orrery.notifyPress { id }` back
-//! when one is pressed (`Notifications.on("press")`, which already brings the window forward). `silent` in
+//! when one is pressed (`Notifications.on("press")`, which already brings the window forward); the host answers
+//! `terminal.show { terminal }`, and the shell shows that terminal's tab. `silent` in
 //! `notify.show` is `[notifications] sound` off: the toast's own `<audio silent>`, no sound of Orrery's.
 //!
 //! `[notifications] cue` other than `system` makes the toast silent and adds `cue` and `volume` (0 to 100) to
@@ -200,15 +201,12 @@ fn one(f: &Fire, tone: Tone) -> Value {
     tone.show(format!("agent:{}", f.terminal), title, f.ask.clone().unwrap_or_else(|| f.cwd.clone()))
 }
 
-/// The leader's number of the tab a pressed notification names (`agent:<terminal>`), as the tray picks one;
-/// `None` for the coalesced one, or a tab past the ninth, which only bring the window forward.
-pub fn pressed_tab(id: &str, tabs: &Value) -> Option<usize> {
+/// The terminal a pressed notification names (`agent:<terminal>`), while a tab still shows it; `None` for the
+/// coalesced one or a tab closed since, which only bring the window forward. By id, never by position or name:
+/// the desktop's tabs are not the shell's, and a name is not unique.
+pub fn pressed_terminal<'a>(id: &'a str, tabs: &Value) -> Option<&'a str> {
     let terminal = id.strip_prefix("agent:")?;
-    let i = tabs
-        .as_array()?
-        .iter()
-        .position(|t| t["terminal"] == terminal)?;
-    (i < 9).then_some(i + 1)
+    tabs.as_array()?.iter().any(|t| t["terminal"] == terminal).then_some(terminal)
 }
 
 /// Whether one of this process's windows has the focus. Elsewhere than Windows: never known, so `unfocused`
@@ -235,9 +233,9 @@ pub fn serve(core: &Core) {
     core.shell.handle("orrery.notifyPress", move |call| {
         let id = call.data()["id"].as_str().unwrap_or_default();
         let tabs = c.shared.lock().expect("shared").tabs.clone();
-        if let Some(n) = pressed_tab(id, &tabs) {
-            // The shell's own leader keys: 1–9 picks a tab.
-            let _ = c.shell.send("leader", json!({ "key": n.to_string() }));
+        if let Some(terminal) = pressed_terminal(id, &tabs) {
+            // The shell shows that terminal's tab; the desktop, its session in its folder.
+            let _ = c.shell.send("terminal.show", json!({ "terminal": terminal }));
         }
     });
     // The shell's cue did not play (no device, muted output, a refusal): one line, the first time only.
@@ -388,8 +386,8 @@ mod tests {
     #[test]
     fn a_press_goes_to_its_tab() {
         let t = tabs(&[("a", "working"), ("b", "needs-you")]);
-        assert_eq!(pressed_tab("agent:b", &t), Some(2));
-        assert_eq!(pressed_tab("agents", &t), None);
-        assert_eq!(pressed_tab("agent:gone", &t), None);
+        assert_eq!(pressed_terminal("agent:b", &t), Some("b"));
+        assert_eq!(pressed_terminal("agents", &t), None);
+        assert_eq!(pressed_terminal("agent:gone", &t), None);
     }
 }

@@ -176,7 +176,11 @@ mod tests {
         sub.resynced();
         assert_eq!(sub.unacked(), 0);
         sub.offer(ChunkSeq(4), chunk(10));
-        assert_eq!(drain(&mut sub), ["renamed", "c4"], "notes kept, chunks dropped");
+        assert_eq!(
+            drain(&mut sub),
+            ["renamed", "c4"],
+            "notes kept, chunks dropped"
+        );
     }
 
     #[test]

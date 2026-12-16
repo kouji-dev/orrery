@@ -31,6 +31,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use orrery_ext_api::action::{ActionDescriptor, misfit, shape};
 use orrery_ext_api::{ExtensionManifest, Requirement, manifest::scope_matches};
 use orrery_proto::Aspect;
 use orrery_proto::view::Refused;
@@ -143,6 +144,45 @@ pub fn check_run(manifest: &ExtensionManifest, name: &str) -> Result<(), Refused
             "add ui = [\"{entry}\"] under [requires] in its orrery.toml (or \"{entry}\" to the ui list it has), then accept the consent again"
         ),
     ))
+}
+
+/// Whether `input` fits the described action `action` (decision 0186 §3): every field it needs, of its type, and
+/// none it does not name. Checked by the app before the handler runs.
+///
+/// # Errors
+///
+/// [`Refused`], naming the field, what it wants and the action's whole input.
+pub fn check_action_input(action: &ActionDescriptor, input: &serde_json::Value) -> Result<(), Refused> {
+    let Some((field, wants)) = misfit(&action.input, input) else {
+        return Ok(());
+    };
+    let id = &action.id;
+    let why = if field.is_empty() {
+        format!("`{id}` takes {wants}")
+    } else {
+        format!("`{id}`: its input `{field}` wants {wants}")
+    };
+    Err(Refused::new(why, format!("pass the input as `{id}` describes it: {}", shape(&action.input))))
+}
+
+/// Whether a handler's `result` fits `returns` of `action` (decision 0186 §4), when it says one. Not a refusal: the
+/// handler ran; a misfit is its author's bug, said as an error naming the field.
+///
+/// # Errors
+///
+/// What does not fit, and what `returns` says.
+pub fn check_action_result(action: &ActionDescriptor, result: &serde_json::Value) -> Result<(), String> {
+    let Some(returns) = &action.returns else {
+        return Ok(());
+    };
+    match misfit(returns, result) {
+        None => Ok(()),
+        Some((field, wants)) => Err(format!(
+            "`{}` answered a result that does not fit its `returns`: `{field}` wants {wants}; it returns {}",
+            action.id,
+            shape(returns)
+        )),
+    }
 }
 
 /// What a call does, as policy sees it.
@@ -677,6 +717,27 @@ net = [\"api.github.com\"]
         assert!(why.why.contains("asks for no [requires] ui"), "{why}");
         // `links` is no command, and a bare name is no `run:` entry.
         assert!(check_run(&manifest("ui = [\"review.comment\"]"), "review.comment").is_err());
+    }
+
+    #[test]
+    fn a_described_actions_input_is_checked_by_field() {
+        let m = ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"review\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\
+             [action.comment]\ntitle = \"Comment\"\ndescription = \"Adds a comment.\"\n\
+             [action.comment.input]\npath = \"string\"\nline = \"number\"\n[action.comment.returns]\nid = \"string\"\n",
+            "orrery.toml",
+        )
+        .expect("a manifest");
+        let a = &m.described[0];
+        check_action_input(a, &serde_json::json!({ "path": "a.rs", "line": 4 })).expect("fits");
+        let why = check_action_input(a, &serde_json::json!({ "path": "a.rs", "line": "4" })).unwrap_err();
+        assert_eq!(why.why, "`review.comment`: its input `line` wants a number, not a string");
+        assert_eq!(why.fix, "pass the input as `review.comment` describes it: line (number), path (string)");
+        let why = check_action_input(a, &serde_json::json!("a.rs")).unwrap_err();
+        assert!(why.why.contains("takes an object of fields"), "{why}");
+        check_action_result(a, &serde_json::json!({ "id": "c1" })).expect("fits returns");
+        let e = check_action_result(a, &serde_json::json!({ "id": 1 })).unwrap_err();
+        assert!(e.contains("`id` wants a string, not a number"), "{e}");
     }
 
     #[test]

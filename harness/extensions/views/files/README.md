@@ -8,6 +8,7 @@ as its changes, or, for an image on the desktop, shown as the picture. How to us
 | --- | --- |
 | `views/tree.tsx` | The tree: rows, git colours, the row menu; on the desktop the filter row and drag to move. |
 | `views/file.tsx` | The File tab: tabs, Editor, Changes, find, go to a line, images, autosave. |
+| `views/actions.ts` | The described actions an agent runs (`orrery command run files.<id>`), served by the tree. |
 | `views/files.ts` | Listing, reading, saving, git status, the tree's changes (new, rename, move, delete), images. |
 | `views/filter.ts` | The filter: git's list of the folder, the subsequence match, the filtered tree. |
 | `views/autosave.ts` | `[extensions.files] autosave`: when a tab saves by itself and which tabs never do. |
@@ -42,6 +43,59 @@ As the old ADE did, a comment goes into Review's queue for the session running i
   Cancel drops it. With no session in the folder nothing opens: a notice says to start one.
 - After: a commented line keeps a bar in the Editor's gutter, a commented block a mark in the preview's margin (its
   notes on hover), while the view runs.
+
+## The file menu (`files.file`)
+
+The tree's row menu is published as `files.file` (decision 0190 §5): another extension adds items to it with
+`[[menu]] on = "files.file"`. Its subject: `path` (string, the row's path), `folder` (boolean), `root` (string, the
+session's folder). Added items sit last, under one rule, icon then text; a stopped extension's item says "stopped".
+Limits: the items are read when the tree loads (reload the view after an install); no item shows with no row
+selected; this menu does not scroll (the tree's own menu, not the app's); an app from before named menus shows the
+tree's items alone.
+
+## Actions (`views/actions.ts`)
+
+An agent in a session runs these with `orrery command run files.<id> '<json>'` (decision 0188). Each is described in
+`orrery.toml` (`[action.<id>]`) and word for word in code; `test/actions.test.ts` checks they agree. A path is
+relative to the asking session's folder (`caller.session`; the focused session's when the call has none), or absolute
+inside it; one outside it, or with a `..`, is refused. A refusal says what to do next.
+
+| Id | Input | Returns | Does |
+| --- | --- | --- | --- |
+| `files.open` | `path`, `line?` | `{ path }` | Opens the file in the Files pane, the caret on `line` (from 1). |
+| `files.reveal-in-tree` | `path` | `{ path }` | Selects the row in the tree and opens the folders above it. |
+| `files.list-open` | none | `{ files: [{ path, unsaved }] }` | The files open in Files panes under this session's folder. |
+| `files.close` | `path` | `{ path }` | Closes an open file; refused when it has unsaved edits. |
+| `files.save` | `path` | `{ path, saved }` | Writes the pane's text; `saved` is false when nothing was unsaved. |
+| `files.new-file` | `path` | `{ path }` | An empty file in an existing folder; a taken name is refused. |
+| `files.new-folder` | `path` | `{ path }` | One folder in an existing folder; a taken name is refused. |
+| `files.rename` | `path`, `name` | `{ path }` | Renames in place (`name` alone, no folder); the new path. |
+| `files.delete` | `path`, `confirm` | `{ path }` | Deletes for good, a folder with all it holds; refused unless `confirm` is true. |
+| `files.copy-path` | `path?` | `{ path }` | The absolute path on the clipboard; the session's folder when none. |
+| `files.reveal-in-file-manager` | `path?` | `{ path }` | Shows it in the system's file manager; this computer only. |
+| `files.show-changes` | `path` | `{ path, view }` | The file as its changes since the last commit. |
+| `files.show-preview` | `path` | `{ path, view }` | A Markdown file as its preview. |
+| `files.show-blame` | `path` | `{ path, view }` | The file with the blame panel beside it. |
+| `files.show-history` | `path` | `{ path, view }` | The file with its commits beside it. |
+
+The tree (always loaded) serves them. `files.save` asks the Files pane for the text with `files.pane-save`, which the
+pane describes in code and does not expose; `show-*` hand the form to the pane as the item's `form` prop.
+`open-file` (what other views run) is unchanged.
+
+Limits:
+
+- A file opens in the Files pane of the tab in front, not of the asking session's tab.
+- `files.save` needs the file open in a pane. It refuses a file read lossy (not UTF-8), over 2 MB or an image, and one
+  changed on disk since it was read (nothing is written; pick a version in its tab). With Files panes in two tabs,
+  the pane that registered the command last answers: it says when the file is not its own.
+- `files.reveal-in-tree` works only while the tree shows the session's folder (it follows the focused session).
+- `files.show-changes`, `show-blame` and `show-history` refuse a file no commit holds; `show-preview` a file that is
+  not Markdown. They need the pane to open the file, so the form shows a moment after the call answers.
+- `files.delete` is for good (no recycle bin) and does not ask about an open file: its tab then says it is gone. A
+  rename or delete leaves open tabs on the old path.
+- Not exposed: the tree's refresh and collapse, drag to move, local history, find and go to a line (they act on the
+  person's view, or are one `git` or shell call away).
+- A new file is not opened after it is made (the tree opens it for a person): call `files.open`.
 
 ## Settings
 

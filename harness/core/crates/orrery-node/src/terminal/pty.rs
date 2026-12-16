@@ -16,6 +16,8 @@ use super::size::TerminalSize;
 /// The environment variable a terminal's process finds its id in.
 pub const TERMINAL_ENV: &str = "ORRERY_TERMINAL";
 
+pub use orrery_proto::terminal::{NODE_ID_ENV, SESSION_ENV};
+
 /// What to start.
 pub struct Spec<'a> {
     /// The program: a name on `PATH` or a path.
@@ -26,6 +28,10 @@ pub struct Spec<'a> {
     pub size: TerminalSize,
     /// The terminal's id, put in [`TERMINAL_ENV`].
     pub id: &'a str,
+    /// Its session, put in [`SESSION_ENV`].
+    pub session: &'a str,
+    /// The node starting it, put in [`NODE_ID_ENV`]; `None`: the variable is removed.
+    pub node: Option<&'a str>,
 }
 
 /// A running (or ended) program in a pseudo-terminal.
@@ -80,6 +86,13 @@ impl Pty {
         cmd.cwd(cwd);
         // What its hooks name it by (`orrery node notify`, decision 0151).
         cmd.env(TERMINAL_ENV, spec.id);
+        // Which session and node its programs act for (`orrery command`, decision 0187).
+        cmd.env(SESSION_ENV, spec.session);
+        match spec.node {
+            Some(node) => cmd.env(NODE_ID_ENV, node),
+            // Never a value the node itself inherited from the shell that started it.
+            None => cmd.env_remove(NODE_ID_ENV),
+        }
         // `orrery` in that hook is this node's own program, whatever else of that name the machine has: on
         // Windows the terminal's PATH is read again from the registry, where an older `orrery` may come
         // first; it refuses `node notify`, and the CLI takes that for "block this prompt".

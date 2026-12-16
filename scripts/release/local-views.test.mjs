@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { crc32, inflateRawSync } from 'node:zlib';
 import {
-  checkList, listEntry, mergeEntries, packView, parseArgs, pickFolders, readView, releaseDecision, stagedFiles, sumFor, zip,
+  checkList, listEntry, mergeEntries, packView, parseArgs, parseToml, pickFolders, readView, releaseDecision, stagedFiles, sumFor, zip,
 } from './local-views.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -82,6 +82,12 @@ test('the views released: every folder but performance, plus the Changes example
 test('a manifest is read: id, version, listing, the [requires] keys that ask for something', () => {
   const v = readView(MANIFEST, 'demo/orrery.toml');
   assert.deepEqual(v, { id: 'demo', version: '0.2.0', title: 'Demo', description: 'A view that shows what a demo is, in a tab.', capabilities: ['spawn'] });
+});
+
+test('an inline table is kept as written, not refused', () => {
+  const doc = parseToml('[action.status.returns]\nbranch = { type = "string", description = "The branch." }\nahead = "number"');
+  assert.equal(doc.action.status.returns.branch, '{ type = "string", description = "The branch." }');
+  assert.equal(doc.action.status.returns.ahead, 'number');
 });
 
 test('a manifest is refused with its fix', () => {

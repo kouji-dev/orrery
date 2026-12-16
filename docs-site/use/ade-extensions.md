@@ -51,7 +51,8 @@ Limits:
 
 A view placed as a tab opens from the command list (`ctrl+space :`); move any of them with `[layout]` in
 `config-ade.toml` ([The ADE](ade.md#config-adetoml)). A tab view works on the agent you looked at last, else the
-first one.
+first one. A view an extension places in [the desktop's sidebar](desktop.md#sections-in-the-sidebar) shows at
+`pane.left` here.
 
 In [the desktop app](desktop.md) the same views draw with buttons, icons and menus; the keys below work there too.
 

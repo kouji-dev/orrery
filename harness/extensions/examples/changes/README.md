@@ -59,8 +59,39 @@ orrery ext dev harness/extensions/examples/changes     # link it; save a file an
 pnpm -C harness/extensions/examples/changes test
 ```
 
+## Actions
+
+An agent in a session runs these with `orrery command run changes.<id> --input '{...}'` (`orrery command list` shows them; see
+[What agents can do in the app](../../../../docs-site/automate/agents-in-the-app.md)). Each acts on the repository of the session that asks, else the
+focused session's. A refusal says what is wrong and what to do; git's own failure text is in it.
+
+| id | input | returns | does |
+|---|---|---|---|
+| `changes.status` | none | `branch, detached, upstream, ahead, behind, pending, staged[], unstaged[]` | Branch, distance from upstream, half-done merge/rebase, files with line counts |
+| `changes.diff` | `path`, `staged?` | `path, staged, binary, hunks, truncated, diff` | One file's unified diff |
+| `changes.stage` / `changes.unstage` | `files[]` | `count` | `git add` / take out of the index |
+| `changes.stage-all` | none | `count` | `git add --all` |
+| `changes.discard` | `files[]` | `count` | Throw away unstaged edits; untracked files are deleted |
+| `changes.commit` | `message` | `branch, files` | Commit what is staged |
+| `changes.push` / `changes.pull` / `changes.fetch` | none | `branch` (push: `upstream`) | Push (never forced, publishes a new branch), pull (fast-forward only), fetch |
+| `changes.branches` | none | `current, branches[]` | Local branches, then remote-only ones |
+| `changes.switch-branch` / `changes.create-branch` | `name` | `branch` | Switch to a listed branch / create one from HEAD |
+| `changes.stashes` | none | `stashes[]` | List stashes |
+| `changes.stash-save` | `message?` | `stashes` | Stash everything, untracked files too |
+| `changes.stash-apply` / `changes.stash-drop` | `ref` | `ref` | Apply (it stays) / delete a stash from `stashes` |
+| `changes.pull-request` | none | `branch, base, upstream, unpushed, number?, url?` | Push state and the open pull request (needs `gh`); read only |
+| `changes.show` | none | `opened` | Opens the Changes view in the app |
+
+The handlers are in `views/actions.ts`, called from `views/panel.tsx` (the entry of both the terminal and the desktop drawing); the descriptors
+are `views/actions-spec.ts`, and `orrery.toml` repeats them (`test/actions.test.ts` fails when the two differ). Skipped: amend, discard all, hunk
+staging, branch rename or delete, conflict resolution and creating a pull request: the view has them, the first version of the actions does not.
+
 ## Limits
 
+- **Actions give up after 30 s.** `push`, `pull` and `fetch` over a slow remote fail the call; git may still finish in the background, so read `status` before asking again.
+- **Actions need the window.** Calling one loads this view if it is closed (a moment, and its memory); an agent's call reaches only sessions on this computer, and one whose machine is not the focused session's is refused: git runs on the focused session's machine.
+- **`discard`, `stash-drop` cannot be undone** and ask nothing: the agent's caller is the confirmation.
+- **A `files` list is checked by the action**, not the app (the app checks only that it is an array): an empty list, a non-string or a path starting with `-` is refused.
 - **A folder that is not a git repository is read once and not watched** (a shell in your home folder): after a
   `git init` there, `r` reads it, or the next time the session is focused.
 - **Discard cannot be undone.** Discard all is `git reset --hard` then `git clean -fd`: untracked files go too. Both

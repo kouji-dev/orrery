@@ -108,8 +108,11 @@ fn main() -> ExitCode {
     // A `--dev` window is never an installed copy: `update` finds no install and offers nothing.
     update::serve(&core);
     feedback::serve(&core);
+    orrery_desktop::skills::serve(&core);
     pick::serve(&core);
     orrery_desktop::local_web::serve(&core);
+    // `orrery command` reaches the actions through the node (decision 0188).
+    core.serve_actions();
     // Reaching the node starts now, on the runtime; the window opens meanwhile and shows each step.
     orrery_desktop::boot::serve(&core, node, token);
     // Before any window: every engine (the shell, the views, the tray) measures with them from its first frame.

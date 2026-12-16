@@ -7,6 +7,7 @@
 
 import { notify } from "@getorrery/app";
 import { cleanup, desktop, Field, keymap, Muted, Notice, Row as UiRow, Scroll, signal, Text, Toggle, tone, View } from "@getorrery/app/ui";
+import { registerActions } from "./actions";
 import DesktopChanges from "./desktop";
 import {
   applyHunk,
@@ -63,6 +64,7 @@ const ASK_LABEL: Record<Ask["kind"], string> = {
 };
 
 export default function Changes() {
+  registerActions(); // before the desktop branch: the agent's commands are the same in both drawings
   if (desktop) return <DesktopChanges />;
   const g = controller();
   const { state, sync, busy, problem, cwd, changes, refresh, run, pending } = g;

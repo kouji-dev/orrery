@@ -34,3 +34,106 @@ on    = "pane:terminal"
 icon  = "globe"
 title = "Open a web page beside this session"
 run   = "web.open"
+
+# What an agent runs with `orrery command run web.<id>`: registered by `views/actions.ts` (loaded by `views/open.tsx`),
+# described the same here, so they are known before any view loads. `test/actions.test.ts` checks the two agree.
+# `[action.open]` above is the globe button; these ids differ from it on purpose.
+
+[action.open-page]
+title       = "Open a web page beside a session"
+description = "Opens a web page, or a file or folder of this computer, in a new pane beside a session, and returns its page id."
+exposed     = true
+[action.open-page.input]
+url     = { type = "string", description = "An http(s) address, localhost:3000, or an absolute path, ~/path or file:// address." }
+session = { type = "string", optional = true, description = "The session to open beside. Default: the session that runs this." }
+[action.open-page.returns]
+page = "string"
+url  = "string"
+
+[action.go]
+title       = "Go to an address in a web page"
+description = "Navigates an open web page to an address or a local file, and returns once the page took the order."
+exposed     = true
+[action.go.input]
+url  = { type = "string", description = "An http(s) address, localhost:3000, or an absolute path, ~/path or file:// address." }
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.go.returns]
+page = "string"
+url  = "string"
+
+[action.back]
+title       = "Go back in a web page"
+description = "Goes one page back in an open web page's history; refused when there is nothing to go back to."
+exposed     = true
+[action.back.input]
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.back.returns]
+page = "string"
+url  = "string"
+
+[action.forward]
+title       = "Go forward in a web page"
+description = "Goes one page forward in an open web page's history; refused when there is nothing to go forward to."
+exposed     = true
+[action.forward.input]
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.forward.returns]
+page = "string"
+url  = "string"
+
+[action.reload]
+title       = "Reload a web page"
+description = "Reloads an open web page, or serves a local file again after it failed."
+exposed     = true
+[action.reload.input]
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.reload.returns]
+page = "string"
+url  = "string"
+
+[action.pages]
+title       = "List open web pages"
+description = "Lists every open web page with its page id, address and title."
+exposed     = true
+[action.pages.returns]
+pages = "array"
+
+[action.current]
+title       = "Read a web page's address and title"
+description = "Returns an open web page's address, title, whether it is loading and why its last load failed."
+exposed     = true
+[action.current.input]
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.current.returns]
+page    = "string"
+url     = "string"
+title   = "string"
+loading = "boolean"
+error   = "string"
+
+[action.close]
+title       = "Close a web page"
+description = "Closes an open web page's pane."
+exposed     = true
+[action.close.input]
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.close.returns]
+page = "string"
+
+[action.open-in-browser]
+title       = "Open a web page in the system browser"
+description = "Opens an open web page's address in the person's own browser; a file of this computer cannot be."
+exposed     = true
+[action.open-in-browser.input]
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.open-in-browser.returns]
+url = "string"
+
+[action.history]
+title       = "List the pages a web page visited"
+description = "Lists the pages an open web page visited since it opened (12 at most, newest first) with their titles."
+exposed     = true
+[action.history.input]
+page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }
+[action.history.returns]
+visits = "array"

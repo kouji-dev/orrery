@@ -198,6 +198,37 @@ async fn its_process_knows_its_id() {
     assert!(out.contains(&format!("id={id}")), "{out:?}");
 }
 
+/// Decision 0187: `ORRERY_SESSION` is `terminal.open`'s `session`, else the
+/// terminal's id; `ORRERY_NODE_ID` is the node's.
+#[tokio::test(flavor = "multi_thread")]
+async fn its_process_knows_its_session_and_its_node() {
+    let table = TerminalTable::new().with_node("node-a");
+    let (command, flag, line) = if cfg!(windows) {
+        ("cmd", "/c", "echo s=%ORRERY_SESSION% n=%ORRERY_NODE_ID%")
+    } else {
+        ("sh", "-c", "echo s=$ORRERY_SESSION n=$ORRERY_NODE_ID")
+    };
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": [flag, line],
+                     "cwd": std::env::temp_dir(), "session": "shop" }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    let mut rx = attach(&table, &id);
+    let (out, _, _) = until_exit(&mut rx).await;
+    assert!(out.contains("s=shop n=node-a"), "{out:?}");
+
+    let own = open(&table, (command, vec![flag, line]));
+    let mut rx = attach(&table, &own);
+    let (out, _, _) = until_exit(&mut rx).await;
+    assert!(
+        out.contains(&format!("s={own} n=node-a")),
+        "no session given: its own id: {out:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn hooks_say_what_it_is_doing_and_attached_clients_hear_it() {
     let table = TerminalTable::new();
@@ -295,15 +326,30 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
             None,
         )
     };
-    let row = || table.answer(&json!({ "t": "terminal.list" }), None).unwrap()["terminals"][0].clone();
-    assert!(row().get("ask").is_none(), "no `ask` key while nothing is asked");
+    let row = || {
+        table
+            .answer(&json!({ "t": "terminal.list" }), None)
+            .unwrap()["terminals"][0]
+            .clone()
+    };
+    assert!(
+        row().get("ask").is_none(),
+        "no `ask` key while nothing is asked"
+    );
 
     // Detached: nobody is attached, and it still asks and is answered.
     ask("Allow Bash?\n\x1b[1mnow\x1b[0m");
-    assert_eq!(row()["ask"], json!({ "id": 1, "kind": "permission", "text": "Allow Bash? [1mnow[0m" }));
+    assert_eq!(
+        row()["ask"],
+        json!({ "id": 1, "kind": "permission", "text": "Allow Bash? [1mnow[0m" })
+    );
     let mut rx = attach(&table, &id);
     let first = next_state_frame(&mut rx).await;
-    assert_eq!((first["state"].as_str(), first["ask"]["id"].as_u64()), (Some("needs-you"), Some(1)), "sent after the replay");
+    assert_eq!(
+        (first["state"].as_str(), first["ask"]["id"].as_u64()),
+        (Some("needs-you"), Some(1)),
+        "sent after the replay"
+    );
 
     // Two in a row: a new id, the old one refused.
     ask("Allow Edit?");
@@ -321,13 +367,22 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
     ask("Allow Write?");
     next_state_frame(&mut rx).await;
     table
-        .answer(&json!({ "t": "terminal.input", "terminal": id, "data": B64.encode(" ") }), None)
+        .answer(
+            &json!({ "t": "terminal.input", "terminal": id, "data": B64.encode(" ") }),
+            None,
+        )
         .expect("sent");
-    assert_eq!(answer(3).unwrap_err(), orrery_proto::terminal::NOT_ASKING_MESSAGE);
+    assert_eq!(
+        answer(3).unwrap_err(),
+        orrery_proto::terminal::NOT_ASKING_MESSAGE
+    );
 
     // A needs-you that asks nothing (as a bell) has nothing to answer.
     table
-        .answer(&json!({ "t": "terminal.notify", "terminal": id, "state": "needs-you" }), None)
+        .answer(
+            &json!({ "t": "terminal.notify", "terminal": id, "state": "needs-you" }),
+            None,
+        )
         .expect("taken");
     assert!(row().get("ask").is_none());
     assert!(answer(3).is_err());
@@ -341,21 +396,31 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
         .unwrap_err();
     assert!(long_keys.contains("64"), "{long_keys}");
     let unknown = table
-        .answer(&json!({ "t": "terminal.answer", "terminal": "t-99", "ask": 1, "input": "MQ==" }), None)
+        .answer(
+            &json!({ "t": "terminal.answer", "terminal": "t-99", "ask": 1, "input": "MQ==" }),
+            None,
+        )
         .unwrap_err();
     assert!(unknown.contains("terminal.list"), "{unknown}");
 
     // Exited: what an input says.
     ask("Allow?");
-    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
     let id2 = open(&table, echo_hi());
     let mut rx2 = attach(&table, &id2);
     until_exit(&mut rx2).await;
     let gone = table
-        .answer(&json!({ "t": "terminal.answer", "terminal": id2, "ask": 1, "input": "MQ==" }), None)
+        .answer(
+            &json!({ "t": "terminal.answer", "terminal": id2, "ask": 1, "input": "MQ==" }),
+            None,
+        )
         .unwrap_err();
     assert!(gone.contains("takes no input"), "{gone}");
-    table.answer(&json!({ "t": "terminal.close", "terminal": id2 }), None).expect("closed");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id2 }), None)
+        .expect("closed");
 }
 
 /// A bell rung with the CLI's prompt keeps the question standing (decision 0173).
@@ -364,7 +429,14 @@ async fn a_bell_keeps_a_standing_ask() {
     let table = TerminalTable::new();
     // Rings after its hook has spoken, then stays.
     let (command, args): (&str, Vec<&str>) = if cfg!(windows) {
-        ("powershell", vec!["-NoProfile", "-Command", "Start-Sleep 2; [char]7; Start-Sleep 60"])
+        (
+            "powershell",
+            vec![
+                "-NoProfile",
+                "-Command",
+                "Start-Sleep 2; [char]7; Start-Sleep 60",
+            ],
+        )
     } else {
         ("sh", vec!["-c", "sleep 2; printf '\\a'; sleep 60"])
     };
@@ -391,20 +463,37 @@ async fn a_bell_keeps_a_standing_ask() {
             .await
             .expect("the bell in time")
             .expect("the push is open");
-        assert_ne!(frame["t"], "terminal.state", "a bell under an ask changes nothing: {frame}");
+        assert_ne!(
+            frame["t"], "terminal.state",
+            "a bell under an ask changes nothing: {frame}"
+        );
         if frame["t"] == "terminal.output"
-            && B64.decode(frame["data"].as_str().unwrap()).unwrap().contains(&0x07)
+            && B64
+                .decode(frame["data"].as_str().unwrap())
+                .unwrap()
+                .contains(&0x07)
         {
             break;
         }
     }
-    let row = table.answer(&json!({ "t": "terminal.list" }), None).unwrap()["terminals"][0].clone();
-    assert_eq!((row["state"].as_str(), row["ask"]["id"].as_u64()), (Some("needs-you"), Some(1)));
+    let row = table
+        .answer(&json!({ "t": "terminal.list" }), None)
+        .unwrap()["terminals"][0]
+        .clone();
+    assert_eq!(
+        (row["state"].as_str(), row["ask"]["id"].as_u64()),
+        (Some("needs-you"), Some(1))
+    );
     let answered = table
-        .answer(&json!({ "t": "terminal.answer", "terminal": id, "ask": 1, "input": B64.encode("1") }), None)
+        .answer(
+            &json!({ "t": "terminal.answer", "terminal": id, "ask": 1, "input": B64.encode("1") }),
+            None,
+        )
         .expect("still asked after the bell");
     assert_eq!(answered, json!({}));
-    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
 }
 
 /// The next `terminal.renamed` frame's name.
@@ -485,7 +574,10 @@ async fn a_plain_terminal_stays_plain_when_renamed() {
     let agent = rename("an agent").unwrap_err();
     assert!(agent.contains("terminal:"), "{agent}");
     assert!(rename("terminal:  ").unwrap_err().contains("empty"));
-    assert_eq!(rename("terminal: build ").unwrap()["name"], "terminal:build");
+    assert_eq!(
+        rename("terminal: build ").unwrap()["name"],
+        "terminal:build"
+    );
     table
         .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
         .expect("closed");
@@ -561,7 +653,8 @@ fn attach_v2(table: &TerminalTable, id: &str, push: &Push) -> Value {
 }
 
 fn bytes(v: &Value) -> Vec<u8> {
-    B64.decode(v.as_str().expect("base64 text")).expect("base64")
+    B64.decode(v.as_str().expect("base64 text"))
+        .expect("base64")
 }
 
 /// A screen the size the reply says, with the reply's snapshot drawn on it.
@@ -642,19 +735,33 @@ async fn a_v2_attach_is_a_snapshot_not_a_replay() {
     let mut screen = drawn(&reply);
     let mut expect = after + 1;
     while !text(&screen).contains("snap-2\n") && !text(&screen).ends_with("snap-2") {
-        let frame = next_frame(&mut rx, Duration::from_secs(30)).await.expect("output in time");
+        let frame = next_frame(&mut rx, Duration::from_secs(30))
+            .await
+            .expect("output in time");
         if frame["t"] == "terminal.output" {
             assert_eq!(frame["sub"], reply["sub"], "{frame}");
-            assert_eq!(frame["seq"].as_u64().unwrap(), expect, "no gap, nothing replayed");
+            assert_eq!(
+                frame["seq"].as_u64().unwrap(),
+                expect,
+                "no gap, nothing replayed"
+            );
             expect += 1;
             screen.feed(&bytes(&frame["data"]));
             table
-                .answer(&json!({ "t": "terminal.ack", "sub": reply["sub"], "seq": frame["seq"] }), Some(push.clone()))
+                .answer(
+                    &json!({ "t": "terminal.ack", "sub": reply["sub"], "seq": frame["seq"] }),
+                    Some(push.clone()),
+                )
                 .expect("an ack is taken");
         }
     }
-    assert!(text(&screen).contains("snap-1"), "the snapshot drew the earlier output");
-    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+    assert!(
+        text(&screen).contains("snap-1"),
+        "the snapshot drew the earlier output"
+    );
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -670,13 +777,18 @@ async fn attaching_twice_on_one_connection_is_one_stream_and_v1_still_hears_all(
     input(&table, &id, Some(&push), &line("echo twice-x"));
     let (mut out, mut expect) = (Vec::new(), start + 1);
     while !String::from_utf8_lossy(&out).contains("twice-x\r") {
-        let frame = next_frame(&mut rx, Duration::from_secs(30)).await.expect("output in time");
+        let frame = next_frame(&mut rx, Duration::from_secs(30))
+            .await
+            .expect("output in time");
         if frame["t"] != "terminal.output" {
             continue;
         }
         let seq = frame["seq"].as_u64().unwrap();
         if frame["sub"] == first["sub"] {
-            assert!(seq <= start, "the replaced stream sent nothing after the new snapshot: {frame}");
+            assert!(
+                seq <= start,
+                "the replaced stream sent nothing after the new snapshot: {frame}"
+            );
             continue;
         }
         assert_eq!(frame["sub"], second["sub"]);
@@ -687,15 +799,25 @@ async fn attaching_twice_on_one_connection_is_one_stream_and_v1_still_hears_all(
     // The v1 connection: its replay, then every chunk, numbers rising.
     let (mut v1_out, mut seqs) = (Vec::new(), Vec::new());
     while !String::from_utf8_lossy(&v1_out).contains("twice-x\r") {
-        let frame = next_frame(&mut v1, Duration::from_secs(30)).await.expect("v1 output in time");
-        assert!(frame.get("sub").is_none(), "v1 frames carry no sub: {frame}");
+        let frame = next_frame(&mut v1, Duration::from_secs(30))
+            .await
+            .expect("v1 output in time");
+        assert!(
+            frame.get("sub").is_none(),
+            "v1 frames carry no sub: {frame}"
+        );
         if frame["t"] == "terminal.output" {
             seqs.push(frame["seq"].as_u64().unwrap());
             v1_out.extend(bytes(&frame["data"]));
         }
     }
-    assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "replay then every chunk: {seqs:?}");
-    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+    assert!(
+        seqs.windows(2).all(|w| w[1] == w[0] + 1),
+        "replay then every chunk: {seqs:?}"
+    );
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -705,24 +827,44 @@ async fn detach_stops_the_frames() {
     let (push, mut rx) = connection();
     let reply = attach_v2(&table, &id, &push);
     let detached = table
-        .answer(&json!({ "t": "terminal.detach", "sub": reply["sub"] }), Some(push.clone()))
+        .answer(
+            &json!({ "t": "terminal.detach", "sub": reply["sub"] }),
+            Some(push.clone()),
+        )
         .expect("detached");
     assert_eq!(detached, json!({}));
     // Whatever was on its way before the detach.
-    while next_frame(&mut rx, Duration::from_millis(300)).await.is_some() {}
+    while next_frame(&mut rx, Duration::from_millis(300))
+        .await
+        .is_some()
+    {}
     input(&table, &id, None, &line("echo after-detach"));
     until_shown(&table, &id, "after-detach").await;
-    assert!(next_frame(&mut rx, Duration::from_millis(500)).await.is_none(), "nothing after the detach");
+    assert!(
+        next_frame(&mut rx, Duration::from_millis(500))
+            .await
+            .is_none(),
+        "nothing after the detach"
+    );
     // A detach of one already ended is fine.
-    table.answer(&json!({ "t": "terminal.detach", "sub": reply["sub"] }), None).expect("again");
-    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+    table
+        .answer(
+            &json!({ "t": "terminal.detach", "sub": reply["sub"] }),
+            None,
+        )
+        .expect("again");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
 }
 
 /// A command that prints `lines` lines of 70 characters, then ends.
 fn flood(lines: usize) -> (&'static str, Vec<String>, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("a folder");
     let file = dir.path().join("flood.txt");
-    let body: String = (0..lines).map(|i| format!("{i:08} {}\n", "x".repeat(61))).collect();
+    let body: String = (0..lines)
+        .map(|i| format!("{i:08} {}\n", "x".repeat(61)))
+        .collect();
     std::fs::write(&file, body).expect("written");
     let file = file.to_string_lossy().into_owned();
     if cfg!(windows) {
@@ -744,7 +886,9 @@ async fn follow(
 ) -> (Vt100Screen, usize) {
     let (mut screen, mut seq, mut resyncs) = (drawn(reply), reply["seq"].as_u64().unwrap(), 0);
     loop {
-        let frame = next_frame(rx, Duration::from_secs(60)).await.expect("a frame in time");
+        let frame = next_frame(rx, Duration::from_secs(60))
+            .await
+            .expect("a frame in time");
         assert_eq!(frame["sub"], reply["sub"], "{frame}");
         match frame["t"].as_str() {
             Some("terminal.output") => {
@@ -754,7 +898,10 @@ async fn follow(
                 screen.feed(&bytes(&frame["data"]));
                 if ack {
                     table
-                        .answer(&json!({ "t": "terminal.ack", "sub": reply["sub"], "seq": at }), Some(push.clone()))
+                        .answer(
+                            &json!({ "t": "terminal.ack", "sub": reply["sub"], "seq": at }),
+                            Some(push.clone()),
+                        )
                         .expect("an ack is taken");
                 }
             }
@@ -784,7 +931,10 @@ async fn a_client_that_never_acks_is_resynced_and_ends_on_the_right_screen() {
     // What a client attaching now is shown: the same screen.
     let (later, _rx) = connection();
     let now = drawn(&attach_v2(&table, &id, &later));
-    assert_eq!(screen.emulator().contents_formatted(), now.emulator().contents_formatted());
+    assert_eq!(
+        screen.emulator().contents_formatted(),
+        now.emulator().contents_formatted()
+    );
     assert!(text(&screen).contains("00059999"), "{}", text(&screen));
 }
 
@@ -838,15 +988,23 @@ async fn the_client_that_typed_last_decides_the_size() {
     resize(&b, 60, 20);
     assert_eq!(next_size(&mut b_rx, Duration::from_millis(500)).await, None);
     let (c, _c_rx) = connection();
-    assert_eq!(attach_v2(&table, &id, &c)["size"], json!({ "cols": 100, "rows": 30 }));
+    assert_eq!(
+        attach_v2(&table, &id, &c)["size"],
+        json!({ "cols": 100, "rows": 30 })
+    );
     // B types: its size now.
     input(&table, &id, Some(&b), " ");
     assert_eq!(next_size(&mut a_rx, wait).await, Some((60, 20)));
     assert_eq!(next_size(&mut b_rx, wait).await, Some((60, 20)));
     // A v1 resize (no subscription on its connection) is applied at once.
     table
-        .answer(&json!({ "t": "terminal.resize", "terminal": id, "cols": 90, "rows": 25 }), None)
+        .answer(
+            &json!({ "t": "terminal.resize", "terminal": id, "cols": 90, "rows": 25 }),
+            None,
+        )
         .expect("resized");
     assert_eq!(next_size(&mut a_rx, wait).await, Some((90, 25)));
-    table.answer(&json!({ "t": "terminal.close", "terminal": id }), None).expect("closed");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
 }

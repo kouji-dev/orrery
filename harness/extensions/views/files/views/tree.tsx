@@ -33,6 +33,7 @@
 // - A file open in a tab keeps its old path after a move: the tab says it is gone; open it again from the tree.
 
 import { focused, machines, notify, setShared, watch, type Unwatch } from "@getorrery/app";
+import * as appApi from "@getorrery/app";
 import {
   Button,
   cleanup,
@@ -73,8 +74,10 @@ import {
   copyText,
   createFile,
   createFolder,
+  inside,
   isDir,
   join,
+  samePath,
   listedFolder,
   loadDir,
   loadStatus,
@@ -105,6 +108,7 @@ import {
   type Listing,
   type Problem,
 } from "./files";
+import { serveActions } from "./actions";
 import { pressDo, pressGate } from "./press";
 import { filterPaths, listAll, listedPaths, matchTree, segments, type FileList } from "./filter";
 
@@ -119,6 +123,10 @@ export function gitColour(state: RowGit["state"]): string | undefined {
 }
 
 export default function Files() {
+  // The row menu, published as `files.file` (decision 0190 §5): other extensions add items to it with
+  // `[[menu]] on = "files.file"`; each is given the row's path, whether it is a folder, and the session's folder.
+  // An app from before named menus has no `publishMenu`: the menu is the tree's own items alone there.
+  const fileMenu = typeof appApi.publishMenu === "function" ? appApi.publishMenu("file", { path: "string", folder: "boolean", root: "string" }) : null;
   const listings = signal(new Map<string, Listing>(), { equals: false });
   const expanded = signal<string[]>([]);
   const selected = signal<string | null>(null);
@@ -429,6 +437,23 @@ export default function Files() {
   };
 
   cleanup(serveOpenFile(root));
+  // The described actions an agent runs (`orrery command run files.<id>`, views/actions.ts): here because this surface is always loaded.
+  cleanup(
+    serveActions({
+      shown: () => untracked(root),
+      reveal: (path) => {
+        const cwd = untracked(root);
+        if (!cwd) return;
+        const dirs: string[] = [];
+        for (let d = parentOf(path); !samePath(d, cwd) && inside(cwd, d); d = parentOf(d)) dirs.push(d);
+        expanded.update((e) => [...e, ...dirs.filter((d) => !e.includes(d))]);
+        for (const d of dirs) if (!untracked(listings).has(d)) void read(d);
+        query.set("");
+        selected.set(path);
+      },
+      changed: (dir) => void read(dir),
+    }),
+  );
 
   cleanup(
     keymap.bind(
@@ -583,6 +608,21 @@ export default function Files() {
     );
   }
 
+  /** What other extensions add to `files.file` for the row `path`: one rule, then their items, icon then text. */
+  function addedRows(path: string | null | undefined, folder: boolean, cwd: string) {
+    if (!fileMenu || !path) return null;
+    const subject = { path, folder, root: cwd };
+    const list = fileMenu.items(subject);
+    if (!list.length) return null;
+    const choose = (i: (typeof list)[number]) => {
+      menu.set(null);
+      void fileMenu.run(i, subject).then((r) => {
+        if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
+      });
+    };
+    return [<MenuRule />, ...list.map((i) => <MenuRow text={i.title} icon={i.icon || "puzzle"} keys={i.stopped ? "stopped" : undefined} onPress={() => choose(i)} />)];
+  }
+
   function rowMenu() {
     const m = menu()!;
     const s = picked();
@@ -608,6 +648,7 @@ export default function Files() {
           <MenuRule />
           <MenuRow text="Refresh" icon="refresh" keys="r" onPress={() => (menu.set(null), refresh())} />
           <MenuRow text="Collapse all" icon="chevron-up" keys="c" onPress={collapse} />
+          {addedRows(s, !file, cwd)}
         </MenuList>
       </View>
     );

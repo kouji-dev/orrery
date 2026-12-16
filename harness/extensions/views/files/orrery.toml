@@ -49,3 +49,147 @@ title = "Files"
 icon  = "file"
 items = true
 once  = "tab"
+
+# The actions an agent runs with `orrery command run files.<id>` (decision 0188, views/actions.ts). Each is described
+# here and, word for word, in code: the tree serves them (it is loaded with the app), the Files pane answers
+# `files.pane-save` (code only, not exposed). test/actions.test.ts checks the two agree.
+[action.open]
+title       = "Open a file"
+description = "Opens a file of this session's folder in the Files pane, optionally with the caret on a line. The path is relative to the session's folder."
+exposed     = true
+[action.open.input]
+path = "string"
+line = { type = "number", optional = true }
+[action.open.returns]
+path = "string"
+
+[action.reveal-in-tree]
+title       = "Show a file in the tree"
+description = "Selects a file or folder in the Files tree and opens the folders above it. The tree must be showing this session's folder."
+exposed     = true
+[action.reveal-in-tree.input]
+path = "string"
+[action.reveal-in-tree.returns]
+path = "string"
+
+[action.list-open]
+title       = "List the open files"
+description = "Lists the files open in Files panes that belong to this session's folder, each with whether it has unsaved edits."
+exposed     = true
+[action.list-open.returns]
+files = "array"
+
+[action.close]
+title       = "Close an open file"
+description = "Closes a file open in the Files pane. A file with unsaved edits is refused: save it first."
+exposed     = true
+[action.close.input]
+path = "string"
+[action.close.returns]
+path = "string"
+
+[action.save]
+title       = "Save an open file"
+description = "Writes the unsaved edits of a file open in the Files pane to disk. Refused for a file changed on disk since it was read, not UTF-8 or too large; saved is false when there was nothing to write."
+exposed     = true
+[action.save.input]
+path = "string"
+[action.save.returns]
+path = "string"
+saved = "boolean"
+
+[action.new-file]
+title       = "Create an empty file"
+description = "Creates an empty file in an existing folder of this session's folder. Refused when the name is taken or the folder does not exist."
+exposed     = true
+[action.new-file.input]
+path = "string"
+[action.new-file.returns]
+path = "string"
+
+[action.new-folder]
+title       = "Create a folder"
+description = "Creates one folder inside an existing folder of this session's folder. Refused when the name is taken or the parent does not exist."
+exposed     = true
+[action.new-folder.input]
+path = "string"
+[action.new-folder.returns]
+path = "string"
+
+[action.rename]
+title       = "Rename a file or folder"
+description = "Renames a file or folder in place; name is the new name alone, without a folder. Refused when the name is taken."
+exposed     = true
+[action.rename.input]
+path = "string"
+name = "string"
+[action.rename.returns]
+path = "string"
+
+[action.delete]
+title       = "Delete a file or folder"
+description = "Deletes a file, or a folder with everything in it, for good (no recycle bin). Refused unless confirm is true."
+exposed     = true
+[action.delete.input]
+path    = "string"
+confirm = "boolean"
+[action.delete.returns]
+path = "string"
+
+[action.copy-path]
+title       = "Copy a path"
+description = "Puts the absolute path of a file or folder on the clipboard; with no path, the session's folder."
+exposed     = true
+[action.copy-path.input]
+path = { type = "string", optional = true }
+[action.copy-path.returns]
+path = "string"
+
+[action.reveal-in-file-manager]
+title       = "Show in the file manager"
+description = "Shows a file or folder in the system's file manager; with no path, the session's folder. Only for a session on this computer."
+exposed     = true
+[action.reveal-in-file-manager.input]
+path = { type = "string", optional = true }
+[action.reveal-in-file-manager.returns]
+path = "string"
+
+[action.show-changes]
+title       = "Show a file's changes"
+description = "Opens a file in the Files pane as its changes since the last commit. Refused when no commit holds the file."
+exposed     = true
+[action.show-changes.input]
+path = "string"
+[action.show-changes.returns]
+path = "string"
+view = "string"
+
+[action.show-preview]
+title       = "Show a Markdown preview"
+description = "Opens a Markdown file in the Files pane as its rendered preview. Refused for a file that is not Markdown."
+exposed     = true
+[action.show-preview.input]
+path = "string"
+[action.show-preview.returns]
+path = "string"
+view = "string"
+
+[action.show-blame]
+title       = "Show who changed each line"
+description = "Opens a file in the Files pane with the blame panel beside it: who last changed each line. Refused when no commit holds the file."
+exposed     = true
+[action.show-blame.input]
+path = "string"
+[action.show-blame.returns]
+path = "string"
+view = "string"
+
+[action.show-history]
+title       = "Show a file's history"
+description = "Opens a file in the Files pane with the list of the commits that changed it beside it. Refused when no commit holds the file."
+exposed     = true
+[action.show-history.input]
+path = "string"
+[action.show-history.returns]
+path = "string"
+view = "string"

@@ -254,6 +254,14 @@ Declaring the table loads the extension; its keys are settings that extension re
 |---|---|
 | `mcp.connector` | The extension that connects MCP servers instead of the in-process default. |
 
+## `[skills]`
+
+| Key | Meaning |
+|---|---|
+| `skills.install` | For which agent CLIs Orrery's own skill and its marked block are installed ([What agents can do in the app](../automate/agents-in-the-app.md#install-the-skill)): `"all"` (every agent found, also one found later), `"off"` (none), or a list of ids such as `["claude", "codex"]` (`claude`, `codex`, `copilot`, `pi`, `gemini`). Unset: nobody was asked yet. `orrery skills install` and uninstall write it, and so does the desktop app's first-start dialog and Settings › Skill. A wrong value fails with the three shapes. Default: unset. |
+
+Limits: a desktop start installs, for the agents the key names, any skill that is not there yet, so an agent installed later is picked up at the next start only when the key is `"all"`; a start of `orrery` in a terminal installs nothing. The agents' own folders are in your real home, whatever `ORRERY_HOME` says.
+
 ## `[skills.<name>]`
 
 | Key | Meaning |
@@ -325,6 +333,7 @@ For the node and the sessions it runs.
 | `node.keep_workspace` | Keep a session's clone after `sessions.end`. |
 | `node.max_sessions` · `reserve_memory` | Sessions running at once; memory kept for the host. |
 | `node.retain_days` | A hibernated session is removed after this long. |
+| `node.default` | The node a command reaches when neither `--node` nor `ORRERY_NODE_ID` names one: a node's id, as `orrery node list` shows it. The first node started writes it; `orrery node default <id>` changes it. A wrong value fails with the fix. Default: unset until a node starts. Limit: one node per Orrery home; several on one machine need one `ORRERY_HOME` each. |
 | `session.worktree` | `false`: a session on a repository works in it in place. Default `true`. |
 | `session.memory` · `cpus` · `pids` · `disk` · `network` · `stall_minutes` | A container session's limits. |
 
@@ -337,6 +346,9 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | Key | Meaning |
 |---|---|
 | `layout.left` · `layout.right` · `layout.below` | The views in that block, in order, each `"<extension>:<surface>"` (`["changes:panel"]`). A view named nowhere goes where its manifest's `place` says. Default: empty. |
+| `layout.sidebar-top` · `layout.sidebar-bottom` | The desktop app only: the views in the sidebar's sections, over and under the folders and sessions, in order, each `"<extension>:<surface>"`. A view whose manifest says `place = "sidebar.top"` or `"sidebar.bottom"` is there until you name it elsewhere. The Layout dialog cannot move a view into the sidebar: edit this. A hand edit takes a restart. The terminal ADE shows these views at `pane.left`. Default: empty. |
+| `layout.folded` | The desktop app only: sidebar sections shown as their header only, each `"<extension>:<surface>"`. Default: empty. |
+| `layout.height."<extension>:<surface>"` | The desktop app only: a sidebar section's height over the view's own `height`: `"30%"` of the sidebar (1% to 100%) or `"240px"` (1px to 10000px). A wrong value fails with both forms. Default: the view's `height`, else `"25%"`. |
 | `layout.hidden` | Views hidden in layout mode, each `"<extension>:<surface>"`: drawn nowhere, whatever `place` or a block says, until shown again. Layout mode writes it; a workspace's list replaces yours. Default: empty. |
 | `layout.rail` | The desktop app only: `"full"` (default) shows each session as a row; `"icons"` shows a 48-point rail of the sessions in no folder and the folders, a folder's sessions in a popover. The top bar's Sidebar button writes it. A wrong word fails with the two it takes. The terminal ADE ignores it. |
 | `layout.mode` | The desktop app only: the mode it opens in. `"ide"` (default) puts the sessions as tabs in the top bar and docks the panes; `"agent"` shows one session, large. The top bar's Agent / IDE switch writes it. A wrong word fails with the two it takes. The terminal ADE ignores it. |

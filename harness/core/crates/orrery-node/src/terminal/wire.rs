@@ -36,11 +36,15 @@ pub enum Ask {
         size: TerminalSize,
         name: Option<String>,
         route: Route,
+        session: Option<String>,
     },
     /// Keys.
     Input { terminal: String, data: Vec<u8> },
     /// A size asked for.
-    Resize { terminal: String, size: TerminalSize },
+    Resize {
+        terminal: String,
+        size: TerminalSize,
+    },
     /// Stop and forget.
     Close { terminal: String },
     /// What its hooks say it is doing, and what a needs-you asks.
@@ -50,7 +54,11 @@ pub enum Ask {
         asked: Option<(AskKind, Option<String>)>,
     },
     /// Keys typed only if the question `ask` is still the one asked.
-    Answer { terminal: String, ask: u64, input: Vec<u8> },
+    Answer {
+        terminal: String,
+        ask: u64,
+        input: Vec<u8>,
+    },
     /// Every terminal.
     List,
     /// A new name.
@@ -71,12 +79,13 @@ pub enum Ask {
 pub fn read(raw: &Value) -> Result<Ask, String> {
     let t = raw.get("t").and_then(Value::as_str).unwrap_or_default();
     if t == NODE_PROCESSES {
-        let app = match raw.get("app") {
-            None | Some(Value::Null) => None,
-            Some(v) => Some(v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
-                format!("{NODE_PROCESSES}: `app` is a process id or null, not {v}")
-            })?),
-        };
+        let app =
+            match raw.get("app") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(
+                    || format!("{NODE_PROCESSES}: `app` is a process id or null, not {v}"),
+                )?),
+            };
         return Ok(Ask::Processes { app });
     }
     let request: TerminalRequest = serde_json::from_value(raw.clone())
@@ -90,6 +99,7 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             rows,
             name,
             state,
+            session,
         } => Ask::Open {
             command,
             args,
@@ -101,6 +111,7 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
                 StateRoute::Hooks => Route::Hooks,
                 _ => Route::Osc,
             },
+            session,
         },
         TerminalRequest::Input { terminal, data } => Ask::Input {
             terminal,
@@ -128,16 +139,24 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
                 TerminalState::Working => Activity::Working,
                 TerminalState::NeedsYou => Activity::NeedsYou,
                 TerminalState::Done => Activity::Done,
-                _ => return Err("terminal.notify takes `working`, `needs-you` or `done`".to_owned()),
+                _ => {
+                    return Err("terminal.notify takes `working`, `needs-you` or `done`".to_owned());
+                }
             },
             // `ask` counts only with `needs-you`.
             asked: match ask.filter(|_| state == TerminalState::NeedsYou) {
                 None => None,
-                Some(WireAskKind::Permission) => Some((AskKind::Permission, text.as_deref().and_then(clean))),
+                Some(WireAskKind::Permission) => {
+                    Some((AskKind::Permission, text.as_deref().and_then(clean)))
+                }
                 Some(_) => return Err("terminal.notify: `ask` takes `permission`".to_owned()),
             },
         },
-        TerminalRequest::Answer { terminal, ask, input } => {
+        TerminalRequest::Answer {
+            terminal,
+            ask,
+            input,
+        } => {
             let input = B64
                 .decode(input.as_bytes())
                 .map_err(|e| format!("terminal.answer: `input` is not base64: {e}"))?;
@@ -147,7 +166,11 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
                     input.len()
                 ));
             }
-            Ask::Answer { terminal, ask, input }
+            Ask::Answer {
+                terminal,
+                ask,
+                input,
+            }
         }
         TerminalRequest::List {} => Ask::List,
         TerminalRequest::Rename { terminal, name } => Ask::Rename { terminal, name },
@@ -260,8 +283,8 @@ pub fn list(rows: &[Row<'_>]) -> Value {
 pub mod v1 {
     use base64::Engine as _;
 
-    use super::{B64, ChunkSeq, Event, TerminalFrame, Value, ask, json, state};
     use super::super::signals::Activity;
+    use super::{B64, ChunkSeq, Event, TerminalFrame, Value, ask, json, state};
 
     /// The answer to a v1 attach.
     #[must_use]
@@ -315,10 +338,10 @@ pub mod v1 {
 pub mod v2 {
     use base64::Engine as _;
 
+    use super::super::signals::{Activity, Asked};
     use super::{
         AttachReply, B64, ChunkSeq, Event, SubId, TerminalFrame, TerminalSize, Value, ask, state,
     };
-    use super::super::signals::{Activity, Asked};
 
     fn size(s: TerminalSize) -> orrery_proto::terminal::TerminalSize {
         orrery_proto::terminal::TerminalSize {
@@ -400,11 +423,18 @@ mod tests {
         let v3 = read(&json!({ "t": "terminal.attach", "terminal": "t-01", "v": 3 })).unwrap_err();
         assert!(v3.contains("update"), "{v3}");
         let ack = read(&json!({ "t": "terminal.ack", "sub": 7, "seq": 42 })).unwrap();
-        assert!(matches!(ack, Ask::Ack { sub: SubId(7), seq: ChunkSeq(42) }));
-        let bad = read(&json!({ "t": "terminal.input", "terminal": "t", "data": "!" })).unwrap_err();
+        assert!(matches!(
+            ack,
+            Ask::Ack {
+                sub: SubId(7),
+                seq: ChunkSeq(42)
+            }
+        ));
+        let bad =
+            read(&json!({ "t": "terminal.input", "terminal": "t", "data": "!" })).unwrap_err();
         assert!(bad.contains("base64"), "{bad}");
-        let notify =
-            read(&json!({ "t": "terminal.notify", "terminal": "t", "state": "exited" })).unwrap_err();
+        let notify = read(&json!({ "t": "terminal.notify", "terminal": "t", "state": "exited" }))
+            .unwrap_err();
         assert!(notify.contains("working"), "{notify}");
         let app = read(&json!({ "t": "node.processes", "app": "me" })).unwrap_err();
         assert!(app.contains("a process id or null"), "{app}");
@@ -414,22 +444,45 @@ mod tests {
     #[test]
     fn an_ask_is_read_and_its_text_cleaned() {
         let notify = |state: &str, text: &str| {
-            read(&json!({ "t": "terminal.notify", "terminal": "t", "state": state, "ask": "permission", "text": text }))
+            read(
+                &json!({ "t": "terminal.notify", "terminal": "t", "state": state, "ask": "permission", "text": text }),
+            )
         };
-        let Ask::Notify { asked, .. } = notify("needs-you", "Allow\n\x1b[31mBash\x07?").unwrap() else {
+        let Ask::Notify { asked, .. } = notify("needs-you", "Allow\n\x1b[31mBash\x07?").unwrap()
+        else {
             panic!("a notify")
         };
-        assert_eq!(asked, Some((AskKind::Permission, Some("Allow [31mBash?".into()))));
-        let Ask::Notify { asked, .. } = notify("working", "x").unwrap() else { panic!("a notify") };
+        assert_eq!(
+            asked,
+            Some((AskKind::Permission, Some("Allow [31mBash?".into())))
+        );
+        let Ask::Notify { asked, .. } = notify("working", "x").unwrap() else {
+            panic!("a notify")
+        };
         assert_eq!(asked, None, "`ask` counts only with needs-you");
-        let Ask::Notify { asked, .. } = notify("needs-you", "\x1b\n").unwrap() else { panic!("a notify") };
-        assert_eq!(asked, Some((AskKind::Permission, None)), "nothing left is no text");
-        let Ask::Notify { asked, .. } = notify("needs-you", &"é".repeat(400)).unwrap() else { panic!("a notify") };
-        assert_eq!(asked.unwrap().1.unwrap().chars().count(), TERMINAL_ASK_TEXT_MAX);
+        let Ask::Notify { asked, .. } = notify("needs-you", "\x1b\n").unwrap() else {
+            panic!("a notify")
+        };
+        assert_eq!(
+            asked,
+            Some((AskKind::Permission, None)),
+            "nothing left is no text"
+        );
+        let Ask::Notify { asked, .. } = notify("needs-you", &"é".repeat(400)).unwrap() else {
+            panic!("a notify")
+        };
+        assert_eq!(
+            asked.unwrap().1.unwrap().chars().count(),
+            TERMINAL_ASK_TEXT_MAX
+        );
         let unknown = read(&json!({ "t": "terminal.notify", "terminal": "t", "state": "needs-you", "ask": "question" }))
             .unwrap_err();
         assert!(unknown.contains("permission"), "{unknown}");
-        let answer = |input: &[u8]| read(&json!({ "t": "terminal.answer", "terminal": "t", "ask": 1, "input": B64.encode(input) }));
+        let answer = |input: &[u8]| {
+            read(
+                &json!({ "t": "terminal.answer", "terminal": "t", "ask": 1, "input": B64.encode(input) }),
+            )
+        };
         assert!(matches!(answer(b"1").unwrap(), Ask::Answer { ask: 1, .. }));
         let long = answer(&[b'1'; 65]).unwrap_err();
         assert!(long.contains("1 to 64 bytes"), "{long}");
@@ -442,7 +495,10 @@ mod tests {
             data: Arc::from(&b"hi"[..]),
         };
         let one = v1::event("t-01", &out).unwrap();
-        assert_eq!(one, json!({ "t": "terminal.output", "terminal": "t-01", "seq": 3, "data": "aGk=" }));
+        assert_eq!(
+            one,
+            json!({ "t": "terminal.output", "terminal": "t-01", "seq": 3, "data": "aGk=" })
+        );
         let two = v2::event("t-01", SubId(7), &out);
         assert_eq!(two["sub"], 7);
         let size = Event::Size(TerminalSize::new(100, 30));
@@ -451,7 +507,14 @@ mod tests {
             v2::event("t-01", SubId(7), &size),
             json!({ "t": "terminal.size", "terminal": "t-01", "sub": 7, "cols": 100, "rows": 30 })
         );
-        let reply = v2::attached("t-01", SubId(7), ChunkSeq(3), (Activity::Running, None), TerminalSize::new(80, 24), b"\x1bc");
+        let reply = v2::attached(
+            "t-01",
+            SubId(7),
+            ChunkSeq(3),
+            (Activity::Running, None),
+            TerminalSize::new(80, 24),
+            b"\x1bc",
+        );
         assert_eq!(reply["size"], json!({ "cols": 80, "rows": 24 }));
         assert_eq!(reply["snapshot"], "G2M=");
         assert_eq!(reply["state"], "running");

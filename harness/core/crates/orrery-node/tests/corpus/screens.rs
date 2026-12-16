@@ -23,7 +23,12 @@ impl vt100::Callbacks for Title {
 pub struct Client(vt100::Parser<Title>);
 impl Client {
     pub fn new(cols: u16, rows: u16) -> Self {
-        Self(vt100::Parser::new_with_callbacks(nz(rows), nz(cols), 2_000, Title::default()))
+        Self(vt100::Parser::new_with_callbacks(
+            nz(rows),
+            nz(cols),
+            2_000,
+            Title::default(),
+        ))
     }
     pub fn feed(&mut self, bytes: &[u8]) {
         self.0.process(bytes);
@@ -38,7 +43,9 @@ impl Client {
         let rows = (0..n)
             .map(|j| {
                 s.set_scrollback(n - j);
-                (0..cols).map(|c| cell(s.cell(0, c).expect("a cell inside the size"))).collect()
+                (0..cols)
+                    .map(|c| cell(s.cell(0, c).expect("a cell inside the size")))
+                    .collect()
             })
             .collect();
         s.set_scrollback(0);
@@ -91,7 +98,15 @@ fn cell(x: &vt100::Cell) -> Cell {
         text: x.contents().to_owned(),
         fg: x.fgcolor(),
         bg: x.bgcolor(),
-        flags: [x.bold(), x.dim(), x.italic(), x.underline(), x.inverse(), x.is_wide(), x.is_wide_continuation()],
+        flags: [
+            x.bold(),
+            x.dim(),
+            x.italic(),
+            x.underline(),
+            x.inverse(),
+            x.is_wide(),
+            x.is_wide_continuation(),
+        ],
     }
 }
 
@@ -139,10 +154,17 @@ pub fn diff(want: &View, got: &View, ignore: Ignore) -> Option<String> {
         }
     }
     if let Some(r) = (0..want.wrapped.len()).find(|&r| want.wrapped[r] != got.wrapped[r]) {
-        return Some(format!("row {r} wrapped: want {}, got {}", want.wrapped[r], got.wrapped[r]));
+        return Some(format!(
+            "row {r} wrapped: want {}, got {}",
+            want.wrapped[r], got.wrapped[r]
+        ));
     }
     for (what, a, b) in [
-        ("cursor", format!("{:?}", want.cursor), format!("{:?}", got.cursor)),
+        (
+            "cursor",
+            format!("{:?}", want.cursor),
+            format!("{:?}", got.cursor),
+        ),
         ("modes", want.modes.clone(), got.modes.clone()),
         ("pen", want.pen.clone(), got.pen.clone()),
     ] {
@@ -157,5 +179,9 @@ pub fn diff(want: &View, got: &View, ignore: Ignore) -> Option<String> {
 }
 
 pub fn line(row: &[Cell]) -> String {
-    row.iter().map(|c| if c.text.is_empty() { " " } else { &c.text }).collect::<String>().trim_end().to_owned()
+    row.iter()
+        .map(|c| if c.text.is_empty() { " " } else { &c.text })
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
 }

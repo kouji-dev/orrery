@@ -521,6 +521,14 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
   };
 
   // The leader (decision 0146 §3): the host caught it, then one key.
+  // A pressed notification's agent (the host's `terminal.show`), by its terminal's id: any tab, past the ninth too.
+  on("terminal.show", (o) => {
+    // `terminal` is the tab's id, as the focus post names it (`<machine>/<id>` on another machine).
+    const i = tabs().findIndex((t) => t.kind !== "view" && t.id === o?.terminal);
+    if (i < 0) return;
+    if (desktopCommands.showTerminal) return desktopCommands.showTerminal(tabs()[i]);
+    active.set(i);
+  });
   on("leader", (l) => {
     if (l?.key == null) return leaderPending.set(true);
     leaderPending.set(false);

@@ -3,12 +3,12 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { Button, IconButton, Input, Modal, closeInnermost, closeMenu, ds, keymap, menuKey, menuOpen, menuRects, openMenu, palette, type MenuAt } from "@getorrery/app/ui";
 import { call, explain, on, post } from "app/orrery.js";
-import { active, refocus, say, screen, statusColor, tabs, type Status, type Tab } from "app/state.js";
+import { active, refocus, say, screen, statusColor, tabs, views, type Status, type Tab } from "app/state.js";
 import { act, load } from "./sessions.js";
 import { renaming, type Launcher } from "app/panels.js";
 import { type Wired } from "app/wiring.js";
 import { H, TOP, W, overlay } from "./shell.js";
-import { type Entry } from "./menus.js";
+import { setAdded, type Added, type Entry, type Run } from "./menus.js";
 
 /** A view's `run(name, args)` as the shell answers it (`app/wiring.js`), for the menus' copy and reveal. */
 export type Asked = Wired["runAsked"];
@@ -32,8 +32,46 @@ export function menuAt(e?: Pressed, under?: { w: number; h: number }): MenuAt {
  * (`watchMenus`); `act` gets the id chosen. At the pointer, or under the pressed control when `under` gives its size.
  */
 export function popup(entries: Entry[], act: (id: string) => void, e?: Pressed, under?: { w: number; h: number }) {
+  // An item an extension added runs its action here; the owner's go to `act`.
+  const runs = new Map(entries.flatMap((x) => (x !== "sep" && x.run ? [[x.id, x.run] as const] : [])));
+  const pick = (id: string) => {
+    const r = runs.get(id);
+    return r ? runAdded(r) : act(id);
+  };
   // The keys go back to the shown terminal as it closes; a pick that opens a field takes them after it.
-  openMenu(entries, act, menuAt(e, under), () => refocus.update((n) => n + 1));
+  openMenu(entries, pick, menuAt(e, under), () => refocus.update((n) => n + 1));
+}
+
+/**
+ * Runs an added item (decision 0190): its action with the subject's fields, for a `menu` caller; a failure is said
+ * with its fix. Its extension stopped: it says so and opens Extensions, nothing runs.
+ */
+export function runAdded(r: Run) {
+  if (r.stopped) {
+    say(`✗ ${r.extTitle} is stopped: start ${r.extTitle} in Extensions, then try again`);
+    return screen.set("extensions");
+  }
+  call("runAction", { id: r.action, input: r.input, caller: { kind: "menu", menu: r.menu } }).then(
+    () => undefined,
+    (e) => say(`✗ ${explain(e)}`),
+  );
+}
+
+/**
+ * Keeps the items extensions add to the app's menus (`orrery.menuItems`, read from their manifests): read again
+ * when the views change, and an extension whose views all stopped marked stopped. Called once, by `watchMenus`.
+ */
+function watchAdded() {
+  let keys: string | null = null;
+  effect(() => {
+    const vs = views();
+    const exts = [...new Set(vs.map((v) => v.ext))];
+    setAdded(null, exts.filter((x) => vs.every((v) => v.ext !== x || v.state === "stopped")));
+    const k = vs.map((v) => v.key).sort().join(" ");
+    if (k === keys) return;
+    keys = k;
+    call<{ items: Added[] }>("menuItems").then((r) => setAdded(r?.items ?? []), () => undefined);
+  });
 }
 
 /** The shell's other menu-like layers that must show over the views (the icons rail's folder flyout), by name. */
@@ -60,6 +98,7 @@ export function watchMenus() {
     post("menus", { rects });
   });
   cleanup(on("menu.close", closeMenu));
+  watchAdded();
 }
 
 /** A question the menus ask before they remove or stop something: drawn by `Confirm` (the top bar mounts it). */

@@ -19,6 +19,68 @@ export type Result<T> =
   | { ok: false; refused: Refusal }
   | { ok: false; error: string; code?: string };
 
+// ── Described actions (decision 0186) ───────────────────────────────────────
+
+/** A field of an action's input or result: its JSON type, or that with a description and `optional`. */
+export type ActionFieldType = "string" | "number" | "boolean" | "object" | "array";
+export type ActionField = ActionFieldType | { type: ActionFieldType; description?: string; optional?: boolean };
+
+/**
+ * A command's descriptor, the shape of a tool's description. The same keys as `[action.<id>]` in `orrery.toml`; when
+ * both describe one id they must agree, or the view's `command` is refused naming both lines.
+ */
+export interface Action {
+  /** The command's name, as `run` names it: `review.comment` (`[action.comment]` of extension `review`). */
+  id: string;
+  title: string;
+  /** One sentence on what it does, for a person and an agent. */
+  description: string;
+  /** Its input's fields; the app checks a call against them before the handler runs. */
+  input?: Record<string, ActionField>;
+  /** The result's fields; checked when given. */
+  returns?: Record<string, ActionField>;
+  /** `orrery command` lists, shows and runs it (decision 0188). Default false. */
+  exposed?: boolean;
+}
+
+/** Who runs a described command: told to its handler. */
+export interface Caller {
+  kind: "extension" | "menu" | "palette" | "key" | "agent";
+  /** The calling extension, for `extension`. */
+  ext?: string;
+  /** The session and the node, when there is one (an agent's call). */
+  session?: string;
+  node?: string;
+}
+
+// ── Named menus (decision 0190) ─────────────────────────────────────────────
+
+/** An item another extension added (`[[menu]] on = "<extension>.<name>"`) to a menu this view published. */
+export interface MenuItem {
+  ext: string;
+  /** Its extension's title, for "start it in Extensions". */
+  extTitle: string;
+  title: string;
+  /** Draw it before the title: every item leads with an icon. */
+  icon: string;
+  /** The described action it runs, `<extension>.<id>`. */
+  action: string;
+  /** The input fields its action takes: the ones `run` fills from the subject. */
+  input: string[];
+  /** A fixed condition: a text field of the subject equal to it, or a path ending in `.<when>`. */
+  when?: string | null;
+  /** Its extension is turned off: draw it greyed with "stopped"; `run` is refused, saying how to start it. */
+  stopped: boolean;
+}
+
+/** A menu this view published with `publishMenu`. */
+export interface PublishedMenu {
+  /** The items added to it whose `when` holds for `subject`, in the extensions' order; none until the app answers. Reactive. */
+  items(subject?: Record<string, unknown>): MenuItem[];
+  /** Runs `item` with the fields of `subject` its action takes, for a `menu` caller: its result, or why not. */
+  run(item: MenuItem, subject: Record<string, unknown>): Promise<Result<unknown>>;
+}
+
 // ── State ───────────────────────────────────────────────────────────────────
 
 export type AgentState = "running" | "exited" | "needs-you";
@@ -341,8 +403,11 @@ export interface AppBridge {
   /** One ask of the `tabs` op. */
   tabsAsk(ask: TabsAsk, args: Record<string, unknown>): Promise<Result<unknown>>;
 
-  run(name: string, args: string[]): Promise<Result<unknown>>;
-  command(name: string, handler: (args: string[]) => void | Promise<void>): () => void;
+  /** `args` for a command with no descriptor, the input object for a described one. */
+  run(name: string, args: string[] | Record<string, unknown>): Promise<Result<unknown>>;
+  /** A name (no descriptor, the handler gets the args) or an `Action` (the handler gets the input and the caller). */
+  command(what: string | Action, handler: (...a: any[]) => unknown): () => void;
+  publishMenu(name: string, subject: Record<string, ActionField>): PublishedMenu;
   openTab(surface: string, props: Record<string, unknown>): Promise<Result<{ tab: string }>>;
   openUrl(url: string): Promise<Result<void>>;
 
@@ -404,11 +469,35 @@ export const props = (): Readonly<Record<string, unknown>> => bridge().props();
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
-/** Run an app command by name, as the command list (`ctrl+space :`) does. */
-export const run = (name: string, args: string[] = []): Promise<Result<unknown>> => bridge().run(name, args);
+/**
+ * Run an app command by name, as the command list (`ctrl+space :`) does. A described command takes its input as an
+ * object and resolves to its handler's result; a refused input names the field.
+ */
+export const run = (name: string, args: string[] | Record<string, unknown> = []): Promise<Result<unknown>> =>
+  bridge().run(name, args);
 /** Add a command to the command list. Returns a function that removes it. */
-export const command = (name: string, handler: (args: string[]) => void | Promise<void>): (() => void) =>
-  bridge().command(name, handler);
+export function command(name: string, handler: (args: string[]) => void | Promise<void>): () => void;
+/**
+ * Add a described command (decision 0186): the app checks each call's input against `action.input`, passes it and
+ * the caller to `handler`, and hands what it returns back to the caller. Returns a function that removes it.
+ */
+export function command<I extends Record<string, unknown> = Record<string, any>, R = unknown>(
+  action: Action,
+  handler: (input: I, caller: Caller) => R | Promise<R>,
+): () => void;
+export function command(what: string | Action, handler: (...a: any[]) => unknown): () => void {
+  return bridge().command(what, handler);
+}
+/**
+ * Publish this view's menu `name` as `<extension>.<name>` (decision 0190 §5), with its subject's fields (the typed
+ * thing pressed, as `Action.input` types them), so other extensions add items to it with `[[menu]] on`. Draw what
+ * `items(subject)` gives at the bottom of the menu, under one rule, icon then text; call `run(item, subject)` when
+ * one is chosen. A menu not published cannot be added to. Limits: items come from the installed manifests when it
+ * is published (publish again after an install to see new ones); an item whose action does not fit the subject is
+ * left out and logged.
+ */
+export const publishMenu = (name: string, subject: Record<string, ActionField>): PublishedMenu =>
+  bridge().publishMenu(name, subject);
 /**
  * What Orrery runs on this computer (decision 0160 §8), read when asked. Needs `[requires] read = ["processes"]`;
  * without it the answer is refused with the line to add. Limits: `cpu` is since the previous call (0 on the first),

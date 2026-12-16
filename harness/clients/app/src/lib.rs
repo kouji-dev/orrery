@@ -11,6 +11,7 @@ pub mod host;
 pub mod layout;
 pub mod log;
 pub mod machines;
+pub mod menus;
 pub mod node;
 pub mod notify;
 pub mod saved;

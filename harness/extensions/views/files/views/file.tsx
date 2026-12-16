@@ -64,7 +64,7 @@
 //   window losing the focus saves only when nsh tells the text it lost it; closing the File tab or the app drops
 //   edits a pending delay had not saved yet.
 
-import { agents, desk, notify, settings, watch, type Unwatch } from "@getorrery/app";
+import { agents, command, desk, notify, settings, watch, type Unwatch } from "@getorrery/app";
 import {
   batch,
   Button,
@@ -125,10 +125,12 @@ import {
   sizeText,
   toDisk,
   type Doc,
+  type Form,
   type Found,
   type Open,
   type Problem,
 } from "./files";
+import { PANE_SAVE } from "./actions";
 import { caretText, closeIn, crumbs, cycle, dirtyOf, EMPTY, goBack, goForward, LARGE, openIn, type Session } from "./session";
 import { ASIDE_TITLE, BlamePanel, HistoryPanel, LocalPanel, Preview, type Aside, type PanelProps } from "./aside";
 import { snapshot } from "./history";
@@ -171,8 +173,10 @@ export default function File() {
   // carries a new `at`.
   const asked = computed(() => {
     const t = target();
-    return t ? `${t.path}\0${t.root}\0${t.at ?? 0}\0${t.line ?? 0}` : "";
+    return t ? `${t.path}\0${t.root}\0${t.at ?? 0}\0${t.line ?? 0}\0${t.form ?? ""}` : "";
   });
+  /** How an agent asked the file to be shown (`files.show-*`): applied once the file is read, or at once when it is shown. */
+  let pendingForm: Form | undefined;
   const session = signal<Session>(EMPTY);
   /** Each open file's folder, to show its path inside. */
   const roots = new Map<string, string>();
@@ -357,6 +361,11 @@ export default function File() {
         if (isMarkdown(p)) md.set(form === "preview" ? "preview" : "source");
         bar.set(null);
         at.set(0);
+        const asked = pendingForm;
+        pendingForm = undefined;
+        if (asked === "changes" && d.ok && was !== undefined) mode.set("changes");
+        else if (asked === "preview" && isMarkdown(p)) (mode.set("file"), md.set("preview"));
+        else if (asked === "blame" || asked === "history") aside.set(asked);
       }
     });
   };
@@ -477,6 +486,34 @@ export default function File() {
     if (list.length > 1) notify(`Saved ${ok} of ${list.length} files`);
   };
 
+  // `files.save` (views/actions.ts) asks this pane to write a file's text: only the pane holds it. The guards are the
+  // autosave's: never a file read lossy, too large or an image, nor one changed on disk since it was read.
+  cleanup(
+    command<{ path: string }, { path: string; saved: boolean }>(PANE_SAVE, async ({ path: p }) => {
+      const shown = p === untracked(path);
+      const k = shown ? undefined : kept.get(p);
+      const d = shown ? untracked(doc) : k?.doc;
+      if (!d) throw new Error(`This pane does not hold ${nameOf(p)}. Open it with files.open, then save it.`);
+      if (d.ok !== true) throw new Error(`${nameOf(p)} could not be read, so there is nothing to save. Open it again with files.open.`);
+      if (d.image || d.lossy || d.text.length > LARGE)
+        throw new Error(`${nameOf(p)} is shown read only (an image, not UTF-8, or over 2 MB): saving would change its bytes. Edit it in the session's terminal.`);
+      if (!(shown ? untracked(modified) : isModified(k!.text, k!.base))) return { path: p, saved: false };
+      const changedOnDisk = shown
+        ? (await readChange(p, () => ({ base: base(), text: text(), writing }))) === "stale"
+        : await loadFile(p).then((n) => !n.ok || n.text !== k!.base);
+      if (changedOnDisk) {
+        if (shown) stale.set(true);
+        else k!.stale = true;
+        throw new Error(`${nameOf(p)} changed on disk since it was read: nothing was written. Pick which version to keep in its Files tab (or press ctrl+r there), then save again.`);
+      }
+      if (!(await saveOne(p))) {
+        const f = shown ? untracked(failed) : undefined;
+        throw new Error(f ? `${f.why} ${f.fix}` : `${nameOf(p)} was not saved: see the notice in Orrery, then run it again.`);
+      }
+      return { path: p, saved: true };
+    }),
+  );
+
   // ── The pane's items: the app draws their strip, closes them (asking first for unsaved edits) and saves them ──
 
   /** Close the items of `paths`; the app asks first for one with unsaved edits, and its answer stands. */
@@ -533,8 +570,13 @@ export default function File() {
     // Sessions already known when the tab is restored: the effect above will not run again for it.
     roots.set(t.path, t.root && inside(t.root, t.path) ? t.root : (ownerOf(t.path, untracked(agents))?.cwd ?? t.root));
     pendingCaret = t.line ? { line: t.line - 1, column: 0 } : undefined;
+    pendingForm = t.form;
     // The file already shown: its caret moves; another: it is shown, then placed.
     if (untracked(path) === t.path && pendingCaret) placeCaret(pendingCaret);
+    if (untracked(path) === t.path && t.form) {
+      pendingForm = undefined;
+      showForm(t.form);
+    }
     void keepView().then(() => session.update((s) => openIn(s, t.path)));
   });
 
@@ -618,6 +660,17 @@ export default function File() {
       });
     });
   };
+
+  /** An agent's `files.show-*` for the file shown: its changes, its preview, or the blame or history panel. */
+  function showForm(f: Form) {
+    if (f === "changes") return setMode("changes");
+    if (f === "preview") {
+      if (!isMarkdown(untracked(path) ?? "")) return;
+      if (untracked(mode) !== "file") setMode("file");
+      return md.set("preview");
+    }
+    aside.set(f);
+  }
 
   const step = async (by: 1 | -1) => {
     if (showing() === "changes") {

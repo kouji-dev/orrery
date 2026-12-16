@@ -15,6 +15,7 @@ use orrery_proto::{Aspect, Capability, Contribution, ContributionKind, ExtId, Lo
 
 use crate::broker::aspect_name;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The major of the extension API this build implements.
 ///
@@ -616,6 +617,10 @@ pub struct ViewDecl {
     /// `[surface.<id>] shows`: which sessions it applies to (decision 0164 §6).
     #[serde(default, skip_serializing_if = "ViewShows::is_always")]
     pub shows: ViewShows,
+    /// `[surface.<id>] height`: its section's height in the sidebar (decision 0191 §3); `None` is
+    /// [`ViewHeight::DEFAULT`] (`height.unwrap_or_default()`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<ViewHeight>,
 }
 
 /// `[surface.<id>] shows`: when a view's button sits in a session's pane header (decision 0164 §6).
@@ -731,6 +736,27 @@ impl ActionWhen {
         &["always", "session.running", "session.agent", "folder.repository"];
 }
 
+/// The app's own menus (decision 0190 §2), as `[[menu]] on` names them. A new app menu gets its name here.
+pub const APP_MENUS: &[&str] = &["app.session", "app.folder", "app.tab", "app.pane-tab", "app.overflow", "app.caret"];
+
+/// `[[menu]]`: an item an extension adds to menus (decision 0190 §3). The app fills its action's input from the
+/// menu's subject; the item sits in the extension's own group at the bottom.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MenuDecl {
+    /// The menus it goes in: names of [`APP_MENUS`], `app.*` (every app menu), or `<extension>.<name>` (a menu a
+    /// view published). One name is a list of one.
+    pub on: Vec<String>,
+    /// Its text.
+    pub title: String,
+    /// The icon before its text.
+    pub icon: String,
+    /// The described action it runs, `<extension>.<id>`: one of this manifest's `[action.<id>]`.
+    pub action: String,
+    /// A fixed condition (a file type, a session's agent), kept as written for the shell to read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+}
+
 /// What a view's `entry` is written in.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ViewLang {
@@ -776,12 +802,19 @@ pub enum ViewPlace {
     /// Limit: one popup at a time (a second replaces the first); never open at start.
     #[serde(rename = "popup")]
     Popup,
+    /// A section at the top of the desktop's sidebar, over the folders and sessions (decision 0191). A client with
+    /// no sidebar shows it at `pane.left`.
+    #[serde(rename = "sidebar.top")]
+    SidebarTop,
+    /// A section at the bottom of the desktop's sidebar, under the folders and sessions (decision 0191).
+    #[serde(rename = "sidebar.bottom")]
+    SidebarBottom,
 }
 
 impl ViewPlace {
     /// Every place, as a manifest spells it.
     pub const ALL: &'static [&'static str] =
-        &["pane.left", "pane.right", "below", "tab", "footer", "popup"];
+        &["pane.left", "pane.right", "below", "tab", "footer", "popup", "sidebar.top", "sidebar.bottom"];
 
     /// The manifest spelling.
     #[must_use]
@@ -793,7 +826,71 @@ impl ViewPlace {
             ViewPlace::Tab => "tab",
             ViewPlace::Footer => "footer",
             ViewPlace::Popup => "popup",
+            ViewPlace::SidebarTop => "sidebar.top",
+            ViewPlace::SidebarBottom => "sidebar.bottom",
         }
+    }
+}
+
+/// `[surface.<id>] height` (decision 0191 §3): a sidebar section's set height, a share of the sidebar's (`"30%"`) or
+/// pixels (`"240px"`). It applies wherever the view sits in the sidebar, the manifest's place or the person's layout.
+/// Limits: a `%` follows the window, a `px` does not; the section never grows past it (the view scrolls its own).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum ViewHeight {
+    /// A share of the sidebar's height, 1 to 100.
+    Percent(u8),
+    /// Pixels, 1 to 10000.
+    Pixels(u16),
+}
+
+impl ViewHeight {
+    /// A section with no `height`: a quarter of the sidebar.
+    pub const DEFAULT: ViewHeight = ViewHeight::Percent(25);
+}
+
+impl Default for ViewHeight {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl std::fmt::Display for ViewHeight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ViewHeight::Percent(n) => write!(f, "{n}%"),
+            ViewHeight::Pixels(n) => write!(f, "{n}px"),
+        }
+    }
+}
+
+impl From<ViewHeight> for String {
+    fn from(h: ViewHeight) -> String {
+        h.to_string()
+    }
+}
+
+impl TryFrom<String> for ViewHeight {
+    type Error = String;
+    fn try_from(s: String) -> Result<Self, String> {
+        s.parse()
+    }
+}
+
+impl std::str::FromStr for ViewHeight {
+    /// What is wrong and the fix, without the key (the caller names it).
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let fix = "write a share of the sidebar from 1% to 100% (\"30%\") or pixels from 1px to 10000px (\"240px\")";
+        let t = s.trim();
+        let parsed = if let Some(n) = t.strip_suffix('%') {
+            n.trim().parse::<u8>().ok().filter(|n| (1..=100).contains(n)).map(ViewHeight::Percent)
+        } else if let Some(n) = t.strip_suffix("px") {
+            n.trim().parse::<u16>().ok().filter(|n| (1..=10_000).contains(n)).map(ViewHeight::Pixels)
+        } else {
+            None
+        };
+        parsed.ok_or_else(|| format!("\"{s}\" is not a height: {fix}"))
     }
 }
 
@@ -807,6 +904,8 @@ impl std::str::FromStr for ViewPlace {
             "tab" => Ok(ViewPlace::Tab),
             "footer" => Ok(ViewPlace::Footer),
             "popup" => Ok(ViewPlace::Popup),
+            "sidebar.top" => Ok(ViewPlace::SidebarTop),
+            "sidebar.bottom" => Ok(ViewPlace::SidebarBottom),
             _ => Err(()),
         }
     }
@@ -1241,6 +1340,10 @@ pub struct ExtensionManifest {
     pub panes: Vec<PaneDecl>,
     /// `[action.<id>]`: its pane and terminal buttons, sorted by id (decision 0184 §7).
     pub actions: Vec<ActionDecl>,
+    /// `[action.<id>]` with no `on`: its described commands, sorted by id, each named `<extension>.<id>` (decision 0186).
+    pub described: Vec<crate::action::ActionDescriptor>,
+    /// `[[menu]]`: the items it adds to menus, in the manifest's order (decision 0190).
+    pub menus: Vec<MenuDecl>,
     /// What it asks for, by aspect.
     pub requires: BTreeMap<Aspect, Requirement>,
     /// The domains a credential may sign a request to, by name, as
@@ -1658,6 +1761,9 @@ struct RawManifest {
     pane: BTreeMap<String, RawPane>,
     #[serde(default)]
     action: BTreeMap<String, RawAction>,
+    /// `[[menu]]`: items added to named menus (decision 0190); checked by [`validate_menus`].
+    #[serde(default)]
+    menu: Vec<RawMenu>,
     /// `[settings]`: the keys it may keep in `[extensions.<id>]`, each with
     /// its values; read as written, then checked by [`validate_settings`].
     #[serde(default)]
@@ -1675,6 +1781,7 @@ struct RawSurface {
     title: Option<String>,
     rust: Option<String>,
     shows: Option<String>,
+    height: Option<String>,
 }
 
 /// `[pane.<id>]` as written. Unknown keys are kept, not dropped, so [`validate_panes`] refuses them.
@@ -1697,6 +1804,18 @@ struct RawAction {
     title: Option<String>,
     when: Option<String>,
     run: Option<String>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, toml::Value>,
+}
+
+/// `[[menu]]` as written. Unknown keys are kept, not dropped, so [`validate_menus`] refuses them.
+#[derive(Deserialize)]
+struct RawMenu {
+    on: Option<toml::Value>,
+    title: Option<String>,
+    icon: Option<String>,
+    action: Option<String>,
+    when: Option<String>,
     #[serde(flatten)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -1928,7 +2047,8 @@ impl RawManifest {
         validate_placements(&file, &self.provides.placements)?;
         let (surfaces, views) = validate_surfaces(&file, api, self.surface)?;
         let panes = validate_panes(&file, api, self.pane, &surfaces, &views)?;
-        let actions = validate_actions(&file, self.action, &panes)?;
+        let (actions, described) = validate_actions(&file, name.as_str(), self.action, &panes)?;
+        let menus = validate_menus(&file, name.as_str(), self.menu, &described)?;
         validate_launchers(&file, &self.provides.launchers)?;
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
@@ -1977,6 +2097,8 @@ impl RawManifest {
             views,
             panes,
             actions,
+            described,
+            menus,
             requires,
             cred_domains,
             process,
@@ -2183,7 +2305,7 @@ fn validate_surfaces(
                         "`[surface.{id}] path = \"{path}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`"
                     )));
                 }
-                if let Some(key) = [("place", &s.place), ("title", &s.title), ("rust", &s.rust), ("shows", &s.shows)]
+                if let Some(key) = [("place", &s.place), ("title", &s.title), ("rust", &s.rust), ("shows", &s.shows), ("height", &s.height)]
                     .iter()
                     .find_map(|(k, v)| v.is_some().then_some(*k))
                 {
@@ -2242,6 +2364,11 @@ fn validate_surfaces(
                         )));
                     }
                 };
+                let height = s
+                    .height
+                    .as_deref()
+                    .map(|h| h.parse::<ViewHeight>().map_err(|why| bad(format!("`[surface.{id}] height = \"{h}\"`: {why}"))))
+                    .transpose()?;
                 views.insert(
                     id,
                     ViewDecl {
@@ -2250,6 +2377,7 @@ fn validate_surfaces(
                         place,
                         title: s.title,
                         shows,
+                        height,
                     },
                 );
             }
@@ -2342,27 +2470,59 @@ fn validate_panes(
     Ok(panes)
 }
 
-/// `[action.<id>]`: a kebab id, `on` (`pane:terminal`, or `pane:<id>` of a pane this manifest
-/// declares), `icon`, `title` and `run` (each non-empty), and an optional `when` of four.
+/// `[action.<id>]`, two kinds by their keys. A button (decision 0184 §7: any of `on`, `icon`,
+/// `when`, `run`): a kebab id, `on` (`pane:terminal`, or `pane:<id>` of a pane this manifest
+/// declares), `icon`, `title` and `run` (each non-empty), and an optional `when` of four. Else a
+/// described action (decision 0186): `title`, `description`, `input`, `returns`, `exposed`, read by
+/// [`crate::action::descriptor`] as the command `<ext>.<id>`.
 fn validate_actions(
     file: &str,
+    ext: &str,
     raw: BTreeMap<String, RawAction>,
     panes: &[PaneDecl],
-) -> Result<Vec<ActionDecl>, ManifestError> {
+) -> Result<(Vec<ActionDecl>, Vec<crate::action::ActionDescriptor>), ManifestError> {
     let bad = |message: String| ManifestError::Invalid {
         file: file.to_owned(),
         message,
     };
     let mut actions = Vec::new();
+    let mut described = Vec::new();
     for (id, a) in raw {
         if !is_kebab_id(&id) {
             return Err(bad(format!(
                 "`[action.{id}]`: an action id is lowercase words joined by `-`, like `[action.commit]`"
             )));
         }
+        let button = a.on.is_some() || a.icon.is_some() || a.when.is_some() || a.run.is_some();
+        if !button {
+            let mut table: serde_json::Map<String, Value> = a
+                .extra
+                .into_iter()
+                .map(|(k, v)| (k, serde_json::to_value(v).unwrap_or(Value::Null)))
+                .collect();
+            if let Some(title) = a.title {
+                table.insert("title".into(), Value::String(title));
+            }
+            // A table of none of a button's keys and no description reads as an unfinished button too.
+            if !table.contains_key("description") && !table.contains_key("input") && !table.contains_key("exposed") {
+                return Err(bad(format!(
+                    "`[action.{id}]` needs `description` (a described action, run as `{ext}.{id}`) or `on = \"pane:terminal\"` (a button in a pane's header)"
+                )));
+            }
+            let at = format!("[action.{id}]");
+            described.push(
+                crate::action::descriptor(&format!("{ext}.{id}"), &at, &Value::Object(table)).map_err(bad)?,
+            );
+            continue;
+        }
         if let Some(key) = a.extra.keys().next() {
+            let fix = if ["description", "input", "returns", "exposed"].contains(&key.as_str()) {
+                "a button runs a command named by `run`: describe that command in an `[action.<id>]` of its own, without `on`, `icon`, `when` and `run`".to_owned()
+            } else {
+                "it takes `on`, `icon`, `title`, `when` and `run`".to_owned()
+            };
             return Err(bad(format!(
-                "`[action.{id}]` has the key `{key}`, which an action does not take: it takes `on`, `icon`, `title`, `when` and `run`"
+                "`[action.{id}]` has the key `{key}`, which an action does not take: {fix}"
             )));
         }
         let Some(on) = a.on else {
@@ -2420,7 +2580,88 @@ fn validate_actions(
             run,
         });
     }
-    Ok(actions)
+    Ok((actions, described))
+}
+
+/// `[[menu]]`: `on` (one menu name or a list: [`APP_MENUS`], `app.*`, or `<extension>.<name>`; never
+/// `*`), non-empty `title` and `icon`, `action` naming one of `described` by its id, an optional
+/// fixed `when`. Limit: whether the action's input fits each menu's subject is not checked here
+/// (the subjects are the shell's, plan 64 step 5).
+fn validate_menus(
+    file: &str,
+    ext: &str,
+    raw: Vec<RawMenu>,
+    described: &[crate::action::ActionDescriptor],
+) -> Result<Vec<MenuDecl>, ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    let mut menus = Vec::new();
+    for (i, m) in raw.into_iter().enumerate() {
+        let at = format!("[[menu]] {}", i + 1);
+        if let Some(key) = m.extra.keys().next() {
+            return Err(bad(format!(
+                "`{at}` has the key `{key}`, which a menu item does not take: it takes `on`, `title`, `icon`, `action` and `when`"
+            )));
+        }
+        let names: Vec<String> = match &m.on {
+            Some(toml::Value::String(s)) => vec![s.clone()],
+            Some(toml::Value::Array(a)) if !a.is_empty() && a.iter().all(toml::Value::is_str) => {
+                a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+            }
+            _ => {
+                return Err(bad(format!(
+                    "`{at}` needs `on`: a menu's name or a list of them, like `on = \"app.session\"` or `on = [\"app.session\", \"app.folder\"]`"
+                )));
+            }
+        };
+        for name in &names {
+            let published = name
+                .split_once('.')
+                .is_some_and(|(e, n)| e != "app" && is_kebab_id(e) && is_kebab_id(n));
+            if name == "*" {
+                return Err(bad(format!(
+                    "`{at}` has `on = \"*\"`: menus have different subjects, so name them: `app.*` for every app menu, or one of {}",
+                    APP_MENUS.join(", ")
+                )));
+            }
+            if name != "app.*" && !APP_MENUS.contains(&name.as_str()) && !published {
+                return Err(bad(format!(
+                    "`{at}` has `on = \"{name}\"`, which is not a menu: use {}, `app.*`, or a menu a view publishes as `<extension>.<name>`",
+                    APP_MENUS.join(", ")
+                )));
+            }
+        }
+        let Some(title) = m.title.filter(|t| !t.trim().is_empty()) else {
+            return Err(bad(format!("`{at}` needs a non-empty `title`: the item's text")));
+        };
+        let Some(icon) = m.icon.filter(|t| !t.trim().is_empty()) else {
+            return Err(bad(format!(
+                "`{at}` needs a non-empty `icon`: the icon before its text, like `icon = \"comment\"`"
+            )));
+        };
+        let ids: Vec<&str> = described.iter().filter_map(|d| d.id.strip_prefix(&format!("{ext}."))).collect();
+        let action = match m.action.as_deref().map(str::trim) {
+            Some(a) if ids.contains(&a) => format!("{ext}.{a}"),
+            given => {
+                let have = if ids.is_empty() {
+                    "this manifest describes none: add an `[action.<id>]` with a `description`".to_owned()
+                } else {
+                    format!("use one of {}", ids.join(", "))
+                };
+                return Err(bad(match given {
+                    Some(a) => format!("`{at}` has `action = \"{a}\"`, which is not an `[action.<id>]` of this manifest: {have}"),
+                    None => format!("`{at}` needs `action`: the id of an `[action.<id>]` of this manifest; {have}"),
+                }));
+            }
+        };
+        if m.when.as_deref().is_some_and(|w| w.trim().is_empty()) {
+            return Err(bad(format!("`{at}` has an empty `when`: write the condition, or remove the key")));
+        }
+        menus.push(MenuDecl { on: names, title, icon, action, when: m.when });
+    }
+    Ok(menus)
 }
 
 /// `[[provides.launchers]]`: a plain unique id, a title and a command, and an
@@ -2901,6 +3142,91 @@ version = "0.1.0"
         for (extra, fix) in &cases {
             let msg = refused(extra);
             assert!(msg.contains(fix), "`{fix}` missing from: {msg}");
+        }
+    }
+
+    const COMMENT: &str = "[action.comment]\ntitle = \"Comment on a line\"\ndescription = \"Adds a review comment on one line.\"\nexposed = true\n[action.comment.input]\npath = \"string\"\nline = { type = \"number\" }\nnote = { type = \"string\", optional = true }\n[action.comment.returns]\nid = \"string\"\n";
+
+    #[test]
+    fn a_described_action_parses_beside_buttons() {
+        let src = format!("{BASE}{PANE}{COMMENT}[action.commit]\non = \"pane:files\"\nicon = \"git\"\ntitle = \"Commit\"\nrun = \"files.commit\"\n");
+        let m = ExtensionManifest::from_toml_str(&src, "files/orrery.toml").unwrap();
+        assert_eq!(m.actions.len(), 1, "the button stays a button");
+        let d = &m.described[0];
+        assert_eq!(d.id, "files.comment", "named <extension>.<id>");
+        assert!(d.exposed);
+        assert_eq!(crate::action::shape(&d.input), "line (number), note (string, optional), path (string)");
+        assert_eq!(d.returns.as_ref().map(|r| r.len()), Some(1));
+        let quiet = ExtensionManifest::from_toml_str(
+            &format!("{BASE}[action.tidy]\ntitle = \"Tidy\"\ndescription = \"Tidies the folder.\"\n"),
+            "files/orrery.toml",
+        )
+        .unwrap();
+        assert!(!quiet.described[0].exposed, "exposed is false unless said");
+    }
+
+    #[test]
+    fn a_described_action_refuses_with_the_key_and_the_fix() {
+        let cases = [
+            ("[action.tidy]\ntitle = \"Tidy\"\n", "needs `description`"),
+            ("[action.tidy]\ndescription = \"Tidies.\"\n", "needs a non-empty `title`"),
+            ("[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\nexposed = \"yes\"\n", "write `exposed = true`"),
+            ("[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\n[action.tidy.input]\nn = \"int\"\n", "use string, number, boolean, object, array"),
+            ("[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\ncolour = 1\n", "has the key `colour`"),
+            (
+                "[action.tidy]\non = \"pane:terminal\"\nicon = \"x\"\ntitle = \"T\"\nrun = \"x\"\ndescription = \"D.\"\n",
+                "describe that command in an `[action.<id>]` of its own",
+            ),
+        ];
+        for (extra, fix) in cases {
+            let msg = refused(extra);
+            assert!(msg.contains(fix) && msg.contains("[action.tidy]"), "`{fix}` missing from: {msg}");
+        }
+    }
+
+    #[test]
+    fn a_menu_item_names_its_menus_and_its_action() {
+        let src = format!(
+            "{BASE}{COMMENT}[[menu]]\non = \"app.session\"\ntitle = \"Comment\"\nicon = \"comment\"\naction = \"comment\"\n\
+             [[menu]]\non = [\"app.*\", \"files.file\"]\ntitle = \"Comment here\"\nicon = \"comment\"\naction = \"comment\"\nwhen = \"rs\"\n"
+        );
+        let m = ExtensionManifest::from_toml_str(&src, "files/orrery.toml").unwrap();
+        assert_eq!(m.menus.len(), 2);
+        assert_eq!(m.menus[0].on, ["app.session"]);
+        assert_eq!(m.menus[0].action, "files.comment");
+        assert_eq!(m.menus[1].on, ["app.*", "files.file"]);
+        assert_eq!(m.menus[1].when.as_deref(), Some("rs"));
+        let item = |on: &str, action: &str| format!("{COMMENT}[[menu]]\non = {on}\ntitle = \"C\"\nicon = \"c\"\naction = \"{action}\"\n");
+        let cases = [
+            (item("\"*\"", "comment"), "`app.*` for every app menu"),
+            (item("\"app.window\"", "comment"), "is not a menu: use app.session"),
+            (item("[]", "comment"), "needs `on`"),
+            (item("\"app.session\"", "nope"), "use one of comment"),
+            ("[[menu]]\non = \"app.tab\"\ntitle = \"C\"\nicon = \"c\"\naction = \"x\"\n".to_owned(), "describes none"),
+            (format!("{COMMENT}[[menu]]\non = \"app.tab\"\ntitle = \"C\"\naction = \"comment\"\n"), "needs a non-empty `icon`"),
+            (format!("{COMMENT}[[menu]]\non = \"app.tab\"\ntitle = \"C\"\nicon = \"c\"\naction = \"comment\"\nkey = \"x\"\n"), "a menu item does not take"),
+        ];
+        for (extra, fix) in &cases {
+            let msg = refused(extra);
+            assert!(msg.contains(fix), "`{fix}` missing from: {msg}");
+        }
+    }
+
+    #[test]
+    fn a_sidebar_view_has_a_height() {
+        let view = |extra: &str| format!("{BASE}[surface.backlog]\nentry = \"views/backlog.tsx\"\nplace = \"sidebar.top\"\n{extra}");
+        let m = ExtensionManifest::from_toml_str(&view(""), "files/orrery.toml").unwrap();
+        let v = &m.views["backlog"];
+        assert_eq!(v.place, ViewPlace::SidebarTop);
+        assert_eq!(v.height.unwrap_or_default(), ViewHeight::Percent(25), "a quarter by default");
+        let m = ExtensionManifest::from_toml_str(&view("height = \"240px\"\n"), "files/orrery.toml").unwrap();
+        assert_eq!(m.views["backlog"].height, Some(ViewHeight::Pixels(240)));
+        let m = ExtensionManifest::from_toml_str(&view("height = \"30%\"\n"), "files/orrery.toml").unwrap();
+        assert_eq!(m.views["backlog"].height.map(|h| h.to_string()).as_deref(), Some("30%"));
+        assert_eq!("sidebar.bottom".parse::<ViewPlace>(), Ok(ViewPlace::SidebarBottom));
+        for wrong in ["0%", "120%", "30", "tall", "0px", "-4px"] {
+            let msg = refused(&view(&format!("height = \"{wrong}\"\n")).replacen(BASE, "", 1));
+            assert!(msg.contains("[surface.backlog] height") && msg.contains("\"240px\""), "{wrong}: {msg}");
         }
     }
 

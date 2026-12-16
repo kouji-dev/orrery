@@ -3,7 +3,7 @@ publish = false
 name = "orrery-desktop"
 # Its own line, the old ADE's (0.29.x was its last): an installed old ADE updates to this app (plan 58, Wave 5).
 # The harness release never stamps it (`scripts/release/bump-harness.mjs` lists its crates).
-version = "0.30.16"
+version = "0.30.17"
 description = "The Orrery desktop client: the app's agents, extensions and components in a window of its own, on Native Shell."
 edition.workspace = true
 # Native Shell 0.6 needs 1.97 (decision 0141 §4).
@@ -25,6 +25,8 @@ nsh-core = { workspace = true }
 clap = { workspace = true, features = ["env"] }
 # The updater (`src/update.rs`): the old ADE's feed and minisign key, on the workspace's rustls + ring.
 orrery-config = { workspace = true }
+# Orrery's skill in the agent CLIs (`src/skills.rs`, decision 0189): the same writer as `orrery skills`.
+orrery-skills = { path = "../../core/crates/orrery-skills" }
 orrery-platform = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

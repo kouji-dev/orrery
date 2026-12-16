@@ -224,6 +224,7 @@ fn main() {
         Some(Command::Models { command }) => cmd::models::dispatch(&cli, command.as_ref()),
         Some(Command::Profile { command }) => cmd::profile::dispatch(&cli, command),
         Some(Command::Skills { command }) => cmd::skills::dispatch(&cli, command),
+        Some(Command::Command { command }) => cmd::command::dispatch(&cli, command),
         Some(Command::Workflow { command }) => cmd::workflow::dispatch(&cli, command),
         Some(Command::Eval { command }) => cmd::eval::dispatch(&cli, command),
         Some(Command::Ledger {

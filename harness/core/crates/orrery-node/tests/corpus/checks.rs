@@ -2,22 +2,21 @@
 //! STRAIGHT: a client's terminal fed the whole recording in one go.
 
 use super::fixtures::{Fixture, Target};
-use super::screens::{diff, line, Client, Ignore, Screen, View, Vt100Screen};
+use super::screens::{Client, Ignore, Screen, View, Vt100Screen, diff, line};
 
 pub type Check = fn(&Fixture) -> Result<(), String>;
 
 /// Every check, by name.
-pub const ALL: &[(&str, Check)] =
-    &[
-        ("straight", straight),
-        ("cuts", cuts),
-        ("snapshot", snapshot),
-        ("resync", resync),
-        ("size", size),
-        ("title", title),
-        ("mid_sequence", mid_sequence),
-        ("scrollback", scrollback),
-    ];
+pub const ALL: &[(&str, Check)] = &[
+    ("straight", straight),
+    ("cuts", cuts),
+    ("snapshot", snapshot),
+    ("resync", resync),
+    ("size", size),
+    ("title", title),
+    ("mid_sequence", mid_sequence),
+    ("scrollback", scrollback),
+];
 
 /// A snapshot is not asked to carry the title: `title` checks it alone.
 const NO_TITLE: Ignore = Ignore { title: true };
@@ -41,8 +40,13 @@ impl Target for Client {
 
 /// The seed every random choice starts from: `CORPUS_SEED` or a fixed one, mixed with the fixture's name.
 pub fn seed(fx: &Fixture) -> u64 {
-    let base = std::env::var("CORPUS_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0x5eed_0166);
-    fx.name.bytes().fold(base, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)))
+    let base = std::env::var("CORPUS_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0x5eed_0166);
+    fx.name
+        .bytes()
+        .fold(base, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)))
 }
 struct Rng(u64);
 impl Rng {
@@ -56,7 +60,9 @@ impl Rng {
     }
     /// `n` sorted offsets inside `1..len`.
     fn offsets(&mut self, n: usize, len: usize) -> Vec<usize> {
-        let mut v: Vec<usize> = (0..n).map(|_| 1 + self.below(len.saturating_sub(1))).collect();
+        let mut v: Vec<usize> = (0..n)
+            .map(|_| 1 + self.below(len.saturating_sub(1)))
+            .collect();
         v.sort_unstable();
         v.dedup();
         v
@@ -98,7 +104,12 @@ fn expect(want: &View, got: &View, ignore: Ignore, what: &str) -> Result<(), Str
 pub fn straight(fx: &Fixture) -> Result<(), String> {
     let s = client_to(fx, fx.bytes.len()).view();
     let mut node = node_to(fx, fx.bytes.len());
-    expect(&s, &from_snapshot(&mut node).view(), NO_TITLE, "the snapshot of the whole recording")
+    expect(
+        &s,
+        &from_snapshot(&mut node).view(),
+        NO_TITLE,
+        "the snapshot of the whole recording",
+    )
 }
 
 /// The same bytes cut at random places (and at every byte under 4 KiB), to the client and to the node; never
@@ -116,7 +127,10 @@ pub fn cuts(fx: &Fixture) -> Result<(), String> {
         cut.retain(|&k| !fx.inside_char(k));
     }
     for cut in cuttings {
-        let (mut client, mut node) = (Client::new(fx.cols, fx.rows), Vt100Screen::new(fx.cols, fx.rows));
+        let (mut client, mut node) = (
+            Client::new(fx.cols, fx.rows),
+            Vt100Screen::new(fx.cols, fx.rows),
+        );
         let mut at = 0;
         for &k in cut.iter().chain([&len]) {
             fx.play(&mut client, at, k);
@@ -124,8 +138,18 @@ pub fn cuts(fx: &Fixture) -> Result<(), String> {
             at = k;
         }
         let first = cut.first().copied().unwrap_or(0);
-        expect(&s, &client.view(), Ignore::default(), &format!("the client, cut at {} places (first {first})", cut.len()))?;
-        expect(&s, &from_snapshot(&mut node).view(), NO_TITLE, &format!("the node, cut at {} places (first {first})", cut.len()))?;
+        expect(
+            &s,
+            &client.view(),
+            Ignore::default(),
+            &format!("the client, cut at {} places (first {first})", cut.len()),
+        )?;
+        expect(
+            &s,
+            &from_snapshot(&mut node).view(),
+            NO_TITLE,
+            &format!("the node, cut at {} places (first {first})", cut.len()),
+        )?;
     }
     Ok(())
 }
@@ -138,10 +162,20 @@ pub fn snapshot(fx: &Fixture) -> Result<(), String> {
     for k in Rng(seed(fx) ^ 1).pick(50, &fx.at_rest()) {
         let mut a = client_to(fx, k);
         let mut b = from_snapshot(&mut node_to(fx, k));
-        expect(&a.view(), &b.view(), NO_TITLE, &format!("right after a snapshot at byte {k}"))?;
+        expect(
+            &a.view(),
+            &b.view(),
+            NO_TITLE,
+            &format!("right after a snapshot at byte {k}"),
+        )?;
         fx.play(&mut a, k, len);
         fx.play(&mut b, k, len);
-        expect(&s, &b.view(), NO_TITLE, &format!("at the end, from a snapshot at byte {k}"))?;
+        expect(
+            &s,
+            &b.view(),
+            NO_TITLE,
+            &format!("at the end, from a snapshot at byte {k}"),
+        )?;
     }
     Ok(())
 }
@@ -154,17 +188,29 @@ pub fn resync(fx: &Fixture) -> Result<(), String> {
     let rest = fx.at_rest();
     for _ in 0..25 {
         let ks = rng.pick(2, &rest);
-        let (Some(&k1), Some(&k2)) = (ks.first(), ks.last()) else { return Ok(()) };
+        let (Some(&k1), Some(&k2)) = (ks.first(), ks.last()) else {
+            return Ok(());
+        };
         let mut node = node_to(fx, k1);
         let mut b = from_snapshot(&mut node);
         fx.play(&mut b, k1, k2);
         fx.play(&mut node, k1, k2);
         let snap = node.snapshot(500);
         b.feed(&snap);
-        expect(&client_to(fx, k2).view(), &b.view(), NO_TITLE, &format!("right after a resync at byte {k2} (first snapshot at {k1})"))?;
+        expect(
+            &client_to(fx, k2).view(),
+            &b.view(),
+            NO_TITLE,
+            &format!("right after a resync at byte {k2} (first snapshot at {k1})"),
+        )?;
         b.feed(&snap);
         fx.play(&mut b, k2, len);
-        expect(&s, &b.view(), NO_TITLE, &format!("at the end, resynced at byte {k2} (first snapshot at {k1})"))?;
+        expect(
+            &s,
+            &b.view(),
+            NO_TITLE,
+            &format!("at the end, resynced at byte {k2} (first snapshot at {k1})"),
+        )?;
     }
     Ok(())
 }
@@ -177,10 +223,19 @@ pub fn size(fx: &Fixture) -> Result<(), String> {
     for &(off, ..) in &fx.resizes {
         // The rest points on each side of the resize.
         let i = rest.partition_point(|&k| k < off);
-        for k in [i.checked_sub(1), Some(i)].into_iter().flatten().filter_map(|i| rest.get(i).copied()) {
+        for k in [i.checked_sub(1), Some(i)]
+            .into_iter()
+            .flatten()
+            .filter_map(|i| rest.get(i).copied())
+        {
             let mut b = from_snapshot(&mut node_to(fx, k));
             fx.play(&mut b, k, len);
-            expect(&s, &b.view(), NO_TITLE, &format!("from a snapshot at byte {k}, by the resize at {off}"))?;
+            expect(
+                &s,
+                &b.view(),
+                NO_TITLE,
+                &format!("from a snapshot at byte {k}, by the resize at {off}"),
+            )?;
         }
     }
     Ok(())
@@ -203,11 +258,18 @@ pub fn mid_sequence(fx: &Fixture) -> Result<(), String> {
     let len = fx.bytes.len();
     let s = client_to(fx, len).view();
     let rest = fx.at_rest();
-    let cut: Vec<usize> = (1..len).filter(|k| rest.binary_search(k).is_err() && !fx.inside_char(*k)).collect();
+    let cut: Vec<usize> = (1..len)
+        .filter(|k| rest.binary_search(k).is_err() && !fx.inside_char(*k))
+        .collect();
     for k in Rng(seed(fx) ^ 3).pick(50, &cut) {
         let mut b = from_snapshot(&mut node_to(fx, k));
         fx.play(&mut b, k, len);
-        expect(&s, &b.view(), NO_TITLE, &format!("at the end, from a snapshot inside a sequence at byte {k}"))?;
+        expect(
+            &s,
+            &b.view(),
+            NO_TITLE,
+            &format!("at the end, from a snapshot inside a sequence at byte {k}"),
+        )?;
     }
     Ok(())
 }
@@ -219,7 +281,11 @@ pub fn scrollback(fx: &Fixture) -> Result<(), String> {
     let want = &want[want.len().saturating_sub(500)..];
     let got = from_snapshot(&mut node_to(fx, len)).scrollback();
     if got.len() != want.len() {
-        return Err(format!("scrollback: want {} lines, got {}", want.len(), got.len()));
+        return Err(format!(
+            "scrollback: want {} lines, got {}",
+            want.len(),
+            got.len()
+        ));
     }
     match (0..want.len()).find(|&i| want[i] != got[i]) {
         None => Ok(()),

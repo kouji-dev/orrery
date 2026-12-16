@@ -1136,8 +1136,14 @@ pub fn stdio_to(machine: &str) -> ! {
                 "could not reach the relay {} ({e})",
                 login.relay_url
             ))
-            .step("check it runs and this machine reaches it", "orrery machines")
-            .step("or sign in to another relay", "orrery login https://<relay>"),
+            .step(
+                "check it runs and this machine reaches it",
+                "orrery machines",
+            )
+            .step(
+                "or sign in to another relay",
+                "orrery login https://<relay>",
+            ),
         ),
     }
 }

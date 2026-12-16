@@ -83,7 +83,8 @@ neither, is refused with the fix. Two worked examples are in the repository:
 |---|---|
 | `entry` | The module, a `.jsx` or `.tsx` path inside the extension's folder; or a `.wasm` component ([In Rust](#in-rust)). |
 | `rust` | Only with a `.wasm` entry: the folder of the crate that builds it, inside the extension's folder (`views/panel`, or `.` for the root). `orrery ext dev` builds it. A `rust` beside a JSX entry, or a folder outside the package, is refused with the fix. |
-| `place` | Where it goes until the person moves it: `pane.left`, `pane.right` (default), `below`, or `tab`, a tab of its own (a board, a dashboard). The person's `[layout]` in `config-ade.toml` wins ([The ADE](../use/ade.md#config-adetoml)). Two more, which the person cannot move: `footer` and `popup` ([Places](#places)). |
+| `place` | Where it goes until the person moves it: `pane.left`, `pane.right` (default), `below`, or `tab`, a tab of its own (a board, a dashboard); or `sidebar.top` or `sidebar.bottom`, a section of the desktop's sidebar. The person's `[layout]` in `config-ade.toml` wins ([The ADE](../use/ade.md#config-adetoml)). Two more, which the person cannot move: `footer` and `popup` ([Places](#places)). |
+| `height` | A view in the sidebar: how tall its section is. `"30%"` is a share of the sidebar's height (1% to 100%); `"240px"` is pixels (1px to 10000px). Default `"25%"`. Anything else is refused at load with both forms. The person can set another in `[layout.height]`. Ignored at any other `place`. |
 | `title` | The block's header, the tab's name, or the popup's title. |
 | `shows` | The desktop app: which sessions its button sits on, in the pane's header. `always` (default), `repository` (the session's directory is in a git repository), or `agent` (an agent runs in the session). Another word is refused with the three. The terminal ADE ignores it. |
 
@@ -98,6 +99,7 @@ process: `runtime = "none"` is enough, and an extension with a process can have 
 | `tab` | A tab of its own in the title bar. | The ADE: the tab. |
 | `footer` | One row over the key bar, as wide as the screen. In the desktop app: the bottom strip's room right of its status items, 21 points high; end your words at the right. | Nobody: the view draws the whole row. |
 | `popup` | A box over the workspace, centred, at most 90 columns by 18 rows; in the desktop app a dialog of 720 by 480 points (less in a smaller window). Never open at start. | The ADE: a title row with `title` and `esc`; the workspace behind is dimmed. |
+| `sidebar.top` · `sidebar.bottom` | The desktop app: a section of the sidebar, over or under the folders and sessions: its title as a header that folds it, the view under. The terminal ADE has no sidebar and shows the view at `pane.left`. | The desktop app: the header and its fold. |
 
 - **Tabs in a pane.** The shown view's title is bold, the others muted. A press on a title shows that view, and so
   do `ctrl+space ]` (next) and `ctrl+space [` (previous). Two views with the same title show their extension's id
@@ -123,6 +125,24 @@ title = "Build details"
 ```
 
 A worked example in Rust is `harness/extensions/views/performance` (a footer line and its popup).
+
+#### The sidebar
+
+```toml
+[surface.backlog]
+entry  = "views/backlog.tsx"
+place  = "sidebar.top"
+title  = "Backlog"
+height = "30%"
+```
+
+- **One section per view.** Several views at one end stack in the layout's order; there is no limit on how many. The person moves, hides or reorders them in `[layout]` (`sidebar-top`, `sidebar-bottom`), folds one by its header (`folded`) and sets another height in `[layout.height]` ([Config keys](../reference/config-keys.md#config-adetoml)).
+- **The height is the view's to fill.** The section never grows past it, and the sidebar as a whole does not scroll. Scrolling inside is the view's own: draw a scroll container (`Scroll`) around what can be long. A view that does not scroll loses what is past its height.
+- **The folders and sessions stay in the middle** and take what the sections leave. They always keep their header and three rows (116 points). When the sections ask for more than the rest, each is cut by the same share, and the view scrolls what no longer fits.
+- **A folded section is its header only**, whatever its height.
+- **A view is as narrow as the sidebar.** It does not know its width, as everywhere.
+- **The person's `[layout]` wins.** `height` applies wherever the view sits in the sidebar, the manifest's place or the person's layout.
+- **A view not ready yet** shows an empty section until it draws.
 
 ## Link it, see it reload
 
@@ -263,13 +283,91 @@ refused with the line to add.
 
 Limits:
 
-- **Ok means delivered,** never the handler's result: the handler's own answer does not come back. Pass what it
-  needs in `args`, and read what it did through `shared` values or files.
+- **Ok means delivered, for a command with no description,** never the handler's result: its answer does not come
+  back. A [described command](#described-commands) returns its result.
 - **Free without an entry:** the app's own commands, a command of the caller's own extension, and `open-file`.
 - **The other view must be loaded.** A command nobody declared yet answers "not a command, or its extension is not
   installed or its view not loaded"; a closed view's command is refused with the key that shows views again.
 - **The app's own command names win.** A view that declares `new-agent` never gets it from `run`.
 - **One entry per command name, no patterns.** `"run:review.*"` matches nothing.
+
+### Described commands
+
+A command can say what it is: a title, a description, the fields it takes and what it returns. Then the app checks each call's input before your handler runs, hands your handler the caller, and gives the handler's result back to whoever ran it. A menu item, the palette or an agent can use a command only if it is described.
+
+In the manifest, so it is known before the view loads (an `[action.<id>]` with no `on`, `icon`, `when` or `run`; [Manifest](manifest.md#a-described-action)):
+
+```toml
+[action.comment]
+title       = "Comment on a line"
+description = "Adds a review comment on one line of a file."
+exposed     = true
+
+[action.comment.input]
+path = "string"
+line = { type = "number", optional = true }
+```
+
+In code, in TypeScript:
+
+```tsx
+import { command, run } from "@getorrery/app";
+
+cleanup(
+  command(
+    { id: "review.comment", title: "Comment on a line", description: "Adds a review comment on one line of a file.",
+      input: { path: "string", line: { type: "number", optional: true } },
+      returns: { id: "string" }, exposed: true },
+    async (input, caller) => ({ id: await addComment(input.path, input.line, caller.kind) }),
+  ),
+);
+
+const r = await run("review.comment", { path: "src/a.ts", line: 12 }); // { ok: true, value: { id: "…" } }
+```
+
+In Rust, `command_with(&Action { … })`; the call arrives as the event `command:<id>`, and you answer it with `answer(&event, Ok(value))` or `Err(message)`. `run_action(id, &input)` runs one and returns its result.
+
+How it works:
+
+- **The id is `<extension>.<id>`:** `[action.comment]` of extension `review` is `review.comment`, and that is the name `run` and the code's `id` use.
+- **Both forms are one structure,** and either is enough. When both describe one id they must agree on `title`, `description`, `input`, `returns` and `exposed`, or `command` is refused naming the two lines.
+- **The input is checked** before the handler runs: every field not marked `optional` is there, each has its type, and a field the descriptor does not name is refused (a typo does not pass). A refusal names the field and what it wants.
+- **The result is checked** against `returns` when given, before the caller gets it.
+- **The handler's `caller`** says who ran it: `kind` is `extension`, `menu`, `palette`, `key` or `agent`; `ext` names the calling extension; `session` and `node` are there when the call has them (an agent's does).
+- **Another extension** still names it under `[requires] ui = ["run:review.comment"]`; nothing about consent changed.
+- **`exposed`** lets `orrery command` reach it. The default is `false` ([What agents can do in the app](../automate/agents-in-the-app.md)).
+- **A command with no description works as before:** an untyped argument list, no result, not listed anywhere.
+
+Limits:
+
+- **A call times out after 30 seconds.** A handler that does not answer in time fails the call, saying which view to look at.
+- **A Rust view that runs its own described command with `run_action` waits for itself:** it fails after 30 seconds. Call the code directly.
+- **The input is checked one level deep:** an `object` or `array` field is checked for its type, not its contents.
+- **A command declared only in code is unknown while its view is closed:** it is not listed and cannot back a menu item then. Declare it in the manifest to have it always. A call to a manifest-declared command loads the view first, which takes its memory and a moment on the first call.
+- **A refused descriptor** (a wrong field type, or code and manifest that disagree) is shown in the view's block with the fix, and the view keeps running without that command.
+- **A described command is a public contract.** Changing its input breaks the callers that depend on it, and there is no version rule: they fail with the field named until they are changed.
+- **The terminal ADE has no context menus:** items on `app.tab` appear in its Commands list for the tab shown; the others do not appear there.
+
+### Menus
+
+The desktop's menus have names (`app.session`, `app.folder`, `app.tab`, `app.pane-tab`, `app.overflow`, `app.caret`; [Manifest](manifest.md#menu)). Another extension adds an item to one with `[[menu]]` in its manifest, and the app draws it: you write no code for that.
+
+A view's own menu can take items too, if the view publishes it. `publishMenu(name, subject)` names the menu `<extension>.<name>` and says what its subject holds; draw what `items(subject)` returns at the bottom of your menu, under one rule, icon then text, and call `run(item, subject)` when one is chosen:
+
+```tsx
+import { publishMenu } from "@getorrery/app";
+
+const fileMenu = publishMenu("file", { path: "string" }); // others write [[menu]] on = "files.file"
+// in the menu: fileMenu.items({ path }) → items; on choose: await fileMenu.run(item, { path })
+```
+
+Limits:
+
+- **A menu that is not published cannot be added to.**
+- **Items are read when you publish the menu:** publish again after an install to see new ones. An item whose action does not fit the subject is left out and logged.
+- **`run` gives the action only the fields of the subject it takes,** and the caller is a `menu`.
+- **An item of a stopped extension** comes back with `stopped: true`: draw it greyed, saying so; `run` is refused with the way to start it.
+- **`when` is the item's fixed condition,** not live state.
 
 ### Components and keys
 
@@ -474,6 +572,8 @@ app.calls;                          // every call, in order
 app.change("/p/a.ts");              // fire the watches under /p
 app.uninstall();
 ```
+
+A described command your view added answers a `run` of it from the double, as the app would, so a test of a view that calls another's command needs no table entry. To test your own handler, call `app.runAction("review.comment", { path: "src/a.ts" }, { kind: "agent" })`: it checks the input against the descriptor (a refusal names the field), gives the handler the input and the caller, and resolves to `{ ok: true, value }` or the refusal. `publishMenu` lists what the table's `menu <name>` key holds.
 
 The table's key is the call spelled out: `exec <cmd> <args>`, `read <path>`, `write <path>`, `list <path>`,
 `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`, `openUrl <url>`. A machine call with no entry

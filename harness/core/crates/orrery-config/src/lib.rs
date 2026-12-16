@@ -40,6 +40,7 @@ pub mod placements;
 pub mod profile;
 pub mod provenance;
 pub mod session;
+pub mod skills_install;
 pub mod tls;
 pub mod trust;
 pub mod validate;

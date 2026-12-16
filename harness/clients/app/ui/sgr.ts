@@ -122,6 +122,81 @@ export function cellAt(x: number, y: number, w: number, h: number, cols: number,
 }
 
 /**
+ * The font size nearest `size` at which nsh's Terminal keeps the caret and the cells' backgrounds on its text.
+ * nsh 0.6.1 takes its cell as ten zeros measured over ten (`nsh-base` term/mod.rs), and Windows' and Linux's text
+ * engines round a measured width up to a whole point: Cascadia Mono at 13 points draws 7.617 a column on a 7.7 cell,
+ * so the caret and every background slid 0.08 a column right of the text. At the size returned, ten advances measure
+ * just under a whole point, so the rounding moves the cell by under a thousandth. `perPoint`: the font's advance at
+ * one point (0 or unknown: `size` as given).
+ */
+export function gridFontSize(size: number, perPoint: number): number {
+  if (!(perPoint > 0) || !(size > 0)) return size;
+  const ten = Math.max(1, Math.round(10 * perPoint * size));
+  return (ten - 0.005) / (10 * perPoint);
+}
+
+/**
+ * The font size nsh's Terminal should get for `size` of `family` (`gridFontSize`), measured with `measure(font, text)`:
+ * the text engine nsh itself measures with (a canvas's `measureText`). The font is named as nsh's Terminal names it
+ * (a family with a space quoted) at the size asked for, over 1000 zeros, so the engine's rounding up to a whole
+ * point is a thousandth of a point a column. A measure that fails or answers nothing: `size` as given.
+ */
+export function fittedFontSize(size: number, family: string, measure: (font: string, text: string) => number): number {
+  try {
+    const font = `${size}px ${/^[a-z-]+$/i.test(family) ? family : JSON.stringify(family)}`;
+    return gridFontSize(size, Number(measure(font, "0".repeat(1000))) / 1000 / size);
+  } catch {
+    return size;
+  }
+}
+
+/** A terminal cell: column, row. */
+export type Cell = [number, number];
+/** A press over a terminal whose program reads the mouse, and the app's own selection there. */
+export interface DragState {
+  /** The press held: where it began; `program`: its drag is the program's (Alt); `clears`: it only took a selection away. */
+  press: { cell: Cell; program: boolean; clears: boolean } | null;
+  sel: { a: Cell; b: Cell } | null;
+}
+/** What the program is sent for a step: `click` is a press and its release, sent together at the release. */
+export type MouseOut = "down" | "up" | "drag" | "move" | "click";
+/**
+ * One mouse step over a terminal whose program reads the mouse: the state after it, and what the program hears.
+ * A drag selects text and the program hears nothing; a press let go in its cell is the program's click; Alt held at
+ * the press gives the program the drag; a press while text is selected only takes the selection away. `held`: a
+ * button is down during a move.
+ */
+export function dragStep(s: DragState, e: { kind: "down" | "move" | "up"; cell: Cell; alt?: boolean; held?: boolean }): { state: DragState; send: MouseOut[] } {
+  if (e.kind === "down") {
+    const clears = !!s.sel;
+    const program = !clears && !!e.alt;
+    return { state: { press: { cell: e.cell, program, clears }, sel: null }, send: program ? ["down"] : [] };
+  }
+  if (e.kind === "move") {
+    if (!e.held) return { state: s, send: ["move"] };
+    if (!s.press || s.press.program) return { state: s, send: ["drag"] };
+    const moved = e.cell[0] !== s.press.cell[0] || e.cell[1] !== s.press.cell[1];
+    return { state: s.sel || moved ? { ...s, sel: { a: s.press.cell, b: e.cell } } : s, send: [] };
+  }
+  const was = s.press;
+  const state = { ...s, press: null };
+  if (was?.program) return { state, send: ["up"] };
+  return { state, send: !s.sel && was && !was.clears ? ["click"] : [] };
+}
+
+/**
+ * The text between two cells of a terminal's screen, both included, `a` before `b`: `lines` is the terminal's whole
+ * text, whose last `rows` lines are the screen. Each row's trailing blanks are cut.
+ * shortcut: a column is a character, so a row with wide characters (CJK, emoji) is off by them.
+ */
+export function textBetween(lines: string[], rows: number, a: [number, number], b: [number, number]): string {
+  const first = Math.max(0, lines.length - rows);
+  const out: string[] = [];
+  for (let r = a[1]; r <= b[1]; r++) out.push((lines[first + r] ?? "").slice(r === a[1] ? a[0] : 0, r === b[1] ? b[0] + 1 : undefined).trimEnd());
+  return out.join("\n");
+}
+
+/**
  * The web or mail link in `line` (a terminal row's text) that covers column `col`, with its first and past-last
  * columns: `http:`, `https:` and `mailto:` only, never `file:` or another scheme. A full stop, comma or closing
  * bracket that ends a sentence is not part of it (a `)` the link opened is).

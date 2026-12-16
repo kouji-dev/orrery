@@ -23,6 +23,11 @@
 //! Implementation plan: `harness/docs/plans/13-skills-mcp.md`, rendered by
 //! `harness/docs/plans/17-cli.md` task 11.
 
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+
+use orrery_config::skills_install::{self, SkillsInstall};
+use orrery_skills::agents;
 use orrery_skills::discover::Settings;
 use orrery_skills::{SkillRef, SkillSettings};
 
@@ -36,7 +41,315 @@ pub fn dispatch(cli: &Cli, command: &SkillsCommand) -> ! {
     match command {
         SkillsCommand::List { agent } => list(cli, agent.as_deref()),
         SkillsCommand::Show { name } => show(cli, name),
+        SkillsCommand::Install { agents, yes } => install(cli, agents, *yes),
+        SkillsCommand::Update { agents } => update(cli, agents),
+        SkillsCommand::Uninstall { agents, yes } => uninstall(cli, agents, *yes),
+        SkillsCommand::Status => status(cli),
     }
+}
+
+/// The home the agent CLIs keep their folders in.
+fn home() -> PathBuf {
+    <orrery_platform::Os as orrery_platform::Paths>::home()
+        .unwrap_or_else(|| crate::exit::fail(Exit::Usage, "no home directory: set HOME or USERPROFILE"))
+}
+
+/// `~/.orrery/config.toml` (`ORRERY_HOME` when set), where `skills.install` is written.
+fn config_file() -> PathBuf {
+    orrery_config::layer::user_dir()
+        .map(|d| d.join(orrery_config::CONFIG_FILE))
+        .unwrap_or_else(|| crate::exit::fail(Exit::Usage, "no home directory: set HOME or USERPROFILE"))
+}
+
+/// The agents `--agent` names, each known and on this machine; refused with the fix otherwise.
+fn named(ids: &[String], home: &Path) -> Vec<&'static agents::Agent> {
+    let known = || {
+        agents::AGENTS
+            .iter()
+            .map(|a| a.id)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    ids.iter()
+        .map(|id| match agents::agent(id) {
+            None => fail_with(
+                Exit::Usage,
+                &style::Report::failure(format!("no agent CLI `{id}`"))
+                    .note(format!("Orrery writes its skill for: {}", known()))
+                    .step("see which are on this machine", "orrery skills status"),
+            ),
+            Some(a) if !a.found(home) => fail_with(
+                Exit::Usage,
+                &style::Report::failure(format!("{} is not on this machine", a.title))
+                    .note("install it and start it once, then run this again; or leave it out")
+                    .step("see which are on this machine", "orrery skills status"),
+            ),
+            Some(a) => a,
+        })
+        .collect()
+}
+
+/// No terminal to ask at: refused with the flags that answer instead, never left waiting.
+fn cannot_ask(command: &str) -> ! {
+    fail_with(
+        Exit::Usage,
+        &style::Report::failure(format!(
+            "`orrery skills {command}` asks which agents, and nobody can answer here"
+        ))
+        .step("every agent CLI found", format!("orrery skills {command} --yes"))
+        .step("only some", format!("orrery skills {command} --agent claude --agent codex")),
+    )
+}
+
+/// One line typed at the terminal, trimmed.
+fn ask(question: &str) -> String {
+    eprint!("{question}");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().read_line(&mut answer);
+    answer.trim().to_owned()
+}
+
+/// Whether a person is there to answer.
+fn can_ask(cli: &Cli) -> bool {
+    !layers::wants_json(cli) && std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
+}
+
+/// `orrery skills install`: Orrery's skill and marked block for each agent CLI (decision 0189).
+fn install(cli: &Cli, ids: &[String], yes: bool) -> ! {
+    let home = home();
+    let found = agents::found(&home);
+    let chosen = if !ids.is_empty() {
+        named(ids, &home)
+    } else if yes {
+        found.clone()
+    } else if !can_ask(cli) {
+        cannot_ask("install")
+    } else if found.is_empty() {
+        found.clone()
+    } else {
+        eprintln!("{}", style::strong("Install Orrery's skill for which agents?"));
+        for (n, a) in found.iter().enumerate() {
+            eprintln!("  {}  {}", style::id(&(n + 1).to_string()), a.title);
+        }
+        let which = ask("Enter for all, or their numbers (1 3): ");
+        let picked: Vec<&'static agents::Agent> = if which.is_empty() {
+            found.clone()
+        } else {
+            which
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    s.parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
+                        .and_then(|n| found.get(n).copied())
+                        .unwrap_or_else(|| {
+                            crate::exit::fail(
+                                Exit::Usage,
+                                format!("`{s}` is not one of the numbers shown; run this again"),
+                            )
+                        })
+                })
+                .collect()
+        };
+        let go = ask("Go on? [Y/n] ");
+        if go.eq_ignore_ascii_case("n") || go.eq_ignore_ascii_case("no") {
+            eprintln!("{}", style::quiet("nothing installed"));
+            Exit::Ok.exit();
+        }
+        picked
+    };
+    if found.is_empty() {
+        none_found(cli);
+    }
+    let code = run(cli, &chosen, &home, agents::install, "installed");
+    // The answer is the setup (decision 0003): every agent found is "all", so one installed later is too.
+    let config = config_file();
+    let answer = if ids.is_empty() && chosen.len() == found.len() {
+        SkillsInstall::All
+    } else {
+        match skills_install::read(&config) {
+            Ok(Some(SkillsInstall::All)) => SkillsInstall::All,
+            Ok(Some(SkillsInstall::Agents(mut have))) => {
+                for a in &chosen {
+                    if !have.iter().any(|h| h == a.id) {
+                        have.push(a.id.to_owned());
+                    }
+                }
+                SkillsInstall::Agents(have)
+            }
+            _ => SkillsInstall::Agents(chosen.iter().map(|a| a.id.to_owned()).collect()),
+        }
+    };
+    write_answer(&config, &answer);
+    code.exit()
+}
+
+/// `orrery skills update`: the current text where it is installed (decision 0189 §4).
+fn update(cli: &Cli, ids: &[String]) -> ! {
+    let home = home();
+    let chosen: Vec<_> = if ids.is_empty() {
+        agents::found(&home)
+            .into_iter()
+            .filter(|a| agents::status_of(a, &home).state != agents::State::NotInstalled)
+            .collect()
+    } else {
+        named(ids, &home)
+    };
+    run(cli, &chosen, &home, agents::install, "updated").exit()
+}
+
+/// `orrery skills uninstall`: exactly what `install` wrote, removed (decision 0189 §4).
+fn uninstall(cli: &Cli, ids: &[String], yes: bool) -> ! {
+    let home = home();
+    let installed: Vec<_> = agents::found(&home)
+        .into_iter()
+        .filter(|a| agents::status_of(a, &home).state != agents::State::NotInstalled)
+        .collect();
+    let chosen = if !ids.is_empty() {
+        named(ids, &home)
+    } else if yes {
+        installed.clone()
+    } else if !can_ask(cli) {
+        cannot_ask("uninstall")
+    } else {
+        if installed.is_empty() {
+            eprintln!("{}", style::quiet("Orrery's skill is not installed anywhere"));
+            Exit::Ok.exit();
+        }
+        let titles: Vec<_> = installed.iter().map(|a| a.title).collect();
+        let go = ask(&format!("Remove Orrery's skill from {}? [y/N] ", titles.join(", ")));
+        if !(go.eq_ignore_ascii_case("y") || go.eq_ignore_ascii_case("yes")) {
+            eprintln!("{}", style::quiet("nothing removed"));
+            Exit::Ok.exit();
+        }
+        installed.clone()
+    };
+    let code = run(cli, &chosen, &home, agents::uninstall, "removed");
+    let config = config_file();
+    let answer = if ids.is_empty() {
+        Some(SkillsInstall::Off)
+    } else {
+        let left = |have: Vec<String>| {
+            SkillsInstall::Agents(
+                have.into_iter()
+                    .filter(|h| !chosen.iter().any(|a| a.id == h))
+                    .collect(),
+            )
+        };
+        match skills_install::read(&config) {
+            Ok(Some(SkillsInstall::All)) => Some(left(
+                agents::found(&home).iter().map(|a| a.id.to_owned()).collect(),
+            )),
+            Ok(Some(SkillsInstall::Agents(have))) => Some(left(have)),
+            _ => None,
+        }
+    };
+    if let Some(answer) = answer {
+        write_answer(&config, &answer);
+    }
+    code.exit()
+}
+
+/// `skills.install`, written; a failure is said and does not undo what was installed.
+fn write_answer(config: &Path, answer: &SkillsInstall) {
+    if let Err(why) = skills_install::write(config, answer) {
+        style::Report::warning("`skills.install` was not saved")
+            .note(why)
+            .eprint();
+    }
+}
+
+/// Nothing to install for: said, not failed.
+fn none_found(cli: &Cli) -> ! {
+    if !layers::wants_json(cli) {
+        style::Report::warning("no agent CLI found on this machine")
+            .note(format!(
+                "Orrery writes its skill for: {}",
+                agents::AGENTS
+                    .iter()
+                    .map(|a| a.title)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+            .eprint();
+    }
+    Exit::Ok.exit()
+}
+
+/// Run `act` for each agent and say what it did: one JSON line each with `--json`.
+fn run(
+    cli: &Cli,
+    chosen: &[&'static agents::Agent],
+    home: &Path,
+    act: fn(&'static agents::Agent, &Path) -> Result<agents::Outcome, String>,
+    done: &str,
+) -> Exit {
+    let json = layers::wants_json(cli);
+    let mut code = Exit::Ok;
+    for agent in chosen {
+        match act(agent, home) {
+            Ok(out) if json => println!(
+                "{}",
+                serde_json::to_value(&out).unwrap_or_default()
+            ),
+            Ok(out) => {
+                let what = if out.changed.is_empty() {
+                    style::quiet("already up to date")
+                } else {
+                    style::good(done)
+                };
+                println!("{}  {what}", style::id(&format!("{:<14}", agent.title)));
+                for path in &out.changed {
+                    println!("  {}", style::path(&path.display().to_string()));
+                }
+                for kept in &out.kept {
+                    style::Report::warning(kept.clone()).eprint();
+                }
+            }
+            Err(why) => {
+                code = Exit::Usage;
+                if json {
+                    println!("{}", serde_json::json!({ "id": agent.id, "error": why }));
+                }
+                style::Report::failure(format!("{}: nothing changed", agent.title))
+                    .note(why)
+                    .eprint();
+            }
+        }
+    }
+    code
+}
+
+/// `orrery skills status`: each agent CLI's row (decision 0189 §7). `--json`: every known agent, found
+/// or not, one line each.
+fn status(cli: &Cli) -> ! {
+    let rows = agents::status(&home());
+    if layers::wants_json(cli) {
+        for row in &rows {
+            println!("{}", serde_json::to_value(row).unwrap_or_default());
+        }
+        Exit::Ok.exit();
+    }
+    let found: Vec<_> = rows.iter().filter(|r| r.found).collect();
+    if found.is_empty() {
+        none_found(cli);
+    }
+    for row in found {
+        let state = match row.state {
+            agents::State::NotInstalled => style::quiet("not installed"),
+            agents::State::Installed => style::good("installed"),
+            agents::State::UpdateAvailable => style::caution("update available"),
+            agents::State::Changed => style::caution("changed by you, kept"),
+            agents::State::Damaged => style::bad("markers damaged"),
+        };
+        println!("{}  {state}", style::id(&format!("{:<14}", row.title)));
+        if let Some(problem) = &row.problem {
+            println!("  {}", style::quiet(problem));
+        }
+    }
+    Exit::Ok.exit()
 }
 
 /// Every skill in force, with its layer and what its scripts may do.

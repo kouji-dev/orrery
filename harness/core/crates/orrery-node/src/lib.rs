@@ -13,9 +13,9 @@ pub mod ext_calls;
 #[cfg(feature = "cloud")]
 mod flows;
 mod hooks;
+pub mod processes;
 #[cfg(feature = "cloud")]
 pub mod sync;
-pub mod processes;
 pub mod terminal;
 #[cfg(feature = "cloud")]
 pub mod wire;

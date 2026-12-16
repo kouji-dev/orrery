@@ -45,6 +45,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod action;
 pub mod allowlist;
 pub mod broker;
 pub mod client;
@@ -73,6 +74,7 @@ pub mod view;
 pub mod wire;
 pub mod workflow;
 
+pub use action::{ActionDescriptor, ActionField, FieldKind};
 pub use broker::{
     BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CheckAction, CheckVerdict,
     CredUse, DeniesEverything, FetchStream, Granted, ListEntry, ListRequest, Listing, NetRequest,
@@ -100,7 +102,7 @@ pub use manifest::{
     ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionListing,
     ExtensionManifest, Grants, Kinds, LauncherAnswers, AnswerKeys, LauncherDecl, ManifestError, OLDEST_API_MAJOR, PlacementDecl,
     ProcessSpec, Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot,
-    ActionDecl, ActionWhen, PaneDecl, PaneOnce, SurfaceDecl, ViewDecl, ViewLang, ViewPlace,
+    ActionDecl, ActionWhen, APP_MENUS, MenuDecl, PaneDecl, PaneOnce, SurfaceDecl, ViewDecl, ViewHeight, ViewLang, ViewPlace,
     removed_ui_key,
 };
 pub use sink::SurfaceBuilders;

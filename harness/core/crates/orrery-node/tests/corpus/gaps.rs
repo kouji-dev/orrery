@@ -5,5 +5,7 @@
 pub const GAPS: &[(&str, &str, &str)] = &[];
 
 pub fn reason(fixture: &str, check: &str) -> Option<&'static str> {
-    GAPS.iter().find(|g| (g.0 == fixture || g.0 == "*") && g.1 == check).map(|g| g.2)
+    GAPS.iter()
+        .find(|g| (g.0 == fixture || g.0 == "*") && g.1 == check)
+        .map(|g| g.2)
 }

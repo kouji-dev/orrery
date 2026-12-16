@@ -316,6 +316,8 @@ pub struct Sessions {
     terminals: Option<Arc<dyn Terminals>>,
     /// What answers `view.*` (decision 0143), when anything does.
     views: Option<Arc<crate::view::Views>>,
+    /// The app windows holding the actions, for `orrery command` (decision 0188).
+    actions: Arc<crate::actions::Relay>,
 }
 
 /// Frames a node-level request streams on its own connection after its
@@ -921,7 +923,73 @@ impl Sessions {
             });
             return Some(NodeAnswer::Pushed);
         }
+        if t.starts_with("actions.") {
+            return Some(self.actions_request(t, req_id, raw, push).await);
+        }
         self.table_request(raw).await.map(NodeAnswer::Reply)
+    }
+
+    /// `actions.*` (decision 0188, [`crate::actions`]): a window holds them, a caller's ask is relayed to it. On a
+    /// connection that carries frames the ask runs beside its other requests and answers through `push`.
+    async fn actions_request(
+        &self,
+        t: &str,
+        req_id: Option<String>,
+        raw: &serde_json::Value,
+        push: Option<&Push>,
+    ) -> NodeAnswer {
+        use crate::actions::{self as a, Failure};
+        use crate::reply::Reply;
+        let wait = match t {
+            a::ACTIONS_SERVE => {
+                let Some(push) = push else {
+                    return NodeAnswer::Reply(Reply::err(
+                        req_id,
+                        "`actions.serve` comes from an app window on a connection that carries frames (the node's WebSocket or pipe)",
+                    ));
+                };
+                let sessions = raw["sessions"]
+                    .as_array()
+                    .map(|s| s.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                    .unwrap_or_default();
+                self.actions.serve(push.clone(), sessions);
+                return NodeAnswer::Reply(Reply::ok(req_id, serde_json::json!({ "serving": true })));
+            }
+            a::ACTIONS_ANSWER => {
+                let waited = self.actions.answer(raw);
+                // Posted without an `id`: nothing is written back.
+                if req_id.is_none() && push.is_some() {
+                    return NodeAnswer::Pushed;
+                }
+                return NodeAnswer::Reply(Reply::ok(req_id, serde_json::json!({ "waited": waited })));
+            }
+            a::ACTIONS_LIST | a::ACTIONS_SHOW => a::ASK_WAIT,
+            a::ACTIONS_RUN => a::RUN_WAIT,
+            _ => {
+                return NodeAnswer::Reply(Reply::err(
+                    req_id,
+                    format!("this node does not answer `{t}`: `node.info` lists what it does"),
+                ));
+            }
+        };
+        let relay = Arc::clone(&self.actions);
+        let raw = raw.clone();
+        let answer = async move {
+            match relay.ask(&raw, wait).await {
+                Ok(value) => Reply::ok(req_id, value),
+                Err(Failure::Refused(r)) => Reply::refused(req_id, r),
+                Err(Failure::Error(why)) => Reply::err(req_id, why),
+            }
+        };
+        let Some(push) = push.cloned() else {
+            return NodeAnswer::Reply(answer.await);
+        };
+        tokio::spawn(async move {
+            if let Ok(value) = serde_json::to_value(answer.await) {
+                let _ = push.send(value).await;
+            }
+        });
+        NodeAnswer::Pushed
     }
 
     /// The requests the sessions table answers itself.
@@ -1017,6 +1085,7 @@ impl Sessions {
         if self.views.is_some() {
             all.extend(tags::<orrery_proto::view::ViewRequest>());
         }
+        all.extend(crate::actions::REQUESTS.iter().map(|t| (*t).to_owned()));
         all.extend(tags::<Request>());
         all
     }
@@ -1464,6 +1533,39 @@ mod tests {
 
     /// Decision 0180: `node.info` answers the build and every request, asked the way a client asks.
     #[tokio::test]
+    async fn an_action_call_is_relayed_to_the_window_that_serves_them() {
+        let table = Arc::new(Sessions::new());
+        // No window: refused at once, with the fix, over a transport that cannot stream.
+        let none = table
+            .node_request(&serde_json::json!({ "t": "actions.list", "id": "l1" }))
+            .await
+            .expect("answered");
+        assert!(none.refused.as_ref().is_some_and(|r| r.fix.contains("open Orrery")), "{none:?}");
+        // `actions.serve` needs a connection that carries frames.
+        let bare = table.node_request(&serde_json::json!({ "t": "actions.serve", "id": "s0" })).await.expect("answered");
+        assert!(!bare.ok, "{bare:?}");
+        // A window serves them; it answers the call it is pushed with `actions.answer`, posted.
+        let (push, mut frames) = tokio::sync::mpsc::channel(8);
+        let served = table
+            .node_request_on(&serde_json::json!({ "t": "actions.serve", "id": "s1", "sessions": ["t-01"] }), Some(&push))
+            .await;
+        assert!(matches!(served, Some(NodeAnswer::Reply(r)) if r.ok));
+        let window = Arc::clone(&table);
+        let push2 = push.clone();
+        tokio::spawn(async move {
+            let call = frames.recv().await.expect("a call");
+            assert_eq!((call["t"].as_str(), call["ask"].as_str(), call["session"].as_str()), (Some("actions.call"), Some("actions.run"), Some("t-01")));
+            let answer = serde_json::json!({ "t": "actions.answer", "call": call["call"], "ok": true, "value": { "done": true } });
+            assert!(matches!(window.node_request_on(&answer, Some(&push2)).await, Some(NodeAnswer::Pushed)));
+        });
+        let run = table
+            .node_request(&serde_json::json!({ "t": "actions.run", "id": "r1", "action": "a.b", "session": "t-01" }))
+            .await
+            .expect("answered");
+        assert_eq!((run.ok, run.req_id.as_deref(), run.value), (true, Some("r1"), Some(serde_json::json!({ "done": true }))));
+    }
+
+    #[tokio::test]
     async fn node_info_answers_the_build_and_every_request_it_routes() {
         let table = Sessions::new().with_terminals(Arc::new(NoTerminals));
         let info = table
@@ -1478,6 +1580,7 @@ mod tests {
         for known in [
             NODE_INFO, SESSIONS_LIST, SESSIONS_FOLDERS, "terminal.list", "terminal.open", "terminal.ack",
             "node.processes", "node.stop", "workspace.read", "session.create", "turn.submit",
+            "actions.serve", "actions.run",
         ] {
             assert!(requests.iter().any(|r| r == known), "{known} missing from {requests:?}");
         }

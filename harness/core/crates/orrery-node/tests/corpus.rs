@@ -17,7 +17,10 @@ fn run(name: &str, gaps: bool) {
     let check = checks::ALL.iter().find(|c| c.0 == name).expect("a check").1;
     let mut failed = Vec::new();
     let all = fixtures::all();
-    assert!(!all.is_empty(), "no fixtures in tests/corpus/fixtures: record them (harness/docs/manual-testing.md)");
+    assert!(
+        !all.is_empty(),
+        "no fixtures in tests/corpus/fixtures: record them (harness/docs/manual-testing.md)"
+    );
     for fx in all {
         let gap = gaps::reason(&fx.name, name);
         if gap.is_some() != gaps {
@@ -25,7 +28,10 @@ fn run(name: &str, gaps: bool) {
         }
         match (check(&fx), gap) {
             (Err(e), None) => failed.push(format!("{} (seed {}): {e}", fx.name, checks::seed(&fx))),
-            (Ok(()), Some(why)) => failed.push(format!("{}: passes now: take it off gaps.rs ({why})", fx.name)),
+            (Ok(()), Some(why)) => failed.push(format!(
+                "{}: passes now: take it off gaps.rs ({why})",
+                fx.name
+            )),
             _ => {}
         }
     }
@@ -76,7 +82,16 @@ fn known_gaps() {
 /// No fixture carries this machine's user, home folder or computer name.
 #[test]
 fn no_personal_names() {
-    let home = |v: &str| std::env::var_os(v).and_then(|p| Some(std::path::Path::new(&p).file_name()?.to_string_lossy().into_owned()));
+    let home = |v: &str| {
+        std::env::var_os(v).and_then(|p| {
+            Some(
+                std::path::Path::new(&p)
+                    .file_name()?
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        })
+    };
     let names: Vec<String> = ["USERNAME", "USER", "COMPUTERNAME", "USERDOMAIN"]
         .iter()
         .filter_map(|v| std::env::var(v).ok())
@@ -86,8 +101,15 @@ fn no_personal_names() {
         .collect();
     for fx in fixtures::all() {
         for name in &names {
-            let hit = fx.bytes.windows(name.len()).any(|w| w.eq_ignore_ascii_case(name.as_bytes()));
-            assert!(!hit, "{} carries a personal name: record it again (the recorder scrubs it)", fx.name);
+            let hit = fx
+                .bytes
+                .windows(name.len())
+                .any(|w| w.eq_ignore_ascii_case(name.as_bytes()));
+            assert!(
+                !hit,
+                "{} carries a personal name: record it again (the recorder scrubs it)",
+                fx.name
+            );
         }
     }
 }

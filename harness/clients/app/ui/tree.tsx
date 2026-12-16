@@ -144,7 +144,8 @@ host.on("app.state", () => fire("state", null));
 host.on("tab.props", () => fire("state", null));
 host.on("shared", () => fire("state", null));
 host.on("view.changed", (f: any) => fire(`watch:${f?.watch}`, f?.path ?? null));
-host.on("command", (c: any) => fire(`command:${c?.name}`, c?.args ?? []));
+// A described command's call (decision 0186) carries its id: the view answers it with `orrery_view::answer`.
+host.on("command", (c: any) => fire(`command:${c?.name}`, c?.call === undefined ? (c?.args ?? []) : { input: c.input ?? {}, caller: c.caller, call: c.call }));
 
 /** A component of `@getorrery/app/ui` by its name (Orrery's, else nsh's), or null for a name the ADE does not draw. */
 function pick(kind: string): any {

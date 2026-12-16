@@ -63,6 +63,8 @@ Read these in a client or extension; do not set them yourself.
 | `ORRERY_TOKEN` | A one-time secret for that channel. |
 | `ORRERY_CONFORMANCE` | `1` when `orrery install` starts a client in probe mode to check its fixtures. |
 | `ORRERY_TERMINAL` | In every program the node runs in a terminal (an ADE tab): that terminal's id, which `orrery node notify` reads. See [Launchers](../extend/launchers.md#state). |
+| `ORRERY_SESSION` | In the same programs: the session's id (today the terminal's id). Child processes inherit it, so an agent you start by hand in a session's shell has it. `orrery command run` acts for it; `--session` overrides. Absent outside Orrery. |
+| `ORRERY_NODE_ID` | Beside `ORRERY_SESSION`: the id of the node that started the terminal (its key's fingerprint, as `orrery node list` shows it). `orrery command` and the node commands reach that node; `--node` overrides. Limits: a terminal that outlives its node keeps a stale id, and its calls are refused with the fix until it is started again. Any program in the terminal can change both variables: they choose a target, they prove nothing. |
 
 ## The ADE, in development
 

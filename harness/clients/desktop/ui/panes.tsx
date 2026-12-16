@@ -159,7 +159,7 @@ function PaneTabs(p: { region: "right" | "below"; list: () => ViewInfo[]; shown:
           {p.list().map((v) => (
             // Right-click: Hide this view (as layout mode's Hide), Reload.
             <DragTab region={p.region} view={v.key}>
-            <View onContextMenu={(e: any) => popup(paneTabMenu(), (id) => (id === "hide" ? hideView(v.key) : post("reload", { key: v.key })), e)}>
+            <View onContextMenu={(e: any) => popup(paneTabMenu({ view: v.key, ext: v.ext, title: v.title }), (id) => (id === "hide" ? hideView(v.key) : post("reload", { key: v.key })), e)}>
               <Tab
                 title={v.title}
                 on={p.shown()?.key === v.key}

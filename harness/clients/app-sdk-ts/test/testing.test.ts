@@ -154,3 +154,50 @@ describe("openUrl()", () => {
     expect(r.ok === false && "refused" in r && r.refused?.why).toBe("only http, https and mailto links open");
   });
 });
+
+describe("described commands (decision 0186)", () => {
+  const comment = {
+    id: "review.comment",
+    title: "Comment on a line",
+    description: "Adds a review comment on one line.",
+    input: { path: "string", line: { type: "number" }, note: { type: "string", optional: true } },
+    returns: { id: "string" },
+  } as const;
+
+  it("runs the handler with the input and the caller, and resolves to its result", async () => {
+    app = createDouble().install();
+    let seen: unknown[] = [];
+    command(comment, (input, caller) => {
+      seen = [input, caller];
+      return { id: "c1" };
+    });
+    expect(app.calls).toContainEqual({ fn: "command", args: ["review.comment", comment] });
+    expect(await run("review.comment", { path: "a.ts", line: 3 })).toEqual({ ok: true, value: { id: "c1" } });
+    expect(seen).toEqual([{ path: "a.ts", line: 3 }, { kind: "extension" }]);
+    expect(await app.runAction("review.comment", { path: "a.ts", line: 4 }, { kind: "agent", session: "s1" })).toEqual({
+      ok: true,
+      value: { id: "c1" },
+    });
+    expect(seen[1]).toEqual({ kind: "agent", session: "s1" });
+  });
+
+  it("refuses an input that does not fit, naming the field, and runs nothing", async () => {
+    app = createDouble().install();
+    let ran = false;
+    command(comment, () => void (ran = true));
+    const r = await run("review.comment", { path: "a.ts", line: "3" });
+    expect(r.ok === false && "refused" in r && r.refused.why).toBe("`review.comment`: its input `line` wants a number, not string");
+    const missing = await run("review.comment", { path: "a.ts" });
+    expect(missing.ok === false && "refused" in missing && missing.refused.why).toContain("`line` wants a number, and it is missing");
+    expect(ran).toBe(false);
+  });
+
+  it("leaves the undescribed form as it was", async () => {
+    app = createDouble().install();
+    let got: string[] = [];
+    command("review.clear", (args) => void (got = args));
+    expect(await app.runCommand("review.clear", ["all"])).toBe(true);
+    expect(got).toEqual(["all"]);
+    expect(await run("review.clear", ["all"])).toEqual({ ok: true, value: null });
+  });
+});

@@ -108,8 +108,16 @@ mod tests {
         }
         let mut carry = Utf8Carry::default();
         assert_eq!(carry.whole(b"x\xe2\x82"), b"x");
-        assert_eq!(carry.rest(), b"\xe2\x82", "what was left goes out at the end");
-        assert_eq!(Utf8Carry::default().whole(b"\xff\x80"), b"\xff\x80", "not UTF-8: nothing held");
+        assert_eq!(
+            carry.rest(),
+            b"\xe2\x82",
+            "what was left goes out at the end"
+        );
+        assert_eq!(
+            Utf8Carry::default().whole(b"\xff\x80"),
+            b"\xff\x80",
+            "not UTF-8: nothing held"
+        );
     }
 
     #[test]

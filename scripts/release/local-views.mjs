@@ -52,7 +52,7 @@ export function pickFolders(viewNames) {
 }
 
 // shortcut: reads the TOML a view manifest uses (tables, "strings", [arrays], booleans, numbers); a literal 'string',
-// an inline table or [[array of tables]] is refused naming the line. Upgrade to a TOML library when one is needed.
+// or [[array of tables]] is refused naming the line; an inline table is kept as its text, unread. Upgrade to a TOML library when one is needed.
 export function parseToml(text, file = 'orrery.toml') {
   const doc = {};
   let table = doc;
@@ -70,6 +70,11 @@ export function parseToml(text, file = 'orrery.toml') {
     if (!kv) throw new Error(`${file}:${i + 1}: this script does not read \`${line}\``);
     let [raw, open] = clean(kv[2]);
     while (open && i + 1 < lines.length) [raw, open] = clean(`${raw}\n${lines[++i]}`);
+    // An inline table (an action's `input` and `returns`): nothing here reads inside one, so it stays as written.
+    if (raw.startsWith('{')) {
+      table[kv[1]] = raw;
+      continue;
+    }
     try {
       table[kv[1]] = JSON.parse(raw.replace(/,\s*\]/g, ']'));
     } catch {

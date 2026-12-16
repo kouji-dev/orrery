@@ -18,6 +18,7 @@ use nsh_engine::{HostCall, HostChannel};
 use serde_json::{Value, json};
 
 use crate::node::{Listener, Node};
+use orrery_ext_api::ActionDescriptor;
 
 /// A view block on screen, in cells, as the shell laid it out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -95,6 +96,12 @@ pub struct Shared {
     /// shortcut: a removed extension's commands stay listed until the app closes (running one answers that its
     /// view is gone); clear them in `rescan` if that ever confuses.
     pub commands: Vec<Value>,
+    /// Every installed extension's `[action.<id>]` descriptors, by extension (decision 0186 §6): known before any view
+    /// loads. Filled where the views are read ([`crate::views::Views::rescan`]).
+    pub manifest_actions: Vec<(String, ActionDescriptor)>,
+    /// Described actions' calls on their way, by call id: answered by the view's `answer`, else after 30 s.
+    calls: HashMap<String, ActionCall>,
+    next_call: u64,
     /// The extensions changed (an install): read them again.
     pub rescan: bool,
     /// The window loads no view yet: the node is still being reached (the desktop's boot screen). A view asks the
@@ -125,6 +132,32 @@ pub struct Shared {
     pub saved: crate::saved::Saved,
 }
 
+/// How long a described action's call waits for its view to load and answer.
+const ACTION_ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// One described action's call (decision 0186), until its view answers.
+struct ActionCall {
+    action: ActionDescriptor,
+    ext: String,
+    input: Value,
+    caller: Value,
+    reply: Reply,
+    /// The view it was sent to; `None` while no view of `ext` has declared it yet.
+    key: Option<String>,
+}
+
+/// An action the app knows (decision 0186 §6), as [`Core::actions`] lists it. Its id and `exposed` are the
+/// descriptor's.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ActionInfo {
+    /// The extension whose view runs it.
+    pub ext: String,
+    /// `id`, `title`, `description`, `input`, `returns`, `exposed`.
+    pub action: ActionDescriptor,
+    /// A view has declared its handler. A manifest's action is listed before, and a call to it waits for its view.
+    pub loaded: bool,
+}
+
 /// The app's side of every channel.
 #[derive(Clone)]
 pub struct Core {
@@ -139,6 +172,8 @@ pub struct Core {
     /// Each shown terminal's subscription and its output on its way to the shell ([`Term`]), by the shell's id
     /// (`t-01`, `<machine>/t-01`), apart from `shared`, which the window's loop locks on every pass.
     terms: Arc<Mutex<HashMap<String, Term>>>,
+    /// Bumped by each [`Self::listener`], made for each node connection: a new one hears `actions.serve` again.
+    links: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// A terminal as the host streams it: its subscription ([`crate::attach`]) and its batching ([`Outbox`]).
@@ -158,6 +193,7 @@ impl Core {
             workspace,
             surfaces: Arc::default(),
             terms: Arc::default(),
+            links: Arc::default(),
         }
     }
 
@@ -309,6 +345,7 @@ impl Core {
     /// What the node sends that is not a reply, routed: terminal frames to the
     /// shell (decoded to text), a watch's changes to the view that holds it.
     pub fn listener(&self) -> Listener {
+        self.links.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let shell = self.shell.clone();
         let shared = Arc::clone(&self.shared);
         let core = self.clone();
@@ -340,6 +377,7 @@ impl Core {
                         let _ = channel.send("view.changed", frame.clone());
                     }
                 }
+                "actions.call" => core.answer_call(&frame),
                 // AG-UI frames of a session: Orrery's own agent draws them in its tab.
                 _ => {}
             }
@@ -626,10 +664,37 @@ impl Core {
         });
         let core = self.clone();
         ch.handle("orrery.viewCommand", move |call| {
-            let s = core.shared.lock().expect("shared");
-            if let Some(channel) = call.data()["key"].as_str().and_then(|k| s.channels.get(k)) {
-                let _ = channel.send("command", call.data().clone());
+            let d = call.data().clone();
+            let name = d["name"].as_str().unwrap_or_default();
+            // A described command from the palette (or a key): through the action's checks, a refusal said.
+            if core.described(name).is_some() {
+                let caller = if d["caller"].is_object() { d["caller"].clone() } else { json!({ "kind": "palette" }) };
+                let shell = core.shell.clone();
+                let ext = d["key"].as_str().and_then(|k| k.split(':').next()).unwrap_or_default().to_owned();
+                return core.run_action(name, d["input"].clone(), caller, Box::new(move |r| {
+                    if let Err(e) = r {
+                        let text = format!("✗ {}", said(&e));
+                        let _ = shell.send("view.ask", json!({ "ext": ext, "ask": { "op": "notify", "text": text } }));
+                    }
+                }));
             }
+            let s = core.shared.lock().expect("shared");
+            if let Some(channel) = d["key"].as_str().and_then(|k| s.channels.get(k)) {
+                let _ = channel.send("command", d);
+            }
+        });
+        // `orrery.actions`: every described action the app knows ([`Core::actions`]).
+        let core = self.clone();
+        ch.handle("orrery.actions", move |call| {
+            call.resolve(json!(core.actions()));
+        });
+        // `orrery.runAction { id, input, caller }`: one run by id ([`Core::run_action`]), answered with its result.
+        let core = self.clone();
+        ch.handle("orrery.runAction", move |call| {
+            let d = call.data().clone();
+            let id = d["id"].as_str().unwrap_or_default().to_owned();
+            let caller = if d["caller"].is_object() { d["caller"].clone() } else { json!({ "kind": "menu" }) };
+            core.run_action(&id, d["input"].clone(), caller, reply_to(call));
         });
         let core = self.clone();
         ch.handle("orrery.quit", move |_| {
@@ -667,6 +732,7 @@ impl Core {
         crate::fsops::serve(self);
         crate::notify::serve(self);
         crate::enabled::serve(self);
+        crate::menus::serve(self);
     }
 
     /// A view's channel (decision 0143): machine calls with its own ids, and
@@ -777,6 +843,8 @@ impl Core {
     pub(crate) fn view_app(&self, k: &str, e: &str, d: Value, reply: Reply) {
         let shell = &self.shell;
         match d["op"].as_str().unwrap_or_default() {
+            // A view publishes a menu, or runs an item added to it (decision 0190 §5).
+            "menu" => crate::menus::view_menu(self, e, &d, reply),
             "state" => {
                 // The extension's own part, in this answer only: the `app.state` broadcast is the same for every view.
                 let settings = settings(e);
@@ -803,6 +871,21 @@ impl Core {
                     }
                 }
                 let name = d["name"].as_str().unwrap_or_default();
+                // A described command (decision 0186): the host checks and routes it, and answers its result.
+                if op == "run"
+                    && let Some((owner, _)) = self.described(name)
+                {
+                    if owner != e {
+                        let checked = self.manifest_of(e).and_then(|m| {
+                            orrery_policy::view::check_run(&m, name).map_err(|r| refusal(r.why, r.fix))
+                        });
+                        if let Err(why) = checked {
+                            return reply(Err(why));
+                        }
+                    }
+                    let caller = json!({ "kind": "extension", "ext": e });
+                    return self.run_action(name, d["input"].clone(), caller, reply);
+                }
                 let consent = op == "run"
                     && run_needs_consent(&self.shared.lock().expect("shared").commands, e, name);
                 if consent {
@@ -853,14 +936,39 @@ impl Core {
                 );
             }
             "command" | "notify" => {
-                if d["op"] == "command" {
-                    let mut s = self.shared.lock().expect("shared");
-                    let one = json!({ "key": k, "ext": e, "name": d["name"] });
-                    if !s.commands.contains(&one) {
-                        s.commands.push(one);
-                    }
+                if d["op"] == "command"
+                    && let Err(r) = self.declare(k, e, d["name"].as_str().unwrap_or_default(), &d["action"])
+                {
+                    // Said in the view's block, as a refused machine call is.
+                    self.shared.lock().expect("shared").refused.push((k.to_owned(), r.clone()));
+                    return reply(Err(json!({ "refused": r }).to_string()));
                 }
                 let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": d }));
+                reply(Ok(Value::Null));
+            }
+            // A described command's handler answered (`{ call, ok, value | error | refused }`): to its caller.
+            "answer" => {
+                let id = d["call"].as_str().unwrap_or_default();
+                let mut s = self.shared.lock().expect("shared");
+                // Only the view the call went to answers it.
+                let mine = s.calls.get(id).is_some_and(|c| c.key.as_deref() == Some(k));
+                let call = if mine { s.calls.remove(id) } else { None };
+                drop(s);
+                let Some(c) = call else {
+                    return reply(Err(format!("no call `{id}` waits for this view's answer: it was answered, or 30 s passed")));
+                };
+                let answer = if d["ok"] == true {
+                    let value = d.get("value").cloned().unwrap_or(Value::Null);
+                    orrery_policy::view::check_action_result(&c.action, &value)
+                        .map(|()| value)
+                        .map_err(|e| json!({ "error": e }).to_string())
+                } else if d["refused"].is_object() {
+                    Err(json!({ "refused": d["refused"] }).to_string())
+                } else {
+                    let error = d["error"].as_str().unwrap_or("its handler failed");
+                    Err(json!({ "error": format!("`{}`: {error}", c.action.id) }).to_string())
+                };
+                (c.reply)(answer);
                 reply(Ok(Value::Null));
             }
             "props" => {
@@ -946,6 +1054,165 @@ impl Core {
                 v
             })
         });
+    }
+
+    /// Every described action the app knows (decision 0186 §6): each installed manifest's `[action.<id>]` before its
+    /// view loads, and each one a view described in code. Its `exposed` is the descriptor's: `orrery command list`
+    /// shows only those (decision 0188).
+    pub fn actions(&self) -> Vec<ActionInfo> {
+        let s = self.shared.lock().expect("shared");
+        let mut out: Vec<ActionInfo> = s
+            .manifest_actions
+            .iter()
+            .map(|(ext, action)| ActionInfo { ext: ext.clone(), action: action.clone(), loaded: false })
+            .collect();
+        for c in &s.commands {
+            let Ok(action) = serde_json::from_value::<ActionDescriptor>(c["action"].clone()) else {
+                continue;
+            };
+            match out.iter_mut().find(|i| i.action.id == action.id) {
+                Some(i) => i.loaded = true,
+                None => out.push(ActionInfo { ext: c["ext"].as_str().unwrap_or_default().to_owned(), action, loaded: true }),
+            }
+        }
+        out
+    }
+
+    /// The described action `id` and its extension.
+    fn described(&self, id: &str) -> Option<(String, ActionDescriptor)> {
+        self.actions().into_iter().find(|i| i.action.id == id).map(|i| (i.ext, i.action))
+    }
+
+    /// Tells this machine's node that this window holds the app's actions (`actions.serve`, decision 0188), with the
+    /// node's terminal ids its tabs show: on each new connection, when the tabs change, and every 15 s besides. A node
+    /// that does not know the request is never sent it.
+    pub fn serve_actions(&self) {
+        use std::time::{Duration, Instant};
+        let core = self.clone();
+        self.rt.spawn(async move {
+            let mut said: Option<(u64, Vec<String>, Instant)> = None;
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let Some(node) = core.node() else { continue };
+                let link = core.links.load(std::sync::atomic::Ordering::Relaxed);
+                let sessions = local_terminals(&core.shared.lock().expect("shared").tabs);
+                if said.as_ref().is_some_and(|(l, s, at)| *l == link && *s == sessions && at.elapsed() < Duration::from_secs(15)) {
+                    continue;
+                }
+                if node.request(json!({ "t": "actions.serve", "sessions": sessions })).await.is_ok() {
+                    said = Some((link, sessions, Instant::now()));
+                }
+            }
+        });
+    }
+
+    /// The node's `actions.call` (decision 0188): `orrery command` asking through the node, as an agent. Only exposed
+    /// actions are listed, shown or run; a run names a session this window's tabs show. Answered with
+    /// `actions.answer`, posted to this machine's node.
+    fn answer_call(&self, frame: &Value) {
+        let Some(node) = self.node() else { return };
+        let call = frame["call"].clone();
+        let done: Reply = Box::new(move |r| node.post(&action_answer(call, r)));
+        let id = frame["action"].as_str().unwrap_or_default();
+        let exposed = || self.actions().into_iter().filter(|i| i.action.exposed);
+        match frame["ask"].as_str().unwrap_or_default() {
+            "actions.list" => done(Ok(json!({ "actions": exposed().collect::<Vec<_>>() }))),
+            "actions.show" => match exposed().find(|i| i.action.id == id) {
+                Some(info) => done(Ok(json!(info))),
+                None => done(Err(unknown_action(id))),
+            },
+            "actions.run" => {
+                let session = frame["session"].as_str().unwrap_or_default();
+                let shown = local_terminals(&self.shared.lock().expect("shared").tabs).iter().any(|t| t == session);
+                if !shown {
+                    return done(Err(refusal(
+                        format!("no session `{session}` in this Orrery window"),
+                        "run it from a terminal of a session the window shows (it sets ORRERY_SESSION), or pass `--session <id>` of one".to_owned(),
+                    )));
+                }
+                let caller = json!({ "kind": "agent", "session": session, "node": frame["node"] });
+                self.run_action(id, frame["input"].clone(), caller, done);
+            }
+            ask => done(Err(json!({ "error": format!("this Orrery window does not answer `{ask}`: update Orrery") }).to_string())),
+        }
+    }
+
+    /// Runs the described action `id` with `input` (`null` reads as no fields) for `caller` (`{ kind, ext?, session?,
+    /// node? }`, told to the handler). Refused, with the fix, when no action has that id, or when `caller.kind` is
+    /// `agent` and it is not exposed (decision 0188 §4: refused as unknown), or when the input does not fit. Else it
+    /// goes to the view that declared it; a manifest's action whose view has not declared it yet waits for it to load
+    /// (decision 0186 §6). `reply` gets the handler's result, checked against `returns`, or why not, within 30 s.
+    pub fn run_action(&self, id: &str, input: Value, caller: Value, reply: Reply) {
+        let agent = caller["kind"] == "agent";
+        let Some((ext, action)) = self.described(id).filter(|(_, a)| !agent || a.exposed) else {
+            return reply(Err(unknown_action(id)));
+        };
+        let input = if input.is_null() { json!({}) } else { input };
+        if let Err(r) = orrery_policy::view::check_action_input(&action, &input) {
+            return reply(Err(refusal(r.why, r.fix)));
+        }
+        let mut s = self.shared.lock().expect("shared");
+        s.next_call += 1;
+        let call = format!("call-{}", s.next_call);
+        let key = s
+            .commands
+            .iter()
+            .find(|c| c["name"] == id && c["ext"] == ext.as_str())
+            .and_then(|c| c["key"].as_str())
+            .map(str::to_owned);
+        s.calls.insert(call.clone(), ActionCall { action, ext, input, caller, reply, key: None });
+        if let Some(key) = key {
+            deliver(&mut s, &call, &key);
+        }
+        drop(s);
+        let shared = Arc::clone(&self.shared);
+        self.rt.spawn(async move {
+            tokio::time::sleep(ACTION_ANSWER).await;
+            let late = shared.lock().expect("shared").calls.remove(&call);
+            if let Some(c) = late {
+                let what = if c.key.is_none() { "its view did not load" } else { "its view did not answer" };
+                let error = format!("`{}` got no answer in 30 s: {what}; look at `{}`'s view, then run it again", c.action.id, c.ext);
+                (c.reply)(Err(json!({ "error": error }).to_string()));
+            }
+        });
+    }
+
+    /// A view's `command(name)` or `command(action)` (decision 0186 §2): kept with its descriptor (the code's, else
+    /// its manifest's), and the calls waiting for it sent. A wrong descriptor, or one its manifest says otherwise, is
+    /// refused (`{ why, fix }`) and nothing is kept.
+    fn declare(&self, key: &str, ext: &str, name: &str, given: &Value) -> Result<(), Value> {
+        let mut s = self.shared.lock().expect("shared");
+        let manifest = s.manifest_actions.iter().find(|(e, a)| e == ext && a.id == name).map(|(_, a)| a.clone());
+        let code = if given.is_null() {
+            None
+        } else {
+            let at = format!("command(\"{name}\")");
+            Some(
+                orrery_ext_api::action::descriptor(name, &at, given)
+                    .map_err(|why| json!({ "why": why, "fix": "correct the descriptor in the view's code, then save it" }))?,
+            )
+        };
+        if let (Some(m), Some(c)) = (&manifest, &code)
+            && let Some(why) = orrery_ext_api::action::disagreement(m, c)
+        {
+            return Err(json!({ "why": why, "fix": "change one of the two, then save" }));
+        }
+        let mut one = json!({ "key": key, "ext": ext, "name": name });
+        if let Some(a) = code.or(manifest) {
+            one["action"] = json!(a);
+        }
+        s.commands.retain(|c| !(c["key"] == key && c["name"] == name));
+        s.commands.push(one);
+        let waiting: Vec<String> = s
+            .calls
+            .iter()
+            .filter(|(_, c)| c.key.is_none() && c.ext == ext && c.action.id == name)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in waiting {
+            deliver(&mut s, &id, key);
+        }
+        Ok(())
     }
 
     /// The manifest of `ext`, an extension with views; else the error a view's call answers.
@@ -1075,9 +1342,74 @@ fn open_url_check(manifest: &orrery_ext_api::ExtensionManifest, url: &str) -> Re
     )
 }
 
+/// Sends the described action's call `id` to the view `key`: its handler gets `{ name, input, caller, call }`.
+fn deliver(s: &mut Shared, id: &str, key: &str) {
+    let Some(c) = s.calls.get_mut(id) else {
+        return;
+    };
+    c.key = Some(key.to_owned());
+    if let Some(channel) = s.channels.get(key) {
+        let _ = channel.send("command", json!({ "name": c.action.id, "input": c.input, "caller": c.caller, "call": id }));
+    }
+}
+
+/// A reply's refusal or error in words (`why: fix`, or the error), for a notice.
+fn said(e: &str) -> String {
+    match serde_json::from_str::<Value>(e) {
+        Ok(v) if v["refused"].is_object() => format!(
+            "{}: {}",
+            v["refused"]["why"].as_str().unwrap_or_default(),
+            v["refused"]["fix"].as_str().unwrap_or_default()
+        ),
+        Ok(v) if v["error"].is_string() => v["error"].as_str().unwrap_or_default().to_owned(),
+        _ => e.to_owned(),
+    }
+}
+
 /// A refusal as a view's call reads it: `{ refused: { why, fix } }`.
 fn refusal(why: String, fix: String) -> String {
     json!({ "refused": { "why": why, "fix": fix } }).to_string()
+}
+
+/// No action `id`, or one an agent may not see (decision 0188 §4: the same words).
+fn unknown_action(id: &str) -> String {
+    refusal(
+        format!("no action `{id}`: no installed extension describes one by that name"),
+        "`orrery command list` lists the actions; or install the extension that has it, then run it again".to_owned(),
+    )
+}
+
+/// The node's terminal ids a shell's `tabs` show on this machine (another machine's are `<machine>/t-01`).
+fn local_terminals(tabs: &Value) -> Vec<String> {
+    tabs.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["kind"] != "view")
+        .filter_map(|t| t["terminal"].as_str())
+        .filter(|id| !id.is_empty() && !id.contains('/'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `actions.answer` for the node's call `call`: the result, or the refusal (`{ refused }`) or error (`{ error }`)
+/// `run_action` gave as JSON.
+fn action_answer(call: Value, r: Result<Value, String>) -> Value {
+    let mut answer = json!({ "t": "actions.answer", "call": call, "ok": r.is_ok() });
+    match r {
+        Ok(value) => answer["value"] = value,
+        Err(e) => {
+            let said: Value = serde_json::from_str(&e).unwrap_or(Value::Null);
+            for k in ["refused", "error"] {
+                if !said[k].is_null() {
+                    answer[k] = said[k].clone();
+                }
+            }
+            if said["refused"].is_null() && said["error"].is_null() {
+                answer["error"] = json!(e);
+            }
+        }
+    }
+    answer
 }
 
 /// The `tabs` op's asks (decision 0184).
@@ -1490,6 +1822,12 @@ mod tests {
         OUT_FRAME, Outbox, PASTE_MAX, mouse_text, open_url_check, outside_refusal, outside_workspaces, run_needs_consent,
         save_pasted, step_of, utf8_prefix,
     };
+    use super::{Arc, Core, Mutex, Reply, Value};
+
+    /// The refusal a reply carries.
+    fn refusal_of(r: Result<Value, String>) -> Value {
+        serde_json::from_str::<Value>(&r.expect_err("refused")).expect("JSON")["refused"].clone()
+    }
 
     #[test]
     fn an_install_step_line_is_progress_and_any_other_line_is_the_error() {
@@ -1525,6 +1863,191 @@ mod tests {
 
     fn refused(r: Result<(), String>) -> serde_json::Value {
         serde_json::from_str::<serde_json::Value>(&r.unwrap_err()).expect("JSON")["refused"].clone()
+    }
+
+    /// A core whose installed extension `review` describes `review.comment` in its manifest (as `rescan` fills it),
+    /// and a reply that keeps what it got.
+    type Got = Arc<Mutex<Vec<Result<Value, String>>>>;
+
+    fn with_action() -> (tokio::runtime::Runtime, Core, Got) {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let m = orrery_ext_api::ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"review\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\
+             [action.comment]\ntitle = \"Comment\"\ndescription = \"Adds a comment.\"\n\
+             [action.comment.input]\npath = \"string\"\nline = \"number\"\n[action.comment.returns]\nid = \"string\"\n",
+            "orrery.toml",
+        )
+        .expect("a manifest");
+        core.shared.lock().unwrap().manifest_actions = m.described.iter().map(|a| ("review".to_owned(), a.clone())).collect();
+        (rt, core, Arc::default())
+    }
+
+    fn keep(got: &Got) -> Reply {
+        let got = Arc::clone(got);
+        Box::new(move |r| got.lock().unwrap().push(r))
+    }
+
+    #[test]
+    fn a_manifests_action_is_listed_before_its_view_and_a_call_waits_for_it() {
+        let (_rt, core, got) = with_action();
+        let listed = core.actions();
+        assert_eq!((listed.len(), listed[0].action.id.as_str(), listed[0].loaded), (1, "review.comment", false));
+        // Called before the view declared it: it waits, then reaches the view that does.
+        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
+        assert!(got.lock().unwrap().is_empty(), "nothing answered yet");
+        core.view_app("review:panel", "review", json!({ "op": "command", "name": "review.comment" }), keep(&got));
+        assert!(core.actions()[0].loaded);
+        assert_eq!(got.lock().unwrap().pop(), Some(Ok(Value::Null)), "the declaration answered");
+        // Another view cannot answer it; its own view's answer reaches the caller, checked against `returns`.
+        core.view_app("other:panel", "other", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }), keep(&got));
+        assert!(got.lock().unwrap().pop().unwrap().is_err());
+        core.view_app("review:panel", "review", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }), keep(&got));
+        let answers = std::mem::take(&mut *got.lock().unwrap());
+        assert_eq!(answers, vec![Ok(json!({ "id": "c1" })), Ok(Value::Null)]);
+        // A result that does not fit `returns` is an error naming the field.
+        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
+        core.view_app("review:panel", "review", json!({ "op": "answer", "call": "call-2", "ok": true, "value": { "id": 7 } }), keep(&got));
+        let first = got.lock().unwrap().remove(0).unwrap_err();
+        assert!(first.contains("`id` wants a string"), "{first}");
+    }
+
+    #[test]
+    fn a_call_is_refused_for_its_input_exposure_or_name_with_the_fix() {
+        let (_rt, core, got) = with_action();
+        core.run_action("review.comment", json!({ "path": "a.rs", "line": "3" }), json!({ "kind": "menu" }), keep(&got));
+        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "agent" }), keep(&got));
+        core.run_action("review.nope", Value::Null, json!({ "kind": "agent" }), keep(&got));
+        let why: Vec<Value> = got.lock().unwrap().drain(..).map(refusal_of).collect();
+        assert_eq!(why[0]["why"], "`review.comment`: its input `line` wants a number, not a string");
+        // Not exposed, to an agent: the same words as no such action (decision 0188 §4).
+        assert_eq!(why[1], why[2].to_string().replace("review.nope", "review.comment").parse::<Value>().unwrap());
+        assert!(why[2]["why"].as_str().unwrap().contains("no action `review.nope`"));
+        assert!(core.shared.lock().unwrap().calls.is_empty(), "a refused call runs nothing");
+    }
+
+    /// `orrery command`'s asks (decision 0188), relayed by a real node table to this core over the node wire, as
+    /// `POST /control` would ask it, with no window drawn: only the exposed action is listed, shown and run, for a
+    /// session the tabs show; the rest is refused with the fix.
+    #[test]
+    fn orrery_command_reaches_the_app_through_the_node() {
+        use serde_json::json;
+        use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let m = orrery_ext_api::ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"notes\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\
+             [action.note]\ntitle = \"Note\"\ndescription = \"Adds a note.\"\nexposed = true\n\
+             [action.note.input]\ntext = \"string\"\n[action.note.returns]\nid = \"string\"\n\
+             [action.wipe]\ntitle = \"Wipe\"\ndescription = \"Deletes every note.\"\n",
+            "orrery.toml",
+        )
+        .expect("a manifest");
+        {
+            let mut s = core.shared.lock().unwrap();
+            s.manifest_actions = m.described.iter().map(|a| ("notes".to_owned(), a.clone())).collect();
+            s.tabs = json!([{ "terminal": "t-01", "kind": "agent" }, { "terminal": "box/t-01", "kind": "agent" }]);
+        }
+        let table = Arc::new(orrery_transport::node::Sessions::new());
+        let served = Arc::clone(&table);
+        rt.block_on(async {
+            let (app_r, node_w) = tokio::io::duplex(1 << 16);
+            let (node_r, app_w) = tokio::io::duplex(1 << 16);
+            // The node's side, as `orrery node --stdio` serves an app: the Hello read, then node requests.
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(node_r).lines();
+                let _hello = lines.next_line().await.unwrap();
+                let inbound = futures_util::stream::unfold(lines, |mut l| async move {
+                    l.next_line().await.ok().flatten().map(|x| (x, l))
+                });
+                let (out, mut rx) = tokio::sync::mpsc::channel::<String>(64);
+                let mut node_w = node_w;
+                tokio::spawn(async move {
+                    while let Some(t) = rx.recv().await {
+                        if node_w.write_all(format!("{t}\n").as_bytes()).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+                orrery_transport::listener::channel::serve_node_only(&served, Box::pin(inbound), &out).await;
+            });
+            let node = crate::node::Node::lines(app_r, app_w, core.listener()).await.unwrap();
+            *core.node.lock().unwrap() = Some(node);
+        });
+        let ask = |raw: Value| rt.block_on(table.node_request(&raw)).expect("answered");
+        // Before the window has said it serves them: no window, at once.
+        let early = ask(json!({ "t": "actions.list", "id": "l0" }));
+        assert!(early.refused.is_some_and(|r| r.fix.contains("open Orrery")));
+        core.serve_actions();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let list = loop {
+            let r = ask(json!({ "t": "actions.list", "id": "l1" }));
+            if r.ok {
+                break r.value.unwrap();
+            }
+            assert!(std::time::Instant::now() < deadline, "the window never served them: {r:?}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        let ids: Vec<&str> = list["actions"].as_array().unwrap().iter().filter_map(|a| a["action"]["id"].as_str()).collect();
+        assert_eq!(ids, ["notes.note"], "the unexposed one is not listed");
+        let shown = ask(json!({ "t": "actions.show", "id": "s1", "action": "notes.note" }));
+        assert_eq!(shown.value.unwrap()["action"]["input"]["text"]["type"], "string");
+        let why = |r: orrery_transport::reply::Reply| r.refused.expect("refused");
+        let hidden = why(ask(json!({ "t": "actions.show", "id": "s2", "action": "notes.wipe" })));
+        assert!(hidden.why.contains("no action `notes.wipe`"), "{hidden:?}");
+        let run = |id: &str, input: Value, session: &str| {
+            json!({ "t": "actions.run", "id": "r", "action": id, "input": input, "session": session, "node": "n1" })
+        };
+        assert_eq!(why(ask(run("notes.wipe", json!({}), "t-01"))).why, hidden.why, "not exposed reads as unknown");
+        let stranger = why(ask(run("notes.note", json!({ "text": "hi" }), "t-99")));
+        assert!(stranger.why.contains("no session `t-99`") && stranger.fix.contains("--session"), "{stranger:?}");
+        let other = why(ask(run("notes.note", json!({ "text": "hi" }), "box/t-01")));
+        assert!(other.why.contains("no session"), "another machine's terminal is not this node's: {other:?}");
+        let bad = why(ask(run("notes.note", json!({ "text": 3 }), "t-01")));
+        assert!(bad.why.contains("`text` wants a string"), "{bad:?}");
+        // A good call reaches the view that declared it, as an agent of the session; its answer comes back.
+        let got: Got = Arc::default();
+        core.view_app("notes:panel", "notes", json!({ "op": "command", "name": "notes.note" }), keep(&got));
+        let t = Arc::clone(&table);
+        let running = rt.spawn(async move { t.node_request(&run("notes.note", json!({ "text": "hi" }), "t-01")).await });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let caller = loop {
+            if let Some(c) = core.shared.lock().unwrap().calls.get("call-1") {
+                break c.caller.clone();
+            }
+            assert!(std::time::Instant::now() < deadline, "the call never reached the app");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert_eq!(caller, json!({ "kind": "agent", "session": "t-01", "node": "n1" }));
+        core.view_app("notes:panel", "notes", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "n1" } }), keep(&got));
+        let done = rt.block_on(running).unwrap().expect("answered");
+        assert_eq!((done.ok, done.value), (true, Some(json!({ "id": "n1" }))));
+    }
+
+    #[test]
+    fn the_answer_to_the_node_keeps_a_refusal_or_an_error() {
+        use super::action_answer;
+        use serde_json::json;
+        let refused = action_answer(json!("a1"), Err(json!({ "refused": { "why": "w", "fix": "f" } }).to_string()));
+        assert_eq!(refused, json!({ "t": "actions.answer", "call": "a1", "ok": false, "refused": { "why": "w", "fix": "f" } }));
+        let plain = action_answer(json!("a2"), Err("it broke".into()));
+        assert_eq!(plain["error"], "it broke");
+        assert_eq!(action_answer(json!("a3"), Ok(json!(1)))["value"], 1);
+    }
+
+    #[test]
+    fn a_code_descriptor_must_agree_with_the_manifests() {
+        let (_rt, core, got) = with_action();
+        let differs = json!({ "op": "command", "name": "review.comment", "action": { "title": "Other", "description": "Adds a comment.", "input": { "path": "string", "line": "number" }, "returns": { "id": "string" } } });
+        core.view_app("review:panel", "review", differs, keep(&got));
+        let why = refusal_of(got.lock().unwrap().pop().unwrap())["why"].clone();
+        assert!(why.as_str().unwrap().contains("orrery.toml says `title = \"Comment\"`, the code says `title = \"Other\"`"), "{why}");
+        assert!(!core.actions()[0].loaded, "nothing kept");
+        // Described in code only: listed once declared, with its own descriptor.
+        let own = json!({ "op": "command", "name": "review.clear", "action": { "title": "Clear", "description": "Clears the comments.", "exposed": true } });
+        core.view_app("review:panel", "review", own, keep(&got));
+        let clear = core.actions().into_iter().find(|i| i.action.id == "review.clear").expect("listed");
+        assert!(clear.loaded && clear.action.exposed);
     }
 
     /// `docs` with one pane kind, `docs:editor`.

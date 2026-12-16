@@ -170,6 +170,8 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
         }
         NodeCommand::Down { uninstall } => down(*uninstall),
         NodeCommand::Status => status(cli),
+        NodeCommand::List => list(cli),
+        NodeCommand::Default { id } => default(id.as_deref()),
         NodeCommand::Token { name } => token(name),
         NodeCommand::Run { listen } => run(cli, listen.as_deref()),
         NodeCommand::Notify {
@@ -1461,7 +1463,9 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             })
             // Any command in a pseudo-terminal, and a view's machine calls
             // (decisions 0145, 0143).
-            .with_terminals(Arc::new(crate::terminal::TerminalTable::new()))
+            .with_terminals(Arc::new(
+                crate::terminal::TerminalTable::new().with_node(key.fingerprint()),
+            ))
             .with_views(Arc::new(
                 orrery_transport::view::Views::new(installed_manifests(&hosting.setup.workspace))
                     .with_calls(Arc::new(crate::ext_calls::ExtProcesses::new(
@@ -1639,6 +1643,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             format!("could not write {}: {e}", node_file(&dir).display()),
         );
     }
+    default_if_first(&file.fingerprint);
 
     // stdout is data, as `serve`'s is: the endpoints, most-local first.
     {
@@ -2278,13 +2283,16 @@ fn notify(
     let hook = (stdin && ask.is_some() && text.is_none()).then(|| {
         let mut read = Vec::new();
         // Unreadable stdin is no text, as unreadable JSON is.
-        let _ = std::io::stdin().take(NOTIFY_STDIN_MAX).read_to_end(&mut read);
+        let _ = std::io::stdin()
+            .take(NOTIFY_STDIN_MAX)
+            .read_to_end(&mut read);
         read
     });
     let Some(node) = running(&node_dir()) else {
         quit("no node runs on this machine: the terminal it names has gone with it".into());
     };
-    let body = notify_body(terminal, state, ask, text, hook.as_deref()).unwrap_or_else(|why| quit(why));
+    let body =
+        notify_body(terminal, state, ask, text, hook.as_deref()).unwrap_or_else(|why| quit(why));
     match post_control(&node.http, &body) {
         // A refusal is its words as plain text; an answer is JSON (`{}`).
         Ok(answer) if serde_json::from_str::<serde_json::Value>(&answer).is_ok() => {
@@ -2313,6 +2321,119 @@ struct Status {
 }
 
 /// `orrery node status`.
+/// `orrery node list`: the nodes this home knows, the default marked (decision 0187).
+fn list(cli: &Cli) -> ! {
+    use orrery_cli_core::cmd::cluster::{default_node_id, known_nodes};
+    let nodes = known_nodes();
+    // A broken `config.toml` does not hide the nodes: it is said, and no node is marked.
+    let (default, broken) = match default_node_id() {
+        Ok(d) => (d, None),
+        Err(why) => (None, Some(why)),
+    };
+    if cli.json {
+        let rows: Vec<_> = nodes
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "id": n.id,
+                    "default": default.as_deref() == Some(n.id.as_str()),
+                    "running": n.running.is_some(),
+                    "pid": n.running.as_ref().map(|f| f.pid),
+                    "http": n.running.as_ref().map(|f| f.http.as_str()),
+                    "version": n.running.as_ref().map(|f| f.version.as_str()),
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({ "nodes": rows, "default": default })
+        );
+        Exit::Ok.exit()
+    }
+    if let Some(why) = &broken {
+        Report::warning(why.clone()).eprint();
+    }
+    if nodes.is_empty() {
+        Report::success("this machine has no node yet")
+            .step("start one", "orrery node up")
+            .eprint();
+        Exit::Ok.exit()
+    }
+    for n in &nodes {
+        let mark = if default.as_deref() == Some(n.id.as_str()) {
+            "*"
+        } else {
+            " "
+        };
+        match &n.running {
+            Some(f) => println!("{mark} {}  running · pid {} · {}", n.id, f.pid, f.http),
+            None => println!("{mark} {}  stopped", n.id),
+        }
+    }
+    if let Some(d) = default.filter(|d| !nodes.iter().any(|n| &n.id == d)) {
+        Report::warning(format!("the default node {d} is not on this machine"))
+            .step("name another", "orrery node default <id>")
+            .eprint();
+    }
+    Exit::Ok.exit()
+}
+
+/// `orrery node default [<id>]`: print the default node, or make `id` it (decision 0187 §3).
+fn default(id: Option<&str>) -> ! {
+    use orrery_cli_core::cmd::cluster::{default_node_id, known_nodes, user_config_file};
+    let Some(id) = id.map(str::trim).filter(|i| !i.is_empty()) else {
+        match default_node_id() {
+            Ok(Some(d)) => {
+                println!("{d}");
+                Exit::Ok.exit()
+            }
+            Ok(None) => fail_with(
+                Exit::TaskFailed,
+                &Report::failure("no default node yet")
+                    .step("the first node started becomes it", "orrery node up")
+                    .step("or name one", "orrery node default <id>"),
+            ),
+            Err(why) => fail(Exit::Usage, why),
+        }
+    };
+    if !known_nodes().iter().any(|n| n.id == id) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("no node {id} on this machine"))
+                .step("see the ids", "orrery node list"),
+        );
+    }
+    let Some(path) = user_config_file() else {
+        fail(Exit::Usage, "no home directory: set HOME or USERPROFILE");
+    };
+    if let Err(why) = orrery_config::node::set_default_node(&path, id) {
+        fail(Exit::Usage, why);
+    }
+    Report::success(format!("the default node is {id}"))
+        .note(format!("`node.default` in {}", path.display()))
+        .eprint();
+    Exit::Ok.exit()
+}
+
+/// The first node started on this machine becomes the default (decision 0187 §3):
+/// written only while `node.default` is unset, never over a person's choice.
+fn default_if_first(id: &str) {
+    let Some(path) = orrery_cli_core::cmd::cluster::user_config_file() else {
+        return;
+    };
+    match orrery_config::node::default_node(&path) {
+        Ok(None) => {
+            if let Err(why) = orrery_config::node::set_default_node(&path, id) {
+                tracing::warn!(%why, "could not record the default node");
+            }
+        }
+        Ok(Some(_)) => {}
+        Err(why) => {
+            tracing::warn!(%why, "`node.default` is not read; this node is not made the default")
+        }
+    }
+}
+
 fn status(cli: &Cli) -> ! {
     let dir = node_dir();
     let node = running(&dir);
@@ -2686,17 +2807,51 @@ mod tests {
     fn notify_says_what_a_needs_you_asks() {
         use orrery_cli_core::args::{AgentState, AskKind};
         let plain = notify_body("t-1", AgentState::NeedsYou, None, None, Some(b"{}")).unwrap();
-        assert_eq!(plain, serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "needs-you" }));
+        assert_eq!(
+            plain,
+            serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "needs-you" })
+        );
         let hook = br#"{"hook_event_name":"Notification","message":"Claude needs your permission to use Bash"}"#;
-        let asked = notify_body("t-1", AgentState::NeedsYou, Some(AskKind::Permission), None, Some(hook)).unwrap();
+        let asked = notify_body(
+            "t-1",
+            AgentState::NeedsYou,
+            Some(AskKind::Permission),
+            None,
+            Some(hook),
+        )
+        .unwrap();
         assert_eq!(asked["ask"], "permission");
         assert_eq!(asked["text"], "Claude needs your permission to use Bash");
-        let given = notify_body("t-1", AgentState::NeedsYou, Some(AskKind::Permission), Some("mine"), Some(hook)).unwrap();
+        let given = notify_body(
+            "t-1",
+            AgentState::NeedsYou,
+            Some(AskKind::Permission),
+            Some("mine"),
+            Some(hook),
+        )
+        .unwrap();
         assert_eq!(given["text"], "mine", "`--text` wins");
-        let broken = notify_body("t-1", AgentState::NeedsYou, Some(AskKind::Permission), None, Some(b"{not json")).unwrap();
+        let broken = notify_body(
+            "t-1",
+            AgentState::NeedsYou,
+            Some(AskKind::Permission),
+            None,
+            Some(b"{not json"),
+        )
+        .unwrap();
         assert!(broken.get("text").is_none(), "unreadable JSON is no text");
-        let wrong = notify_body("t-1", AgentState::Working, Some(AskKind::Permission), None, None).unwrap_err();
-        assert!(wrong.contains("--state needs-you --ask permission"), "{wrong}");
+        let wrong = notify_body(
+            "t-1",
+            AgentState::Working,
+            Some(AskKind::Permission),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            wrong.contains("--state needs-you --ask permission"),
+            "{wrong}"
+        );
     }
 
     fn s(v: &[&str]) -> Vec<String> {

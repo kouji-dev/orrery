@@ -12,25 +12,35 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, PtySize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// A fixture over this is refused: the corpus lives in git.
 const CAP: usize = 200 * 1024;
 
 fn corpus_dir() -> PathBuf {
     // `ORRERY_CORPUS_DIR`: record from a copy of this file built outside the crate (while the crate does not build).
-    std::env::var_os("ORRERY_CORPUS_DIR")
-        .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("corpus"), PathBuf::from)
+    std::env::var_os("ORRERY_CORPUS_DIR").map_or_else(
+        || {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join("corpus")
+        },
+        PathBuf::from,
+    )
 }
 
 pub fn main() {
     let only: Vec<String> = std::env::args().skip(1).collect();
     let sessions: Value = serde_json::from_str(
-        &std::fs::read_to_string(corpus_dir().join("sessions.json")).expect("tests/corpus/sessions.json"),
+        &std::fs::read_to_string(corpus_dir().join("sessions.json"))
+            .expect("tests/corpus/sessions.json"),
     )
     .expect("sessions.json is JSON");
     let mut failed = false;
-    for s in sessions.as_array().expect("sessions.json: an array of sessions") {
+    for s in sessions
+        .as_array()
+        .expect("sessions.json: an array of sessions")
+    {
         let name = s["name"].as_str().expect("a session's `name`");
         if !only.is_empty() && !only.iter().any(|o| o == name) {
             continue;
@@ -50,13 +60,17 @@ pub fn main() {
 
 /// `{demo}` and `{hist}` in a session's text, as the paths of this run.
 fn fill(text: &str, demo: &Path, hist: &Path) -> String {
-    text.replace("{demo}", &demo.to_string_lossy()).replace("{hist}", &hist.to_string_lossy())
+    text.replace("{demo}", &demo.to_string_lossy())
+        .replace("{hist}", &hist.to_string_lossy())
 }
 
 fn record(s: &Value) -> Result<usize, String> {
     let name = s["name"].as_str().unwrap_or_default();
     let program = s["program"].as_str().ok_or("no `program`")?;
-    let (cols, rows) = (s["cols"].as_u64().unwrap_or(100) as u16, s["rows"].as_u64().unwrap_or(30) as u16);
+    let (cols, rows) = (
+        s["cols"].as_u64().unwrap_or(100) as u16,
+        s["rows"].as_u64().unwrap_or(30) as u16,
+    );
 
     // A neutral folder: <temp>/orrery-corpus-<name>/demo, emptied first.
     let root = std::env::temp_dir().join(format!("orrery-corpus-{name}"));
@@ -66,16 +80,28 @@ fn record(s: &Value) -> Result<usize, String> {
     std::fs::create_dir_all(&demo).map_err(|e| e.to_string())?;
     let hist = root.join("history.txt");
     // The only history the shell sees: the session's own seed, never the person's.
-    std::fs::write(&hist, s["history"].as_str().map(|h| format!("{h}\n")).unwrap_or_default())
-        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        &hist,
+        s["history"]
+            .as_str()
+            .map(|h| format!("{h}\n"))
+            .unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())?;
     if let Some(files) = s["files"].as_object() {
         for (file, body) in files {
-            std::fs::write(demo.join(file), body.as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
+            std::fs::write(demo.join(file), body.as_str().unwrap_or_default())
+                .map_err(|e| e.to_string())?;
         }
     }
 
     let pair = portable_pty::native_pty_system()
-        .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
+        .openpty(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
         .map_err(|e| format!("no pseudo-terminal: {e}"))?;
     let mut cmd = CommandBuilder::new(program);
     for a in s["args"].as_array().into_iter().flatten() {
@@ -92,7 +118,10 @@ fn record(s: &Value) -> Result<usize, String> {
     for (k, v) in s["env"].as_object().into_iter().flatten() {
         cmd.env(k, fill(v.as_str().unwrap_or_default(), &demo, &hist));
     }
-    let mut child = pair.slave.spawn_command(cmd).map_err(|e| format!("could not start `{program}`: {e}"))?;
+    let mut child = pair
+        .slave
+        .spawn_command(cmd)
+        .map_err(|e| format!("could not start `{program}`: {e}"))?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
@@ -115,20 +144,34 @@ fn record(s: &Value) -> Result<usize, String> {
             std::thread::sleep(Duration::from_millis(ms));
         }
         if let Some(text) = step["send"].as_str() {
-            writer.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            writer
+                .write_all(text.as_bytes())
+                .map_err(|e| e.to_string())?;
         }
         if let Some(text) = step["type"].as_str() {
             // Key by key, as a person types: the shell redraws its line after each.
             for c in text.chars() {
-                writer.write_all(c.to_string().as_bytes()).map_err(|e| e.to_string())?;
+                writer
+                    .write_all(c.to_string().as_bytes())
+                    .map_err(|e| e.to_string())?;
                 std::thread::sleep(Duration::from_millis(25));
             }
         }
         if let Some([c, r]) = step["resize"].as_array().map(Vec::as_slice) {
-            let (c, r) = (c.as_u64().unwrap_or(80) as u16, r.as_u64().unwrap_or(24) as u16);
+            let (c, r) = (
+                c.as_u64().unwrap_or(80) as u16,
+                r.as_u64().unwrap_or(24) as u16,
+            );
             // The offset is what was read before the resize: where the node would apply it too.
             let at = out.lock().unwrap().len();
-            pair.master.resize(PtySize { rows: r, cols: c, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
+            pair.master
+                .resize(PtySize {
+                    rows: r,
+                    cols: c,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| e.to_string())?;
             resizes.push(json!({ "at": at, "cols": c, "rows": r }));
         }
     }
@@ -146,7 +189,10 @@ fn record(s: &Value) -> Result<usize, String> {
     scrub(&mut bytes);
     // Resizes past the kept bytes cannot happen (the offset is a length read earlier), but stay inside it.
     if bytes.len() > CAP {
-        return Err(format!("{} bytes, over the {CAP}-byte cap: shorten the session", bytes.len()));
+        return Err(format!(
+            "{} bytes, over the {CAP}-byte cap: shorten the session",
+            bytes.len()
+        ));
     }
     let dir = corpus_dir().join("fixtures");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -162,15 +208,21 @@ fn record(s: &Value) -> Result<usize, String> {
         "seconds": started.elapsed().as_secs(),
         "note": s["note"],
     });
-    std::fs::write(dir.join(format!("{name}.json")), serde_json::to_string_pretty(&sidecar).unwrap() + "\n")
-        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        dir.join(format!("{name}.json")),
+        serde_json::to_string_pretty(&sidecar).unwrap() + "\n",
+    )
+    .map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&root);
     Ok(bytes.len())
 }
 
 /// The user's names (the account, the home folder's) and the machine's: what a recording must not carry.
 pub fn personal_names() -> Vec<String> {
-    let home = |v: &str| std::env::var_os(v).and_then(|p| Some(Path::new(&p).file_name()?.to_string_lossy().into_owned()));
+    let home = |v: &str| {
+        std::env::var_os(v)
+            .and_then(|p| Some(Path::new(&p).file_name()?.to_string_lossy().into_owned()))
+    };
     ["USERNAME", "USER", "COMPUTERNAME", "USERDOMAIN"]
         .iter()
         .filter_map(|v| std::env::var(v).ok())
@@ -199,17 +251,33 @@ fn scrub(bytes: &mut [u8]) {
 /// Each `version` command's first line of output, and Windows' own.
 fn versions(s: &Value) -> Value {
     let mut all = serde_json::Map::new();
-    let mut cmds: Vec<Vec<String>> = vec![vec!["cmd".into(), "/d".into(), "/c".into(), "ver".into()]];
+    let mut cmds: Vec<Vec<String>> =
+        vec![vec!["cmd".into(), "/d".into(), "/c".into(), "ver".into()]];
     for v in s["versions"].as_array().into_iter().flatten() {
-        cmds.push(v.as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect());
+        cmds.push(
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|a| a.as_str().map(str::to_owned))
+                .collect(),
+        );
     }
     for c in cmds {
-        let Some((prog, args)) = c.split_first() else { continue };
+        let Some((prog, args)) = c.split_first() else {
+            continue;
+        };
         let line = std::process::Command::new(prog)
             .args(args)
             .output()
             .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned())
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("")
+                    .to_owned()
+            })
             .unwrap_or_else(|| "not found".into());
         all.insert(c.join(" "), Value::String(line));
     }
@@ -218,7 +286,9 @@ fn versions(s: &Value) -> Value {
 
 /// Today as `YYYY-MM-DD` (UTC), without a date crate.
 fn date() -> String {
-    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400) as i64;
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400) as i64;
     // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

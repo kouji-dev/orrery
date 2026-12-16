@@ -16,6 +16,7 @@ import { PathField } from "../path-field.js";
 import { checkNow, installLabel, installUpdate, updateState } from "../update.js";
 import { openChangelog } from "./changelog.js";
 import { openMigration } from "./migrate.js";
+import { SkillStatus, skillHint, skills, skillsOp } from "../skills.js";
 import { defaultShell, defaults, foundShells, home, load as loadSessions, migrationSources, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type MigrationSource, type Shell } from "../sessions.js";
 
 /** What `orrery.about` replies: where this Orrery's setup is, and what the file says now. */
@@ -48,7 +49,7 @@ function write(key: string[], value: string, failed: (why: string | null) => voi
 }
 import { Frame, NavItem } from "./addons.js";
 
-type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "machines" | "migrations" | "about";
+type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "machines" | "migrations" | "skill" | "about";
 export const SECTIONS: { id: Section; label: string; icon: string; sub: string }[] = [
   { id: "keys", label: "Keys", icon: "terminal", sub: "The leader key, and the chords that run a command at once" },
   { id: "appearance", label: "Appearance", icon: "sun", sub: "Dark, light, or what the system uses" },
@@ -61,6 +62,7 @@ export const SECTIONS: { id: Section; label: string; icon: string; sub: string }
   { id: "notifications", label: "Notifications", icon: "bell", sub: "When Orrery tells you an agent needs you or is done" },
   { id: "machines", label: "Machines", icon: "server", sub: "Computers your agents run on" },
   { id: "migrations", label: "Migrations", icon: "download", sub: "Folders and sessions from another app" },
+  { id: "skill", label: "Skill", icon: "terminal", sub: "Orrery's skill in your agents, so they can use its commands" },
   { id: "about", label: "About", icon: "info", sub: "This Orrery and where its setup lives" },
 ];
 
@@ -135,7 +137,7 @@ export function Settings() {
       headSub={cur().sub}
     >
       <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
-        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "machines" ? <MachinesLink /> : section() === "migrations" ? <Migrations /> : <About />}
+        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "machines" ? <MachinesLink /> : section() === "migrations" ? <Migrations /> : section() === "skill" ? <Skill /> : <About />}
       </Scroll>
     </Frame>
   );
@@ -705,6 +707,57 @@ function Migrations() {
         </SetRow>
       ))}
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Each import lists only what is new since the last one, and changes nothing in the other app. Sessions arrive stopped. Don't ask again stops only the question at start; Import… here still works.</Muted>
+    </View>
+  );
+}
+
+/**
+ * Orrery's skill (decision 0189 §7, board `#settings-skill-agents`): a row per agent found with its state and Install,
+ * Update or Remove; Install for all on top. The same writer as `orrery skills`; a failure stays on the page.
+ */
+function Skill() {
+  const busy = signal<string | null>(null);
+  const failed = signal<string | null>(null);
+  const run = (op: string, ids: string[] | undefined, what: string, done: string) => {
+    busy.set(what);
+    failed.set(null);
+    skillsOp(op, ids).then(
+      (s) => {
+        busy.set(null);
+        if (s?.failed.length) failed.set(s.failed.map((f) => `${f.title}: ${f.why}`).join("\n"));
+        else if (s) say(`✓ ${done}`);
+      },
+      (e) => {
+        busy.set(null);
+        failed.set(explain(e));
+      },
+    );
+  };
+  skillsOp("status").then(undefined, (e) => failed.set(explain(e)));
+  const found = () => skills()?.agents ?? [];
+  const remove = (id: string, title: string) =>
+    question.set({ title: `Remove Orrery's skill from ${title}?`, text: "Only what Orrery wrote goes: its skill, and its block between its markers.", yes: "Remove", act: () => run("remove", [id], id, `Orrery's skill removed from ${title}`) });
+  return (
+    <View>
+      <Group text="Orrery's skill" />
+      {failed() ? <Notice kind="er" text={failed()!} /> : null}
+      {skills()?.keyError ? <Notice kind="er" text={`skills.install: ${skills()!.keyError}`} /> : null}
+      {skills() === null && !failed() ? <Muted style={{ paddingVertical: 10 }}>Looking for agents…</Muted> : null}
+      {skills() && !found().length ? <Muted style={{ paddingVertical: 10 }}>No agent found on this computer.</Muted> : null}
+      {found().length ? (
+        <SetRow first label="All agents" config="[skills] install" hint="Install or update the skill in every agent found below.">
+          <Button text={busy() === "all" ? "Installing…" : "Install for all"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("install", undefined, "all", "Orrery's skill installed for every agent found")} />
+        </SetRow>
+      ) : null}
+      {found().map((a) => (
+        <SetRow label={a.title} hint={skillHint(a)}>
+          <SkillStatus state={a.state} />
+          {a.state === "not-installed" ? <Button text={busy() === a.id ? "Installing…" : "Install"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("install", [a.id], a.id, `Orrery's skill installed for ${a.title}`)} /> : null}
+          {a.state === "update-available" ? <Button text={busy() === a.id ? "Updating…" : "Update"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("update", [a.id], a.id, `Orrery's skill updated for ${a.title}`)} /> : null}
+          {a.state === "damaged" ? <Button text="Try again" size="sm" disabled={!!busy()} onPress={() => run("install", [a.id], a.id, `Orrery's skill installed for ${a.title}`)} /> : null}
+          {a.state !== "not-installed" && a.state !== "damaged" ? <Button text="Remove" kind="ghost" size="sm" disabled={!!busy()} onPress={() => remove(a.id, a.title)} /> : null}
+        </SetRow>
+      ))}
     </View>
   );
 }

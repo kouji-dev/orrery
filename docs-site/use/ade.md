@@ -86,6 +86,9 @@ After an import, a saved agent opens with the command `agent.open saved:<name>` 
   tab: another agent, another folder, another machine.
 - **A pane shows one view at a time.** When two extensions put a view in the same pane, the pane's header lists
   both names as tabs, the shown one in bold: click a name, or `ctrl+space ]` and `ctrl+space [`.
+- **A view meant for the desktop's sidebar** (`sidebar.top`, `sidebar.bottom`) shows here at `pane.left`: the
+  terminal has no sidebar. The terminal has no context menus: an item an extension added to a tab's menu is
+  in Commands (`ctrl+space :`) for the tab shown; the other menus' items do not appear.
 - **An extension can add a line over the key bar** (Performance does), and open a **popup** over the workspace,
   which dims behind it: `esc` or a click outside closes it.
 - **What has the keys shows in the accent**: the rule under the agent's header when the agent has them, or a view's

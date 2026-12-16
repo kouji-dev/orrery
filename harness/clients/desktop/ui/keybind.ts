@@ -9,7 +9,7 @@ import { leaderKey } from "app/wiring.js";
 import { catchNow, COMMANDS, ctrlByte, IN_TERMINAL, LEADER, resolve, TERMINAL_DEFAULT, type Preset } from "./keys.js";
 import { changesFor, openChanges } from "./pane.js";
 import { mode, overlays, railOpen, setMode, toggleSplit } from "./shell.js";
-import { closeExtItem, closeExtPane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, shownTab, showTab } from "./tabs.js";
+import { closeExtItem, closeExtPane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, openSession, shownTab, showTab } from "./tabs.js";
 import { NO_HIST, remember, travel, type Spot } from "./nav.js";
 import { showNextWaiting } from "./needs.js";
 
@@ -100,6 +100,8 @@ export function watchKeys(run: (what: string) => void, openView?: (key: string) 
     const t = untracked(shownTab);
     if (t) closeTab(t);
   };
+  // shortcut: a terminal names its session by name (sessions have no id yet); upgrade when `[[sessions]]` gets one.
+  desktopCommands.showTerminal = (t) => openSession(t.name);
   desktopCommands.tab = (k) => {
     if (k === "n" || k === "p") return cycleTab(k === "n" ? 1 : -1);
     const t = untracked(deskTabs)[Number(k) - 1];

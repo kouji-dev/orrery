@@ -16,8 +16,11 @@
 //! workspaces = "~/.orrery/node/workspaces"  # where repositories and worktrees go
 //! allowed_origins = []     # browser origins let past the listener's Origin
 //!                          # check; they still need a token (default: none)
+//! default = "Zm9vYmFyYmF6"  # the node commands reach (decision 0187): its id, as
+//!                          # `orrery node list` shows it; the first node started
+//!                          # writes it, `orrery node default <id>` changes it
 //!
-//! [node.k8s]               # with sessions = "k8s" (platform decision 0015)
+//! [node.k8s]              # with sessions = "k8s" (platform decision 0015)
 //! namespace = "orrery-sessions"  # where session pods, volumes and Secrets go
 //! runtime_class = "gvisor" # the pods' RuntimeClass; unset: the cluster's default
 //! pool_size = 2            # warm pods waiting for a session; 0: none
@@ -33,7 +36,7 @@
 //! the default. Every key is a key (decision 0003): writing it by hand does
 //! what the instance's setup does.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use orrery_platform::{Os, Paths};
 use serde::{Deserialize, Serialize};
@@ -185,8 +188,55 @@ pub struct NodeSettings {
     /// node's HTTP/WebSocket listener lets past its `Origin` check. They are
     /// held to a token all the same. Default: none (security review H1).
     pub allowed_origins: Vec<String>,
+    /// `node.default`: the id of the node a command reaches when neither
+    /// `--node` nor `ORRERY_NODE_ID` names one (decision 0187 §3).
+    pub default: Option<String>,
     /// `[node.k8s]`: the cluster, used when `node.sessions = "k8s"`.
     pub k8s: K8sSettings,
+}
+
+/// The key [`NodeSettings::default`] is read from.
+pub const DEFAULT_NODE_KEY: &str = "node.default";
+
+/// `node.default` in the config file at `path` (the user's `config.toml`):
+/// `None` when the file or the key is absent.
+///
+/// # Errors
+///
+/// The file does not parse, or the key is not a string: naming the fix.
+pub fn default_node(path: &Path) -> Result<Option<String>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("could not read {}: {e}", path.display())),
+    };
+    let table: toml::Table = toml::from_str(&text).map_err(|e| {
+        format!(
+            "{} does not parse: {e}; fix the file, then try again",
+            path.display()
+        )
+    })?;
+    match table.get("node").and_then(|n| n.get("default")) {
+        None => Ok(None),
+        Some(toml::Value::String(id)) if !id.trim().is_empty() => Ok(Some(id.trim().to_owned())),
+        Some(v) => Err(format!(
+            "`{DEFAULT_NODE_KEY} = {v}` in {}: write a node's id in quotes, as `orrery node list` shows it, or run `orrery node default <id>`",
+            path.display()
+        )),
+    }
+}
+
+/// Write `node.default = "<id>"` into the config file at `path`, keeping the rest of it.
+///
+/// # Errors
+///
+/// The file does not parse or cannot be written: naming the file.
+pub fn set_default_node(path: &Path, id: &str) -> Result<(), String> {
+    let mut file = crate::UserConfig::open(path).map_err(|e| e.to_string())?;
+    // Quoted: an id of digits alone must stay a string.
+    file.set_key(DEFAULT_NODE_KEY, &format!("\"{id}\""))
+        .map_err(|e| e.to_string())?;
+    file.save().map_err(|e| e.to_string())
 }
 
 /// How long an idle container session waits before it hibernates.
@@ -259,6 +309,7 @@ impl Default for NodeSettings {
             reserve_memory: None,
             retain_days: DEFAULT_RETAIN_DAYS,
             allowed_origins: Vec::new(),
+            default: None,
             k8s: K8sSettings::default(),
         }
     }
@@ -356,6 +407,7 @@ impl NodeSettings {
                     )
                 })?;
         }
+        out.default = path("default")?.filter(|id| !id.trim().is_empty());
         out.image = path("image")?;
         out.orrery_binary = path("orrery_binary")?.map(|p| expand_home(&p));
         out.workspaces = path("workspaces")?.map(|p| expand_home(&p));
@@ -538,5 +590,32 @@ mod tests {
         let set = read("[node]\nmax_sessions = 1\n").unwrap();
         assert_eq!(set.max_sessions_on(Some(3_900_000_000)), 1);
         assert_eq!(set.reserve_memory_on(Some(3_900_000_000)), gib);
+    }
+    #[test]
+    fn the_default_node_is_read_written_and_kept_a_string() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        assert_eq!(default_node(&path).unwrap(), None, "no file: no default");
+        std::fs::write(&path, "# mine\n[node]\nidle_minutes = 5\n").unwrap();
+        assert_eq!(default_node(&path).unwrap(), None, "no key: no default");
+        set_default_node(&path, "123456789012").unwrap();
+        assert_eq!(
+            default_node(&path).unwrap().as_deref(),
+            Some("123456789012")
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("# mine") && text.contains("idle_minutes = 5"),
+            "{text}"
+        );
+        set_default_node(&path, "Ab-c_9").unwrap();
+        assert_eq!(default_node(&path).unwrap().as_deref(), Some("Ab-c_9"));
+        assert_eq!(
+            read(&text).unwrap().default.as_deref(),
+            Some("123456789012")
+        );
+        std::fs::write(&path, "[node]\ndefault = 3\n").unwrap();
+        let why = default_node(&path).unwrap_err();
+        assert!(why.contains("orrery node default <id>"), "{why}");
     }
 }

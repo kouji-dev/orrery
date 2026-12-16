@@ -15,8 +15,15 @@
 //! mode  = "agent"             # the desktop's mode at start: "ide" (the default) or "agent"
 //! motion = "off"              # the desktop's motion: "system" (the default: reduce-motion), "on" or "off"
 //!
+//! sidebar-top = ["backlog:list"]    # the desktop's sidebar, over the folders (the terminal: left)
+//! sidebar-bottom = []
+//! folded = ["backlog:list"]   # sidebar sections shown as their header only
+//!
 //! [layout.size]
 //! right = 39                  # columns
+//!
+//! [layout.height]
+//! "backlog:list" = "30%"      # a sidebar section's height: a share of the sidebar, or "240px"
 //!
 //! [keys]
 //! leader = "ctrl+space"
@@ -229,14 +236,22 @@ pub fn branch_problem(name: &str) -> Option<&'static str> {
     if n.is_empty() || n == "@" || n == "HEAD" {
         return Some("is no branch name");
     }
-    if n.chars().any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c)) {
+    if n.chars()
+        .any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c))
+    {
         return Some("has a space or one of ~ ^ : ? * [ \\");
     }
     if n.contains("..") || n.contains("//") || n.contains("@{") {
         return Some("has `..`, `//` or `@{`");
     }
-    if n.starts_with(['-', '/']) || n.ends_with(['/', '.']) || n.ends_with(".lock") || n.split('/').any(|p| p.starts_with('.')) {
-        return Some("starts with - or /, ends with /, . or .lock, or has a part starting with a dot");
+    if n.starts_with(['-', '/'])
+        || n.ends_with(['/', '.'])
+        || n.ends_with(".lock")
+        || n.split('/').any(|p| p.starts_with('.'))
+    {
+        return Some(
+            "starts with - or /, ends with /, . or .lock, or has a part starting with a dot",
+        );
     }
     None
 }
@@ -286,15 +301,24 @@ pub fn pane_kind(s: &str) -> Option<&str> {
     let (ext, pane) = token.split_once(':')?;
     let id = |p: &str| {
         p.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-            && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            && p.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     };
     (id(ext) && id(pane)).then_some(token)
 }
 
 /// The entries of `[tabs.items]` or `[tabs.item]` whose kind is still shown; `None` when none is left.
-fn kept_entries<V: Clone>(m: &Option<BTreeMap<String, V>>, kinds: &std::collections::BTreeSet<&str>) -> Option<BTreeMap<String, V>> {
+fn kept_entries<V: Clone>(
+    m: &Option<BTreeMap<String, V>>,
+    kinds: &std::collections::BTreeSet<&str>,
+) -> Option<BTreeMap<String, V>> {
     m.as_ref()
-        .map(|m| m.iter().filter(|(k, _)| kinds.contains(k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect::<BTreeMap<_, _>>())
+        .map(|m| {
+            m.iter()
+                .filter(|(k, _)| kinds.contains(k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect::<BTreeMap<_, _>>()
+        })
         .filter(|m| !m.is_empty())
 }
 
@@ -453,6 +477,19 @@ pub struct Layout {
     /// Views the person hid in layout mode: drawn nowhere until shown again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<Vec<String>>,
+    /// Sections at the top of the desktop's sidebar, over the folders (decision 0191); `left` where there is none.
+    #[serde(default, rename = "sidebar-top", skip_serializing_if = "Option::is_none")]
+    pub sidebar_top: Option<Vec<String>>,
+    /// Sections at the bottom of the desktop's sidebar, under the folders (decision 0191).
+    #[serde(default, rename = "sidebar-bottom", skip_serializing_if = "Option::is_none")]
+    pub sidebar_bottom: Option<Vec<String>>,
+    /// Sidebar sections the person folded: their header only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded: Option<Vec<String>>,
+    /// `[layout.height]`: a sidebar section's height over its view's own, `"30%"` or `"240px"`. The app checks the
+    /// values (it knows a view's heights); this file checks the keys.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub height: BTreeMap<String, String>,
     /// The desktop's rail: its rows, or only its icons; `full` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rail: Option<Rail>,
@@ -551,17 +588,67 @@ pub enum KeyPreset {
 
 /// The shell's commands a chord can run (`[keys.bind]`'s keys).
 pub const KEY_COMMANDS: &[&str] = &[
-    "new-agent", "close", "goto", "commands", "keys", "settings", "extensions", "machines", "terminal",
-    "terminal-new", "terminal-split", "next-tab", "previous-tab", "tab-1", "tab-2", "tab-3", "tab-4", "tab-5",
-    "tab-6", "tab-7", "tab-8", "tab-9", "sidebar", "mode", "quit", "pane-left", "pane-right", "pane-up", "pane-down",
-    "commit", "push", "graph", "performance", "split", "find", "next-waiting", "back", "forward", "next-folder",
+    "new-agent",
+    "close",
+    "goto",
+    "commands",
+    "keys",
+    "settings",
+    "extensions",
+    "machines",
+    "terminal",
+    "terminal-new",
+    "terminal-split",
+    "next-tab",
+    "previous-tab",
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5",
+    "tab-6",
+    "tab-7",
+    "tab-8",
+    "tab-9",
+    "sidebar",
+    "mode",
+    "quit",
+    "pane-left",
+    "pane-right",
+    "pane-up",
+    "pane-down",
+    "commit",
+    "push",
+    "graph",
+    "performance",
+    "split",
+    "find",
+    "next-waiting",
+    "back",
+    "forward",
+    "next-folder",
     "previous-folder",
 ];
 
 /// Named keys a chord may end with, besides one character and `f1`-`f24`.
 const NAMED_KEYS: &[&str] = &[
-    "space", "enter", "escape", "tab", "backspace", "delete", "insert", "up", "down", "left", "right", "home",
-    "end", "pageup", "pagedown", "plus", "minus",
+    "space",
+    "enter",
+    "escape",
+    "tab",
+    "backspace",
+    "delete",
+    "insert",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "plus",
+    "minus",
 ];
 
 /// `ctrl+shift+p` in the one spelling the app binds (modifiers ctrl, alt, shift, meta, in that order), or why it
@@ -580,26 +667,55 @@ pub fn parse_chord(spec: &str) -> Result<String, String> {
             "alt" | "option" => alt = true,
             "shift" => shift = true,
             "meta" | "cmd" | "super" | "win" => meta = true,
-            _ if key.is_some() => return Err(format!("`{spec}` has two keys: write one key after the modifiers, like `ctrl+shift+p`")),
-            k if k.chars().count() == 1 && "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./".contains(k) => key = Some(p),
+            _ if key.is_some() => {
+                return Err(format!(
+                    "`{spec}` has two keys: write one key after the modifiers, like `ctrl+shift+p`"
+                ));
+            }
+            k if k.chars().count() == 1
+                && "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./".contains(k) =>
+            {
+                key = Some(p)
+            }
             k if NAMED_KEYS.contains(&k) => key = Some(p),
-            k if k.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n)) => key = Some(p),
-            _ => return Err(format!("`{spec}`: `{}` is not a key: write it like `ctrl+shift+p`, `alt+1` or `f2`", part.trim())),
+            k if k
+                .strip_prefix('f')
+                .and_then(|n| n.parse::<u8>().ok())
+                .is_some_and(|n| (1..=24).contains(&n)) =>
+            {
+                key = Some(p)
+            }
+            _ => {
+                return Err(format!(
+                    "`{spec}`: `{}` is not a key: write it like `ctrl+shift+p`, `alt+1` or `f2`",
+                    part.trim()
+                ));
+            }
         }
     }
     let Some(key) = key else {
-        return Err(format!("`{spec}` has no key: write it like `ctrl+shift+p`, `alt+1` or `f2`"));
+        return Err(format!(
+            "`{spec}` has no key: write it like `ctrl+shift+p`, `alt+1` or `f2`"
+        ));
     };
-    let fkey = key.len() > 1 && key.starts_with('f') && key[1..].bytes().all(|b| b.is_ascii_digit());
+    let fkey =
+        key.len() > 1 && key.starts_with('f') && key[1..].bytes().all(|b| b.is_ascii_digit());
     if !(ctrl || alt || meta || fkey) {
-        return Err(format!("`{spec}` would be taken from the agent as it types: add ctrl, alt or meta, or use an F-key"));
+        return Err(format!(
+            "`{spec}` would be taken from the agent as it types: add ctrl, alt or meta, or use an F-key"
+        ));
     }
-    let chord: String = [(ctrl, "ctrl+"), (alt, "alt+"), (shift, "shift+"), (meta, "meta+")]
-        .iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, m)| *m)
-        .chain([key.as_str()])
-        .collect();
+    let chord: String = [
+        (ctrl, "ctrl+"),
+        (alt, "alt+"),
+        (shift, "shift+"),
+        (meta, "meta+"),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, m)| *m)
+    .chain([key.as_str()])
+    .collect();
     let why = match chord.as_str() {
         "ctrl+q" => Some("the window keeps it to quit"),
         "alt+f4" => Some("the window keeps it to close"),
@@ -610,7 +726,9 @@ pub fn parse_chord(spec: &str) -> Result<String, String> {
         _ => None,
     };
     match why {
-        Some(why) => Err(format!("`{chord}` cannot be bound: {why}; pick another chord")),
+        Some(why) => Err(format!(
+            "`{chord}` cannot be bound: {why}; pick another chord"
+        )),
         None => Ok(chord),
     }
 }
@@ -818,7 +936,15 @@ impl Feedback {
     pub fn target(&self) -> Option<(&str, &str)> {
         let url = self.endpoint()?;
         // The shipped key is the default service's only: another `url` never gets it.
-        let key = self.key.as_deref().unwrap_or(if url == Self::DEFAULT_URL { Self::DEFAULT_KEY } else { "" }).trim();
+        let key = self
+            .key
+            .as_deref()
+            .unwrap_or(if url == Self::DEFAULT_URL {
+                Self::DEFAULT_KEY
+            } else {
+                ""
+            })
+            .trim();
         (url != Self::DEFAULT_URL || !key.is_empty()).then_some((url, key))
     }
 
@@ -873,7 +999,9 @@ impl NewSession {
         if let Some(b) = &self.branch
             && let Some(why) = branch_problem(&b.replace("{name}", "name"))
         {
-            return Err(format!("[new-session] branch = \"{b}\" {why}: write a branch name, like branch = \"agent/{{name}}\", or remove the key"));
+            return Err(format!(
+                "[new-session] branch = \"{b}\" {why}: write a branch name, like branch = \"agent/{{name}}\", or remove the key"
+            ));
         }
         if let Some(w) = &self.worktrees {
             let t = w.trim();
@@ -883,9 +1011,14 @@ impl NewSession {
                 || t.starts_with("~/")
                 || t.starts_with("~\\")
                 || t.starts_with(['/', '\\'])
-                || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'/' || b[2] == b'\\'));
+                || (b.len() >= 3
+                    && b[0].is_ascii_alphabetic()
+                    && b[1] == b':'
+                    && (b[2] == b'/' || b[2] == b'\\'));
             if !absolute {
-                return Err(format!("[new-session] worktrees = \"{w}\" is not a whole path: start it with {{repo}}, ~ or a drive, like worktrees = \"{{repo}}-worktrees\", or remove the key"));
+                return Err(format!(
+                    "[new-session] worktrees = \"{w}\" is not a whole path: start it with {{repo}}, ~ or a drive, like worktrees = \"{{repo}}-worktrees\", or remove the key"
+                ));
             }
         }
         Ok(())
@@ -903,7 +1036,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, rail, mode and motion, [layout.size] left, right and below, [keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel and service, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, sidebar-top, sidebar-bottom, folded, rail, mode and motion, [layout.size] left, right and below, [layout.height] <extension>:<surface>,[keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel and service, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -921,6 +1054,10 @@ impl AdeConfig {
         l.right = c.right.or(l.right.take());
         l.below = c.below.or(l.below.take());
         l.hidden = c.hidden.or(l.hidden.take());
+        l.sidebar_top = c.sidebar_top.or(l.sidebar_top.take());
+        l.sidebar_bottom = c.sidebar_bottom.or(l.sidebar_bottom.take());
+        l.folded = c.folded.or(l.folded.take());
+        l.height.extend(c.height);
         l.rail = c.rail.or(l.rail);
         l.mode = c.mode.or(l.mode);
         l.motion = c.motion.or(l.motion);
@@ -1002,15 +1139,21 @@ impl AdeConfig {
             ("right", &config.layout.right),
             ("below", &config.layout.below),
             ("hidden", &config.layout.hidden),
+            ("sidebar-top", &config.layout.sidebar_top),
+            ("sidebar-bottom", &config.layout.sidebar_bottom),
+            ("folded", &config.layout.folded),
         ];
-        for (region, views) in regions {
+        let heights: Vec<String> = config.layout.height.keys().cloned().collect();
+        let heights = Some(heights);
+        for (region, views) in regions.into_iter().chain([("height", &heights)]) {
+            let region = if region == "height" { "[layout.height]".to_owned() } else { format!("[layout] {region}") };
             for v in views.iter().flatten() {
                 let ok = v
                     .split_once(':')
                     .is_some_and(|(e, s)| !e.is_empty() && !s.is_empty() && !s.contains(':'));
                 if !ok {
                     return Err(bad(format!(
-                        "[layout] {region} has \"{v}\": write each view as \"<extension>:<surface>\", like \"changes:panel\""
+                        "{region} has \"{v}\": write each view as \"<extension>:<surface>\", like \"changes:panel\""
                     )));
                 }
             }
@@ -1050,7 +1193,8 @@ impl AdeConfig {
             if chord.trim().is_empty() {
                 continue;
             }
-            let chord = parse_chord(chord).map_err(|e| bad(format!("[keys.bind] {command}: {e}")))?;
+            let chord =
+                parse_chord(chord).map_err(|e| bad(format!("[keys.bind] {command}: {e}")))?;
             if leader.as_deref() == Some(chord.as_str()) {
                 return Err(bad(format!(
                     "[keys.bind] {command} = \"{chord}\" is the leader: pick another chord, or change [keys] leader"
@@ -1105,7 +1249,9 @@ impl AdeConfig {
         }
         let mut seen = std::collections::BTreeSet::new();
         for a in &config.agents {
-            if a.name.trim().is_empty() || a.launcher.trim().is_empty() || a.folder.trim().is_empty()
+            if a.name.trim().is_empty()
+                || a.launcher.trim().is_empty()
+                || a.folder.trim().is_empty()
             {
                 return Err(bad(
                     "an [[agents]] needs a `name`, a `launcher` and a `folder`, like launcher = \"claude\"".to_owned(),
@@ -1131,35 +1277,69 @@ impl AdeConfig {
             let n = i + 1;
             match (&t.file, t.panes.len()) {
                 (Some(_), 0) => {}
-                (Some(_), _) => return Err(format!("[[tabs]] {n} has a file and panes: a file's tab has no panes; remove `panes`, or `file` and `from`")),
-                (None, 0) => return Err(format!("[[tabs]] {n} has no panes: name 1 to 3 sessions, like panes = [\"stripe-retry\"], or remove the tab")),
+                (Some(_), _) => {
+                    return Err(format!(
+                        "[[tabs]] {n} has a file and panes: a file's tab has no panes; remove `panes`, or `file` and `from`"
+                    ));
+                }
+                (None, 0) => {
+                    return Err(format!(
+                        "[[tabs]] {n} has no panes: name 1 to 3 sessions, like panes = [\"stripe-retry\"], or remove the tab"
+                    ));
+                }
                 (None, 1..=3) => {}
-                (None, k) => return Err(format!("[[tabs]] {n} has {k} panes: a tab holds 3 at most; move the others to a tab of their own")),
+                (None, k) => {
+                    return Err(format!(
+                        "[[tabs]] {n} has {k} panes: a tab holds 3 at most; move the others to a tab of their own"
+                    ));
+                }
             }
             if t.file.as_deref().is_some_and(|f| f.trim().is_empty()) {
-                return Err(format!("[[tabs]] {n} has an empty `file`: write the file's path, or remove the tab"));
+                return Err(format!(
+                    "[[tabs]] {n} has an empty `file`: write the file's path, or remove the tab"
+                ));
             }
             if t.from.is_some() && t.file.is_none() {
-                return Err(format!("[[tabs]] {n} has `from` without `file`: `from` says which session a file was opened from; remove it"));
+                return Err(format!(
+                    "[[tabs]] {n} has `from` without `file`: `from` says which session a file was opened from; remove it"
+                ));
             }
             let kinds: Vec<&str> = t.panes.iter().filter_map(|p| pane_kind(p)).collect();
-            let keys = t.items.iter().flat_map(|m| m.keys()).chain(t.item.iter().flat_map(|m| m.keys()));
+            let keys = t
+                .items
+                .iter()
+                .flat_map(|m| m.keys())
+                .chain(t.item.iter().flat_map(|m| m.keys()));
             for kind in keys {
                 if !kinds.contains(&kind.as_str()) {
-                    return Err(format!("[[tabs]] {n} has [tabs.items] or [tabs.item] for \"{kind}\", which no pane of the tab is: add \"{kind}\" to panes, or remove the entry"));
+                    return Err(format!(
+                        "[[tabs]] {n} has [tabs.items] or [tabs.item] for \"{kind}\", which no pane of the tab is: add \"{kind}\" to panes, or remove the entry"
+                    ));
                 }
             }
             for (kind, id) in t.item.iter().flatten() {
-                let ids: &[String] = t.items.as_ref().and_then(|m| m.get(kind)).map_or(&[], Vec::as_slice);
+                let ids: &[String] = t
+                    .items
+                    .as_ref()
+                    .and_then(|m| m.get(kind))
+                    .map_or(&[], Vec::as_slice);
                 if !ids.contains(id) {
-                    let list = if ids.is_empty() { "none".to_owned() } else { ids.join(", ") };
-                    return Err(format!("[[tabs]] {n} has [tabs.item] \"{kind}\" = \"{id}\", which is not one of its items ({list}): add \"{id}\" to [tabs.items] \"{kind}\", or pick one of them"));
+                    let list = if ids.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        ids.join(", ")
+                    };
+                    return Err(format!(
+                        "[[tabs]] {n} has [tabs.item] \"{kind}\" = \"{id}\", which is not one of its items ({list}): add \"{id}\" to [tabs.items] \"{kind}\", or pick one of them"
+                    ));
                 }
             }
         }
         let shown = self.folders.iter().filter(|f| f.shown).count();
         if shown > 1 {
-            return Err(format!("[[folders]] has shown = true on {shown} folders: keep it on the one in front"));
+            return Err(format!(
+                "[[folders]] has shown = true on {shown} folders: keep it on the one in front"
+            ));
         }
         Ok(())
     }
@@ -1173,7 +1353,11 @@ impl AdeConfig {
         let mut out = Vec::new();
         for t in &self.tabs {
             if t.file.is_some() {
-                out.push(DeskTab { items: None, item: None, ..t.clone() });
+                out.push(DeskTab {
+                    items: None,
+                    item: None,
+                    ..t.clone()
+                });
                 continue;
             }
             let mut panes = Vec::new();
@@ -1183,17 +1367,32 @@ impl AdeConfig {
                     if seen.insert(p.clone()) {
                         panes.push(p.clone());
                     }
-                } else if p.starts_with("http://") || p.starts_with("https://") || p.starts_with("file:///") || pane_kind(p).is_some() {
+                } else if p.starts_with("http://")
+                    || p.starts_with("https://")
+                    || p.starts_with("file:///")
+                    || pane_kind(p).is_some()
+                {
                     panes.push(p.clone());
                 } else {
-                    warnings.push(format!("[[tabs]] names the session `{p}`, which is gone: its pane is not shown"));
+                    warnings.push(format!(
+                        "[[tabs]] names the session `{p}`, which is gone: its pane is not shown"
+                    ));
                 }
             }
             if !panes.is_empty() {
                 // An entry whose pane is not shown is dropped with it.
-                let kinds: std::collections::BTreeSet<&str> = panes.iter().filter_map(|p| pane_kind(p)).collect();
-                let (items, item) = (kept_entries(&t.items, &kinds), kept_entries(&t.item, &kinds));
-                out.push(DeskTab { items, item, panes, ..t.clone() });
+                let kinds: std::collections::BTreeSet<&str> =
+                    panes.iter().filter_map(|p| pane_kind(p)).collect();
+                let (items, item) = (
+                    kept_entries(&t.items, &kinds),
+                    kept_entries(&t.item, &kinds),
+                );
+                out.push(DeskTab {
+                    items,
+                    item,
+                    panes,
+                    ..t.clone()
+                });
             }
         }
         (out, warnings)
@@ -1206,14 +1405,19 @@ impl AdeConfig {
             let mut seen = std::collections::BTreeSet::new();
             for n in names {
                 if n.trim().is_empty() {
-                    return Err(format!("a [[{what}]] has an empty `name`: give it one, like name = \"{}\"", match what {
-                        "shells" => "pwsh",
-                        "folders" => "payments",
-                        _ => "stripe-retry",
-                    }));
+                    return Err(format!(
+                        "a [[{what}]] has an empty `name`: give it one, like name = \"{}\"",
+                        match what {
+                            "shells" => "pwsh",
+                            "folders" => "payments",
+                            _ => "stripe-retry",
+                        }
+                    ));
                 }
                 if !seen.insert(n) {
-                    return Err(format!("[[{what}]] `{n}` is there twice: give each its own name, like `{n}-2`"));
+                    return Err(format!(
+                        "[[{what}]] `{n}` is there twice: give each its own name, like `{n}-2`"
+                    ));
                 }
             }
             Ok(())
@@ -1222,22 +1426,43 @@ impl AdeConfig {
         unique("folders", self.folders.iter().map(|f| f.name.as_str()))?;
         unique("sessions", self.sessions.iter().map(|s| s.name.as_str()))?;
         if let Some(s) = self.shells.iter().find(|s| s.command.trim().is_empty()) {
-            return Err(format!("[[shells]] `{}` has an empty `command`: write the program, like command = \"pwsh.exe\"", s.name));
+            return Err(format!(
+                "[[shells]] `{}` has an empty `command`: write the program, like command = \"pwsh.exe\"",
+                s.name
+            ));
         }
         let shell = |n: &str| self.shells.iter().any(|s| s.name == n);
         let shells = || {
             let names: Vec<&str> = self.shells.iter().map(|s| s.name.as_str()).collect();
-            if names.is_empty() { "add a [[shells]] with that name".to_owned() } else { format!("use one of {}", names.join(", ")) }
+            if names.is_empty() {
+                "add a [[shells]] with that name".to_owned()
+            } else {
+                format!("use one of {}", names.join(", "))
+            }
         };
         if let Some(n) = self.terminal.shell.as_deref().filter(|n| !shell(n)) {
-            return Err(format!("[terminal] shell = \"{n}\" names no [[shells]] in this file: {}, or remove the key for the system's shell", shells()));
+            return Err(format!(
+                "[terminal] shell = \"{n}\" names no [[shells]] in this file: {}, or remove the key for the system's shell",
+                shells()
+            ));
         }
         for s in &self.sessions {
-            if let Some(f) = s.folder.as_deref().filter(|f| !self.folders.iter().any(|x| x.name == *f)) {
-                return Err(format!("[[sessions]] `{}` has folder = \"{f}\", which is no [[folders]] in this file: add [[folders]] name = \"{f}\", or remove the key", s.name));
+            if let Some(f) = s
+                .folder
+                .as_deref()
+                .filter(|f| !self.folders.iter().any(|x| x.name == *f))
+            {
+                return Err(format!(
+                    "[[sessions]] `{}` has folder = \"{f}\", which is no [[folders]] in this file: add [[folders]] name = \"{f}\", or remove the key",
+                    s.name
+                ));
             }
             if let Some(n) = s.shell.as_deref().filter(|n| !shell(n)) {
-                return Err(format!("[[sessions]] `{}` has shell = \"{n}\", which is no [[shells]] in this file: {}, or remove the key for the default", s.name, shells()));
+                return Err(format!(
+                    "[[sessions]] `{}` has shell = \"{n}\", which is no [[shells]] in this file: {}, or remove the key for the default",
+                    s.name,
+                    shells()
+                ));
             }
         }
         Ok(())
@@ -1524,7 +1749,11 @@ pub fn set_migration(path: &Path, answer: OldAde) -> Result<(), AdeError> {
 ///
 /// [`AdeError`] as [`set`] gives it.
 pub fn set_migration_of(path: &Path, source: &str, answer: OldAde) -> Result<(), AdeError> {
-    set(path, &["migration", source], toml_edit::value(answer.as_str()))
+    set(
+        path,
+        &["migration", source],
+        toml_edit::value(answer.as_str()),
+    )
 }
 
 /// `[machines.<name>] ssh = "<ssh>"` in the file at `path` (what `orrery
@@ -1655,7 +1884,10 @@ mod tests {
         // Unset: the app notifies, on the stable channel.
         let unset = AdeConfig::parse("", "t").unwrap().updates;
         assert_eq!(
-            (unset.mode.unwrap_or_default(), unset.channel.unwrap_or_default()),
+            (
+                unset.mode.unwrap_or_default(),
+                unset.channel.unwrap_or_default()
+            ),
             (UpdateMode::Notify, UpdateChannel::Stable)
         );
     }
@@ -1666,7 +1898,10 @@ mod tests {
         assert_eq!(Feedback::DEFAULT_URL, WEB3);
         // The shipped key (decision 0183): the default url sends with it.
         let unset = AdeConfig::parse("", "t").unwrap().feedback;
-        assert_eq!(unset.target(), (!Feedback::DEFAULT_KEY.is_empty()).then_some((WEB3, Feedback::DEFAULT_KEY)));
+        assert_eq!(
+            unset.target(),
+            (!Feedback::DEFAULT_KEY.is_empty()).then_some((WEB3, Feedback::DEFAULT_KEY))
+        );
         let keyed = AdeConfig::parse("[feedback]\nkey = \" k1 \"\n", "t").unwrap();
         assert_eq!(keyed.feedback.target(), Some((WEB3, "k1")));
         let off = AdeConfig::parse("[feedback]\nurl = \"\"\nkey = \"k1\"\n", "t").unwrap();
@@ -1676,9 +1911,20 @@ mod tests {
         assert_eq!(own.feedback.target(), Some(("https://example.com/f", "")));
         // The closer layer wins, an empty one too; url and key layer apart.
         assert_eq!(own.clone().over(off.clone()).feedback.target(), None);
-        assert_eq!(off.clone().over(own.clone()).feedback.target(), Some(("https://example.com/f", "k1")));
-        assert_eq!(keyed.over(AdeConfig::parse("[feedback]\nkey = \"k2\"\n", "t").unwrap()).feedback.target(), Some((WEB3, "k2")));
-        let err = AdeConfig::parse("[feedback]\nurl = \"http://example.com\"\n", "t").unwrap_err().message;
+        assert_eq!(
+            off.clone().over(own.clone()).feedback.target(),
+            Some(("https://example.com/f", "k1"))
+        );
+        assert_eq!(
+            keyed
+                .over(AdeConfig::parse("[feedback]\nkey = \"k2\"\n", "t").unwrap())
+                .feedback
+                .target(),
+            Some((WEB3, "k2"))
+        );
+        let err = AdeConfig::parse("[feedback]\nurl = \"http://example.com\"\n", "t")
+            .unwrap_err()
+            .message;
         assert!(err.contains("https") && err.contains("url = \"\""), "{err}");
         assert!(AdeConfig::parse("[feedback]\nto = \"x\"\n", "t").is_err());
     }
@@ -1686,32 +1932,75 @@ mod tests {
     #[test]
     fn a_cue_a_volume_and_the_trace_layer_and_a_bad_one_is_refused_with_the_fix() {
         let unset = AdeConfig::parse("", "t").unwrap();
-        assert_eq!((unset.notifications.cue, unset.notifications.volume, unset.log.trace), (None, None, None));
-        let user = AdeConfig::parse("[notifications]
+        assert_eq!(
+            (
+                unset.notifications.cue,
+                unset.notifications.volume,
+                unset.log.trace
+            ),
+            (None, None, None)
+        );
+        let user = AdeConfig::parse(
+            "[notifications]
 cue = \"chime\"
 volume = 40
 [log]
 trace = true
-", "t").unwrap();
-        let ws = AdeConfig::parse("[notifications]
+",
+            "t",
+        )
+        .unwrap();
+        let ws = AdeConfig::parse(
+            "[notifications]
 volume = 0
-", "t").unwrap();
+",
+            "t",
+        )
+        .unwrap();
         let both = user.over(ws);
-        assert_eq!((both.notifications.cue, both.notifications.volume, both.log.trace), (Some(NotifyCue::Chime), Some(0), Some(true)));
-        assert_eq!(NotifyCue::OWN.map(|c| toml::from_str::<Notifications>(&format!("cue = \"{c}\"")).unwrap().cue.unwrap().as_str()), NotifyCue::OWN);
+        assert_eq!(
+            (
+                both.notifications.cue,
+                both.notifications.volume,
+                both.log.trace
+            ),
+            (Some(NotifyCue::Chime), Some(0), Some(true))
+        );
+        assert_eq!(
+            NotifyCue::OWN.map(
+                |c| toml::from_str::<Notifications>(&format!("cue = \"{c}\""))
+                    .unwrap()
+                    .cue
+                    .unwrap()
+                    .as_str()
+            ),
+            NotifyCue::OWN
+        );
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
-        assert!(err("[notifications]
+        assert!(
+            err("[notifications]
 volume = 150
-").contains("from 0 to 100, or remove it for 70"));
-        assert!(err("[notifications]
+")
+            .contains("from 0 to 100, or remove it for 70")
+        );
+        assert!(
+            err("[notifications]
 cue = \"beep\"
-").contains("unknown variant"));
-        assert!(err("[log]
+")
+            .contains("unknown variant")
+        );
+        assert!(
+            err("[log]
 trace = \"yes\"
-").contains("bool"));
-        assert!(err("[log]
+")
+            .contains("bool")
+        );
+        assert!(
+            err("[log]
 level = 1
-").contains("[log] trace"));
+")
+            .contains("[log] trace")
+        );
     }
 
     #[test]
@@ -1745,7 +2034,11 @@ level = 1
         assert!(err("[notifications]\nloudness = 1\n").contains("remove it"));
         let loud = AdeConfig::parse("[notifications]\nsound = true\n", "t").unwrap();
         let quiet = AdeConfig::parse("[notifications]\nsound = false\n", "t").unwrap();
-        assert_eq!(loud.over(quiet).notifications.sound, Some(false), "sound layers as the others");
+        assert_eq!(
+            loud.over(quiet).notifications.sound,
+            Some(false),
+            "sound layers as the others"
+        );
         assert_eq!(unset.sound, None, "unset: the default, on");
     }
 
@@ -1763,9 +2056,16 @@ level = 1
         assert!(!remove_agent(&path, "nobody").unwrap());
         assert!(remove_agent(&path, "a").unwrap());
         let c = AdeConfig::read(&path).unwrap();
-        assert_eq!(c.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert_eq!(
+            c.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
         assert_eq!(c.keys.leader.as_deref(), Some("ctrl+b"));
-        assert!(std::fs::read_to_string(&path).unwrap().starts_with("# mine\n"));
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("# mine\n")
+        );
         // A project goes alone: its agents stay in the file.
         assert!(remove_project(&path, "shop").unwrap());
         let c = AdeConfig::read(&path).unwrap();
@@ -1856,14 +2156,24 @@ level = 1
 
     #[test]
     fn the_desktop_mode_is_ide_unless_the_file_says_agent() {
-        assert_eq!(AdeConfig::parse("", "f").unwrap().layout.mode.unwrap_or_default(), Mode::Ide);
+        assert_eq!(
+            AdeConfig::parse("", "f")
+                .unwrap()
+                .layout
+                .mode
+                .unwrap_or_default(),
+            Mode::Ide
+        );
         let agent = AdeConfig::parse("[layout]\nmode = \"agent\"\n", "f").unwrap();
         assert_eq!(agent.layout.mode, Some(Mode::Agent));
         assert!(AdeConfig::parse("[layout]\nmode = \"deck\"\n", "f").is_err());
         // The workspace's file wins; unset there keeps the person's.
         let ide = AdeConfig::parse("[layout]\nmode = \"ide\"\n", "f").unwrap();
         assert_eq!(agent.clone().over(ide).layout.mode, Some(Mode::Ide));
-        assert_eq!(agent.clone().over(AdeConfig::default()).layout.mode, Some(Mode::Agent));
+        assert_eq!(
+            agent.clone().over(AdeConfig::default()).layout.mode,
+            Some(Mode::Agent)
+        );
     }
 
     #[test]
@@ -1904,6 +2214,33 @@ level = 1
             set(&path, &["layout", "hidden"], toml_edit::value(bad)).is_err(),
             "refused, nothing written"
         );
+    }
+
+    #[test]
+    fn sidebar_sections_their_folds_and_heights_are_kept_layered_and_checked() {
+        let c = AdeConfig::parse(
+            "[layout]\nsidebar-top = [\"backlog:list\"]\nsidebar-bottom = [\"prs:list\"]\nfolded = [\"prs:list\"]\n[layout.height]\n\"backlog:list\" = \"30%\"\n",
+            "f",
+        )
+        .unwrap();
+        assert_eq!(c.layout.sidebar_top.as_deref(), Some(&["backlog:list".to_owned()][..]));
+        assert_eq!(c.layout.sidebar_bottom.as_deref(), Some(&["prs:list".to_owned()][..]));
+        assert_eq!(c.layout.folded.as_deref(), Some(&["prs:list".to_owned()][..]));
+        assert_eq!(c.layout.height.get("backlog:list").map(String::as_str), Some("30%"));
+        for (text, key) in [
+            ("[layout]\nsidebar-top = [\"backlog\"]\n", "[layout] sidebar-top"),
+            ("[layout]\nfolded = [\"x\"]\n", "[layout] folded"),
+            ("[layout.height]\nbacklog = \"30%\"\n", "[layout.height]"),
+        ] {
+            let err = AdeConfig::parse(text, "f").unwrap_err();
+            assert!(err.message.contains(key) && err.message.contains("<extension>:<surface>"), "{err}");
+        }
+        // Heights merge key by key; the lists, the closer file's whole.
+        let closer = AdeConfig::parse("[layout]\nsidebar-top = []\n[layout.height]\n\"prs:list\" = \"240px\"\n", "w").unwrap();
+        let both = c.over(closer);
+        assert_eq!(both.layout.sidebar_top.as_deref(), Some(&[][..]));
+        assert_eq!(both.layout.height.len(), 2);
+        assert_eq!(both.layout.folded.as_deref(), Some(&["prs:list".to_owned()][..]));
     }
 
     #[test]
@@ -1999,10 +2336,17 @@ leader = \"ctrl+b\"
         assert_eq!(c.keys.preset, Some(KeyPreset::Vscode));
         assert_eq!(c.keys.bind["goto"], "Ctrl+P");
         assert_eq!(c.look.theme, Some(Theme::Light));
-        assert_eq!(AdeConfig::default().look.theme.unwrap_or_default(), Theme::Dark);
+        assert_eq!(
+            AdeConfig::default().look.theme.unwrap_or_default(),
+            Theme::Dark
+        );
         let ws = AdeConfig::parse("[keys.bind]\ncommands = \"ctrl+shift+a\"\n", "t").unwrap();
         let both = c.over(ws);
-        assert_eq!((both.keys.bind.len(), both.keys.preset), (3, Some(KeyPreset::Vscode)), "binds merge by command");
+        assert_eq!(
+            (both.keys.bind.len(), both.keys.preset),
+            (3, Some(KeyPreset::Vscode)),
+            "binds merge by command"
+        );
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(err("[keys]\npreset = \"emacs\"\n").contains("unknown variant"));
         assert!(err("[keys.bind]\nfly = \"ctrl+f\"\n").contains("not a command"));
@@ -2011,7 +2355,10 @@ leader = \"ctrl+b\"
         assert!(err("[keys.bind]\nquit = \"ctrl+q\"\n").contains("pick another chord"));
         assert!(err("[keys.bind]\ngoto = \"ctrl+space\"\n").contains("is the leader"));
         let two = err("[keys.bind]\ngoto = \"ctrl+p\"\ncommands = \"control+P\"\n");
-        assert!(two.contains("`commands` and `goto`") && two.contains("ctrl+p"), "{two}");
+        assert!(
+            two.contains("`commands` and `goto`") && two.contains("ctrl+p"),
+            "{two}"
+        );
         assert!(err("[look]\ntheme = \"pink\"\n").contains("unknown variant"));
         assert_eq!(parse_chord("Shift+Ctrl+p").unwrap(), "ctrl+shift+p");
         assert_eq!(parse_chord("f2").unwrap(), "f2");
@@ -2022,24 +2369,53 @@ leader = \"ctrl+b\"
 
     #[test]
     fn keys_terminal_lists_commands_and_refuses_find_and_unknown() {
-        assert_eq!(AdeConfig::parse("", "t").unwrap().keys.terminal, None, "unset: the desktop leaves close's chord to a terminal");
-        let c = AdeConfig::parse("[keys]
+        assert_eq!(
+            AdeConfig::parse("", "t").unwrap().keys.terminal,
+            None,
+            "unset: the desktop leaves close's chord to a terminal"
+        );
+        let c = AdeConfig::parse(
+            "[keys]
 terminal = [\"back\", \"forward\"]
-", "t").unwrap();
-        assert_eq!(c.keys.terminal.as_deref(), Some(&["back".to_owned(), "forward".to_owned()][..]));
-        let ws = AdeConfig::parse("[keys]
+",
+            "t",
+        )
+        .unwrap();
+        assert_eq!(
+            c.keys.terminal.as_deref(),
+            Some(&["back".to_owned(), "forward".to_owned()][..])
+        );
+        let ws = AdeConfig::parse(
+            "[keys]
 terminal = []
-", "t").unwrap();
-        assert_eq!(c.clone().over(ws).keys.terminal, Some(vec![]), "the closer file's list wins");
-        assert_eq!(c.clone().over(AdeConfig::default()).keys.terminal, c.keys.terminal, "unset keeps the farther one");
+",
+            "t",
+        )
+        .unwrap();
+        assert_eq!(
+            c.clone().over(ws).keys.terminal,
+            Some(vec![]),
+            "the closer file's list wins"
+        );
+        assert_eq!(
+            c.clone().over(AdeConfig::default()).keys.terminal,
+            c.keys.terminal,
+            "unset keeps the farther one"
+        );
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         let fly = err("[keys]
 terminal = [\"fly\"]
 ");
-        assert!(fly.contains("not a command") && fly.contains("back, forward"), "{fly}");
-        assert!(err("[keys]
+        assert!(
+            fly.contains("not a command") && fly.contains("back, forward"),
+            "{fly}"
+        );
+        assert!(
+            err("[keys]
 terminal = [\"find\"]
-").contains("already runs only while a terminal"));
+")
+            .contains("already runs only while a terminal")
+        );
     }
 
     #[test]
@@ -2052,7 +2428,14 @@ terminal = [\"find\"]
         assert!(AdeConfig::read(&path).unwrap().keys.bind.is_empty());
         // A second chord on a taken one is refused, nothing written.
         set(&path, &["keys", "bind", "goto"], toml_edit::value("ctrl+p")).unwrap();
-        assert!(set(&path, &["keys", "bind", "commands"], toml_edit::value("ctrl+p")).is_err());
+        assert!(
+            set(
+                &path,
+                &["keys", "bind", "commands"],
+                toml_edit::value("ctrl+p")
+            )
+            .is_err()
+        );
         assert_eq!(AdeConfig::read(&path).unwrap().keys.bind.len(), 1);
     }
 
@@ -2070,18 +2453,33 @@ terminal = [\"find\"]
         assert_eq!(c.shells[0].args, ["-NoLogo"]);
         assert_eq!(c.folders[0].name, "payments");
         assert_eq!(c.sessions[0].run.as_deref(), Some("claude"));
-        assert_eq!(c.sessions[1], Session { name: "loose".into(), ..Session::default() });
+        assert_eq!(
+            c.sessions[1],
+            Session {
+                name: "loose".into(),
+                ..Session::default()
+            }
+        );
         assert_eq!(c.welcome.sessions, Some(true));
         let err = |t: &str| AdeConfig::parse(t, "f").unwrap_err().message;
         assert!(err("[[folders]]\nname = \"a\"\n[[folders]]\nname = \"a\"\n").contains("twice"));
         assert!(err("[[sessions]]\nname = \"a\"\n[[sessions]]\nname = \"a\"\n").contains("`a-2`"));
         assert!(err("[[shells]]\nname = \"a\"\ncommand = \"x\"\n[[shells]]\nname = \"a\"\ncommand = \"y\"\n").contains("twice"));
         assert!(err("[[folders]]\nname = \" \"\n").contains("empty `name`"));
-        assert!(err("[[shells]]\nname = \"a\"\ncommand = \"\"\n").contains("command = \"pwsh.exe\""));
-        assert!(err("[[sessions]]\nname = \"a\"\nfolder = \"nope\"\n").contains("add [[folders]] name = \"nope\""));
+        assert!(
+            err("[[shells]]\nname = \"a\"\ncommand = \"\"\n").contains("command = \"pwsh.exe\"")
+        );
+        assert!(
+            err("[[sessions]]\nname = \"a\"\nfolder = \"nope\"\n")
+                .contains("add [[folders]] name = \"nope\"")
+        );
         assert!(err("[[sessions]]\nname = \"a\"\nshell = \"zsh\"\n").contains("add a [[shells]]"));
-        let t = err("[terminal]\nshell = \"zsh\"\n[[shells]]\nname = \"bash\"\ncommand = \"bash\"\n");
-        assert!(t.contains("use one of bash") && t.contains("system's shell"), "{t}");
+        let t =
+            err("[terminal]\nshell = \"zsh\"\n[[shells]]\nname = \"bash\"\ncommand = \"bash\"\n");
+        assert!(
+            t.contains("use one of bash") && t.contains("system's shell"),
+            "{t}"
+        );
         assert!(err("[[sessions]]\nname = \"a\"\ncolour = \"red\"\n").contains("remove it"));
         assert!(err("[terminal]\nfont = \"x\"\n").contains("remove it"));
     }
@@ -2089,9 +2487,19 @@ terminal = [\"find\"]
     #[test]
     fn error_reports_need_a_service_and_errors_false_stops_them() {
         let f = |t: &str| toml::from_str::<Feedback>(t).unwrap();
-        assert_eq!(f("").reports(), Some((Feedback::DEFAULT_URL, Feedback::DEFAULT_KEY)), "the shipped key: on by default");
-        assert!(f("key = \"\"").reports().is_none(), "an empty key sends nothing");
-        assert_eq!(f("key = \"k\"").reports(), Some((Feedback::DEFAULT_URL, "k")));
+        assert_eq!(
+            f("").reports(),
+            Some((Feedback::DEFAULT_URL, Feedback::DEFAULT_KEY)),
+            "the shipped key: on by default"
+        );
+        assert!(
+            f("key = \"\"").reports().is_none(),
+            "an empty key sends nothing"
+        );
+        assert_eq!(
+            f("key = \"k\"").reports(),
+            Some((Feedback::DEFAULT_URL, "k"))
+        );
         assert!(f("key = \"k\"\nerrors = false").reports().is_none());
         assert!(f("key = \"k\"\nurl = \"\"").reports().is_none());
     }
@@ -2108,19 +2516,31 @@ terminal = [\"find\"]
         assert_eq!(c.tabs[0].split, Some(Split::Column));
         let (tabs, warnings) = c.open_tabs();
         let panes: Vec<Vec<String>> = tabs.iter().map(|t| t.panes.clone()).collect();
-        assert_eq!(panes, [vec!["a".to_owned()], vec!["b".to_owned()], vec![]], "gone dropped, a tab of none dropped, a session once");
+        assert_eq!(
+            panes,
+            [vec!["a".to_owned()], vec!["b".to_owned()], vec![]],
+            "gone dropped, a tab of none dropped, a session once"
+        );
         assert!(tabs[0].shown && tabs[2].file.as_deref() == Some("C:/x/r.ts"));
         assert_eq!(warnings.len(), 2);
         assert!(warnings[0].contains("`gone`"));
         // A file or a folder in a web pane (decision 0181) is no session: it is kept.
         let local = AdeConfig::parse("[[sessions]]\nname = \"a\"\n[[tabs]]\npanes = [\"a\", \"file:///C:/site/index.html\"]\n", "t").unwrap().open_tabs();
-        assert!(local.0[0].panes.len() == 2 && local.1.is_empty(), "{local:?}");
+        assert!(
+            local.0[0].panes.len() == 2 && local.1.is_empty(),
+            "{local:?}"
+        );
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(err("[[tabs]]\npanes = []\n").contains("no panes"));
         assert!(err("[[tabs]]\npanes = [\"a\",\"b\",\"c\",\"d\"]\n").contains("3 at most"));
         assert!(err("[[tabs]]\nfile = \"x\"\npanes = [\"a\"]\n").contains("no panes"));
         assert!(AdeConfig::parse("[[sessions]]\nname = \"a\"\n[[sessions]]\nname = \"b\"\n[[tabs]]\npanes = [\"a\"]\nshown = true\n[[tabs]]\npanes = [\"b\"]\nshown = true\n", "t").is_ok());
-        assert!(err("[[folders]]\nname = \"a\"\nshown = true\n[[folders]]\nname = \"b\"\nshown = true\n").contains("on 2 folders"));
+        assert!(
+            err(
+                "[[folders]]\nname = \"a\"\nshown = true\n[[folders]]\nname = \"b\"\nshown = true\n"
+            )
+            .contains("on 2 folders")
+        );
         assert!(err("[[tabs]]\npanes = [\"a\"]\nsplit = \"diagonal\"\n").contains("diagonal"));
         assert!(err("[[tabs]]\npanes = [\"a\"]\nfrom = \"a\"\n").contains("without `file`"));
     }
@@ -2131,16 +2551,39 @@ terminal = [\"find\"]
                     [tabs.items]\n\"files:editor\" = [\"src/a.ts\", \"src/b.ts\"]\n[tabs.item]\n\"files:editor\" = \"src/b.ts\"\n";
         let c = AdeConfig::parse(text, "t").unwrap();
         let tab = &c.tabs[0];
-        assert_eq!(tab.items.as_ref().unwrap()["files:editor"], ["src/a.ts", "src/b.ts"]);
+        assert_eq!(
+            tab.items.as_ref().unwrap()["files:editor"],
+            ["src/a.ts", "src/b.ts"]
+        );
         assert_eq!(tab.item.as_ref().unwrap()["files:editor"], "src/b.ts");
         let toml = toml::to_string(tab).unwrap();
-        assert_eq!(&toml::from_str::<DeskTab>(&toml).unwrap(), tab, "TOML round trip: {toml}");
-        assert_eq!(serde_json::from_value::<DeskTab>(serde_json::to_value(tab).unwrap()).unwrap(), *tab);
-        assert!(AdeConfig::parse("[[sessions]]\nname = \"a\"\n[[tabs]]\npanes = [\"a\"]\n", "t").unwrap().tabs[0].items.is_none(), "an old file loads");
+        assert_eq!(
+            &toml::from_str::<DeskTab>(&toml).unwrap(),
+            tab,
+            "TOML round trip: {toml}"
+        );
+        assert_eq!(
+            serde_json::from_value::<DeskTab>(serde_json::to_value(tab).unwrap()).unwrap(),
+            *tab
+        );
+        assert!(
+            AdeConfig::parse(
+                "[[sessions]]\nname = \"a\"\n[[tabs]]\npanes = [\"a\"]\n",
+                "t"
+            )
+            .unwrap()
+            .tabs[0]
+                .items
+                .is_none(),
+            "an old file loads"
+        );
 
         assert_eq!(pane_kind("files:editor"), Some("files:editor"));
         assert_eq!(pane_kind("files:editor src/a.ts"), Some("files:editor"));
-        assert_eq!(pane_kind("web:page https://example.com/a b"), Some("web:page"));
+        assert_eq!(
+            pane_kind("web:page https://example.com/a b"),
+            Some("web:page")
+        );
         assert_eq!(pane_kind("https://example.com/a:b"), None);
         assert_eq!(pane_kind("file:///C:/x/a:b"), None);
         assert_eq!(pane_kind("shop"), None);
@@ -2151,16 +2594,28 @@ terminal = [\"find\"]
         // A session named like a kind is a session: shown once, its second pane dropped as a session is.
         let named = AdeConfig::parse("[[sessions]]\nname = \"x:y\"\n[[sessions]]\nname = \"b\"\n[[tabs]]\npanes = [\"x:y\"]\n[[tabs]]\npanes = [\"x:y\", \"b\"]\n", "t").unwrap();
         let (tabs, warnings) = named.open_tabs();
-        assert_eq!((tabs[1].panes.as_slice(), warnings.len()), (["b".to_owned()].as_slice(), 0));
+        assert_eq!(
+            (tabs[1].panes.as_slice(), warnings.len()),
+            (["b".to_owned()].as_slice(), 0)
+        );
 
         // An entry whose pane is not shown (its session is shown in an earlier tab) goes with it.
         let dropped = AdeConfig::parse("[[sessions]]\nname = \"x:y\"\n[[sessions]]\nname = \"b\"\n[[tabs]]\npanes = [\"x:y\"]\n[[tabs]]\npanes = [\"x:y\", \"b\"]\n[tabs.items]\n\"x:y\" = [\"i\"]\n", "t").unwrap().open_tabs().0;
         assert!(dropped[1].items.is_none() && dropped[1].panes == ["b"]);
 
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
-        assert!(err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.items]\n\"web:page\" = [\"a\"]\n").contains("add \"web:page\" to panes"));
-        assert!(err("[[tabs]]\nfile = \"C:/x/a.ts\"\n[tabs.items]\n\"files:editor\" = [\"a\"]\n").contains("add \"files:editor\" to panes"));
-        assert!(err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.item]\n\"files:editor\" = \"x\"\n").contains("not one of its items (none)"));
+        assert!(
+            err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.items]\n\"web:page\" = [\"a\"]\n")
+                .contains("add \"web:page\" to panes")
+        );
+        assert!(
+            err("[[tabs]]\nfile = \"C:/x/a.ts\"\n[tabs.items]\n\"files:editor\" = [\"a\"]\n")
+                .contains("add \"files:editor\" to panes")
+        );
+        assert!(
+            err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.item]\n\"files:editor\" = \"x\"\n")
+                .contains("not one of its items (none)")
+        );
         assert!(err("[[tabs]]\npanes = [\"files:editor\"]\n[tabs.items]\n\"files:editor\" = [\"a\"]\n[tabs.item]\n\"files:editor\" = \"x\"\n").contains("(a)"));
     }
 
@@ -2174,7 +2629,11 @@ terminal = [\"find\"]
         let ws = AdeConfig::parse("[[sessions]]\nname = \"w\"\n", "w").unwrap();
         let c = user.clone().over(ws);
         assert_eq!(c.sessions[0].name, "w", "the closer list replaces");
-        assert_eq!((c.folders.len(), c.shells.len()), (1, 1), "an empty list leaves the farther one");
+        assert_eq!(
+            (c.folders.len(), c.shells.len()),
+            (1, 1),
+            "an empty list leaves the farther one"
+        );
         assert_eq!(c.terminal.shell.as_deref(), Some("a"));
         assert_eq!(user.clone().over(AdeConfig::default()), user);
     }
@@ -2186,19 +2645,32 @@ terminal = [\"find\"]
         assert_eq!(c.new_session.branch.as_deref(), Some("agent/{name}"));
         let ws = AdeConfig::parse("[new-session]\nrun = \"pwsh\"\n", "w").unwrap();
         let both = c.clone().over(ws);
-        assert_eq!((both.new_session.run.as_deref(), both.new_session.worktrees.as_deref()), (Some("pwsh"), Some("{repo}-worktrees")), "key by key");
+        assert_eq!(
+            (
+                both.new_session.run.as_deref(),
+                both.new_session.worktrees.as_deref()
+            ),
+            (Some("pwsh"), Some("{repo}-worktrees")),
+            "key by key"
+        );
         for ok in ["~/wt", "~", "C:\\wt", "D:/wt", "/srv/wt", "{repo}/../wt"] {
             AdeConfig::parse(&format!("[new-session]\nworktrees = '{ok}'\n"), "f").unwrap();
         }
         let err = |t: &str| AdeConfig::parse(t, "f").unwrap_err().message;
         assert!(err("[new-session]\nrun = \" \"\n").contains("run is empty"));
-        assert!(err("[new-session]\nbranch = \"agent {name}\"\n").contains("like branch = \"agent/{name}\""));
+        assert!(
+            err("[new-session]\nbranch = \"agent {name}\"\n")
+                .contains("like branch = \"agent/{name}\"")
+        );
         assert!(err("[new-session]\nbranch = \"{name}/\"\n").contains("ends with /"));
         assert!(err("[new-session]\nbranch = \"\"\n").contains("no branch name"));
         assert!(err("[new-session]\nworktrees = \"wt\"\n").contains("not a whole path"));
         assert!(err("[new-session]\nworktrees = \"\"\n").contains("not a whole path"));
         let e = err("[new-session]\ntool = \"x\"\n");
-        assert!(e.contains("remove it") && e.contains("[new-session] run, branch and worktrees"), "{e}");
+        assert!(
+            e.contains("remove it") && e.contains("[new-session] run, branch and worktrees"),
+            "{e}"
+        );
     }
 
     #[test]
