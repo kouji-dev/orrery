@@ -6679,7 +6679,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-desktop"
-version = "0.30.17"
+version = "0.30.18"
 dependencies = [
  "axum",
  "base64 0.22.1",

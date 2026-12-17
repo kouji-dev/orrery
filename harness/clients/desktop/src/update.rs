@@ -51,8 +51,8 @@ const STABLE: &str =
 const STABLE: &str =
     "https://github.com/kouji-dev/orrery-releases/releases/latest/download/latest.json";
 
-/// What the setup is run with: `/R` makes it an update (its progress window, then the app again); `/S` keeps one
-/// from before 0.30.16 silent.
+/// What the setup is run with: silent, as an update. It replaces the files unseen, then starts the app again.
+/// (The setups of 0.30.16 and 0.30.17 showed a progress window on `/R`.)
 pub const SETUP_ARGS: [&str; 2] = ["/S", "/R"];
 /// The installer's uninstaller: beside the exe only in an installed copy.
 pub const UNINSTALLER: &str = "uninstall.exe";
@@ -774,8 +774,8 @@ fn scratch() -> PathBuf {
     std::env::temp_dir().join("orrery-desktop-update")
 }
 
-/// Runs the verified setup as an update (`/R`): it shows its progress window, replaces the files, then starts the
-/// app again. A setup older than 0.30.16 ran unseen.
+/// Runs the verified setup as an update (`/R`), unseen: it replaces the files, then starts the
+/// app again.
 #[cfg(windows)]
 fn apply(setup: &Path, _dir: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt as _;

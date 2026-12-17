@@ -102,7 +102,7 @@ function makensis() {
 }
 
 /** `<file>.sig` beside the file, with the release's minisign key, as `tauri build` signs updater payloads. */
-function sign(file) {
+export function sign(file) {
   if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
     throw new Error('--sign needs TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD): the old ADE\'s updater key, kept by the maintainers');
   }

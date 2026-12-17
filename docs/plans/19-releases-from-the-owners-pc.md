@@ -69,7 +69,7 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 | Checksums, install test, `harness-latest.json`, extensions list, publishing, changelog | PC |
 | Harness Mac | Codemagic, started by the script before the push, from a private branch: the install scripts expect all four targets |
 | ADE Mac | Codemagic, only when asked for |
-| Desktop app Mac | Codemagic `desktop-mac` (codemagic.yaml), from the tag `vX.Y.Z`, into its draft; group `desktop_release` holds the updater key |
+| Desktop app Mac | `pnpm release:desktop:mac start`: Codemagic `desktop-mac` (codemagic.yaml), then Bitrise (bitrise.yml), then CircleCI (.circleci/config.yml), the first that accepts; from the tag `vX.Y.Z`. Codemagic holds the updater key and uploads into the draft; Bitrise and CircleCI hold no secret: `pnpm release:desktop:mac fetch` downloads their build to the owner's PC, signs it there and uploads it. Added 2026-12-17, after Codemagic cut its free Mac minutes from 500 to 250 a month (2026-12-16) |
 | Site deploy | GitHub, under a minute a deploy |
 
 ### The harness flow

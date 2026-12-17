@@ -5,7 +5,7 @@ description: Release the Orrery desktop app (orrery-desktop) for Windows and Mac
 
 # Desktop release
 
-Released from the owner's PC (Windows) and Codemagic (Mac), never the GitHub workflow. Plan:
+Released from the owner's PC (Windows) and a hosted Mac (Codemagic, then Bitrise, then CircleCI), never the GitHub workflow. Plan:
 `docs/plans/19-releases-from-the-owners-pc.md`. Publishing waits for the user's go-ahead.
 
 ## Steps
@@ -14,7 +14,10 @@ Released from the owner's PC (Windows) and Codemagic (Mac), never the GitHub wor
    do now, one line each, no commit prefixes, no decision numbers. The release refuses to build without it.
 2. Bump `harness/clients/desktop/Cargo.toml` and the `orrery-desktop` entry of `Cargo.lock`. Commit, tag `vX.Y.Z`,
    push `HEAD:main` (fast-forward), push the tag, `git fetch origin main:main`, check HEAD = main = origin/main.
-3. Windows: `pnpm release:desktop:local build`. Mac: Codemagic workflow `desktop-mac` on the tag.
+3. Windows: `pnpm release:desktop:local build`. Mac: `pnpm release:desktop:mac start` on the pushed tag, after the
+   draft exists (the Windows build opens it; else `gh release create vX.Y.Z --draft`): it asks Codemagic, then Bitrise,
+   then CircleCI, and the first that accepts builds (see Mac build below). `pnpm release:desktop:mac status <provider> <id>`;
+   a finished Bitrise or CircleCI build: `pnpm release:desktop:mac fetch <provider> <id>`.
    `pnpm release:desktop:local status` until both say uploaded.
 4. `pnpm release:desktop:local publish --yes`. It refuses a dirty worktree: publish from a clean detached worktree
    of the tag (`git worktree add --detach <dir> vX.Y.Z`), then remove it.
@@ -23,6 +26,28 @@ Released from the owner's PC (Windows) and Codemagic (Mac), never the GitHub wor
    `extensions.json`). Then check the list (below).
 7. Check: the release is "Latest" with 5 assets; `latest.json` and `ade-mac-latest.json` say X.Y.Z with the notes;
    `changelog.json`'s first entry is `vX.Y.Z`.
+
+## Mac build (`scripts/release/mac-build.mjs`)
+
+Three hosted Macs, each on a free allowance, asked in this order. One that refuses (out of minutes, billing asked,
+no token) is said and the next is tried; `--only <provider>` asks one.
+
+| Provider | Config | Free allowance (2026-12) | Names in `~/.tauri/release.env` |
+|---|---|---|---|
+| Codemagic | `codemagic.yaml` `desktop-mac` | 250 minutes a month, refilled on the 1st | `CODEMAGIC_API_TOKEN`, `CODEMAGIC_HARNESS_APP_ID` |
+| Bitrise | `bitrise.yml` (uploaded by the script before each build) | 6 builds without a card | `BITRISE_API_TOKEN`, `BITRISE_APP_SLUG` |
+| CircleCI | `.circleci/config.yml` on `main` | 30,000 credits a month, 200 a minute | `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG`, `CIRCLECI_DEFINITION_ID` |
+
+- The three configs run the same steps: a change to one goes into all three.
+- Codemagic holds the signing key and `GH_TOKEN` (group `desktop_release`): it signs and uploads into the **draft**.
+- **Bitrise and CircleCI hold no secret.** Their build is unsigned and uploads nothing. `fetch` downloads its `.dmg`
+  and `Orrery.app.tar.gz` here, signs the archive with this PC's key and uploads the three files into the release,
+  a draft or a published one (then `pnpm release:desktop:local publish` again for the Mac feed). Never add the
+  signing key or a GitHub token to either.
+- Never print a token.
+- Bitrise reads the repository through a read-only deploy key; CircleCI's GitHub App is installed on `orrery` only.
+  On CircleCI only the script starts a build (main's config, the tag's code): a pipeline without its `tag` parameter runs nothing.
+- The harness's Mac build is not covered: it stays on Codemagic (`pnpm release:harness:local`).
 
 ## changelog.json (kouji-dev/orrery-releases, main)
 

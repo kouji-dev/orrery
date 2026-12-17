@@ -1,0 +1,56 @@
+---
+# The desktop app for Mac on Bitrise: the steps of codemagic.yaml's `desktop-mac`, the second place a Mac build
+# runs when Codemagic refuses (`pnpm release:desktop:mac`). Bitrise keeps its own copy of this file (the project's
+# config is stored on bitrise.io, so a tag pushed before a change here builds with the new steps): the release
+# script uploads this file before it starts a build. Edit it here, never in Bitrise's editor.
+#
+# Bitrise holds no secret of ours: the build is unsigned and uploads nothing. Its .dmg and Orrery.app.tar.gz are the
+# build's artifacts; `pnpm release:desktop:mac fetch bitrise <build>` downloads them on the owner's PC, signs the
+# update archive there and uploads them into the release.
+#
+# Limits: Apple silicon only; ad-hoc signed; nothing is cached, so every build compiles from scratch; the free plan
+# allows 6 builds until a card is on file; Xcode 26.x only (Xcode 27's linker leaves a proc-macro rustc 1.97 cannot
+# read); the repository is read through a read-only deploy key, so no webhook starts a build: only the script does.
+format_version: '26'
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+project_type: other
+workflows:
+  desktop-mac:
+    steps:
+    - activate-ssh-key@4:
+        run_if: '{{getenv "SSH_RSA_PRIVATE_KEY" | ne ""}}'
+    - git-clone@8: {}
+    - script@1:
+        title: Build and package the desktop app
+        timeout: 4800
+        inputs:
+        - content: |
+            #!/usr/bin/env bash
+            set -euo pipefail
+            v=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/clients/desktop/Cargo.toml | head -n1)
+            tag="${BITRISE_GIT_TAG:-}"
+            if [ -n "$tag" ] && [ "v$v" != "$tag" ]; then echo "$tag but harness/clients/desktop/Cargo.toml is $v"; exit 1; fi
+            export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+
+            command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup toolchain install
+            rustup target add aarch64-apple-darwin
+            # The shipped staging builds Performance's Rust views.
+            rustup target add wasm32-wasip2
+            node --version
+            corepack enable
+            xcodebuild -version | head -1
+            if xcodebuild -version | head -1 | grep -q 'Xcode 27'; then echo "Xcode 27 here: set meta.bitrise.io.stack to a 26.x stack"; exit 1; fi
+
+            export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+            export RUSTFLAGS="--remap-path-prefix=$PWD=/build"
+            node scripts/release/desktop-package.mjs --out dist-desktop
+            ls -l dist-desktop
+            # The files alone: dist-desktop/app is the unpacked bundle.
+            cp dist-desktop/*.dmg dist-desktop/*.app.tar.gz "$BITRISE_DEPLOY_DIR/"
+    - deploy-to-bitrise-io@3: {}
+meta:
+  bitrise.io:
+    stack: osx-xcode-26.4.x
+    machine_type_id: g2.mac.large

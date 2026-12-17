@@ -1,0 +1,76 @@
+# The desktop app for Mac on CircleCI: the steps of codemagic.yaml's `desktop-mac`, the third place a Mac build runs
+# (`pnpm release:desktop:mac`, after Codemagic and Bitrise). Only that script starts a build: with this file as it
+# is on `main`, the tag's code and the tag as the `tag` parameter. Without the parameter no workflow runs.
+#
+# CircleCI holds no secret of ours: the build is unsigned and uploads nothing. Its .dmg and Orrery.app.tar.gz are the
+# job's artifacts; `pnpm release:desktop:mac fetch circleci <pipeline>` downloads them on the owner's PC, signs the
+# update archive there and uploads them into the release.
+#
+# Limits: Apple silicon only; ad-hoc signed (Gatekeeper asks to open it by hand); nothing is cached, so every build
+# compiles from scratch; the free plan has 30,000 credits a month and m4pro.medium (the only Mac it offers) costs
+# 200 a minute: 150 minutes; Xcode 26.x only (Xcode 27's linker leaves a proc-macro rustc 1.97 cannot read).
+version: 2.1
+
+parameters:
+  tag:
+    type: string
+    default: ""
+
+jobs:
+  desktop-mac:
+    macos:
+      xcode: "26.4.1"
+    resource_class: m4pro.medium
+    environment:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - checkout
+      - run:
+          name: The code is the tag's
+          command: |
+            set -euo pipefail
+            tag="<< pipeline.parameters.tag >>"
+            if [ -z "$tag" ]; then echo "no tag parameter: start this build with pnpm release:desktop:mac start --only circleci"; exit 1; fi
+            v=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/clients/desktop/Cargo.toml | head -n1)
+            if [ "v$v" != "$tag" ]; then echo "$tag but harness/clients/desktop/Cargo.toml is $v"; exit 1; fi
+            echo "export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" >> "$BASH_ENV"
+      - run:
+          name: Rust and pnpm
+          command: |
+            set -euo pipefail
+            command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup toolchain install
+            rustup target add aarch64-apple-darwin
+            # The shipped staging builds Performance's Rust views.
+            rustup target add wasm32-wasip2
+            node --version
+            corepack enable
+            xcodebuild -version | head -1
+            if xcodebuild -version | head -1 | grep -q 'Xcode 27'; then echo "Xcode 27 here: set macos.xcode to a 26.x CircleCI offers"; exit 1; fi
+            echo "export PATH=\"$HOME/.cargo/bin:\$PATH\"" >> "$BASH_ENV"
+      - run:
+          name: Build and package
+          no_output_timeout: 40m
+          command: |
+            set -euo pipefail
+            export RUSTFLAGS="--remap-path-prefix=$PWD=/build"
+            node scripts/release/desktop-package.mjs --out dist-desktop
+            ls -l dist-desktop
+            # The files alone: dist-desktop/app is the unpacked bundle.
+            mkdir -p artifacts
+            cp dist-desktop/*.dmg dist-desktop/*.app.tar.gz artifacts/
+      - store_artifacts:
+          path: artifacts
+
+workflows:
+  desktop-mac:
+    # A pipeline anything else started (a pushed tag) has no `tag` parameter: nothing runs, no credit is spent.
+    when: << pipeline.parameters.tag >>
+    jobs:
+      - desktop-mac:
+          # The pipeline checks out a tag: without a tag filter CircleCI runs nothing on one.
+          filters:
+            tags:
+              only: /.*/

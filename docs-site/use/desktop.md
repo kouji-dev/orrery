@@ -1027,10 +1027,10 @@ Each choice is one switch of words: press one, or focus it and use left and righ
   install says why, with **Try again**. With `mode = "auto"` it opens already downloading.
 - **One install, three places:** the popup's **Update now**, What's new's and the Settings card's **Install and
   restart** run the same install, and all three and the chip show the same progress.
-- **Between quitting and opening again** on Windows, the installer's own window shows its progress, then closes
-  itself and opens Orrery. Limits: it is the installer's plain window, not Orrery's; the first update from 0.30.15
-  or older to a newer version already shows it (the new installer decides), but the installer of 0.30.15 itself
-  runs unseen; on a Mac nothing shows while the app is replaced (a few seconds).
+- **Between quitting and opening again** nothing shows: the installer runs in the background, then opens Orrery
+  (a few seconds; longer on a slow disk). Limits: there is no progress to watch, so do not start Orrery by hand
+  meanwhile; the installers of 0.30.16 and 0.30.17 showed their own progress window, and an update to one of them
+  still does; the setup you download and open yourself shows its pages as before.
 - **The chip** in the top bar says **Update to x.y.z** when one is out, then **Downloading 42%**, **Restarting…**, or
   **Update failed**. A press opens What's new on the update.
 - **Limits of the popup:** **Later** hides it until a newer version is out or the app starts again (the chip

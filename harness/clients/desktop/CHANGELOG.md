@@ -3,6 +3,10 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.18
+
+- On Windows, an update installs in the background: the installer's window no longer shows between the app closing and opening again.
+
 ## 0.30.17
 
 - Agents can use the app: inside a session, `orrery command list`, `show` and `run` list and run the app's actions. Files, Changes and the web pane offer 44 of them: open a file, stage and commit, open a page and more.

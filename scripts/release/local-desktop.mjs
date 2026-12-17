@@ -108,7 +108,7 @@ function run(cmd, args, env = {}) {
 }
 
 /** The signing key: the environment's, else ~/.tauri/release.env's. Never printed. */
-function signingEnv() {
+export function signingEnv() {
   const file = join(homedir(), '.tauri', 'release.env');
   const saved = existsSync(file) ? parseEnvFile(readFileSync(file, 'utf8')) : {};
   const key = process.env.TAURI_SIGNING_PRIVATE_KEY || saved.TAURI_SIGNING_PRIVATE_KEY;
