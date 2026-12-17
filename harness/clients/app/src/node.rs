@@ -42,6 +42,8 @@ pub struct Node {
     known: Arc<Mutex<Known>>,
     /// Set: its frames and its `node.lost` no longer reach the listener (a node let go on purpose).
     hushed: Arc<std::sync::atomic::AtomicBool>,
+    /// Set once its messages stopped: the link is lost.
+    ended: Arc<std::sync::atomic::AtomicBool>,
     /// Set by [`reach`]: another build than this app's, kept because sessions run in it (decision 0180 §4).
     pub older: bool,
 }
@@ -210,6 +212,8 @@ impl Node {
         let replies = Arc::clone(&pending);
         let hushed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let quiet = Arc::clone(&hushed);
+        let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let over = Arc::clone(&ended);
         let listen = move |frame: Value| {
             if !quiet.load(Ordering::SeqCst) {
                 listen(frame);
@@ -233,6 +237,7 @@ impl Node {
                 }
             }
             // Everybody still waiting hears that the node went.
+            over.store(true, Ordering::SeqCst);
             replies.lock().expect("pending").clear();
             listen(json!({ "t": "node.lost" }));
         });
@@ -242,6 +247,7 @@ impl Node {
             next: Arc::new(AtomicU64::new(1)),
             known: Arc::default(),
             hushed,
+            ended,
             older: false,
         }
     }
@@ -332,6 +338,14 @@ impl Node {
             return Err(reply);
         }
         Err(reply)
+    }
+}
+
+impl Node {
+    /// Whether this node is no longer the app's: its link is lost, or it was let go on purpose ([`Self::hush`],
+    /// a node being replaced). What it held for the app (a view's watches) is gone with it.
+    pub fn gone(&self) -> bool {
+        self.ended.load(Ordering::SeqCst) || self.hushed.load(Ordering::SeqCst)
     }
 }
 
@@ -935,5 +949,6 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         assert_eq!(*heard.lock().unwrap(), ["terminal.exit", "node.lost"]);
+        assert!(node.gone(), "a node whose messages stopped is gone");
     }
 }

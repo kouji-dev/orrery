@@ -280,6 +280,26 @@ fn a_clean_folder_says_no_changes() {
 }
 
 #[test]
+fn a_clean_folder_offers_refresh_and_it_reads_git_again() {
+    let repo = Arc::new(Mutex::new(Repo::default()));
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:Refresh").unwrap();
+    let reads = |r: &Arc<Mutex<Repo>>| {
+        r.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.exec" && c["args"].as_array().is_some_and(|a| a.iter().any(|x| x == "status"))).count()
+    };
+    let before = reads(&repo);
+    app.press("text:Refresh").unwrap();
+    app.wait_for("text:No changes").unwrap();
+    for _ in 0..50 {
+        if reads(&repo) > before {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(reads(&repo) > before, "Refresh runs git status again");
+}
+
+#[test]
 fn a_binary_file_says_there_is_no_preview() {
     let repo = Arc::new(Mutex::new(Repo {
         status: " M logo.png\0".to_owned(),

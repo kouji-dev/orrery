@@ -257,9 +257,10 @@ export function home(path: string): string {
 
 let nextNotice = 0;
 /** Shows `text` on the status row for a few seconds. */
-export function say(text: string) {
-  // All but a success goes to the log file too: a failure read in the footer is gone in six seconds.
-  if (!text.startsWith("✓")) post("said", { text });
+export function say(text: string, kind?: "mistake") {
+  // All but a success goes to the log file too: a failure read in the footer is gone in six seconds. A `mistake`
+  // is the person's own slip, said with its fix (nothing to paste): logged, never sent as an error report.
+  if (!text.startsWith("✓")) post("said", kind ? { text, mistake: true } : { text });
   notice.set(text);
   const mine = ++nextNotice;
   setTimeout(() => {

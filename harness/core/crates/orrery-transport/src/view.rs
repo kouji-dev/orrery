@@ -105,6 +105,28 @@ impl From<Refused> for ViewFailure {
     }
 }
 
+/// The paths one watch event tells the view changed. An error (the system dropped events) or an earlier lost
+/// frame (`lost`) adds `root`, the watched path itself: everything under it may have changed. A read is not a
+/// change: a view reading what it watches would loop.
+fn changed_paths(event: notify::Result<notify::Event>, root: &str, lost: &std::sync::atomic::AtomicBool) -> Vec<String> {
+    let mut out = match event {
+        Ok(e) if matches!(e.kind, notify::EventKind::Access(_)) => return Vec::new(),
+        Ok(e) => {
+            let rescan = e.need_rescan();
+            let mut paths: Vec<String> = e.paths.iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+            if rescan {
+                paths.push(root.to_owned());
+            }
+            paths
+        }
+        Err(_) => vec![root.to_owned()],
+    };
+    if lost.swap(false, Ordering::Relaxed) && !out.iter().any(|p| p == root) {
+        out.push(root.to_owned());
+    }
+    out
+}
+
 /// The node's view calls and the watches they hold.
 pub struct Views {
     manifest_of: ManifestOf,
@@ -321,21 +343,18 @@ impl Views {
         use notify::Watcher as _;
         let id = format!("w-{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let (named, tx) = (id.clone(), push.clone());
+        let root = path.to_string_lossy().replace('\\', "/");
+        // Changes were lost (the system's queue overflowed in a build, or the connection was full): the next
+        // frame that goes out is followed by one naming the watched path itself, so the view reads it all again.
+        let lost = std::sync::atomic::AtomicBool::new(false);
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                let Ok(event) = event else { return };
-                // A read is not a change: a view reading what it watches would loop.
-                if matches!(event.kind, notify::EventKind::Access(_)) {
-                    return;
-                }
-                for path in event.paths {
-                    let frame = ViewFrame::Changed {
-                        watch: named.clone(),
-                        path: path.to_string_lossy().replace('\\', "/"),
-                    };
-                    // shortcut: a full connection drops the change; the view reads again on the next one.
-                    if let Ok(value) = serde_json::to_value(&frame) {
-                        let _ = tx.try_send(value);
+                for path in changed_paths(event, &root, &lost) {
+                    let frame = ViewFrame::Changed { watch: named.clone(), path };
+                    // shortcut: a change lost while nothing else changes waits for the next one (or the view's
+                    // own refresh); upgrade to a timer if that shows.
+                    if serde_json::to_value(&frame).is_ok_and(|value| tx.try_send(value).is_err()) {
+                        lost.store(true, Ordering::Relaxed);
                     }
                 }
             })
@@ -722,6 +741,24 @@ mod tests {
         // Windows needs developer mode or an elevated user for a link: skip without one.
         #[cfg(windows)]
         return std::os::windows::fs::symlink_dir(target, link).is_ok();
+    }
+
+    #[test]
+    fn lost_changes_name_the_watched_folder_once() {
+        use std::sync::atomic::AtomicBool;
+        let lost = AtomicBool::new(false);
+        let event = |kind| Ok(notify::Event::new(kind).add_path(PathBuf::from("/r/a.txt")));
+        let any = notify::EventKind::Any;
+        assert_eq!(changed_paths(event(any), "/r", &lost), ["/r/a.txt"]);
+        // A read is not a change.
+        assert!(changed_paths(event(notify::EventKind::Access(notify::event::AccessKind::Any)), "/r", &lost).is_empty());
+        // The system dropped events: everything under the folder may have changed.
+        assert_eq!(changed_paths(Err(notify::Error::generic("overflow")), "/r", &lost), ["/r"]);
+        assert_eq!(changed_paths(Ok(notify::Event::new(any).set_flag(notify::event::Flag::Rescan)), "/r", &lost), ["/r"]);
+        // A frame the connection refused: the next change brings the folder with it, once.
+        lost.store(true, Ordering::Relaxed);
+        assert_eq!(changed_paths(event(any), "/r", &lost), ["/r/a.txt", "/r"]);
+        assert_eq!(changed_paths(event(any), "/r", &lost), ["/r/a.txt"]);
     }
 
     #[test]

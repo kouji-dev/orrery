@@ -199,6 +199,17 @@ export default function DesktopChanges() {
     if (next) untracked(() => choose(next!));
   });
 
+  // Each opening of the dialog (the shell stamps `at`) reads git again: a change the watch missed shows. Not the
+  // opening this view started on: its first read is that one.
+  let opened = Number((untracked(props) as { at?: unknown }).at) || 0;
+  effect(() => {
+    const at = Number((props() as { at?: unknown }).at) || 0;
+    if (at && at !== opened) {
+      opened = at;
+      void refresh();
+    }
+  });
+
   cleanup(
     keymap.bind(
       {
@@ -274,7 +285,12 @@ export default function DesktopChanges() {
         failed()
       ) : fill() === "clean" ? (
         <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
-          <Empty icon="check-circle" text="No changes" body={`The working tree in ${cwd()} is clean.`} />
+          <Empty
+            icon="check-circle"
+            text="No changes"
+            body={`The working tree in ${cwd()} is clean.`}
+            action={<Button size="sm" text="Refresh" onPress={() => void refresh()} />}
+          />
         </View>
       ) : (
         listPane

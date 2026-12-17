@@ -116,8 +116,8 @@ pub struct Shared {
     pub next_ask: u64,
     /// What `openTab(surface, props)` gave each view, by key (`props()`).
     pub props: HashMap<String, Value>,
-    /// `view.watch` id -> the view key it belongs to.
-    watches: HashMap<String, String>,
+    /// The file watches the views hold, each with the node it lives in (`watches.rs`).
+    pub watches: crate::watches::Watches,
     /// `shared(key)`, per extension.
     kv: HashMap<(String, String), Value>,
     /// Every machine as the shell lists them (`orrery.focus`), for a view's `machines()`.
@@ -365,6 +365,7 @@ impl Core {
                 }
                 "node.lost" => {
                     crate::log::warn("node", "the link to this computer's node is lost");
+                    shared.lock().expect("shared").watches.forget_gone();
                     let _ = shell.send(t, frame);
                 }
                 "view.changed" => {
@@ -373,7 +374,7 @@ impl Core {
                         return;
                     }
                     let s = shared.lock().expect("shared");
-                    if let Some(channel) = s.watches.get(watch).and_then(|k| s.channels.get(k)) {
+                    for channel in s.watches.views(watch).iter().filter_map(|k| s.channels.get(k)) {
                         let _ = channel.send("view.changed", frame.clone());
                     }
                 }
@@ -702,10 +703,11 @@ impl Core {
         });
         // `orrery.said`: a failure or a warning the footer showed (`say` in ui/state.ts), kept in the log file.
         // Only a `✗` line is a failure; the other footer lines are plain notes, logged at INFO.
+        // `mistake`: the person's own slip (nothing on the clipboard), said with its fix: never an error report.
         ch.handle("orrery.said", |call| {
             if let Some(said) = call.data()["text"].as_str() {
                 let text = said.trim_start_matches('✗').trim();
-                if said.starts_with('✗') {
+                if said.starts_with('✗') && call.data()["mistake"] != true {
                     crate::log::warn("footer", text);
                 } else {
                     crate::log::info("footer", text);
@@ -795,10 +797,20 @@ impl Core {
             o.insert("cwd".into(), cwd);
         }
         // The node of the machine the focused agent runs on (decision 0143).
-        let node = match focus["machine"].as_str() {
+        let mut node = match focus["machine"].as_str() {
             Some(m) if m != crate::machines::LOCAL => crate::machines::node(m),
             _ => self.node(),
         };
+        if t == "view.unwatch" {
+            // To the node that holds the watch, whatever is focused now. A watch whose node went away (replaced
+            // after an update, a lost link) ended with it: answered here, not an error.
+            let id = request["watch"].as_str().unwrap_or_default();
+            match self.shared.lock().expect("shared").watches.release(id, key) {
+                Some(holder) => node = Some(holder),
+                None => return reply(Ok(json!({}))),
+            }
+        }
+        let holder = node.clone();
         let shared = Arc::clone(&self.shared);
         let key = key.to_owned();
         let core = self.clone();
@@ -809,12 +821,8 @@ impl Core {
         });
         self.forward_to(node, reply, request, move |reply| match reply {
             Ok(value) => {
-                if let Some(watch) = value["watch"].as_str() {
-                    shared
-                        .lock()
-                        .expect("shared")
-                        .watches
-                        .insert(watch.to_owned(), key.clone());
+                if let (Some(watch), Some(holder)) = (value["watch"].as_str(), holder) {
+                    shared.lock().expect("shared").watches.hold(watch, &key, holder);
                 }
                 Ok(value)
             }
@@ -1258,22 +1266,23 @@ impl Core {
             (Some(e), Some(s)) => format!("view:{e}:{s}"),
             _ => "host".to_owned(),
         };
+        let older = node.older;
         self.rt.spawn(async move {
-            let result = map(node.request(request).await);
-            // A refusal is the policy answering as decided (decision 0177), not a fault: debug, not a warning. A
-            // request this node does not have (decision 0180 §3) was said once by the node itself: nothing here.
-            let refusal = matches!(&result, Err(r) if r.get("refused").is_some());
-            let unsupported = matches!(&result, Err(r) if r["unsupported"] == true);
-            let answer = result.map_err(|r| r.to_string());
-            if let Err(why) = &answer
-                && !unsupported
-            {
-                if refusal {
-                    ::log::debug!("{area}: {t} refused: {why}");
-                } else {
-                    crate::log::warn(&area, &format!("{t} failed: {why}"));
+            use crate::watches::{Failure, explained, failure};
+            // Only a fault is a warning (and so an error report): a refusal is the policy answering, a node that
+            // is away or older is a state already said once, and the view shows each of them with its fix.
+            let answer = map(node.request(request).await).map_err(|r| {
+                let kind = failure(&r, older);
+                let why = explained(r, kind).to_string();
+                match kind {
+                    Failure::Unsupported => {}
+                    Failure::Refused => ::log::debug!("{area}: {t} refused: {why}"),
+                    Failure::Away => crate::log::info(&area, &format!("{t} not sent, the node is away: {why}")),
+                    Failure::Older => crate::log::info(&area, &format!("{t} failed on the older node: {why}")),
+                    Failure::Fault => crate::log::warn(&area, &format!("{t} failed: {why}")),
                 }
-            }
+                why
+            });
             reply(answer);
         });
     }
@@ -1836,6 +1845,19 @@ mod tests {
         assert_eq!(step_of("orrery: installing jira…"), Some(("installing", 3)));
         assert_eq!(step_of("orrery: could not fetch the index"), None);
         assert_eq!(step_of("error: verifying failed"), None);
+    }
+
+    /// A watch that is not held any more (its node was replaced after an update, or it never was): stopping it is
+    /// answered here, with no node and no error. Before, the new node refused it ("`files` holds no watch `w-6`")
+    /// and that went out as an error report.
+    #[test]
+    fn stopping_a_watch_its_node_took_away_is_no_error() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reply: Reply = Box::new(move |r| tx.send(r).unwrap());
+        core.view_request("files:tree", "files", "tree", json!({ "t": "view.unwatch", "watch": "w-6" }), reply);
+        assert_eq!(rx.try_recv().unwrap(), Ok(json!({})), "answered at once, though no node is connected");
     }
 
     #[test]

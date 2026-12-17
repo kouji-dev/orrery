@@ -30,6 +30,8 @@ pub struct Desk<H: Host + 'static = Live> {
     settings: Value,
     /// The last hand-over picked (`at`): each once.
     handed: f64,
+    /// The last opening read (`at`): each opening of the dialog reads git again.
+    opened: f64,
     /// The file shown on the right: git's path.
     pick: Option<String>,
     /// `None`: not read yet (Loading), or folded.
@@ -129,6 +131,7 @@ impl<H: Host + 'static> Desk<H> {
             props: json!({}),
             settings: json!({}),
             handed: 0.0,
+            opened: 0.0,
             pick: None,
             sides: None,
             shown: HashSet::new(),
@@ -190,12 +193,26 @@ impl<H: Host + 'static> Desk<H> {
         self.settings = s.settings.clone();
         self.props = s.props.clone();
         let cwd = s.focused.as_ref().map(|a| a.cwd.clone()).filter(|c| !c.is_empty());
+        let reopened = self.reopened();
         if cwd != self.want {
             self.want = cwd;
             self.later(Self::follow);
+        } else if reopened {
+            // A change the watch missed shows on the next opening.
+            self.later(Self::refresh);
         } else if self.pick_default() {
             // A file handed over again: picked above.
         }
+    }
+
+    /// Whether the props carry an opening (`at`) not seen yet; it is then seen.
+    fn reopened(&mut self) -> bool {
+        let at = self.props.get("at").and_then(Value::as_f64).unwrap_or(0.0);
+        let new = at != 0.0 && at != self.opened;
+        if new {
+            self.opened = at;
+        }
+        new
     }
 
     fn follow(&mut self) {
@@ -363,7 +380,8 @@ impl<H: Host + 'static> Desk<H> {
             "failed" => self.failed(),
             "clean" => center(
                 empty("check-circle", "No changes")
-                    .prop("body", format!("The working tree in {} is clean.", self.g.cwd().unwrap_or_default())),
+                    .prop("body", format!("The working tree in {} is clean.", self.g.cwd().unwrap_or_default()))
+                    .child(small("Refresh").on("press", "retry").slot("action")),
             ),
             _ => view()
                 .style(json!({ "flexGrow": 1, "flexBasis": 0, "minHeight": 0, "flexDirection": "row" }))
@@ -685,12 +703,24 @@ mod tests {
     }
 
     #[test]
+    fn each_opening_is_read_once() {
+        let mut d = open(repo("", "", ""));
+        assert!(!d.reopened(), "no opening stamped: nothing to read again");
+        d.props = json!({ "at": 5 });
+        assert!(d.reopened());
+        assert!(!d.reopened(), "the same opening is not read twice");
+        d.props = json!({ "at": 6, "path": "/r/a.ts" });
+        assert!(d.reopened());
+    }
+
+    #[test]
     fn a_clean_folder_says_no_changes() {
         let d = open(repo("", "", ""));
         assert_eq!(d.fill(), "clean");
         let e = find(&d, "Empty", "text", "No changes");
         assert_eq!(props(&e)["body"], "The working tree in /r is clean.");
         assert_eq!(props(&e)["icon"], "check-circle");
+        assert_eq!(handler(&find(&d, "Button", "text", "Refresh"), "press"), "retry", "the clean state offers a read by hand");
     }
 
     // ── The list ──

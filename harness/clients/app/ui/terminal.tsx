@@ -513,7 +513,7 @@ export function AgentTerminal(p: {
   const pasteImage = () => {
     if (away()) return;
     call<{ path: string | null }>("pasteImage").then(
-      (r) => (r?.path ? typePaths([r.path]) : say("✗ The clipboard holds no text and no image: copy what to paste first")),
+      (r) => (r?.path ? typePaths([r.path]) : say("✗ The clipboard holds no text and no image: copy what to paste first", "mistake")),
       (e) => say(`✗ The image was not pasted: ${explain(e)}`),
     );
   };

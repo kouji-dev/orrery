@@ -3,6 +3,14 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.19
+
+- Files and Changes keep noticing changes after an update. Before, once Orrery replaced its service they stopped seeing new and edited files until the app was restarted.
+- Changes reads git again every time you open it, and "No changes" has a Refresh button.
+- Files and Changes no longer miss changes made while a build writes many files.
+- While the service from before an update is still running, a view that needs the new one says so and how to restart it, instead of a raw error.
+- Fewer false error reports: pasting with an empty clipboard, and a view's call made while the service restarts, are no longer sent.
+
 ## 0.30.18
 
 - On Windows, an update installs in the background: the installer's window no longer shows between the app closing and opening again.

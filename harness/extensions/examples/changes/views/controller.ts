@@ -63,7 +63,9 @@ export function settle(dir: string, read: () => void) {
     let show = false;
     const ask = new Set<string>();
     for (const p of seen) {
-      if (p.includes("/.git/")) show ||= GIT_SHOWN.test(p);
+      // The watched folder itself: the node lost changes (a build outran the watch), so anything may have changed.
+      if (p.replace(/\/+$/, "").toLowerCase() === top.toLowerCase()) show = true;
+      else if (p.includes("/.git/")) show ||= GIT_SHOWN.test(p);
       else if (/(^|\/)\.gitignore$/.test(p)) {
         ignored.clear();
         ignored.set(top, false);

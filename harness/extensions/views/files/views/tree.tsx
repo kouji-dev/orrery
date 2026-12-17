@@ -184,7 +184,11 @@ export default function Files() {
       // The filter's list is read again when it is next looked at.
       if (untracked(everything)) everything.set(null);
     });
-    void watch(cwd, (path) => changed.add(listedFolder(path, untracked(listings)) ?? "")).then((r) => {
+    void watch(cwd, (path) => {
+      // The watched folder itself: the node lost changes (a build outran the watch), so every open folder is read.
+      if (samePath(path.replace(/\/+$/, ""), cwd.replace(/[\\/]+$/, ""))) for (const k of untracked(listings).keys()) changed.add(k);
+      else changed.add(listedFolder(path, untracked(listings)) ?? "");
+    }).then((r) => {
       if (!r.ok) return; // r still reads; a refusal shows on the read itself
       if (gone) r.value();
       else unwatch = r.value;

@@ -21,6 +21,7 @@ pub mod surfaces;
 pub mod tui;
 pub mod views;
 pub mod wasm_views;
+pub mod watches;
 pub mod window;
 
 use std::path::{Path, PathBuf};

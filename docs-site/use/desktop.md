@@ -1059,6 +1059,9 @@ Each choice is one switch of words: press one, or focus it and use left and righ
   resume command, so the conversation goes on. A plain shell starts fresh in its folder, and a program left running
   in it ends. A launcher that can only continue the last conversation in a folder may pick another session's.
 - With `service = "ask"` nothing restarts on its own: the older node keeps the sessions until you restart it.
+- When the node restarts, every view (Changes, Files, an extension's pane) loads again against the new one: what
+  it held (a picked file, a folded folder, its scroll) is lost. In the few seconds between the two nodes a view's
+  call fails with *not connected*.
 - The changelog lists the app's releases only: not the harness's, nor an extension's.
 - What's new opens on the releases you have not seen; older ones load 10 at a time with **Load older releases**,
   from the same file read once (no search, no jump to a version). **View full changelog** needs a browser.
@@ -1154,6 +1157,9 @@ errors = false
 
 **Limits:**
 
+- **Not every failure is a report.** A view's call that fails because the service is away, or is still the one
+  from before an update, is a state the app already said once: it is in the log, not in a report. So is a slip of
+  your own that the footer answers with its fix (pasting with nothing on the clipboard).
 - **On by default, and no question is asked** before a report goes: turn it off if you do not want it. `url = ""`
   or `key = ""` stops feedback and reports both.
 - **What a line can hold:** the names of folders, files, branches and extensions. Never terminal text, keys, file
@@ -1263,6 +1269,14 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
 - **A single press in Files waits half a second** before opening Changes, so a double press does not flash it.
 - **A folder that is not a git repository is not watched by Changes**, and Files reads a busy folder at most a few
   times a second: a change there can take a moment to show; `r` reads at once.
+- **After the service is replaced** (an update, **Restart service**) Files, Changes and every other view load
+  again: what a view watched was held by the service before. A view's own state (a scroll, an open folder that
+  was not saved) starts over. **While the older service is still there** (it waits for your agents), a view that
+  needs the new one says so and how to restart it; until then it may show nothing.
+- **Changes reads git again each time its dialog opens**, and **Refresh** under "No changes" reads it by hand. Both
+  are there because the watch can miss a change: a commit or a stage made in a terminal inside a git worktree
+  touches no file in the folder, and a very busy folder (a build) can outrun the watch. Files has its own
+  **Refresh** (`r`).
 - **Changes draws only the rows in view** (the TypeScript and the Rust one): 10,000 changed files open as fast as 50. What it
   gives up: a row that scrolls out loses the keyboard focus; a file picked from outside the list (handed over
   from Files, the first after a read) is scrolled to and its folders opened, and they stay open; the scroll bar can shift slightly while the taller rows (a conflict, the merge box) are first

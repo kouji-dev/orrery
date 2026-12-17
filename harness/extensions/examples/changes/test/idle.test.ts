@@ -136,6 +136,18 @@ describe("an idle minute", () => {
     expect(cost.watches).toBe(0);
   });
 
+  it("the watched folder itself (the node lost changes) is read again, with no question to git about it", async () => {
+    const g = controller();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(g.state()).toMatchObject({ ok: true });
+    const before = spawns();
+    app.change("/r");
+    await vi.advanceTimersByTimeAsync(1100);
+    const ran = app.calls.filter((c) => c.fn === "exec").slice(before).map((c) => (c.args[1] as string[]).join(" "));
+    expect(ran.some((x) => x.includes("status"))).toBe(true);
+    expect(ran.some((x) => x.includes("check-ignore"))).toBe(false);
+  });
+
   it("a folder that is no repository is read once and never watched (a shell in the home folder)", async () => {
     app.uninstall();
     app = createDouble({ answers: {} }).install(); // git answers nothing here: every read fails

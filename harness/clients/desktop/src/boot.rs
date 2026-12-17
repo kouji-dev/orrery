@@ -139,7 +139,7 @@ impl Boot {
                 Ok(n) => {
                     let older = n.older;
                     *me.core.node.lock().expect("node") = Some(n);
-                    me.core.shared.lock().expect("shared").hold_views = false;
+                    let_views_go(&me.core);
                     tell(Phase::Ready { older });
                 }
                 Err(orrery_app::node::Unreached::Old { sessions }) => tell(Phase::Old(sessions)),
@@ -151,6 +151,19 @@ impl Boot {
             }
             me.running.store(false, Ordering::SeqCst);
         });
+    }
+}
+
+/// The node is there: the views held for it load. Reached again (an older node replaced after an update), every
+/// view loads again: what a view read and watches was the node before's, and a call made while there was none
+/// failed, so Changes stayed on its failure until its extension was loaded again by hand. A view's own state is lost.
+fn let_views_go(core: &Core) {
+    let mut s = core.shared.lock().expect("shared");
+    if !std::mem::replace(&mut s.hold_views, false) {
+        // The node before took its watches with it: a view loaded again watches again, on this one.
+        s.watches.forget_gone();
+        let keys: Vec<String> = s.channels.keys().cloned().collect();
+        s.reload.extend(keys);
     }
 }
 
@@ -268,6 +281,24 @@ mod tests {
         assert_eq!(heal(&dir, &json!({ "op": "clear" })), Ok(Value::Null));
         assert!(heal(&dir, &json!({ "op": "nope" })).is_err());
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// The first node only lets the held views load; a node reached again loads every view again.
+    #[test]
+    fn a_node_reached_again_loads_every_view_again() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let reload = |core: &Core| core.shared.lock().unwrap().reload.clone();
+        {
+            let mut s = core.shared.lock().unwrap();
+            s.hold_views = true;
+            s.channels.insert("changes:panel".into(), nsh_engine::HostChannel::new());
+        }
+        let_views_go(&core);
+        assert!(!core.shared.lock().unwrap().hold_views);
+        assert!(reload(&core).is_empty(), "held views load by themselves");
+        let_views_go(&core);
+        assert_eq!(reload(&core), ["changes:panel"]);
     }
 
     /// A node that answers nothing: the start fails with the node's words and their fix, Retry tries again (a

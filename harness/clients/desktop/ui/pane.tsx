@@ -42,7 +42,8 @@ export const whereOf = (t: Tab) => shortDir(dirOf(t), home());
 export function openChanges(key: string, t: Tab | undefined, path?: string) {
   const at = t ? tabs().indexOf(t) : -1;
   if (at >= 0 && at !== active()) active.set(at);
-  post("viewProps", { key, props: path ? { path, at: Date.now() } : {} });
+  // `at` each time: the view reads git again on every opening, and picks `path` when one is handed over.
+  post("viewProps", { key, props: path ? { path, at: Date.now() } : { at: Date.now() } });
   popupKey.set(key);
   viewFocus.set(key);
   post("viewFocus", { key });
