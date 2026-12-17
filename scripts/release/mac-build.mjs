@@ -22,7 +22,8 @@
 // Limits: the desktop app only (the harness's Mac build stays on Codemagic, `pnpm release:harness:local`); it starts
 // a build and reports it, it does not wait for it; a provider that accepts and then fails the build is not retried
 // on the next one (run again with --only); Bitrise builds with the bitrise.yml of this working tree, uploaded first;
-// CircleCI builds with main's .circleci/config.yml; `fetch` trusts the provider's build as it is (it checks the
+// CircleCI builds with the tag's own .circleci/config.yml (a tag from before 0.30.18 has none) and its token needs
+// Write access (a Read token answers 404 Pipeline not found); `fetch` trusts the provider's build as it is (it checks the
 // file names against the version, not what is inside) and wants the release to exist (the Windows build opens it);
 // free allowances at 2026-12: Codemagic 250 minutes a month, Bitrise 6 builds without a card, CircleCI 30,000
 // credits a month (150 minutes on m4pro.medium).
@@ -111,12 +112,12 @@ export const PROVIDERS = {
   },
   circleci: {
     needs: ['CIRCLECI_TOKEN', 'CIRCLECI_PROJECT_SLUG', 'CIRCLECI_DEFINITION_ID'],
-    // main's config, the tag's code: a tag pushed before the config existed builds too.
+    // The tag's config and code: CircleCI refuses a config from another ref of the same repository.
     start: (env, tag) => [{
       url: `https://circleci.com/api/v2/project/${env.CIRCLECI_PROJECT_SLUG}/pipeline/run`,
       method: 'POST',
       headers: { 'Circle-Token': env.CIRCLECI_TOKEN, 'Content-Type': 'application/json' },
-      body: { definition_id: env.CIRCLECI_DEFINITION_ID, config: { branch: 'main' }, checkout: { tag }, parameters: { tag } },
+      body: { definition_id: env.CIRCLECI_DEFINITION_ID, config: { tag }, checkout: { tag }, parameters: { tag } },
     }],
     started: (env, json) => json.id && { id: json.id, page: `https://app.circleci.com/pipelines/${env.CIRCLECI_PROJECT_SLUG}/${json.number ?? ''}` },
     status: (env, id) => ({ url: `https://circleci.com/api/v2/pipeline/${id}/workflow`, headers: { 'Circle-Token': env.CIRCLECI_TOKEN } }),

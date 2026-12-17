@@ -36,7 +36,7 @@ no token) is said and the next is tried; `--only <provider>` asks one.
 |---|---|---|---|
 | Codemagic | `codemagic.yaml` `desktop-mac` | 250 minutes a month, refilled on the 1st | `CODEMAGIC_API_TOKEN`, `CODEMAGIC_HARNESS_APP_ID` |
 | Bitrise | `bitrise.yml` (uploaded by the script before each build) | 6 builds without a card | `BITRISE_API_TOKEN`, `BITRISE_APP_SLUG` |
-| CircleCI | `.circleci/config.yml` on `main` | 30,000 credits a month, 200 a minute | `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG`, `CIRCLECI_DEFINITION_ID` |
+| CircleCI | `.circleci/config.yml` as the tag has it | 30,000 credits a month, 200 a minute | `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG`, `CIRCLECI_DEFINITION_ID` |
 
 - The three configs run the same steps: a change to one goes into all three.
 - Codemagic holds the signing key and `GH_TOKEN` (group `desktop_release`): it signs and uploads into the **draft**.
@@ -46,7 +46,8 @@ no token) is said and the next is tried; `--only <provider>` asks one.
   signing key or a GitHub token to either.
 - Never print a token.
 - Bitrise reads the repository through a read-only deploy key; CircleCI's GitHub App is installed on `orrery` only.
-  On CircleCI only the script starts a build (main's config, the tag's code): a pipeline without its `tag` parameter runs nothing.
+  On CircleCI only the script starts a build (the tag's config and code): a pipeline without its `tag` parameter runs nothing.
+  Its token (`CIRCLECI_TOKEN`) needs Write access: a Read one answers 404.
 - The harness's Mac build is not covered: it stays on Codemagic (`pnpm release:harness:local`).
 
 ## changelog.json (kouji-dev/orrery-releases, main)

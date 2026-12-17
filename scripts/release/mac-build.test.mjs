@@ -58,7 +58,7 @@ test('both refuse: CircleCI builds the tag with main\'s config', async () => {
   assert.deepEqual(got, { provider: 'circleci', id: 'p1', page: 'https://app.circleci.com/pipelines/circleci/org/proj/7' });
   // Bitrise refused its config: the build was not asked for.
   assert.equal(n.asked.filter((r) => r.url.includes('bitrise')).length, 1);
-  assert.deepEqual(n.asked.at(-1).body, { definition_id: 'def', config: { branch: 'main' }, checkout: { tag: 'v1.2.3' }, parameters: { tag: 'v1.2.3' } });
+  assert.deepEqual(n.asked.at(-1).body, { definition_id: 'def', config: { tag: 'v1.2.3' }, checkout: { tag: 'v1.2.3' }, parameters: { tag: 'v1.2.3' } });
 });
 
 test('one not set up is skipped, saying what to add; all refusing fails with each reason and the way out', async () => {

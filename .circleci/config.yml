@@ -1,6 +1,6 @@
 # The desktop app for Mac on CircleCI: the steps of codemagic.yaml's `desktop-mac`, the third place a Mac build runs
-# (`pnpm release:desktop:mac`, after Codemagic and Bitrise). Only that script starts a build: with this file as it
-# is on `main`, the tag's code and the tag as the `tag` parameter. Without the parameter no workflow runs.
+# (`pnpm release:desktop:mac`, after Codemagic and Bitrise). Only that script starts a build: of a tag, with this
+# file as the tag has it and the tag as the `tag` parameter. Without the parameter no workflow runs.
 #
 # CircleCI holds no secret of ours: the build is unsigned and uploads nothing. Its .dmg and Orrery.app.tar.gz are the
 # job's artifacts; `pnpm release:desktop:mac fetch circleci <pipeline>` downloads them on the owner's PC, signs the
