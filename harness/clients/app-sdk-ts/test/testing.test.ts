@@ -232,3 +232,39 @@ describe("kept values, closing a popup, the worktree folder (UX audit 2026-12-17
     expect(await sdk.worktreePath("C:/p/shop", "y")).toMatchObject({ ok: false, error: expect.stringContaining("worktreePath C:/p/shop y") });
   });
 });
+
+describe("feedback asks: a notice's action, the button's state, Markdown images", () => {
+  let d: Double;
+  afterEach(() => d?.uninstall());
+
+  it("a notice's action stays in the view: pressed, run is called once and its result answered", async () => {
+    d = createDouble().install();
+    let ran = 0;
+    sdk.notify("Deleted note", { action: { label: "Undo", run: () => (ran++, "Note restored") } });
+    expect(d.calls.at(-1)).toEqual({ fn: "notify", args: ["Deleted note", { action: "Undo" }] });
+    expect(await d.pressAction()).toEqual({ value: "Note restored" });
+    expect(await d.pressAction()).toBe(false);
+    expect(ran).toBe(1);
+    sdk.notify("Saved");
+    expect(await d.pressAction()).toBe(false);
+  });
+
+  it("desk.self.status is recorded in order, a refusal from the table answered", async () => {
+    d = createDouble().install();
+    expect((await sdk.desk.self.status({ loading: true })).ok).toBe(true);
+    expect((await sdk.desk.self.status({ count: 3 })).ok).toBe(true);
+    expect(d.statuses).toEqual([{ loading: true }, { count: 3 }]);
+    d.answers.status = refuse("status takes one field", "pass { count: n }");
+    expect(await sdk.desk.self.status(null)).toMatchObject({ ok: false });
+    expect(d.statuses).toHaveLength(2);
+  });
+
+  it("mdImages: a web URL as it is, a relative file through readImage, an unknown scheme nothing", async () => {
+    d = createDouble({ answers: { "image C:\\p\\docs\\img.png": "data:image/png;base64,AA" } }).install();
+    const load = sdk.mdImages("C:\\p\\docs\\README.md");
+    expect(await load("https://x.dev/a.png")).toBe("https://x.dev/a.png");
+    expect(await load("./img.png")).toBe("data:image/png;base64,AA");
+    expect(await load("ftp://x/a.png")).toBeUndefined();
+    expect(sdk.imageAt("../a.png", "/r/docs/x.md")).toEqual({ path: "/r/a.png" });
+  });
+});

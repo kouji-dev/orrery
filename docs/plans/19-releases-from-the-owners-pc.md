@@ -49,7 +49,9 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
   costs $0.87, so a tag could no longer finish a release. Each repo has a `codemagic.yaml` and shares 500 free minutes a
   month on a personal account. The script starts the build after the tag is pushed and waits for it.
 - **Workflows:** the harness has `harness-release-mac.yml` and the ADE has `release-mac.yml`, both by hand, the way out if
-  Codemagic is lost. `harness-release.yml`, `release-npm.yml`, `release-crates.yml`, `test.yml` and the ADE's
+  Codemagic is lost. `release-npm.yml` runs on a `harness-v*` tag again (2026-12-18): it publishes the
+  `@getorrery/*` packages and nothing else; a version already on npm is skipped, so it is safe beside the PC's own
+  npm step. `harness-release.yml`, `release-crates.yml`, `test.yml` and the ADE's
   `release.yml` are ignored: their automatic triggers are commented out and they still run by hand. A push to main
   starts only `deploy-landing.yml`.
 - **Scripts that carry over:** `bump-harness.mjs`, `publish-npm.mjs`, `publish-crates.mjs`, `merge-list.mjs`,
@@ -65,7 +67,8 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 | Tests | PC, the commands in `test.yml`, as a gate before anything is pushed |
 | Harness Windows; ADE Windows (NSIS and MSI) | PC, in a clean checkout |
 | Harness Linux x86_64 and arm64 | PC, one WSL instance, one cache |
-| npm, crates.io, the ADE's dependency bump | PC |
+| npm | GitHub, `release-npm.yml` on the tag (the PC's step skips what is already there) |
+| crates.io, the ADE's dependency bump | PC |
 | Checksums, install test, `harness-latest.json`, extensions list, publishing, changelog | PC |
 | Harness Mac | Codemagic, started by the script before the push, from a private branch: the install scripts expect all four targets |
 | ADE Mac | Codemagic, only when asked for |

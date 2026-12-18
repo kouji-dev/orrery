@@ -35,7 +35,9 @@ const sep = (folder: string) => (folder.includes("\\") && !folder.includes("/") 
 export const dirOf = (folder: string) => `${folder.replace(/[\\/]+$/, "")}${sep(folder)}.orrery`;
 export const fileOf = (folder: string) => `${dirOf(folder)}${sep(folder)}backlog.json`;
 
-const missing = (e: string) => /os error 2\b|cannot find|no such file|not found/i.test(e);
+// The node's code first; the words only for a node from before the code (it sends none).
+const missing = (r: { error: string; code?: string }) =>
+  r.code === "missing" || (r.code === undefined && /os error 2\b|cannot find|no such file|not found/i.test(r.error));
 
 export const MAX_TAGS = 8;
 export const MAX_TAG = 24;
@@ -110,7 +112,7 @@ export async function loadBacklog(folder: string): Promise<Loaded> {
   const r = await readTextFile(fileOf(folder));
   if (!r.ok) {
     if ("refused" in r) return { ok: false, ...r.refused };
-    if (missing(r.error)) return { ok: true, tickets: [] };
+    if (missing(r)) return { ok: true, tickets: [] };
     return { ok: false, why: r.error, fix: "Check that the machine is connected, then press r." };
   }
   try {

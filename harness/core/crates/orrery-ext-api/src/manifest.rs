@@ -614,6 +614,10 @@ pub struct ViewDecl {
     /// What its block's header says; the app's own choice when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// `[surface.<id>] icon`: the icon the app draws beside the title (its tab, its row in the
+    /// pane switcher), when one is named. As a pane's `icon`, the name is the app's to resolve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// `[surface.<id>] shows`: which sessions it applies to (decision 0164 §6).
     #[serde(default, skip_serializing_if = "ViewShows::is_always")]
     pub shows: ViewShows,
@@ -1369,6 +1373,9 @@ pub struct ExtensionManifest {
     /// `config.toml`, with the values the host lets it write there:
     /// `list = ["tree", "flat"]`.
     pub settings: BTreeMap<String, Vec<String>>,
+    /// `[pack] exclude`: what `orrery ext pack` leaves out, as written; each is
+    /// checked by [`path_problem`] and compiles. Matched by [`Self::pack_filter`].
+    pub pack_exclude: Vec<String>,
     /// Keys this build does not know, ignored rather than refused (decision
     /// 0104 §10). Each names the key and the keys its table does know.
     pub warnings: Vec<String>,
@@ -1582,6 +1589,83 @@ impl ExtensionManifest {
         Self::from_toml_str(&src, file)
     }
 
+    /// Every `[requires] read`/`write` entry that is not a path a grant may name, in order: `~`,
+    /// `..`, an absolute path, an empty entry ([`path_problem`]). Not a load refusal (an installed
+    /// extension keeps loading, and the policy refuses such a path at run time anyway): `orrery ext
+    /// pack`, `ext test`, `ext check` and every install refuse a manifest with one.
+    #[must_use]
+    pub fn grant_problems(&self) -> Vec<GrantProblem> {
+        [Aspect::Read, Aspect::Write]
+            .into_iter()
+            .filter_map(|aspect| match self.requires.get(&aspect) {
+                Some(Requirement::Scoped(entries)) => Some((aspect, entries)),
+                _ => None,
+            })
+            .flat_map(|(aspect, entries)| {
+                entries.iter().filter_map(move |entry| {
+                    path_problem(entry).map(|problem| GrantProblem {
+                        aspect,
+                        entry: entry.clone(),
+                        problem,
+                    })
+                })
+            })
+            .collect()
+    }
+
+    /// `[pack] exclude`, compiled once: what a walk of the folder leaves out.
+    #[must_use]
+    pub fn pack_filter(&self) -> PackFilter {
+        let mut by_name = globset::GlobSetBuilder::new();
+        let mut by_path = globset::GlobSetBuilder::new();
+        let mut patterns = (Vec::new(), Vec::new());
+        // Every pattern was checked by the parse, so a failing one is skipped, never fatal.
+        for p in &self.pack_exclude {
+            let Ok(glob) = pack_glob(p) else { continue };
+            if glob.glob().contains('/') {
+                by_path.add(glob);
+                patterns.1.push(p.clone());
+            } else {
+                by_name.add(glob);
+                patterns.0.push(p.clone());
+            }
+        }
+        let empty = || globset::GlobSet::empty();
+        PackFilter {
+            by_name: by_name.build().unwrap_or_else(|_| empty()),
+            by_path: by_path.build().unwrap_or_else(|_| empty()),
+            patterns,
+        }
+    }
+
+    /// The files in the package this manifest names, each with the key that names it: views, panes,
+    /// JSON surfaces, and every language's `entry` and `./` program. `/`-separated, without `./`.
+    #[must_use]
+    pub fn package_files(&self) -> Vec<(String, String)> {
+        let clean = |p: &str| p.replace('\\', "/").trim_start_matches("./").to_owned();
+        let mut out: Vec<(String, String)> = Vec::new();
+        for (id, v) in &self.views {
+            out.push((clean(&v.entry), format!("[surface.{id}] entry")));
+        }
+        for (id, s) in &self.surfaces {
+            out.push((clean(&s.path), format!("[surface.{id}] path")));
+        }
+        for p in &self.panes {
+            out.push((clean(&p.entry), format!("[pane.{}] entry", p.id)));
+        }
+        let program = |at: String, p: &ProcessSpec| {
+            p.command.starts_with("./").then(|| (clean(&p.command), format!("{at} command")))
+        };
+        out.extend(self.process.as_ref().and_then(|p| program("[process]".to_owned(), p)));
+        for (name, l) in &self.langs {
+            out.extend(l.entry.as_deref().map(|e| (clean(e), format!("[lang.{name}] entry"))));
+            out.extend(l.process.as_ref().and_then(|p| program(format!("[lang.{name}]"), p)));
+        }
+        out.sort();
+        out.dedup_by(|a, b| a.0 == b.0);
+        out
+    }
+
     /// What this manifest asks for, as capabilities, in a stable order.
     ///
     /// This is the *ask*, not the grant. What it actually gets is whatever
@@ -1734,6 +1818,134 @@ pub fn scope_matches(pattern: &str, candidate: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Why a path an extension writes (a `[requires] read`/`write` entry, a `[pack] exclude` pattern)
+/// could reach outside its folder or its workspace. Read by path components, never by matching text,
+/// and fail closed: anything that is not plainly relative is one of these.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PathProblem {
+    /// Nothing written.
+    Empty,
+    /// Starts with `~`: no shell expands it, and home is not the extension's.
+    Home,
+    /// A `..` component: it climbs out of where it is read from.
+    Parent,
+    /// A root, a drive (`C:`), a UNC share (`\\server`) or any `:`: it names a place on one machine.
+    Absolute,
+}
+
+impl PathProblem {
+    /// What is wrong, in the words a refusal uses.
+    #[must_use]
+    pub const fn why(self) -> &'static str {
+        match self {
+            PathProblem::Empty => "it is empty",
+            PathProblem::Home => "it starts with `~`, which nothing expands",
+            PathProblem::Parent => "it names `..`",
+            PathProblem::Absolute => "it is an absolute path",
+        }
+    }
+}
+
+/// The first problem of a path written relative to a root, or `None` when it stays inside.
+///
+/// `/` and `\` both separate (a manifest is read on every OS); `.` components are allowed. A first
+/// component `$NAME` (`$WORKSPACE`, `$HOME`, `$STATE`) is a root the host fills, so it is relative.
+#[must_use]
+pub fn path_problem(path: &str) -> Option<PathProblem> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Some(PathProblem::Empty);
+    }
+    if path.starts_with(['/', '\\']) {
+        return Some(PathProblem::Absolute);
+    }
+    let mut parts = path.split(['/', '\\']);
+    let first = parts.next().unwrap_or_default();
+    if first.starts_with('~') {
+        return Some(PathProblem::Home);
+    }
+    let mut parts = std::iter::once(first).chain(parts);
+    if parts.clone().any(|c| c.contains(':')) {
+        return Some(PathProblem::Absolute);
+    }
+    parts.any(|c| c == "..").then_some(PathProblem::Parent)
+}
+
+/// One `[requires] read`/`write` entry that names no path a grant may hold ([`path_problem`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantProblem {
+    /// `read` or `write`.
+    pub aspect: Aspect,
+    /// The entry as written.
+    pub entry: String,
+    /// What is wrong with it.
+    pub problem: PathProblem,
+}
+
+impl std::fmt::Display for GrantProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "grant `{}` in [requires] {}: {}; write a path inside the workspace such as `$WORKSPACE/notes/**`, or `workspace` for all of it",
+            self.entry,
+            aspect_name(self.aspect),
+            self.problem.why()
+        )
+    }
+}
+
+/// A `[pack] exclude` pattern `orrery ext pack` cannot use, as the manifest is refused with.
+fn pack_pattern_problem(pattern: &str) -> Option<String> {
+    if let Some(p) = path_problem(pattern) {
+        return Some(format!(
+            "`[pack] exclude` has `{pattern}`: {}; write a pattern inside the folder, like `\"node_modules\"`, `\"*.log\"` or `\"docs/drafts\"`",
+            p.why()
+        ));
+    }
+    pack_glob(pattern).err().map(|e| {
+        format!("`[pack] exclude` has `{pattern}`, which is not a pattern ({e}); write one like `\"*.log\"`")
+    })
+}
+
+/// `pattern` as `[pack] exclude` matches it, without `./` before it or `/` after it.
+fn pack_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
+    let p = pattern.trim().replace('\\', "/");
+    let p = p.trim_start_matches("./").trim_end_matches('/');
+    globset::GlobBuilder::new(p).literal_separator(true).build()
+}
+
+/// `[pack] exclude`, compiled once for a walk ([`ExtensionManifest::pack_filter`]).
+///
+/// A pattern without `/` (`node_modules`, `*.log`) matches a file or folder of that name at any depth;
+/// one with `/` (`docs/drafts`) matches the path from the folder's root. A folder that matches is left
+/// out with everything under it, so a walk never enters it.
+#[derive(Clone, Debug)]
+pub struct PackFilter {
+    by_name: globset::GlobSet,
+    by_path: globset::GlobSet,
+    patterns: (Vec<String>, Vec<String>),
+}
+
+impl PackFilter {
+    /// The pattern that leaves out the entry at `rel` (`/`-separated, from the root), if any.
+    /// Checks only `rel` itself: a walk asks for each folder before it enters it.
+    #[must_use]
+    pub fn excludes(&self, rel: &str) -> Option<&str> {
+        fn hit<'a>(set: &globset::GlobSet, pats: &'a [String], what: &str) -> Option<&'a str> {
+            set.matches(what).first().map(|&i| pats[i].as_str())
+        }
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        hit(&self.by_name, &self.patterns.0, name).or_else(|| hit(&self.by_path, &self.patterns.1, rel))
+    }
+
+    /// Whether nothing is left out.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.patterns.0.is_empty() && self.patterns.1.is_empty()
+    }
+
+}
+
 /// The deserialise target. Translation #10: this is not the runtime type.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1768,6 +1980,17 @@ struct RawManifest {
     /// its values; read as written, then checked by [`validate_settings`].
     #[serde(default)]
     settings: BTreeMap<String, toml::Value>,
+    /// `[pack]`: what `orrery ext pack` does with the folder.
+    #[serde(default)]
+    pack: RawPack,
+}
+
+/// `[pack]` as written.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPack {
+    #[serde(default)]
+    exclude: Vec<String>,
 }
 
 /// `[surface.<id>]` as written: a JSON surface (`path`) or a view (`entry`,
@@ -1779,6 +2002,7 @@ struct RawSurface {
     entry: Option<String>,
     place: Option<String>,
     title: Option<String>,
+    icon: Option<String>,
     rust: Option<String>,
     shows: Option<String>,
     height: Option<String>,
@@ -2053,6 +2277,9 @@ impl RawManifest {
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
         let settings = validate_settings(&file, self.settings)?;
+        if let Some(message) = self.pack.exclude.iter().find_map(|p| pack_pattern_problem(p)) {
+            return Err(ManifestError::Invalid { file, message });
+        }
 
         let mut requires = BTreeMap::new();
         let mut cred_domains = BTreeMap::new();
@@ -2108,6 +2335,7 @@ impl RawManifest {
             hidden: self.extension.hidden,
             langs,
             settings,
+            pack_exclude: self.pack.exclude,
             warnings: Vec::new(),
         })
     }
@@ -2305,7 +2533,7 @@ fn validate_surfaces(
                         "`[surface.{id}] path = \"{path}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`"
                     )));
                 }
-                if let Some(key) = [("place", &s.place), ("title", &s.title), ("rust", &s.rust), ("shows", &s.shows), ("height", &s.height)]
+                if let Some(key) = [("place", &s.place), ("title", &s.title), ("icon", &s.icon), ("rust", &s.rust), ("shows", &s.shows), ("height", &s.height)]
                     .iter()
                     .find_map(|(k, v)| v.is_some().then_some(*k))
                 {
@@ -2353,6 +2581,11 @@ fn validate_surfaces(
                         "`[surface.{id}] title` is empty: write what the block's header says, or remove the key"
                     )));
                 }
+                if s.icon.as_deref().is_some_and(|t| t.trim().is_empty()) {
+                    return Err(bad(format!(
+                        "`[surface.{id}] icon` is empty: name the icon its tab shows, like `icon = \"check-circle\"`, or remove the key"
+                    )));
+                }
                 let shows = match s.shows.as_deref() {
                     None | Some("always") => ViewShows::Always,
                     Some("repository") => ViewShows::Repository,
@@ -2376,6 +2609,7 @@ fn validate_surfaces(
                         rust: s.rust.map(std::path::PathBuf::from),
                         place,
                         title: s.title,
+                        icon: s.icon,
                         shows,
                         height,
                     },
@@ -3254,6 +3488,123 @@ version = "0.1.0"
         assert!(msg.contains("names no scheme") && msg.contains("web = [\"http\", \"https\", \"file\"]"), "{msg}");
         let msg = refused("[requires]\nweb = [\"https\", \"ftp\"]\n");
         assert!(msg.contains("lists `ftp`: use http, https, file"), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod package_path_tests {
+    use super::*;
+
+    const BASE: &str = "[extension]\napi = \"orrery-ext/2\"\nname = \"notes\"\nversion = \"0.1.0\"\n";
+
+    fn parse(extra: &str) -> Result<ExtensionManifest, String> {
+        ExtensionManifest::from_toml_str(&format!("{BASE}{extra}"), "notes/orrery.toml").map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_path_is_read_by_its_components() {
+        for ok in ["workspace", "processes", "**", "*", "$WORKSPACE/**", "$HOME/.orrery/agents/**", "$STATE/**", "notes/", "./a/b.txt", "a..b", "x~"] {
+            assert_eq!(path_problem(ok), None, "{ok}");
+        }
+        let cases = [
+            ("", PathProblem::Empty),
+            ("  ", PathProblem::Empty),
+            ("~", PathProblem::Home),
+            ("~/notes", PathProblem::Home),
+            ("~user/x", PathProblem::Home),
+            ("..", PathProblem::Parent),
+            ("notes/../../etc", PathProblem::Parent),
+            ("$WORKSPACE/../x", PathProblem::Parent),
+            ("a\\..\\b", PathProblem::Parent),
+            ("/etc/passwd", PathProblem::Absolute),
+            ("\\\\server\\share", PathProblem::Absolute),
+            ("C:\\Users", PathProblem::Absolute),
+            ("c:x", PathProblem::Absolute),
+            ("notes/C:/x", PathProblem::Absolute),
+        ];
+        for (path, want) in cases {
+            assert_eq!(path_problem(path), Some(want), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn grant_problems_name_each_bad_entry_with_the_fix() {
+        let m = parse("[requires]\nread = [\"$WORKSPACE/**\", \"~/notes\"]\nwrite = [\"../out\", \"/tmp/x\", \"workspace\"]\nspawn = [\"/bin/git\"]\n").unwrap();
+        let got: Vec<_> = m.grant_problems().into_iter().map(|g| (g.aspect, g.entry, g.problem)).collect();
+        assert_eq!(
+            got,
+            [
+                (Aspect::Read, "~/notes".to_owned(), PathProblem::Home),
+                (Aspect::Write, "../out".to_owned(), PathProblem::Parent),
+                (Aspect::Write, "/tmp/x".to_owned(), PathProblem::Absolute),
+            ]
+        );
+        let text = m.grant_problems()[0].to_string();
+        assert!(text.starts_with("grant `~/notes` in [requires] read:") && text.contains("$WORKSPACE/notes/**"), "{text}");
+        assert!(parse("[requires]\nread = true\n").unwrap().grant_problems().is_empty());
+    }
+
+    #[test]
+    fn every_first_party_manifest_has_good_grants() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
+        let mut seen = 0;
+        let mut stack = vec![root];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() && e.file_name() != "node_modules" && e.file_name() != "target" {
+                    stack.push(p);
+                } else if e.file_name() == "orrery.toml"
+                    && let Ok(m) = ExtensionManifest::from_path(&p)
+                {
+                    seen += 1;
+                    assert_eq!(m.grant_problems(), [], "{}", p.display());
+                }
+            }
+        }
+        assert!(seen > 10, "found {seen} manifests");
+    }
+
+    #[test]
+    fn pack_exclude_matches_by_name_or_by_path() {
+        let m = parse("[pack]\nexclude = [\"node_modules\", \"*.log\", \"docs/drafts/\", \"./dist\"]\n").unwrap();
+        let f = m.pack_filter();
+        assert_eq!(f.excludes("node_modules"), Some("node_modules"));
+        assert_eq!(f.excludes("views/node_modules"), Some("node_modules"));
+        assert_eq!(f.excludes("logs/run.log"), Some("*.log"));
+        assert_eq!(f.excludes("docs/drafts"), Some("docs/drafts/"));
+        assert_eq!(f.excludes("dist"), Some("./dist"));
+        assert_eq!(f.excludes("a/docs/drafts"), None, "a path pattern is from the root");
+        assert_eq!(f.excludes("views/panel.tsx"), None);
+        assert!(parse("").unwrap().pack_filter().is_empty());
+    }
+
+    #[test]
+    fn a_pack_pattern_that_leaves_the_folder_is_refused_with_the_fix() {
+        for bad in ["../x", "/abs", "C:\\x", "~/x", "", "a/../b"] {
+            let msg = parse(&format!("[pack]\nexclude = [{bad:?}]\n")).expect_err(bad);
+            assert!(msg.contains("`[pack] exclude` has") && msg.contains("inside the folder"), "{bad}: {msg}");
+        }
+        let msg = parse("[pack]\nexclude = [\"a[\"]\n").expect_err("bad glob");
+        assert!(msg.contains("is not a pattern"), "{msg}");
+    }
+
+    #[test]
+    fn a_view_surface_takes_an_icon_and_a_json_one_does_not() {
+        let m = parse("[surface.notes]\nentry = \"views/notes.tsx\"\nicon = \"check-circle\"\n").unwrap();
+        assert_eq!(m.views["notes"].icon.as_deref(), Some("check-circle"));
+        let msg = parse("[surface.notes]\nentry = \"views/notes.tsx\"\nicon = \" \"\n").unwrap_err();
+        assert!(msg.contains("icon` is empty"), "{msg}");
+        let msg = parse("[surface.notes]\npath = \"./notes.json\"\nicon = \"x\"\n").unwrap_err();
+        assert!(msg.contains("sets `icon` beside `path`"), "{msg}");
+    }
+
+    #[test]
+    fn package_files_lists_what_the_manifest_names() {
+        let m = parse("[surface.notes]\nentry = \"./views/notes.tsx\"\n[pane.board]\nentry = \"panes/board.tsx\"\ntitle = \"Board\"\n").unwrap();
+        let files: Vec<_> = m.package_files().into_iter().map(|(f, _)| f).collect();
+        assert_eq!(files, ["panes/board.tsx", "views/notes.tsx"]);
     }
 }
 

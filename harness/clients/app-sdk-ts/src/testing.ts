@@ -22,6 +22,9 @@ import {
   type Processes,
   type Project,
   type SavedAgent,
+  type NoticeAction,
+  type NotifyOptions,
+  type PaneStatus,
   type Result,
   type SelfPane,
   type Tab,
@@ -94,6 +97,13 @@ export interface Double {
   readonly calls: RecordedCall[];
   /** Every `notify` text, in order. */
   readonly notices: string[];
+  /** Every `desk.self.status` the view set, in order. */
+  readonly statuses: PaneStatus[];
+  /**
+   * Press the last notice's action, as the footer does: its `run` is called once and what it returns is answered.
+   * False when the last notice has none, or it was pressed already.
+   */
+  pressAction(): Promise<false | { value: unknown }>;
   /** Every `writeTextFile`, in order. */
   readonly writes: { path: string; text: string }[];
   /** The table; change it between steps of a test. */
@@ -145,6 +155,8 @@ export function createDouble(options: DoubleOptions = {}): Double {
   };
   const calls: RecordedCall[] = [];
   const notices: string[] = [];
+  const statuses: PaneStatus[] = [];
+  let lastAction: NoticeAction | undefined;
   const writes: { path: string; text: string }[] = [];
   const sharedValues = new Map<string, unknown>();
   const storedValues = new Map<string, unknown>(Object.entries(options.stored ?? {}));
@@ -290,9 +302,17 @@ export function createDouble(options: DoubleOptions = {}): Double {
       if (r.ok) value === null ? storedValues.delete(key) : storedValues.set(key, value);
       return r;
     },
-    notify(text) {
-      record("notify", text);
+    notify(text: string, options?: NotifyOptions) {
+      if (options?.action) record("notify", text, { action: options.action.label });
+      else record("notify", text);
       notices.push(text);
+      lastAction = options?.action;
+    },
+    async status(st: PaneStatus) {
+      record("status", st);
+      const r = answer<void>("status", () => undefined);
+      if (r.ok) statuses.push(st);
+      return r;
     },
     async closeSelf() {
       record("closeSelf");
@@ -313,6 +333,12 @@ export function createDouble(options: DoubleOptions = {}): Double {
     bridge,
     calls,
     notices,
+    statuses,
+    async pressAction() {
+      const a = lastAction;
+      lastAction = undefined;
+      return a ? { value: await a.run() } : false;
+    },
     writes,
     answers,
     install() {

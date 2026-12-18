@@ -13,9 +13,10 @@ import { stateOf, type Run } from "./lifecycle.js";
 import { closeOthers, closeRight, closeTab as closeDeskTab, folderTabs, kindOf, moveTab, openSession, renameTab, showTab, shownFolder, shownTab, tabName, whereOpen, type DeskTab, type Pane } from "./tabs.js";
 import { cancelDrag, dragOver, dropAt, startDrag } from "./groups.js";
 import { overflowMenu, tabAdded, type Entry } from "./menus.js";
-import { isExt, paneKind, paneName, paneless } from "./arrange.js";
+import { copyKey, isExt, paneKind, paneName, paneless } from "./arrange.js";
 import { ticker } from "./raildata.js";
 import { iconOf } from "./pane.js";
+import { StatusMark } from "./status-mark.js";
 import { renameSession, renamingSession, sessionAct, sessionEntries, sessionSubject } from "./session-menu.js";
 
 /** The board's `.ss-tab`: a tab fits its mark, name and ✕, from 96 to 220 points (the name then ends in an ellipsis). */
@@ -65,6 +66,9 @@ const ExtMark = (p: { pane: Pane }) => (
     <Icon name={p.pane.icon ?? kindOf(p.pane.kind)?.icon ?? "panel"} size={10} tone="d" />
   </View>
 );
+
+/** The view a tab is (a view's tab, or one extension pane alone): its button state shows after its name. */
+const viewOfTab = (t: DeskTab): string | null => (t.view ? t.view.key : t.panes.length === 1 && isExt(t.panes[0]) ? copyKey(t.panes[0]) : null);
 
 /** A tab's menu (an icon before each item): Rename group (a group's), Close tab, Close others, Close to the right; a session's own below. */
 function deskTabMenu(t: DeskTab, rename: () => void, e?: any) {
@@ -256,6 +260,7 @@ export function Strip() {
                   {tabName(t())}
                 </Text>
               )}
+              {viewOfTab(t()) ? <StatusMark view={viewOfTab(t())!} shown={on()} /> : null}
               {/* No hover of the tab reaches its children in nsh: the others' ✕ is dimmed, full under the pointer. */}
               <IconButton icon="close" size="sm" dim={!on()} title="Close the tab: what runs in it keeps running" label={`Close tab ${tabName(t())}`} onPress={() => closeDeskTab(t().id)} />
             </View>

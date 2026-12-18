@@ -410,3 +410,97 @@ fn two_presses_only_pick_and_a_right_click_opens_the_rows_menu() {
     assert!(runs.contains("\"open\"") && runs.contains("C:/p/pay/src/b.ts"), "{runs}");
     app.wait_for_gone("text:Show in file manager", Duration::from_secs(2)).expect("the menu closes after a pick");
 }
+
+// ── Feedback asks (board `#feedback-asks` 04): Refresh and the pane button's state ───────────────────────────────
+
+/// What the view told its pane button (`desk.self.status`), in order.
+fn statuses(repo: &Arc<Mutex<Repo>>) -> Vec<Value> {
+    repo.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == "status").map(|c| c["app"]["status"].clone()).collect()
+}
+
+#[test]
+fn refresh_reads_git_again_and_tells_the_pane_button_loading_then_the_count() {
+    let repo = repo();
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:4 changes").unwrap();
+    // The first read: loading, then every changed file once, as the dialog counts them.
+    assert_eq!(statuses(&repo), vec![json!({ "loading": true }), json!({ "count": 4 })]);
+    let r = rect(&app, "label:Refresh");
+    assert!((r.w - 24.0).abs() < 0.5, "the kit's small icon button: {r:?}");
+    let before = repo.lock().unwrap().calls.len();
+    app.press("label:Refresh").unwrap();
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while statuses(&repo).len() < 4 {
+        assert!(std::time::Instant::now() < end, "Refresh told nothing: {:?}", statuses(&repo));
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    assert_eq!(statuses(&repo)[2..], [json!({ "loading": true }), json!({ "count": 4 })]);
+    let after = repo.lock().unwrap().calls[before..].to_vec();
+    assert!(after.iter().any(|c| c["t"] == "view.exec" && c["args"].as_array().is_some_and(|a| a.iter().any(|x| x == "status"))), "git was read again");
+    assert!(!after.iter().any(|c| c["t"] == "view.write"), "Refresh only reads");
+}
+
+const ASKS: &str = r#"import { Tab, Tabs, Text, View, signal } from "@getorrery/app/ui";
+import { notify } from "@getorrery/app";
+export default function Panel() {
+  const ran = signal(0);
+  notify("Deleted note Release checklist", { action: { label: "Undo", run: () => (ran.set(ran() + 1), "Note restored") } });
+  return (
+    <View>
+      <Tabs>
+        <Tab title="Notes" on count={3} />
+        <Tab title="Progress" count={0} />
+        <Tab title="Done" count={120} />
+      </Tabs>
+      <Text>{`ran ${ran()}`}</Text>
+    </View>
+  );
+}
+"#;
+
+/// Feedback asks 02 and 03 in a view of their own: the kit `Tab`'s count, and a notice's action run by its view.
+fn asks() -> (PathBuf, Arc<Mutex<Repo>>, Headless) {
+    let dir = std::env::temp_dir().join(format!("orrery-kit-asks-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("views")).unwrap();
+    std::fs::write(dir.join("views/panel.tsx"), ASKS).unwrap();
+    let repo = Arc::new(Mutex::new(Repo::default()));
+    let mut app = start(&dir, "views/panel.tsx", Arc::clone(&repo));
+    app.wait_for("text:ran 0").unwrap();
+    (dir, repo, app)
+}
+
+#[test]
+fn a_tab_count_is_a_muted_badge_hidden_at_0_and_99_plus_past_99() {
+    let (dir, _, app) = asks();
+    let texts = app.screen().texts();
+    let has = |t: &str| texts.iter().any(|x| x.trim() == t);
+    assert!(has("3"), "Notes counts 3: {texts:?}");
+    assert!(has("99+"), "past 99 reads 99+: {texts:?}");
+    assert!(!has("0"), "0 shows nothing: {texts:?}");
+    assert!(!has("120"), "never the raw number past 99: {texts:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_notice_action_stays_in_its_view_and_runs_when_the_host_routes_the_press_back() {
+    let (dir, repo, mut app) = asks();
+    let asked = repo.lock().unwrap().calls.iter().find(|c| c["app"]["op"] == "notify").cloned().expect("the notice was sent");
+    // Only its label and the view's own id cross: never the code.
+    assert_eq!(asked["app"]["action"]["label"], "Undo");
+    let id = asked["app"]["action"]["id"].as_str().expect("an id").to_owned();
+    assert_eq!(asked["app"]["action"].as_object().unwrap().len(), 2, "label and id only: {asked}");
+    // A made-up id runs nothing.
+    app.send_host_event("notice.action", json!({ "id": "nobody" })).unwrap();
+    app.wait(Duration::from_millis(100)).unwrap();
+    assert!(app.screen().shows("ran 0"));
+    app.send_host_event("notice.action", json!({ "id": id })).unwrap();
+    app.wait_for("text:ran 1").unwrap();
+    // What `run` returned is said in its place.
+    let said = repo.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == "notify").count();
+    assert_eq!(said, 2, "the result said as a notice");
+    // Pressed once: a second press of the same id runs nothing.
+    app.send_host_event("notice.action", json!({ "id": id })).unwrap();
+    app.wait(Duration::from_millis(100)).unwrap();
+    assert!(app.screen().shows("ran 1"));
+    let _ = std::fs::remove_dir_all(dir);
+}

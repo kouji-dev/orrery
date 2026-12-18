@@ -17,7 +17,7 @@ and the file count. It reads again by itself when the folder changes.
 | `t` · `enter` · `r` | Tree or flat · open the file or fold the folder · read again |
 
 In the desktop app Changes is a read-only dialog over the window: it shows what changed and nothing of git’s machinery.
-Left: the file count with `+a −b`, the **Tree / Flat** switch, then every changed file once. A file that is staged and unstaged is
+Left: the file count with `+a −b`, **Refresh** (`r`; its ring while git reads, a second press does nothing), the **Tree / Flat** switch, then every changed file once. A file that is staged and unstaged is
 one row, its change taken against the last commit; the name takes its state’s colour (M blue, A or a new file green,
 D struck through, U the conflict colour) with its `+a −b`; a folder’s is never coloured, and shows a count. There are no
 groups, no checkboxes, no commit box, no branch, no stage or conflict buttons. Right: the picked file’s change
@@ -27,11 +27,12 @@ Files (a deleted file has none to open). A right click (or `shift+f10` on the pi
 **Open in default app**, **Show in file manager** · **Discard changes**, **Delete** (both ask first). All but Open diff and
 Discard changes are off for a deleted file; the two that leave the app work on this computer only. Discard changes puts
 the file back as the last commit has it, staged edits too (a new file is deleted). The list is 360 wide, never over 40 %
-of the dialog. The dialog reads again by itself when the folder changes.
+of the dialog. The dialog reads again by itself when the folder changes. The Changes button on a pane shows the file count (`desk.self.status`): a ring while git reads past 300 ms, the count in the error colour when the read failed (why, as its tooltip).
 
 **Limits** of the desktop dialog:
 
 - **Shows, does not stage.** Stage, commit and conflicts are done in the terminal or by the agent; the terminal panel above keeps its keys. Discard changes on a conflicted file is refused, and in a repository with no commit yet git refuses it (there is no last commit).
+- **Refresh only reads.** It runs git again and never changes a file.
 - **A partly staged file is one row.** The diff is against the last commit, so staged and unstaged edits are not told apart; its `+a −b` are the two counts added, so a line edited twice counts twice.
 - **A repository with no commit yet** has no last commit: every file is new, so each shows all lines added.
 - **A renamed file** reads `old → new` (Flat: “from old”); its diff is the old file at the last commit against the new one.
@@ -53,7 +54,7 @@ The dialog's switch and Settings · Views · Changes list write the same key. A 
   (with the branch) and `git add` through `exec`, `open-file` through `run`, and each row's props for `Row`. `-z`
   keeps paths with spaces and non-ASCII names as they are.
 - `test/changes.test.ts`: the parsers, and the calls against `@getorrery/app/testing`.
-- `test/idle.test.ts`: what an idle minute costs (git runs, writes, `count`) with the app's state and ignored files
+- `test/idle.test.ts`: what an idle minute costs (git runs, writes, the pane state), the pane button's loading, count and failure, with the app's state and ignored files
   churning, that a save still shows within a second, and that reads never overlap.
 
 ```bash

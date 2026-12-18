@@ -1234,6 +1234,38 @@ Offline, it says **You are offline** with the same ways out.
 
 `url = ""` turns the dialog off again: every Send feedback opens your mail app.
 
+### When an agent sends feedback
+
+An agent in a session can offer to send feedback for you with the action `orrery.feedback`
+([What agents can do in the app](../automate/agents-in-the-app.md)):
+
+```bash
+orrery command run orrery.feedback --input '{"kind":"Bug report","message":"The build hangs at link."}'
+```
+
+The window asks you first, **every time**: **Send this feedback to Orrery's makers?**, with the kind and the whole
+message as it would be sent (a long one scrolls). Only a press on **Send** sends it, through the same path as the
+dialog. **Cancel**, **Esc**, **Enter** or a press outside say no, and the agent is told you said no. The command
+prints `{ "sent": true }` once the service took it.
+
+**Limits:**
+
+- **Asked every time, with no "always allow".** There is no setting that skips the question.
+- **Needs the open app.** With no Orrery window, the call is refused at once ("open Orrery"); with the window open but
+  not ready to ask yet, it is refused saying to send it from Send feedback. Nothing is sent either way.
+- **20 seconds to answer.** After that the agent is refused ("Nobody answered") and nothing is sent; a later press on
+  Send says it was too late. A window hidden in the tray still asks, unseen, and times out the same way.
+- **One question at a time.** A second call while one waits (or is being sent) is refused; nothing queues.
+- **Off with the dialog.** `[feedback] url = ""`, or the default service with no `key`, refuses the action naming
+  those keys.
+- **Same checks as the dialog:** a kind of `Bug report`, `Feature request` or `Other`; a message not empty and at most
+  5,000 characters, trimmed. The agent cannot give an email.
+- **What is sent:** the kind, the message, Orrery's version and the system's name. Nothing else.
+- **What you see is what goes:** characters that would not show (control codes, terminal escapes, direction
+  overrides, zero-width marks) appear written out, as `\u{1b}`; the message itself is sent as the agent wrote it.
+- **The message is never logged;** only why a send failed is.
+- **Only the desktop app** offers it: `orrery --ade` does not list it.
+
 ### Error reports
 
 The app also sends its own errors to the Orrery team, with no question asked. Every error its log writes (a crash, a failing

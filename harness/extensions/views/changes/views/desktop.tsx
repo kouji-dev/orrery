@@ -109,7 +109,7 @@ export default function DesktopChanges() {
   /** Large diffs the person asked to see anyway (paths). */
   const shown = signal<ReadonlySet<string>>(new Set());
   const g = controller((dir) => readSides(dir));
-  const { state, busy, problem, cwd, changes, refresh, run } = g;
+  const { state, busy, problem, cwd, changes, refresh, reading, run } = g;
   const list = listForm();
   const folded = signal<ReadonlySet<string>>(new Set());
   const layout = diffLayout();
@@ -384,7 +384,7 @@ export default function DesktopChanges() {
     );
   }
 
-  /** `.ss-clhead`: 34 high, "N changes +a −b", the Tree / Flat switch. */
+  /** `.ss-clhead`: 34 high, "N changes +a −b", Refresh (as the Files tree's; its ring while git reads), the Tree / Flat switch. */
   function head() {
     const n = all().length;
     return (
@@ -392,6 +392,7 @@ export default function DesktopChanges() {
         <Text style={{ fontSize: 12, color: palette.d2 }}>{`${n} ${n === 1 ? "change" : "changes"}`}</Text>
         {addDel(sums(all()))}
         <View style={{ flexGrow: 1 }} />
+        <IconButton icon="refresh" size="sm" title={reading() ? "Reading the changes…" : "Refresh (r)"} label="Refresh" busy={reading()} onPress={() => void refresh()} />
         <Seg
           label="List layout"
           options={[

@@ -416,6 +416,18 @@ impl Installer<'_> {
                 origin: source.label(),
                 message: e.to_string(),
             })?;
+        // A grant that names a path outside the workspace (`~`, `..`, an absolute one) is never installed.
+        let bad_grants = manifest.grant_problems();
+        if !bad_grants.is_empty() {
+            return Err(RegistryError::Rejected {
+                id: manifest.name.to_string(),
+                message: bad_grants
+                    .iter()
+                    .map(|g| format!("{MANIFEST_FILE}: {g}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            });
+        }
         if let Some(verified) = &staged.verified {
             check_requires(&verified.entry, &manifest)?;
         }

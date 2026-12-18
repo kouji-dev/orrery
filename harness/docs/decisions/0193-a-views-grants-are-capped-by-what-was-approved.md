@@ -1,6 +1,6 @@
 # 0193 · A view's grants are capped by what was approved
 
-**Status.** proposed
+**Status.** rejected (2026-12-18): superseded by [0194](0194-installing-an-extension-approves-what-its-views-ask-for.md)
 **Date.** 2026-12-17
 **Amends.** nothing. Builds on decision [0143](0143-the-client-runtime-getorrery-app.md) §3 (a view call is checked against
 its `[requires]`) and on the install record of audit #7 (`[extensions.<id>] granted`).

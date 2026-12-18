@@ -46,15 +46,14 @@ fn serve_once(status: u16, body: &'static str) -> (String, mpsc::Receiver<Value>
 }
 
 fn note() -> host::Note {
-    host::Note { kind: "Bug report".into(), message: "A tab is lost after a restart.".into(), email: Some("me@example.test".into()) }
+    host::Note::new("Bug report", "A tab is lost after a restart.", Some("me@example.test")).unwrap()
 }
 
 const KEY: &str = "test-access-key-0123";
 
 fn post_with(url: &str, key: &str, n: &host::Note) -> Result<(), host::Refused> {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let form = host::form(n, key, "0.30.0", "Windows")?;
-    host::send(rt.handle(), url, &form)
+    host::send(rt.handle(), url, &host::form(n, key, "0.30.0", "Windows"))
 }
 
 fn post(url: &str, n: &host::Note) -> Result<(), host::Refused> {
@@ -72,8 +71,12 @@ fn refusal(status: u16, body: &'static str) -> host::Refused {
 /// The error report (decision 0182): the errors and Orrery's own warnings wait in a file and go as one post, the
 /// same line once with its count, secrets masked, INFO never; sent, the file is empty; refused, they wait for the
 /// next one; and a report goes after 30 minutes, or sooner once 16 KB wait.
+/// The kept error log is one per process: the report spec reads it alone, every other spec may write to it.
+static LOG: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 #[test]
 fn the_error_report_posts_what_waits_and_keeps_it_until_it_was_sent() {
+    let _log = LOG.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     use orrery_app::log;
     let rt = tokio::runtime::Runtime::new().unwrap();
     let dir = std::env::temp_dir().join(format!("orrery-desktop-report-{}", std::process::id()));
@@ -134,6 +137,7 @@ fn says(app: &nsh_testing::Headless, part: &str) -> bool {
 
 #[test]
 fn a_200_is_sent_with_exactly_the_listed_fields() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (url, sent) =
         serve_once(200, r#"{"success":true,"body":{"data":{},"message":"Email sent successfully!"}}"#);
     post(&url, &note()).unwrap();
@@ -156,6 +160,7 @@ fn a_200_is_sent_with_exactly_the_listed_fields() {
 
 #[test]
 fn without_an_email_no_reply_to_is_sent() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (url, sent) = serve_once(200, r#"{"success":true}"#);
     post(&url, &host::Note { email: None, ..note() }).unwrap();
     let body = sent.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -164,6 +169,7 @@ fn without_an_email_no_reply_to_is_sent() {
 
 #[test]
 fn an_own_endpoint_without_a_key_gets_no_access_key() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (url, sent) = serve_once(200, r#"{"success":true}"#);
     post_with(&url, "", &note()).unwrap();
     let body = sent.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -172,6 +178,7 @@ fn an_own_endpoint_without_a_key_gets_no_access_key() {
 
 #[test]
 fn the_default_service_without_a_key_is_off() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     use orrery_config::ade::Feedback;
     assert_eq!(Feedback::default().target(), (!Feedback::DEFAULT_KEY.is_empty()).then_some((Feedback::DEFAULT_URL, Feedback::DEFAULT_KEY)));
     let off = Feedback { key: Some("  ".into()), ..Feedback::default() };
@@ -182,6 +189,7 @@ fn the_default_service_without_a_key_is_off() {
 
 #[test]
 fn each_refusal_says_why_and_what_to_do_without_the_key() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Web3Forms's 400: `body.message`.
     let r = refusal(400, r#"{"success":false,"body":{"data":{},"message":"Invalid email"}}"#);
     assert!(r.why.contains("400") && r.why.contains("Invalid email") && r.fix.contains("mail app"), "{r:?}");
@@ -208,19 +216,248 @@ fn each_refusal_says_why_and_what_to_do_without_the_key() {
 
 #[test]
 fn no_listener_says_offline() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let r = post(&format!("http://127.0.0.1:{port}/submit"), &note()).unwrap_err();
     assert!(r.offline && r.why.contains("offline"), "{r:?}");
 }
 
 #[test]
-fn a_form_that_does_not_hold_is_refused_before_any_request() {
-    let bad = |n: host::Note| host::form(&n, KEY, "0.30.0", "Windows").unwrap_err();
-    assert!(bad(host::Note { kind: String::new(), ..note() }).fix.contains("Bug report"));
-    assert!(bad(host::Note { message: "  ".into(), ..note() }).why.contains("empty"));
-    assert!(bad(host::Note { message: "x".repeat(host::MAX_MESSAGE + 1), ..note() }).why.contains("5000"));
-    assert!(bad(host::Note { email: Some("not an address".into()), ..note() }).fix.contains("name@example.com"));
-    assert!(host::form(&host::Note { message: "x".repeat(host::MAX_MESSAGE), ..note() }, KEY, "0.30.0", "Windows").is_ok());
+fn a_note_that_does_not_hold_is_refused_before_any_request() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let bad = |kind: &str, message: &str, email: Option<&str>| host::Note::new(kind, message, email).unwrap_err();
+    let ok = "A tab is lost.";
+    assert!(bad("", ok, None).fix.contains("Bug report"));
+    let unknown = bad("Bug report\u{1b}[2J and a made-up kind", ok, None);
+    assert!(!unknown.why.contains("made-up"), "the caller's text is not echoed: {unknown:?}");
+    assert!(bad("Other", "  ", None).why.contains("empty"));
+    assert!(bad("Other", &"x".repeat(host::MAX_MESSAGE + 1), None).why.contains("5000"));
+    assert!(bad("Other", ok, Some("not an address")).fix.contains("name@example.com"));
+    // Trimmed, counted in characters (not bytes); an empty email is none.
+    let long = host::Note::new("Other", &format!("  {}  ", "é".repeat(host::MAX_MESSAGE)), Some("  ")).unwrap();
+    assert_eq!((long.message.as_str().chars().count(), long.email), (host::MAX_MESSAGE, None));
+}
+
+// ── The action an agent runs (`orrery command run orrery.feedback`) ─────────────────────────────────────────────
+
+/// Records each post; never reaches the network.
+#[derive(Default)]
+struct FakePost(std::sync::Mutex<Vec<(String, Value)>>);
+
+impl host::Post for FakePost {
+    fn post(&self, url: &str, form: &Value) -> Result<(), host::Refused> {
+        self.0.lock().unwrap().push((url.to_owned(), form.clone()));
+        Ok(())
+    }
+}
+
+impl FakePost {
+    fn count(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+/// Answers every ask with `allow`, and keeps what it was asked.
+struct FakeAsk {
+    allow: bool,
+    asked: std::sync::Mutex<Vec<host::Note>>,
+}
+
+impl FakeAsk {
+    fn new(allow: bool) -> Self {
+        Self { allow, asked: std::sync::Mutex::default() }
+    }
+}
+
+impl host::Ask for FakeAsk {
+    fn ask(&self, note: &host::Note) -> Result<bool, host::Refused> {
+        self.asked.lock().unwrap().push(note.clone());
+        Ok(self.allow)
+    }
+}
+
+const TARGET: Option<(&str, &str)> = Some(("http://127.0.0.1:9/submit", KEY));
+
+fn input(kind: &str, message: &str) -> Value {
+    json!({ "kind": kind, "message": message })
+}
+
+#[test]
+fn the_action_checks_as_the_dialog_does_and_asks_nobody_about_a_bad_note() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (gate, ask, post) = (host::Gate::default(), FakeAsk::new(true), FakePost::default());
+    let act = |i: Value| host::act(&i, TARGET, &gate, &ask, &post);
+    assert!(act(input("Nope", "hi")).unwrap_err().fix.contains("Bug report"));
+    assert!(act(input("Other", "   ")).unwrap_err().why.contains("empty"));
+    assert!(act(input("Other", &"x".repeat(host::MAX_MESSAGE + 1))).unwrap_err().why.contains("5000"));
+    assert!(act(json!({})).is_err());
+    assert!(ask.asked.lock().unwrap().is_empty() && post.count() == 0, "nobody asked, nothing posted");
+}
+
+#[test]
+fn the_action_refuses_with_the_key_when_sending_is_off() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (gate, ask, post) = (host::Gate::default(), FakeAsk::new(true), FakePost::default());
+    let r = host::act(&input("Other", "hi"), None, &gate, &ask, &post).unwrap_err();
+    assert!(r.why.contains("[feedback] url") && r.fix.contains("[feedback] url") && r.fix.contains("key"), "{r:?}");
+    assert!(ask.asked.lock().unwrap().is_empty() && post.count() == 0);
+}
+
+#[test]
+fn a_no_sends_nothing_and_a_yes_sends_once_with_the_listed_fields() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (gate, post) = (host::Gate::default(), FakePost::default());
+    let no = FakeAsk::new(false);
+    let r = host::act(&input("Bug report", "It froze."), TARGET, &gate, &no, &post).unwrap_err();
+    assert!(r.why.contains("said no"), "{r:?}");
+    assert_eq!(post.count(), 0, "denied: nothing sent");
+    let yes = FakeAsk::new(true);
+    host::act(&input("Bug report", "  It froze.  "), TARGET, &gate, &yes, &post).unwrap();
+    assert_eq!(yes.asked.lock().unwrap()[0].message.as_str(), "It froze.", "asked about exactly what is sent");
+    let sent = post.0.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    let (url, form) = &sent[0];
+    assert_eq!(url, "http://127.0.0.1:9/submit");
+    assert_eq!((form["kind"].as_str(), form["message"].as_str()), (Some("Bug report"), Some("It froze.")));
+    assert!(form.get("email").is_none(), "an agent sends no email: {form}");
+}
+
+/// Blocks in its ask until told to answer.
+struct SlowAsk(std::sync::Mutex<mpsc::Receiver<bool>>);
+
+impl host::Ask for SlowAsk {
+    fn ask(&self, _: &host::Note) -> Result<bool, host::Refused> {
+        Ok(self.0.lock().unwrap().recv().unwrap_or(false))
+    }
+}
+
+#[test]
+fn a_second_ask_while_one_waits_is_refused_and_nothing_queues() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let gate = std::sync::Arc::new(host::Gate::default());
+    let post = std::sync::Arc::new(FakePost::default());
+    let (tx, rx) = mpsc::channel();
+    let slow = std::sync::Arc::new(SlowAsk(std::sync::Mutex::new(rx)));
+    let first = {
+        let (gate, post, slow) = (gate.clone(), post.clone(), slow.clone());
+        std::thread::spawn(move || host::act(&input("Other", "first"), TARGET, &gate, &*slow, &*post))
+    };
+    // The first holds the gate once it asks.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while gate.enter().is_ok() {
+        assert!(std::time::Instant::now() < deadline, "the first never asked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let r = host::act(&input("Other", "second"), TARGET, &gate, &FakeAsk::new(true), &*post).unwrap_err();
+    assert!(r.why.contains("waiting"), "{r:?}");
+    tx.send(true).unwrap();
+    first.join().unwrap().unwrap();
+    assert_eq!(post.count(), 1, "only the first was sent");
+    assert!(gate.enter().is_ok(), "let go once it ended");
+}
+
+#[test]
+fn the_window_asks_only_once_ready_and_its_answer_or_the_time_decides() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let note = host::Note::new("Other", "hi", None).unwrap();
+    let ask = std::sync::Arc::new(host::ShellAsk::new(orrery_app::log::Shell::default(), Duration::from_millis(300)));
+    // No window has said it can ask: refused at once, with what to do.
+    let started = std::time::Instant::now();
+    let r = host::Ask::ask(&*ask, &note).unwrap_err();
+    assert!(r.fix.contains("Send feedback") && started.elapsed() < Duration::from_millis(200), "{r:?}");
+    ask.ready();
+    // Answered: the ask (id 1) gets it; a wrong id or a second answer does nothing.
+    let waiting = {
+        let (ask, note) = (ask.clone(), note.clone());
+        std::thread::spawn(move || host::Ask::ask(&*ask, &note))
+    };
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!ask.answered(99, true));
+    assert!(ask.answered(1, false));
+    assert!(!ask.answered(1, true), "answered once");
+    assert_eq!(waiting.join().unwrap(), Ok(false));
+    // Nobody answers: refused after the wait, and nothing is kept for a late answer.
+    let r = host::Ask::ask(&*ask, &note).unwrap_err();
+    assert!(r.why.contains("Nobody answered"), "{r:?}");
+    assert!(!ask.answered(2, true), "too late");
+}
+
+#[test]
+fn the_ask_writes_out_every_character_that_would_not_show() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let shown = host::shown("line one\nline\ttwo \u{1b}[2J\u{202E}evil\u{200B}\r");
+    assert_eq!(shown, "line one\nline\ttwo \\u{1b}[2J\\u{202e}evil\\u{200b}\\u{d}");
+    assert_eq!(host::shown("Plain text, é and 日本."), "Plain text, é and 日本.");
+}
+
+/// The app lists the action for `orrery command list` and routes a run to it, ahead of any extension's of that id.
+#[test]
+fn the_app_lists_the_action_and_a_run_asks_then_sends_once() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    use orrery_app::host::Core;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    // A trusted workspace whose `[feedback]` names a local url over the person's own config.
+    let ws = std::env::temp_dir().join(format!("orrery-feedback-action-{}", std::process::id()));
+    std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+    std::fs::write(ws.join(".orrery/config-ade.toml"), "[feedback]\nurl = \"https://feedback.invalid/submit\"\nkey = \"k\"\n").unwrap();
+    orrery_config::ade::trust_in_process(&ws);
+    let core = Core::new(rt.handle().clone(), ws.clone());
+    let post = std::sync::Arc::new(FakePost::default());
+    let ask = std::sync::Arc::new(FakeAsk::new(true));
+    host::register(&core, ask.clone(), post.clone());
+    let listed = core.actions().into_iter().find(|a| a.action.id == host::ACTION).expect("listed");
+    assert!(listed.action.exposed && listed.loaded && listed.ext == "orrery", "{listed:?}");
+    assert_eq!(listed.action.input.keys().collect::<Vec<_>>(), ["kind", "message"]);
+
+    let run = |i: Value| {
+        let (tx, rx) = mpsc::channel();
+        core.run_action(host::ACTION, i, json!({ "kind": "agent", "session": "t-01" }), Box::new(move |r| drop(tx.send(r))));
+        rx.recv_timeout(Duration::from_secs(5)).expect("answered")
+    };
+    // A wrong type is refused by the app before the handler.
+    assert!(run(json!({ "kind": 1, "message": "hi" })).is_err());
+    assert_eq!(run(input("Feature request", "Pin a session.")), Ok(json!({ "sent": true })));
+    assert_eq!(ask.asked.lock().unwrap().len(), 1, "asked once");
+    let sent = post.0.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "sent once, through the fake");
+    assert_eq!(sent[0].0, "https://feedback.invalid/submit", "`[feedback] url` as configured");
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// A trusted workspace whose `config-ade.toml` holds `text`.
+fn workspace_with(name: &str, text: &str) -> std::path::PathBuf {
+    let ws = std::env::temp_dir().join(format!("orrery-feedback-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+    std::fs::write(ws.join(".orrery/config-ade.toml"), text).unwrap();
+    orrery_config::ade::trust_in_process(&ws);
+    ws
+}
+
+/// A file that does not read never falls back to the default service: it may be the one that turned sending off.
+#[test]
+fn a_config_that_does_not_read_refuses_and_url_empty_is_off() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    use orrery_app::host::Core;
+    // `url = ""` turned it off, and a later edit broke the file (a key it does not take).
+    let broken = workspace_with("broken", "[feedback]\nurl = \"\"\nkye = \"typo\"\n");
+    let r = host::target_of(&broken).unwrap_err();
+    assert!(r.why.contains("config-ade.toml") && r.fix.contains("Fix it, then send again"), "{r:?}");
+    let off = workspace_with("off", "[feedback]\nurl = \"\"\n");
+    assert_eq!(host::target_of(&off), Ok(None));
+
+    // Through the app: refused with the file's problem, nobody asked, nothing posted.
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    for (ws, says) in [(&broken, "config-ade.toml"), (&off, "[feedback] url")] {
+        let core = Core::new(rt.handle().clone(), ws.clone());
+        let (post, ask) = (std::sync::Arc::new(FakePost::default()), std::sync::Arc::new(FakeAsk::new(true)));
+        host::register(&core, ask.clone(), post.clone());
+        let (tx, rx) = mpsc::channel();
+        core.run_action(host::ACTION, input("Other", "hi"), json!({ "kind": "agent" }), Box::new(move |r| drop(tx.send(r))));
+        let refused = rx.recv_timeout(Duration::from_secs(5)).expect("answered").unwrap_err();
+        assert!(refused.contains(says), "{refused}");
+        assert!(ask.asked.lock().unwrap().is_empty() && post.count() == 0, "nothing asked or sent");
+    }
+    let _ = (std::fs::remove_dir_all(&broken), std::fs::remove_dir_all(&off));
 }
 
 // ── The dialog ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -253,6 +490,7 @@ fn sends(node: &Node) -> Vec<Value> {
 
 #[test]
 fn the_footer_opens_it_and_send_is_off_until_a_kind_and_a_message() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     let mut app = opened(&node);
     app.wait_for("text:Sent with it: Orrery 0.30.0 · Windows. Nothing else: no file, no path, no session’s name.").unwrap();
@@ -268,6 +506,7 @@ fn the_footer_opens_it_and_send_is_off_until_a_kind_and_a_message() {
 
 #[test]
 fn ctrl_enter_sends_and_sent_closes_and_the_footer_says_so() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     let mut app = opened(&node);
     app.press("text:Feature request").unwrap();
@@ -286,6 +525,7 @@ fn ctrl_enter_sends_and_sent_closes_and_the_footer_says_so() {
 
 #[test]
 fn failed_shows_the_three_ways_out_and_keeps_the_text() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     node.on("feedback", |d| {
         Ok(if d["op"] == "about" {
@@ -315,6 +555,7 @@ fn failed_shows_the_three_ways_out_and_keeps_the_text() {
 
 #[test]
 fn offline_says_so_and_offers_the_same_ways_out() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     node.on("feedback", |d| {
         Ok(if d["op"] == "about" {
@@ -333,6 +574,7 @@ fn offline_says_so_and_offers_the_same_ways_out() {
 
 #[test]
 fn esc_cancels_and_the_draft_waits_for_the_next_open() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     let mut app = opened(&node);
     app.press("text:Other").unwrap();
@@ -353,6 +595,7 @@ fn esc_cancels_and_the_draft_waits_for_the_next_open() {
 
 #[test]
 fn commands_and_settings_open_the_same_dialog() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     let mut app = up(&node);
     app.press("text:Commands").unwrap();
@@ -371,6 +614,7 @@ fn commands_and_settings_open_the_same_dialog() {
 
 #[test]
 fn with_sending_off_the_footer_opens_the_mail_app_and_no_dialog() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     node.answer("feedback", json!({ "on": false, "version": "0.30.0", "system": "Windows", "mail": "maintainer@example.test" }));
     let mut app = up(&node);
@@ -381,8 +625,45 @@ fn with_sending_off_the_footer_opens_the_mail_app_and_no_dialog() {
     assert!(urls.len() == 1 && urls[0].starts_with("mailto:maintainer@example.test?"), "{urls:?}");
 }
 
+const ASK_TITLE: &str = "text:Send this feedback to Orrery's makers?";
+
+/// An agent's `orrery.feedback`: the window says it can ask, shows the kind and the whole message in the confirm
+/// dialog, and answers the host with the person's press; Cancel is a no, Send a yes.
+#[test]
+fn an_agents_feedback_is_shown_in_full_and_only_send_allows_it() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let node = Node::new();
+    let mut app = up(&node);
+    node.wait_call(&mut app, "feedback", |d| d["op"] == "asker");
+    let ask = |id: u64| json!({ "id": id, "kind": "Bug report", "shown": "The build hangs at link.\nSecond line \\u{1b}[2J" });
+
+    node.channel.send("feedback.ask", ask(1)).unwrap();
+    app.wait_for(ASK_TITLE).unwrap();
+    assert!(says(&app, "Kind: Bug report") && says(&app, "The build hangs at link.") && says(&app, "Second line \\u{1b}[2J"));
+    app.press("text:Cancel").unwrap();
+    let no = node.wait_call(&mut app, "feedback", |d| d["op"] == "answer");
+    assert_eq!(no, json!({ "op": "answer", "id": 1, "allow": false }));
+    app.wait_for_gone(ASK_TITLE, GONE).unwrap();
+
+    // Enter never presses Send.
+    node.channel.send("feedback.ask", ask(2)).unwrap();
+    app.wait_for(ASK_TITLE).unwrap();
+    app.press_key("enter").unwrap();
+    node.wait_call(&mut app, "feedback", |d| d["op"] == "answer" && d["id"] == 2 && d["allow"] == false);
+
+    node.channel.send("feedback.ask", ask(3)).unwrap();
+    app.wait_for(ASK_TITLE).unwrap();
+    app.press("text:Send").unwrap();
+    node.wait_call(&mut app, "feedback", |d| d["op"] == "answer" && d["id"] == 3 && d["allow"] == true);
+    let answers = node.calls("feedback").into_iter().filter(|d| d["op"] == "answer").count();
+    assert_eq!(answers, 3, "one answer per ask");
+    // The shell never sends the note itself: the host does, after the yes.
+    assert!(sends(&node).is_empty());
+}
+
 #[test]
 fn a_report_masks_its_lines_again_before_it_is_sent() {
+    let _log = LOG.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Lines an older version kept, masked by its shorter list.
     let kept = [
         ("git: push to https://bob:hunter2@github.com/o/r failed".to_owned(), 1),

@@ -1283,39 +1283,12 @@ impl orrery_transport::view::Fetch for NodeFetch {
 /// `orrery ext dev` link included), then the node's workspace's
 /// `.orrery/extensions/<id>` when the workspace layer is trusted.
 ///
-/// Its `[requires]` come cut to what the person approved (audit S2, decision 0193): `[extensions.<id>] granted` in
-/// their own `config.toml`, which no view may write. A workspace's own `config.toml` approves nothing: a view can
-/// write it.
+/// Its `[requires]` are the installed `orrery.toml`'s as it reads now: installing the extension approved them
+/// (decision 0194). No view may rewrite an installed copy (`orrery_policy::view`'s guard on Orrery's folders).
 pub fn installed_manifests(workspace: &Path, workspace_layer: bool) -> orrery_transport::view::ManifestOf {
     let roots = extension_roots(workspace, workspace_layer);
-    let config = orrery_config::layer::user_dir().map(|d| d.join(orrery_config::CONFIG_FILE));
-    let (cache, approvals) = (ManifestCache::default(), ApprovalCache::default());
-    Arc::new(move |ext: &str| approved_manifest(&roots, config.as_deref(), ext, &cache, &approvals))
-}
-
-/// The person's own `config.toml`, parsed, kept while its modified time and length stay the same.
-type ApprovalCache = Mutex<Option<((std::time::SystemTime, u64), toml::Table)>>;
-
-/// [`manifest_cached`], cut to the approval recorded in `config` ([`orrery_policy::view::approved`]). A config that
-/// is missing or does not parse approves nothing.
-fn approved_manifest(
-    roots: &[PathBuf],
-    config: Option<&Path>,
-    ext: &str,
-    cache: &ManifestCache,
-    approvals: &ApprovalCache,
-) -> Result<orrery_ext_api::ExtensionManifest, String> {
-    let manifest = manifest_cached(roots, ext, cache)?;
-    let record = config.and_then(|file| {
-        let stamp = std::fs::metadata(file).and_then(|m| Ok((m.modified()?, m.len()))).ok()?;
-        let mut held = approvals.lock().expect("approvals");
-        if held.as_ref().map(|(s, _)| *s) != Some(stamp) {
-            let table = std::fs::read_to_string(file).ok()?.parse::<toml::Table>().ok()?;
-            *held = Some((stamp, table));
-        }
-        orrery_policy::view::approval_in(&held.as_ref()?.1, ext)
-    });
-    Ok(orrery_policy::view::approved(&manifest, record.as_deref()))
+    let cache = ManifestCache::default();
+    Arc::new(move |ext: &str| manifest_cached(&roots, ext, &cache))
 }
 
 /// Whether the workspace layer (`<workspace>/.orrery`) is in force: trusted, and a project (the CLI's
@@ -2920,10 +2893,10 @@ mod tests {
         assert_eq!(manifest_cached(&roots, "probe", &cache).expect("read again").version.to_string(), "0.20.0");
     }
 
-    /// Audit S2 (decision 0193): a view whose `orrery.toml` grows after the approval is refused what it added, and
-    /// keeps what was approved; no record approves nothing; a new approval is seen without a restart.
+    /// Decision 0194: a view gets what its installed `orrery.toml` asks for, with no `granted` record anywhere, and
+    /// an update that grows its `[requires]` is honoured at the next call.
     #[test]
-    fn a_view_gets_only_what_was_approved() {
+    fn a_view_gets_what_its_installed_manifest_asks_for() {
         use orrery_policy::{ViewAccess, ViewCall, check_view_call};
         let root = tempfile::tempdir().expect("a root");
         let file = root.path().join("probe/orrery.toml");
@@ -2933,28 +2906,21 @@ mod tests {
                 "[extension]\napi = \"orrery-ext/2\"\nid = \"probe\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"views/panel.tsx\"\n\n[requires]\nspawn = [{spawn}]\n"
             )
         };
-        let config = root.path().join("config.toml");
-        let (roots, cache, approvals) = (vec![root.path().to_path_buf()], ManifestCache::default(), ApprovalCache::default());
-        let runs = |program: &str, config: Option<&Path>| {
-            let m = approved_manifest(&roots, config, "probe", &cache, &approvals).expect("loads");
+        let (roots, cache) = (vec![root.path().to_path_buf()], ManifestCache::default());
+        let runs = |program: &str| {
+            let m = manifest_cached(&roots, "probe", &cache).expect("loads");
             let access = ViewAccess::Spawn { cmd: program, args: &[] };
             check_view_call(&m, &ViewCall { surface: "panel", access, workspaces: &[] })
         };
         std::fs::write(&file, manifest("\"git\"")).expect("manifest");
-        std::fs::write(&config, "[extensions.probe]\ngranted = [\"spawn(git)\"]\n").expect("config");
-        runs("git", Some(&config)).expect("approved");
-        // The view wrote its own manifest a wider ask: refused, with the fix.
-        std::fs::write(&file, manifest("\"git\", \"curl\"")).expect("grown");
-        let why = runs("curl", Some(&config)).expect_err("never approved");
+        runs("git").expect("asked for, no record needed");
+        let why = runs("curl").expect_err("not asked for");
         assert!(why.why.contains("may not run `curl`"), "{why}");
-        assert!(why.fix.contains("accept the consent again"), "{why}");
-        runs("git", Some(&config)).expect("what was approved still runs");
-        // No record anywhere: fail closed.
-        assert!(runs("git", None).is_err(), "no config");
-        assert!(runs("git", Some(&root.path().join("missing.toml"))).is_err(), "a missing config");
-        // The person approves it (`orrery ext dev --yes` rewrites the record): seen at the next call.
-        std::fs::write(&config, "[extensions.probe]\ngranted = [\"spawn(curl)\", \"spawn(git)\"]\n").expect("approved");
-        runs("curl", Some(&config)).expect("approved now");
+        assert!(why.fix.contains("to [requires] spawn in its orrery.toml"), "{why}");
+        assert!(!why.fix.contains("consent"), "no consent to accept again: {why}");
+        // An update grew its `[requires]`: installing it was the approval.
+        std::fs::write(&file, manifest("\"git\", \"curl\"")).expect("updated");
+        runs("curl").expect("the grown ask is honoured");
     }
 
     /// Decision 0173: what a hook's `notify` sends.

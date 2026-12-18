@@ -2,9 +2,9 @@
 // again when the folder changes, and one git action at a time with its progress and its failure. The terminal's
 // (`./panel`) and the desktop's (`./desktop`) only draw it and bind keys.
 
-import { exec, focused, notify, settings, setShared, watch, type Unwatch } from "@getorrery/app";
+import { desk, exec, focused, notify, settings, watch, type PaneStatus, type Unwatch } from "@getorrery/app";
 import { cleanup, computed, desktop, effect, saveSetting, signal } from "@getorrery/app/ui";
-import { layoutOf, listOf, loadChanges, loadSync, push, QUIET, type Changes, type DiffLayout, type Done, type FileChange, type ListForm, type Load, type Sync } from "./changes";
+import { layoutOf, listOf, loadChanges, mergedChanges, loadSync, push, QUIET, type Changes, type DiffLayout, type Done, type FileChange, type ListForm, type Load, type Sync } from "./changes";
 
 /** A switch kept in `[extensions.changes] <key>`: the setting until the person picks, which shows at once and saves it (a refusal is said, the pick still holds for the run). */
 function remembered<T extends string>(key: string, read: (s: Readonly<Record<string, unknown>>) => T, word: (v: T) => string) {
@@ -114,7 +114,16 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
   let again = false;
   let lastState = "";
   let lastSync = "";
-  let lastCount = -1;
+  /** A read of git runs (Refresh shows its ring, a second press does nothing). */
+  const reading = signal(false);
+  let lastStatus = "";
+  /** The button's state in the pane strip (`desk.self.status`), sent only when it changed. The desktop only. */
+  const tell = (st: PaneStatus) => {
+    const k = JSON.stringify(st);
+    if (!desktop || k === lastStatus) return;
+    lastStatus = k;
+    void desk.self.status(st);
+  };
 
   // A computed, so the app's state pushed again (any tab's status) wakes nothing unless the folder itself changed:
   // read bare, every push re-ran the watch effect, a new watch and a full read each time.
@@ -133,7 +142,15 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
       again = true;
       return inflight;
     }
-    return (inflight = read().finally(() => (inflight = undefined)));
+    reading.set(true);
+    tell({ loading: true });
+    return (inflight = read().finally(() => {
+      inflight = undefined;
+      reading.set(false);
+      const s = state();
+      // Every changed file once, as the dialog counts them; a read that failed says why (git missing, not a repository).
+      tell(s?.ok ? { count: mergedChanges(s.changes.staged, s.changes.unstaged).length } : s ? { failed: [...s.why].slice(0, 200).join("") } : null); // the host takes 200 at most
+    }));
   }
   async function read() {
     do {
@@ -153,13 +170,6 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
       await onRead?.(dir);
     } while (again);
   }
-
-  // The desktop's header shows how many files changed on the Changes button (`count`, the shell hears it).
-  effect(() => {
-    const s = state();
-    const n = s?.ok ? s.changes.staged.length + s.changes.unstaged.length : -1;
-    if (desktop && n >= 0 && n !== lastCount) setShared("count", (lastCount = n));
-  });
 
   effect(() => {
     const dir = cwd();
@@ -222,5 +232,5 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
     lastState = "";
   };
 
-  return { state, sync, busy, problem, cwd, changes, refresh, run, pending, needsUpstream, pushNow, show };
+  return { state, sync, busy, problem, cwd, changes, refresh, reading, run, pending, needsUpstream, pushNow, show };
 }

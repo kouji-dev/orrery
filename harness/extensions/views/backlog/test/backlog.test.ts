@@ -80,6 +80,13 @@ describe("with the double", () => {
     expect(await loadBacklog(F)).toMatchObject({ ok: false, why: "`backlog` may not read it" });
   });
 
+  it("reads the node's code `missing` as an empty list, whatever the words; another code is a problem", async () => {
+    app = createDouble({ answers: { [`read ${FILE}`]: fail("could not read: gone", "missing") } }).install();
+    expect(await loadBacklog(F)).toEqual({ ok: true, tickets: [] });
+    app.answers[`read ${FILE}`] = fail("could not read: not found in the cache", "too_large");
+    expect(await loadBacklog(F)).toMatchObject({ ok: false, why: "could not read: not found in the cache" });
+  });
+
   it("adds to the file read again, making .orrery when the first write fails", async () => {
     app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({})]), [`write ${FILE}`]: fail("could not write: os error 3; check its folder exists") } }).install();
     let n = 0;

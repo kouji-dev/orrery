@@ -145,6 +145,8 @@ pub struct ViewRegistry {
     /// Every installed extension's `[action.<id>]` descriptors, by extension (decision 0186 §6): known before any view
     /// loads. Filled each time the installed extensions are read ([`Core::installed`]).
     pub manifest_actions: Vec<(String, ActionDescriptor)>,
+    /// The app's own described actions (`orrery.feedback`), extension `orrery`: [`Core::host_action`].
+    host_actions: Vec<(ActionDescriptor, HostAction)>,
     /// Described actions' calls on their way, by call id: answered by the view's `answer`, else after 30 s.
     calls: HashMap<String, ActionCall>,
     next_call: u64,
@@ -162,9 +164,47 @@ pub struct ViewRegistry {
     kv: HashMap<(String, String), Value>,
     /// `stored(key)`, per extension, as last read from or written to its file ([`crate::stored`]).
     stored: HashMap<String, serde_json::Map<String, Value>>,
+    /// Each view's pane state (`desk.self.status`), checked, by its key: a shell that starts again reads it
+    /// (`orrery.viewStatus`). Forgotten with its view ([`Core::forget_views`]).
+    pub status: HashMap<String, Value>,
+    /// The notices' actions waiting for a press, oldest first, at most [`NOTICE_ACTIONS`]: the id the shell holds
+    /// (unguessable), the view's key, the view's own id for its `run`.
+    notices: std::collections::VecDeque<(String, String, String)>,
+}
+
+/// The most notice actions kept for a press: a newer one pushes the oldest out (the footer shows one at a time).
+pub const NOTICE_ACTIONS: usize = 8;
+
+/// An id no view can guess: 128 bits from two randomly keyed hashers (std seeds each from the OS), not a count.
+fn unguessable() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let mut a = std::collections::hash_map::RandomState::new().build_hasher();
+    a.write_u128(nanos);
+    let mut b = std::collections::hash_map::RandomState::new().build_hasher();
+    b.write_u64(a.finish());
+    format!("n-{:016x}{:016x}", a.finish(), b.finish())
 }
 
 impl ViewRegistry {
+    /// Keeps the view `key`'s notice action (`run`: the view's own id for it) for a press; answers the id the shell
+    /// sends back. Past [`NOTICE_ACTIONS`] the oldest goes.
+    pub fn offer_notice(&mut self, key: &str, run: &str) -> String {
+        let id = unguessable();
+        self.notices.push_back((id.clone(), key.to_owned(), run.to_owned()));
+        while self.notices.len() > NOTICE_ACTIONS {
+            self.notices.pop_front();
+        }
+        id
+    }
+
+    /// The press of the notice action `id`, once: the owning view's key and its own id; `None` for an id not kept
+    /// (pressed already, pushed out, its view gone, or made up).
+    pub fn notice_pressed(&mut self, id: &str) -> Option<(String, String)> {
+        let at = self.notices.iter().position(|(i, _, _)| i == id)?;
+        self.notices.remove(at).map(|(_, key, run)| (key, run))
+    }
+
     /// Keeps the view `key`'s ask for the shell's `orrery.answer`, under a new ask id.
     fn ask(&mut self, key: &str, reply: Reply) -> String {
         self.next_ask += 1;
@@ -176,6 +216,10 @@ impl ViewRegistry {
 
 /// How long a described action's call waits for its view to load and answer.
 const ACTION_ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A described action the app answers itself, in Rust ([`Core::host_action`]): its checked input, the caller, the
+/// reply. It answers within the node's 40 s itself: no 30 s timer runs for it.
+pub type HostAction = Arc<dyn Fn(Value, Value, Reply) + Send + Sync>;
 
 /// One described action's call (decision 0186), until its view answers.
 struct ActionCall {
@@ -315,6 +359,11 @@ impl Core {
         s.refused.retain(|(k, _)| !dead(k));
         s.kv.retain(|(e, _), _| exts.contains(e));
         s.stored.retain(|e, _| exts.contains(e));
+        let unset: Vec<String> = s.status.keys().filter(|k| dead(k)).cloned().collect();
+        for k in &unset {
+            s.status.remove(k);
+        }
+        s.notices.retain(|(_, key, _)| !dead(key));
         for c in s.calls.values_mut() {
             if c.key.as_deref().is_some_and(dead) {
                 c.key = None;
@@ -324,6 +373,10 @@ impl Core {
         let closed: Vec<Reply> = asked.iter().filter_map(|id| s.asks.remove(id)).map(|(_, r)| r).collect();
         let dropped = s.watches.drop_views(|v| !dead(v));
         drop(s);
+        // The shell's copy goes with it: its map never outlives the views.
+        for key in unset {
+            let _ = self.shell.send("view.status", json!({ "key": key, "status": null }));
+        }
         for reply in closed {
             reply(Err(CallError::fault("its view closed before the window answered").to_string()));
         }
@@ -687,6 +740,18 @@ impl Core {
                 .collect();
             call.resolve(json!(all));
         });
+        // `orrery.viewStatus`: every pane state the views set (`desk.self.status`), for a shell that starts after.
+        let core = self.clone();
+        ch.handle("orrery.viewStatus", move |call| {
+            let s = core.registry.lock();
+            let all: Vec<Value> = s.status.iter().map(|(key, status)| json!({ "key": key, "status": status })).collect();
+            call.resolve(json!(all));
+        });
+        // `orrery.noticeAction { id }`: a notice's action pressed in the footer ([`Core::notice_pressed`]).
+        let core = self.clone();
+        ch.handle("orrery.noticeAction", move |call| {
+            core.notice_pressed(call.data()["id"].as_str().unwrap_or_default());
+        });
         let core = self.clone();
         ch.handle("orrery.chords", move |call| {
             let chords = call.data()["chords"]
@@ -1000,6 +1065,31 @@ impl Core {
         });
     }
 
+    /// The shell's ask for a view's `notify(text, { action })`: its text, and its action kept for a press under an id
+    /// of the host's. A bad action (a label past the cap, no id) is dropped with a warning; the text still shows.
+    pub(crate) fn notice(&self, k: &str, e: &str, d: &Value) -> Value {
+        let mut ask = json!({ "op": "notify", "text": d["text"] });
+        match orrery_policy::view::check_notice_action(&d["action"]) {
+            Ok(Some((label, run))) => {
+                let id = self.registry.lock().offer_notice(k, &run);
+                ask["action"] = json!({ "label": label, "id": id });
+            }
+            Ok(None) => {}
+            Err(why) => crate::log::warn("host", &format!("{e}: a notice's action was dropped: {why}")),
+        }
+        ask
+    }
+
+    /// A press of a notice's action (`orrery.noticeAction`): its view, and only its, hears `notice.action` with its own
+    /// id. One gone (or an id not kept) does nothing. Answers whether a view was told.
+    pub(crate) fn notice_pressed(&self, id: &str) -> bool {
+        let mut s = self.registry.lock();
+        let Some((key, run)) = s.notice_pressed(id) else {
+            return false;
+        };
+        s.channels.get(&key).is_some_and(|c| c.send("notice.action", json!({ "id": run })).is_ok())
+    }
+
     /// A view's `@getorrery/app` call (`{ op, … }`): state, commands, tabs,
     /// shared values, notices.
     pub(crate) fn view_app(&self, k: &str, e: &str, d: Value, reply: Reply) {
@@ -1092,10 +1182,8 @@ impl Core {
                     json!({ "key": k, "ext": e, "ask": "tabs", "id": id, "what": ask, "args": args }),
                 );
             }
-            "command" | "notify" => {
-                if d["op"] == "command"
-                    && let Err(r) = self.declare(k, e, d["name"].as_str().unwrap_or_default(), &d["action"])
-                {
+            "command" => {
+                if let Err(r) = self.declare(k, e, d["name"].as_str().unwrap_or_default(), &d["action"]) {
                     // Said in the view's block, as a refused machine call is.
                     self.registry.lock().refused.push((k.to_owned(), r.clone()));
                     return reply(Err(json!({ "refused": r }).to_string()));
@@ -1103,6 +1191,26 @@ impl Core {
                 let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": d }));
                 reply(Ok(Value::Null));
             }
+            "notify" => {
+                let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": self.notice(k, e, &d) }));
+                reply(Ok(Value::Null));
+            }
+            // The caller's own pane button (`desk.self.status`): by its key, so a view never sets another's.
+            "status" => match orrery_policy::view::check_pane_status(&d["status"]) {
+                Err(r) => reply(Err(refused_by(r))),
+                Ok(status) => {
+                    let wire = status.map_or(Value::Null, |s| s.wire());
+                    let mut s = self.registry.lock();
+                    if wire.is_null() {
+                        s.status.remove(k);
+                    } else {
+                        s.status.insert(k.to_owned(), wire.clone());
+                    }
+                    drop(s);
+                    let _ = shell.send("view.status", json!({ "key": k, "ext": e, "status": wire }));
+                    reply(Ok(Value::Null));
+                }
+            },
             // A described command's handler answered (`{ call, ok, value | error | refused }`): to its caller.
             "answer" => {
                 let id = d["call"].as_str().unwrap_or_default();
@@ -1277,7 +1385,26 @@ impl Core {
                 None => out.push(ActionInfo { ext: c["ext"].as_str().unwrap_or_default().to_owned(), action, loaded: true }),
             }
         }
+        // First: an extension's action of the same id never stands in for the app's own.
+        let own: Vec<ActionInfo> =
+            s.host_actions.iter().map(|(a, _)| ActionInfo { ext: "orrery".into(), action: a.clone(), loaded: true }).collect();
+        out.retain(|i| !own.iter().any(|o| o.action.id == i.action.id));
+        out.splice(0..0, own);
         out
+    }
+
+    /// Adds the app's own action `id`, described as a view's `command(action)` is (checked by the same reader), run
+    /// by `handler`. Given again, it replaces the one before.
+    ///
+    /// # Errors
+    ///
+    /// The descriptor does not read, with the key and the fix.
+    pub fn host_action(&self, id: &str, descriptor: &Value, handler: HostAction) -> Result<(), String> {
+        let action = orrery_ext_api::action::descriptor(id, &format!("host_action(\"{id}\")"), descriptor)?;
+        let mut s = self.registry.lock();
+        s.host_actions.retain(|(a, _)| a.id != id);
+        s.host_actions.push((action, handler));
+        Ok(())
     }
 
     /// The described action `id` and its extension.
@@ -1353,6 +1480,10 @@ impl Core {
         if let Err(r) = orrery_policy::view::check_action_input(&action, &input) {
             return reply(Err(refusal(r.why, r.fix)));
         }
+        let own = self.registry.lock().host_actions.iter().find(|(a, _)| a.id == action.id).map(|(_, h)| Arc::clone(h));
+        if let Some(handler) = own {
+            return handler(input, caller, reply);
+        }
         let mut s = self.registry.lock();
         s.next_call += 1;
         let call = format!("call-{}", s.next_call);
@@ -1423,12 +1554,7 @@ impl Core {
             .views
             .iter()
             .find(|i| i.id == ext)
-            // Cut to what the person approved (decision 0193): the live file alone grants nothing.
-            // shortcut: the record is read per call, cache it with the installed list if a view calls these often.
-            .map(|i| {
-                let record = orrery_policy::view::approval_in(&crate::views::approvals(), ext);
-                orrery_policy::view::approved(&i.manifest, record.as_deref())
-            })
+            .map(|i| i.manifest.clone())
             .ok_or_else(|| {
                 CallError::fault(format!("no extension `{ext}` is installed: install it, then ask again")).to_string()
             })
@@ -1470,14 +1596,16 @@ impl Core {
         let older = node.older;
         self.rt.spawn(async move {
             use crate::watches::{Failure, explained, failure};
-            // Only a fault is a warning (and so an error report): a refusal is the policy answering, a node that
-            // is away or older is a state already said once, and the view shows each of them with its fix.
+            // Only a fault is a warning (and so an error report): a refusal is the policy answering, a missing path is
+            // the file system answering (an empty state), a node that is away or older
+            // is a state already said once, and the view shows each of them with its fix.
             let answer = map(node.request(request).await).map_err(|e| {
                 let kind = failure(&e, older);
                 let why = explained(e, kind).to_string();
                 match kind {
                     Failure::Unsupported => {}
                     Failure::Refused => ::log::debug!("{area}: {t} refused: {why}"),
+                    Failure::Missing => ::log::debug!("{area}: {t}: not there: {why}"),
                     Failure::Away => crate::log::info(&area, &format!("{t} not sent, the node is away: {why}")),
                     Failure::Older => crate::log::info(&area, &format!("{t} failed on the older node: {why}")),
                     Failure::Fault => crate::log::warn(&area, &format!("{t} failed: {why}")),
@@ -1957,7 +2085,7 @@ mod tests {
     use super::{
         OUT_FRAME, Outbox, PASTE_MAX, mouse_text, outside_refusal, outside_workspaces, save_pasted, step_of, utf8_prefix,
     };
-    use super::{Arc, Core, Mutex, Reply, Value};
+    use super::{Arc, Core, Mutex, NOTICE_ACTIONS, Reply, Value};
 
     /// The refusal a reply carries.
     fn refusal_of(r: Result<Value, String>) -> Value {
@@ -2043,6 +2171,64 @@ mod tests {
         assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::check_tabs(&m, "docs", "docs:panel", "closePane", &args, &desk)));
         core.view_app("docs:panel", "docs", json!({ "op": "run", "name": "review.comment" }), keep(&got));
         assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::view::check_run(&m, "review.comment")));
+    }
+
+    fn names(l: &[&str]) -> std::collections::HashSet<String> {
+        l.iter().map(|k| (*k).to_owned()).collect()
+    }
+
+    /// Feedback asks (board `#feedback-asks` 04): a bad pane state is refused and nothing kept; a good one is kept
+    /// under the caller's own key; null and its view closing forget it.
+    #[test]
+    fn a_pane_status_is_checked_kept_by_its_view_and_forgotten_on_close() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let got: Got = Arc::default();
+        let status = |key: &str, s: Value| core.view_app(key, "docs", json!({ "op": "status", "status": s }), keep(&got));
+        for bad in [json!({ "count": -1 }), json!({ "count": 2.5 }), json!({ "loading": false }), json!({ "failed": "x".repeat(201) }), json!("3")] {
+            status("docs:panel", bad);
+            assert!(got.lock().pop().unwrap().is_err());
+        }
+        assert!(core.registry.lock().status.is_empty());
+        status("docs:panel", json!({ "count": 3 }));
+        assert!(got.lock().pop().unwrap().is_ok());
+        assert_eq!(core.registry.lock().status.get("docs:panel"), Some(&json!({ "count": 3 })));
+        status("docs:panel", Value::Null);
+        assert!(core.registry.lock().status.is_empty());
+        status("docs:editor@p1", json!({ "loading": true }));
+        status("docs:panel", json!({ "failed": "git is not installed" }));
+        core.forget_views(&names(&["docs:editor@p1"]), &names(&["docs"]));
+        let s = core.registry.lock();
+        assert_eq!(s.status.keys().collect::<Vec<_>>(), vec!["docs:panel"]);
+    }
+
+    /// Feedback asks (board `#feedback-asks` 03): a notice's action label is capped (over it: the text alone), its id
+    /// is the host's and not the view's, a press reaches only its own view, once, and nothing once that view is gone.
+    #[test]
+    fn a_notice_action_is_capped_and_goes_only_to_its_own_view() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let ask = core.notice("notes:pad", "notes", &json!({ "text": "Deleted", "action": { "label": "Undo", "id": "1" } }));
+        assert_eq!(ask["action"]["label"], "Undo");
+        let id = ask["action"]["id"].as_str().unwrap().to_owned();
+        assert_ne!(id, "1", "the shell never holds the view's own id");
+        let other = core.notice("todo:list", "todo", &json!({ "text": "Moved", "action": { "label": "Open", "id": "1" } }));
+        let other = other["action"]["id"].as_str().unwrap().to_owned();
+        assert_ne!(id, other);
+        let long = "x".repeat(orrery_policy::view::NOTICE_LABEL_MAX + 1);
+        let capped = core.notice("notes:pad", "notes", &json!({ "text": "Deleted", "action": { "label": long, "id": "2" } }));
+        assert_eq!(capped, json!({ "op": "notify", "text": "Deleted" }));
+        assert_eq!(core.notice("notes:pad", "notes", &json!({ "text": "Saved" })), json!({ "op": "notify", "text": "Saved" }));
+
+        assert_eq!(core.registry.lock().notice_pressed("n-00000000000000000000000000000000"), None);
+        assert_eq!(core.registry.lock().notice_pressed(&id), Some(("notes:pad".to_owned(), "1".to_owned())));
+        assert_eq!(core.registry.lock().notice_pressed(&id), None, "pressed once");
+        core.forget_views(&names(&["todo:list"]), &names(&["notes"]));
+        assert!(!core.notice_pressed(&other), "its view is gone: nothing runs");
+
+        let ids: Vec<String> = (0..=NOTICE_ACTIONS).map(|i| core.registry.lock().offer_notice("notes:pad", &i.to_string())).collect();
+        assert_eq!(core.registry.lock().notice_pressed(&ids[0]), None, "the oldest was pushed out");
+        assert!(core.registry.lock().notice_pressed(&ids[NOTICE_ACTIONS]).is_some());
     }
 
     /// A core whose installed extension `review` describes `review.comment` in its manifest (as `rescan` fills it),

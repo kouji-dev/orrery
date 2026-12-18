@@ -88,6 +88,11 @@ export interface SessionFacts {
 export function applies(shows: string | undefined, s: SessionFacts): boolean {
   return shows === "repository" ? s.repo : shows === "agent" ? s.agent : true;
 }
+/** A view's icon (its tab, its button, the pane switcher): its `[surface] icon`, else the board's for Files, Changes and
+ *  Review, else a panel. */
+const VIEW_ICON: Record<string, string> = { files: "folder-open", changes: "commit", review: "chat" };
+export const viewIcon = (v: { ext: string; icon?: string }): string => v.icon ?? VIEW_ICON[v.ext] ?? "panel";
+
 /** The Changes view: a dialog over the window, never the pane's panel. */
 export const isChanges = (v: { ext: string }) => v.ext === "changes";
 /**

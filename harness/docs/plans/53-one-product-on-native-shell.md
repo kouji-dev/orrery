@@ -51,7 +51,7 @@ The wire, exactly (one JSON object per line, as `sessions.*` today):
 {"t":"terminal.exit","terminal":"t-01","code":0}
 {"t":"view.exec","id":"r3","ext":"changes","surface":"panel","cmd":"git","args":["status","--porcelain=v1","-z"],"cwd":"C:/p/shop"}
 {"t":"reply","id":"r3","ok":true,"value":{"code":0,"stdout":"…","stderr":"","truncated":false}}
-{"t":"reply","id":"r4","ok":false,"refused":{"why":"`changes` may not run `gh`: its [requires] spawn lists git only","fix":"add \"gh\" to [requires] spawn in its orrery.toml, then accept the consent again"}}
+{"t":"reply","id":"r4","ok":false,"refused":{"why":"`changes` may not run `gh`: its [requires] spawn lists git only","fix":"add \"gh\" to [requires] spawn in its orrery.toml"}}
 ```
 
 The reply envelope is whatever `orrery_transport::reply::Reply` writes today; `refused` is added beside `error`.

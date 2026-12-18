@@ -162,14 +162,19 @@ export declare function Dim(p: { children?: unknown; style?: object; numberOfLin
 export declare function Button(p: { text?: string; children?: unknown; kind?: ButtonKind; icon?: IconName; size?: ButtonSize; disabled?: boolean; onPress?: Press }): El;
 /** An icon button's three sizes: sm 24, md 28 (default), lg 34 points. */
 export type IconButtonSize = "sm" | "md" | "lg";
-/** A one-icon button: `icon` is a name in `ICONS` or one glyph; `title` its tooltip on the desktop; `active` draws it pressed; `kind` fills it (primary: Start, danger: Stop); a numeric `size` snaps to the nearest of the three. */
-export declare function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: Press }): El;
+/** A one-icon button: `icon` is a name in `ICONS` or one glyph; `title` its tooltip on the desktop; `active` draws it pressed; `kind` fills it (primary: Start, danger: Stop); a numeric `size` snaps to the nearest of the three; `busy`: its work runs: a still ring in place of the icon, and a press does nothing (a second Refresh while one reads). */
+export declare function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: Press; busy?: boolean }): El;
+/** A ring with one side open: work running. Still: no timer runs for it. */
+export declare function Ring(p: { size?: number; color?: string }): El;
+/** A count as a badge reads it: over 99 is "99+". */
+export declare function countText(n: number): string;
 export declare function Close(p: { onPress?: Press; dim?: boolean }): El;
 export declare function Kbd(p: { k?: string; children?: unknown }): El;
 export declare function Badge(p: { text: string; tint?: Tint; panel?: boolean; fg?: string; bg?: string }): El;
 export declare function Chip(p: { text: string; on?: boolean; onPress?: Press }): El;
 export declare function Tabs(p: { children?: unknown }): El;
-export declare function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?: Token; onPress?: Press; onClose?: Press }): El;
+/** `count`: the muted badge after the title; 0 or none shows nothing, over 99 reads 99+. */
+export declare function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?: Token; count?: number; onPress?: Press; onClose?: Press }): El;
 export declare function Toggle(p: { options: string[]; value: string; onChange?: (value: string) => void }): El;
 /** One choice of a `Seg`: its icon, and the word a tooltip and a screen reader say. No icon: the word is drawn. */
 export interface SegOption {

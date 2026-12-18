@@ -96,6 +96,8 @@ const POSTS: &[&str] = &[
     "input",
     "keysToAgent",
     "machineInput",
+    // A view's notice action pressed in the footer (board `#feedback-asks` 03): its id back to the host.
+    "noticeAction",
     "quit",
     "reload",
     "tray",

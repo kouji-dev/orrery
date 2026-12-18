@@ -30,6 +30,33 @@ The report it prints, and the README, give the commands for the language chosen:
 - **The description is a placeholder** that passes the listing rules; replace it before you publish.
 - **Nothing is built or installed.** Rust needs `cargo` and the SDK from crates.io; Python needs `python` 3.8 or newer on PATH; Node needs Node 20 or newer.
 
+### A view instead of a tool
+
+`orrery ext new <name> --view tsx` (or `--view rust`) writes an extension with one view for the ADE and no process: `orrery.toml` and `views/panel.tsx`. `orrery ext dev ./<name>` links it, and `orrery --ade` shows it. How a view is written: [Views](views.md).
+
+### Types for a view's editor
+
+A view imports `@getorrery/app` and `@getorrery/app/ui`. The ADE provides both when it loads the view, so **a view needs nothing installed to run**. Types only help your editor:
+
+- **From npm:** `pnpm add -D @getorrery/app` in the extension's folder gives the types of `@getorrery/app`, `@getorrery/app/ui` and `@getorrery/app/testing`. The package is for the editor and the tests only: `orrery ext pack` leaves `node_modules` out of an extension with no Node program.
+- **No types:** write the view as it is. The editor marks the two imports, and `If` and `Each`, as unknown; `orrery ext dev` still compiles and loads it, and a mistake shows in the view's block (`orrery ext check` does not compile views).
+- **Inside an Orrery checkout** (Orrery's own extensions, `harness/extensions/views/*`): `"@getorrery/app": "workspace:*"` in `package.json`, and in `tsconfig.json` `"jsx": "preserve"`, `"jsxImportSource": "nsh"` and the stand-in declarations of nsh in `include`:
+
+```json
+{
+  "compilerOptions": { "strict": true, "noEmit": true, "skipLibCheck": true, "moduleResolution": "bundler", "jsx": "preserve", "jsxImportSource": "nsh" },
+  "include": ["views", "../../../clients/app-sdk-ts/types/nsh.d.ts"]
+}
+```
+
+- **Outside the checkout, with access to it:** `pnpm add -D link:<checkout>/harness/clients/app-sdk-ts`, and the same `tsconfig.json` with `<checkout>/harness/clients/app-sdk-ts/types/nsh.d.ts` in `include`.
+
+**Limits**
+- **The npm version follows harness releases:** an API newer than the published `@getorrery/app` is not in its types yet; the ADE you run may already have it.
+- **The npm package has no JSX declarations for nsh:** the stand-in `types/nsh.d.ts` is in the checkout only, so outside it the editor may still mark JSX tags as unknown.
+- **The stand-in types are loose:** nsh's component props are `any`, so a wrong prop is caught only when the ADE compiles the view.
+- **A linked package follows the checkout,** not the ADE you run: after an Orrery update the two can disagree on a name until you pull.
+
 ## 1. Declare it
 
 Make a folder and write its manifest, `hello/orrery.toml`. The manifest is the contract: nothing outside it is available at runtime.

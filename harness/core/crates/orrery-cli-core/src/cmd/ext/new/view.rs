@@ -227,7 +227,7 @@ fn readme(name: &str, view: &str) -> String {
         (
             "`views/panel.tsx` is the view: a component the ADE draws, redrawn where it reads a signal.",
             String::new(),
-            "- **Imports are files in this folder and `@getorrery/app`:** the ADE compiles each file on its own, so a package from the registry cannot be imported.\n- **Types for the editor:** `pnpm add -D @getorrery/app`; the ADE does not need it.",
+            "- **Imports are files in this folder and `@getorrery/app`:** the ADE compiles each file on its own, so a package from the registry cannot be imported.\n- **Types for the editor:** `pnpm add -D @getorrery/app`; the view runs without it. The published version follows harness releases, so a call newer than the published version is not in its types yet (see first-extension.md#types-for-a-views-editor).",
         )
     };
     format!(

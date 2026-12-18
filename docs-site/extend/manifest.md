@@ -129,10 +129,12 @@ Or a view: a JSX module the [ADE](../use/ade.md) draws, with its own logic ([Vie
 entry = "views/panel.tsx"
 place = "pane.right"   # pane.left, pane.right (default), below, tab, footer, popup, sidebar.top or sidebar.bottom
 title = "Changes"
+icon  = "git-commit"
 ```
 
 - Exactly one of `path` and `entry`: both, or neither, is refused with the fix.
-- `entry` is a `.jsx`, `.tsx` or `.wasm` file inside the package; `place` and `title` apply to a view only.
+- `entry` is a `.jsx`, `.tsx` or `.wasm` file inside the package; `place`, `title` and `icon` apply to a view only.
+- `icon`: the icon the app draws beside the view's title (its tab, its row in the pane switcher), as a pane's `icon`. An empty one is refused; a name the app does not know draws no icon.
 - `rust`, only with a `.wasm` entry: the crate folder `orrery ext dev` builds into `entry` ([Views](views.md)).
 - `height`, for a view in the desktop's sidebar: `"30%"` (a share of the sidebar, 1% to 100%) or `"240px"` (1px to 10000px). Default `"25%"`. A wrong value is refused at load, with both forms. At any other `place` it does nothing. See [Places](views.md#places).
 
@@ -312,11 +314,33 @@ What the extension asks for, by aspect. Each key takes `true` (the whole aspect)
 
 Install shows these requests and you grant or deny each. A denied request disables only the tools that need it.
 
+**Paths in `read` and `write`** stay inside a root the host fills: `workspace`, `$WORKSPACE/notes/**`, `$HOME/.orrery/agents/**`, `$STATE/**`, or a pattern relative to the workspace (`notes/**`, `**`). `orrery install`, `orrery ext dev`, `ext pack`, `ext test` and `ext check` refuse an entry that:
+
+- starts with `~` (nothing expands it): write `$HOME/…`;
+- has a `..` part (`notes/../../etc`);
+- is absolute: starts with `/` or `\`, names a drive (`C:`) or a share (`\\server`), or has a `:` anywhere;
+- is empty.
+
+Each refusal reads `<file>: grant `<entry>` in [requires] read: <why>; write a path inside the workspace such as `$WORKSPACE/notes/**``.
+
 **`web` limits**
 
 - `http` or `https` alone allows both: to allow only one kind of page, the view must not rely on the other.
 - `file` lets a view show files of this computer; a file's page reaches only its own folder.
 - A web view is one more running view while its pane is open.
+
+## `[pack]`
+
+What `orrery ext pack` leaves out of the zip, beyond what it always leaves out ([Publish](publish.md#what-a-pack-leaves-out)):
+
+```toml
+[pack]
+exclude = ["*.log", "docs/drafts", "coverage"]
+```
+
+- A pattern without `/` (`coverage`, `*.log`) matches a file or folder of that name at any depth; one with `/` (`docs/drafts`) matches from the folder's root. A matched folder is left out whole. `*`, `?`, `[ab]` and `**` work as in a glob.
+- A pattern with `..`, `~`, a drive or a leading `/` is refused at load, with the fix.
+- A pattern that leaves out a file the manifest names (a view, a pane, a mod's JSON, the program) is refused by `ext pack` and `ext check`, naming the pattern and the file.
 
 ## `[grants]`
 
@@ -390,6 +414,10 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 - **An unknown field is ignored, so a typo is only a warning.** Read the warnings of `orrery ext test`. An unknown key inside a nested value (not a table of its own) still fails the load.
 - **`hidden` is unlisted, not secret**: a release's assets show the extension.
 - **A compiled `[lang.*]` is packed per target.** One with no zip for a person's machine cannot be installed there.
+- **A grant path is checked as written, not resolved.** `$WORKSPACE/link/**` through a link that points outside is not seen here; the policy checks the real path at run time.
+- **An extension installed before the grant check keeps loading** with a refused path (the policy refuses that path when it is used); it cannot be installed again until the entry is fixed.
+- **A surface `icon` is not checked against the app's icon names**: a wrong name draws no icon, without a warning.
+- **`[pack] exclude` matches names, not contents**: a file it leaves out that the program reads at run time (not named in the manifest) is not caught.
 
 ## Errors
 

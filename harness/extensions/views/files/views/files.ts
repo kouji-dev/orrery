@@ -128,7 +128,9 @@ export function problem(r: Result<unknown>, fix = RECONNECT): Problem {
   if ("refused" in r) return r.refused;
   if (DENIED.test(r.error)) return { why: r.error, fix: "Your user may not open this: give it access in the system, or work in another folder." };
   // Gone since it was listed (deleted, moved, another branch): the machine is not the trouble.
-  if (fix === RECONNECT && GONE.test(r.error)) return { why: r.error, fix: "It is no longer there: press r in Files to read the folder again, then pick another." };
+  // The node's code first; the words only for a node from before the code (it sends none).
+  const gone = r.code === "missing" || (r.code === undefined && GONE.test(r.error));
+  if (fix === RECONNECT && gone) return { why: r.error, fix: "It is no longer there: press r in Files to read the folder again, then pick another." };
   return { why: r.error, fix };
 }
 

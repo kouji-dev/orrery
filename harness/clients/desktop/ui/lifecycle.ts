@@ -142,13 +142,17 @@ export function stop(session: string, asked = false): Promise<void> {
   );
 }
 
-/** The footer's Undo (UX A17): at window level, so it shows with the sidebar hidden; it goes after `UNDO_MS`. */
-export const undoOffer = signal<{ text: string; act: () => void } | null>(null);
+/** The footer's Undo (UX A17): at window level, so it shows with the sidebar hidden; it goes after `UNDO_MS`. A view's
+ *  notice with an action (`notify(text, { action })`) is the same line with its own label. */
+export const undoOffer = signal<{ text: string; label: string; dismiss: string; act: () => void } | null>(null);
 let undoN = 0;
-/** Offers `undo` in the footer for `UNDO_MS`, over any earlier Undo; pressed, it goes at once. */
-export function offerUndo(text: string, undo: () => void) {
+/**
+ * Offers `undo` in the footer for `UNDO_MS`, over any earlier one; pressed, it goes at once. `label` is its button
+ * (Undo), `dismiss` its ✕'s tooltip.
+ */
+export function offerUndo(text: string, undo: () => void, label = "Undo", dismiss = "Dismiss · it stays deleted") {
   const mine = ++undoN;
-  undoOffer.set({ text, act: () => (undoOffer.set(null), undo()) });
+  undoOffer.set({ text, label, dismiss, act: () => (undoOffer.set(null), undo()) });
   setTimeout(() => mine === undoN && undoOffer.set(null), UNDO_MS);
 }
 

@@ -86,6 +86,7 @@ neither, is refused with the fix. Two worked examples are in the repository:
 | `place` | Where it goes until the person moves it: `pane.left`, `pane.right` (default), `below`, or `tab`, a tab of its own (a board, a dashboard); or `sidebar.top` or `sidebar.bottom`, a section of the desktop's sidebar. The person's `[layout]` in `config-ade.toml` wins ([The ADE](../use/ade.md#config-adetoml)). Two more, which the person cannot move: `footer` and `popup` ([Places](#places)). |
 | `height` | A view in the sidebar: how tall its section is. `"30%"` is a share of the sidebar's height (1% to 100%); `"240px"` is pixels (1px to 10000px). Default `"25%"`. Anything else is refused at load with both forms. The person can set another in `[layout.height]`. Ignored at any other `place`. |
 | `title` | The block's header, the tab's name, or the popup's title. |
+| `icon` | The desktop app: a kit icon name (`check-circle`) drawn before the title on its tab in the strip and its row in the pane switcher (the pane menu's Open view), as a `[pane.<id>]`'s `icon` is. Unset, Files, Changes and Review keep their own and any other view a panel. An empty `icon` is refused; an unknown name draws nothing. |
 | `shows` | The desktop app: which sessions its button sits on, in the pane's header. `always` (default), `repository` (the session's directory is in a git repository), or `agent` (an agent runs in the session). Another word is refused with the three. The terminal ADE ignores it. |
 
 An extension with a view is in the **Workspace** group of every list ("Works with every agent"). It needs no
@@ -160,11 +161,7 @@ extension shows `dev` in `orrery ext list`, `orrery ext browse` and the Extensio
 
 ## What a view can call
 
-A view imports `@getorrery/app` (types and a test double on npm; the calls themselves are the ADE's):
-
-```bash
-pnpm add -D @getorrery/app
-```
+A view imports `@getorrery/app` (its types and its test double; the calls themselves are the ADE's). `pnpm add -D @getorrery/app` gives your editor its types ([Types for a view's editor](first-extension.md#types-for-a-views-editor)); the ADE hands the module to your view at run time either way. The npm version follows harness releases, so a call newer than the published version is not in the types yet.
 
 | Group | Call | Does | Needs |
 |---|---|---|---|
@@ -193,7 +190,8 @@ pnpm add -D @getorrery/app
 | Extension | `call(method, params)` | Call a method the extension's own process serves, declared in `[provides] calls = ["method", …]`; the node starts the process when it is not running. A method not listed is refused with the fix. | |
 | Extension | `shared(key)` · `setShared(key, value)` | A value every view of this extension sees, while the app runs. | |
 | Extension | `stored(key)` · `setStored(key, value)` | A value every view of this extension sees, kept across restarts ([Kept values](#kept-values)). | |
-| Extension | `notify(text)` | A short notice in the key bar. | |
+| Extension | `notify(text, { action? })` | A short notice in the footer (the key bar in the terminal); with `action: { label, run }`, its one button ([A notice with an action](#a-notice-with-an-action)). | |
+| Extension | `desk.self.status(state)` | The state of this view's button in the strip and the pane switcher: a count, loading, failed or none ([The button's state](#the-buttons-state)). | |
 | Extension | `closeSelf()` | Close this view's popup, as Esc does ([Close a popup](#close-a-popup)). | |
 | Extension | `worktreePath(top, branch)` | The folder New session makes a worktree of `branch` in, for the repository at `top` ([The worktree folder](#the-worktree-folder)). | |
 
@@ -212,42 +210,36 @@ type Result<T> =
 ```
 
 A refusal names the fix, as in "`changes` may not run `gh`: its [requires] spawn lists git only" and "add "gh" to
-[requires] spawn in its orrery.toml, then accept the consent again". Show both.
+[requires] spawn in its orrery.toml". Show both.
 
-### What you approved is what a view gets
+**A path that is not there answers `code: "missing"`** for `readTextFile`, `readImage`, `list` and `watch` (the
+file, or a folder above it), and for `writeTextFile` into a folder that is not there. Branch on the code, not the words: it is an answer (show your empty state), not a
+fault, so the app logs it at debug only and never sends it with the error reports.
 
-A view's calls are checked against two things at once: its `[requires]` as the `orrery.toml` says them now, and
-what the person approved at the consent. An entry in the file that nobody approved is refused, as if it were not
-there: "its [requires] spawn lists git only" counts only the approved entries, and the fix ends "then accept the
-consent again".
+### What you install is what a view gets
 
-- **The approval is recorded** as `[extensions.<id>] granted` in your own `config.toml` (`~/.orrery`, or
-  `ORRERY_HOME`): one `aspect(target)` per entry, `aspect(*)` for a whole aspect, such as
-  `granted = ["read(workspace)", "spawn(git)"]`. `orrery install`, `orrery ext dev`, the app's Add-ons and its
-  consent all write it; writing it by hand approves the same.
-- **To approve what an extension newly asks for:** `orrery install <id>` again (an installed copy), or
-  `orrery ext dev <folder>` again (a linked one). In the terminal app a linked view asks in its block before it
-  loads: **Allow and reload** records it.
-- **Nothing recorded approves nothing.** An extension installed before Orrery kept the record makes no call that
-  needs `[requires]` until it is installed again.
-- **Orrery's own views that ship inside the app** ask for no `[requires]`, so nothing is cut from them. One that
-  asks waits until it is installed, which records the approval.
+A view's calls are checked against its `[requires]` as its installed `orrery.toml` says them now. Installing the
+extension, or updating it, is the approval: you install a view knowing what it does, so nothing asks again
+(harness decision 0194). A refusal's fix names the line to add to `[requires]` in its `orrery.toml`.
+
+- **What it asks for is shown before you install it:** `orrery install` lists it, and so do the list entry and the
+  app's Add-ons. `orrery install` and `orrery ext dev` also record it as `[extensions.<id>] granted`; that record
+  limits the extension's own process, not its views.
+- **A linked view (`orrery ext dev`)** whose `[requires]` grows while the terminal app runs asks in its block
+  before it loads again: **Allow and reload** links it again.
+- **No view writes Orrery's own folders** (`~/.orrery` or `ORRERY_HOME`, any `.orrery/extensions`), so a view cannot
+  rewrite an installed `orrery.toml` to give itself more.
 
 Limits:
 
-- **Only your own `config.toml` approves.** A folder's `.orrery/config.toml` approves nothing, because a view can
-  write it: an extension installed into a folder (`orrery install --to workspace`) is refused what it asks for
-  until it is also approved in yours. The managed and organisation layers are not read for this yet.
-- **`spawn` reaches past the check.** A view approved to run `orrery`, a shell or any program that writes files can
-  change the record through that program. Approve programs as you would a command you type.
-- **A whole aspect needs `aspect(*)`.** `spawn = true` approved as `spawn(git)` only is refused every program.
-- **The record is read again when it changes** (by its time and size). A rewrite within the same tick at the same
+- **An update can grow a view's permissions with no prompt.** Read what a new version asks for in its list entry or
+  Add-ons before you update.
+- **A linked folder is the author's own:** a view allowed to write it can grow its own `[requires]`, and the window
+  app does not ask again for it. Only installed copies are out of a view's reach.
+- **`spawn` reaches past the folder guard.** A view allowed to run `orrery`, a shell or any program that writes files
+  can change what that program can. Grant programs as you would a command you type.
+- **The manifest is read again when it changes** (by its time and size): a rewrite within the same tick at the same
   size is seen at the next change.
-- **The window app does not ask again by itself** when a linked view's `[requires]` grows: its calls are refused
-  with the fix until you run `orrery ext dev <folder>` again.
-- **Not yet cut:** `openUrl`, another extension's command (`ui = ["run:…"]`) and `processes()` are checked by the
-  app against the file alone. The machine calls (`exec`, reads, writes, watches, `fetch`, `call`) and a pane's
-  `web` are cut.
 
 ### Orrery's processes
 
@@ -302,7 +294,8 @@ Limits:
   address into your browser". It opens in the desktop app and the ADE's window.
 - **Ok means the system took the address,** not that a page loaded or a mail was sent.
 - **It opens on this computer,** even when the focused agent runs on another machine.
-- **Added to an installed extension, the entry asks for the consent again** before the view may open anything.
+- **Added by an update, the entry is approved by installing it** (no prompt); a linked view asks again in the
+  terminal app.
 - **JSX views only for now.** A Rust view has no `open_url` yet.
 
 ### Kept values
@@ -363,6 +356,63 @@ Limits:
   `-` becomes one `-`.
 - **This computer's setting,** even for an agent on another machine.
 - **Both parts are needed:** an empty `top` or `branch` is refused.
+
+### A notice with an action
+
+`notify(text, { action: { label, run } })` puts the notice in the footer with one button, on the line the app's own
+Undo uses: pressed, `run` is called in your view, and a string it returns (or resolves to) is said in its place. Plain
+`notify(text)` is unchanged.
+
+```ts
+import { notify } from "@getorrery/app";
+
+notify(`Deleted note "${title}"`, { action: { label: "Undo", run: () => (restore(note), "Note restored") } });
+```
+
+Limits:
+
+- **One action, text only** (no icon); a newer notice with an action replaces the one shown.
+- **Gone after 8 s** or its ✕, as the app's Undo. Pressed, it runs once.
+- **The label is 1 to 24 characters.** A longer one, or none, is dropped and logged: the text still shows, with no button.
+- **The code never leaves your view:** the app holds the label and an id of its own; a press goes back to the view
+  that sent it, and to no other. A view that closed or reloaded meanwhile runs nothing.
+- **The line starts with your extension's id** (`notes: Deleted note …`), so it never passes for the app's own.
+- **The terminal app** says the text alone; the key hint the board draws is not built.
+- **A JSON surface or a Rust view** has no `action`: its notice is text.
+
+### The button's state
+
+`desk.self.status(state)` sets what your view's button shows after its title: the pane header's view button, the strip's
+tab of a `tab` view or of your pane alone, and the right of its row in the pane switcher. Every view has it, a pane's
+and a `[surface.*]`'s alike; it only ever sets its own.
+
+| `state` | Shows |
+|---|---|
+| `{ count: n }` | The number, muted. `0` shows nothing; over 99 reads `99+`. |
+| `{ loading: true }` | A ring in the count's place, after 300 ms. The last count is kept and comes back with the next count. |
+| `{ failed: "why" }` | The count in the error colour (no count: `✗` alone), `why` as its tooltip. |
+| `null` | Nothing. |
+
+```ts
+import { desk } from "@getorrery/app";
+
+void desk.self.status({ loading: true });
+const r = await readNotes();
+void desk.self.status(r.ok ? { count: r.value.length } : { failed: r.why });
+```
+
+Limits:
+
+- **One at a time:** a count, loading or failed.
+- **Hidden while the view is shown,** except loading.
+- **Loading left on 30 s** shows as failed, "no answer": a view that crashed mid-read never spins forever. With
+  reduced motion the ring does not turn.
+- **Checked by type, fail closed:** `count` is a whole number, 0 or more; `failed` is 1 to 200 characters; one field
+  only; `loading` is only `true`. Anything else is refused with the fix and the state does not change.
+- **Forgotten with the view:** its pane closing, its extension removed or stopped.
+- **The desktop app only.** The terminal app keeps it and draws nothing; its `…` and `!` marks are not built.
+- **No colour:** the count is a number and a failure without one is `✗`.
+- **New in this release:** a view that calls it is refused by an older app.
 
 ### Live views
 
@@ -531,11 +581,11 @@ selection is bold, so each one still reads.
 | Component | Props |
 |---|---|
 | `Button` | `text` (or a text child), `kind`: `primary`, `secondary` (default), `danger`, `ghost`; `disabled`, `onPress` |
-| `IconButton`, `Close` | `icon`, `tone`, `onPress`; `Close` is the ✕ (`dim`, `onPress`) |
+| `IconButton`, `Close` | `icon`, `tone`, `onPress`, `busy` (its work runs: a still ring in place of the icon, a press does nothing); `Close` is the ✕ (`dim`, `onPress`) |
 | `Kbd` | `k` (or a text child): a key chip |
 | `Badge` | `text`, `tint`: `ok`, `at`, `er`, `lv`, `ac`, `d`; `panel` (over a panel); or `fg`, `bg` |
 | `Chip` | `text`, `on`, `onPress` |
-| `Tabs`, `Tab` | `Tabs` holds `Tab`s: `title`, `on`, `glyph`, `glyphTone`, `onPress`, `onClose` (draws ✕) |
+| `Tabs`, `Tab` | `Tabs` holds `Tab`s: `title`, `on`, `glyph`, `glyphTone`, `count` (a muted badge after the title: 0 or none hides it, over 99 reads `99+`; a number only, no colour), `onPress`, `onClose` (draws ✕) |
 | `Toggle` | `options` (`["Tree", "Flat"]`), `value`, `onChange(value)`: segmented; the chosen one in the accent, bold |
 | `Row` | `text` (or a child), `note` (dim, after the text, cut first in a narrow panel), `indent` (cells before the glyph: a tree's depth), `glyph`, `glyphTone`, `bold` (a folder's name), `trailing` (short, at the row's end: an element, or spans `[["+8", "ok"], [" -3", "er"]]` drawn flush right, which a Rust view can send), `selected`, `quiet` (selected shows the tint only: the glyph keeps its colour, the text its weight), `dim`, `panel`, `onPress`; tints on hover |
 | `Section` | `title`, `right` (flush right), then its rows as children |
@@ -547,7 +597,7 @@ selection is bold, so each one still reads.
 | `Seg` | `options` (`{ value, icon?, label }`), `value`, `onChange(value)`, `text` (labels after the icons): a segmented switch of icons; a terminal draws a `Toggle` |
 | `Spacer` | `size` in points (whole cells in a terminal), or all the room that is left |
 | `sortRows(rows, sort)` | a copy of `rows` ordered by `{ key, desc? }`: numbers as numbers, the rest as text; what `TableView` sorts with |
-| `Markdown` | a GitHub Markdown document, drawn for reading: code cards, tables; raw HTML shows as text; links open outside the app |
+| `Markdown` | a GitHub Markdown document, drawn for reading: code cards, tables; raw HTML shows as text; links open outside the app. `loadImage(src)` loads an image (`mdImages(file)` from `@getorrery/app` is one: a relative `src` against `file`, a web URL as it is, a file through `readImage`, under your `[requires] read`); `links="report"` with `onLinkPress(e)` hands links to your view instead. Recipe: [A Markdown file's preview](components.md#a-markdown-files-preview) |
 | `Logo` | Orrery's mark, `size` points square (24), `wordmark` beside it; a terminal draws `◉` |
 | `Tree` | nsh's Tree props, plus `mark(entry)`: one ▸/▾ per folder and the entry's `StatusMark`. A `renderItem` of your own draws the row instead |
 
@@ -712,7 +762,7 @@ The table's key is the call spelled out: `exec <cmd> <args>`, `read <path>`, `wr
 `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`, `openUrl <url>`. A machine call with no entry
 answers an error naming the missing key; `write`, `watch`, `run`, `openTab` and `openUrl` answer ok when absent. `setStored <key>` and
 `closeSelf` answer ok when absent; `worktreePath <top> <branch>` answers an error. `createDouble({ stored: { key: value } })`
-stands in for what a previous run kept. `refuse(why, fix)` and
+stands in for what a previous run kept. `app.statuses` lists every `desk.self.status`; `app.pressAction()` presses the last notice's action, as the footer would, and answers what `run` returned. `refuse(why, fix)` and
 `fail(error, code?)` make the other two answers.
 
 ## Panes
@@ -1141,8 +1191,8 @@ hand does the same.
   swapped in between is not caught.
 - **No view writes Orrery's own folders:** `~/.orrery` (or `ORRERY_HOME`) and any `.orrery/extensions`, whatever
   `write` grants. Settings and extensions change through `orrery` itself.
-- **A view gets only what you approved.** An `orrery.toml` that asks for more after the consent is refused the
-  rest until it is approved ([What you approved is what a view gets](#what-you-approved-is-what-a-view-gets)).
+- **Installing is the approval.** A view gets what its installed `orrery.toml` asks for, an update's new
+  `[requires]` included, with no prompt ([What you install is what a view gets](#what-you-install-is-what-a-view-gets)).
 - **`spawn = ["git"]` is not every git.** Options that make git run another program or work elsewhere are refused
   for any view: `-c` (except `core.quotePath`, `merge.conflictStyle`, `core.editor=true`), `--config-env`,
   `--exec-path`, `-C`, `--git-dir`, `--work-tree`, `--upload-pack`, `--receive-pack`, `--exec`, and `clone` with
@@ -1154,6 +1204,9 @@ hand does the same.
   inside `node_modules`, `target` and `.git/objects` are not reported. Changes come at most five times a second
   per watch; after a burst of more than 1,000 paths only the watched folder is named, so read it again.
   A pane that closes gives its watches back.
+- **`code: "missing"` comes from a node of this version on.** An older node sends no code for a missing path, only
+  the system's words: keep a check on the words as a fallback while such nodes are about, and use it only when
+  `code` is absent. A program `exec` cannot find is not coded: it is still an error in words.
 - **A hidden view does no work only if it asks.** A JSX view reads `desk.self.shown()`; a Rust view's `every`
   ticks stop while it is hidden and one comes when it is shown again (`orrery_view::shown()` says which). Effects
   and timers a view starts itself keep running. `props()` carries a `__shown` key the host sets: do not write it.

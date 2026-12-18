@@ -49,6 +49,21 @@ orrery ext pack [DIR] [--lang NAME] [--target TRIPLE] [--out DIR]
 
 Checks `DIR/orrery.toml` (default: the current folder), then writes the correctly named zip into `--out` (default: here). `--lang` picks a `[lang.*]` table (default: compiled, then node, then python); `--target` is a compiled language's triple (default: this machine) and is refused for a language with one zip for every platform. It only packs: nothing is built or uploaded. A missing program file or a name the zip cannot carry is refused with the fix.
 
+Run `orrery ext check ./your-extension` first: it lists every problem `ext pack` and `orrery install` would refuse, at once, without writing anything.
+
+### What a pack leaves out
+
+| Left out | When |
+|---|---|
+| `.git` | Always. |
+| The `--out` folder | When it is inside the extension's folder. |
+| `target/` at the root | For a compiled language. |
+| `node_modules`, at any depth | When no Node program runs: no `runtime = "node"`, no `[lang.*]` with it, no `command = "node"`. A views-only extension's `node_modules` holds the editor's types, which the app never reads. |
+| What `[pack] exclude` matches | Always ([Manifest](manifest.md#pack)). |
+| Links | Always: a link is never followed, so nothing outside the folder reaches the zip. |
+
+Each left-out group is counted on stderr: `left out node_modules (no Node program): 214 files`, `left out by [pack] exclude: 3 files`. A file the manifest names (a view, a pane, a mod's JSON, the program) that would be left out, or that is a link, is refused instead, naming the file and the fix.
+
 ### The template workflow
 
 Copy `docs-site/extend/templates/release-extension.yml` to `.github/workflows/release.yml` and keep the matrix rows for your `[lang.*]` tables. Push a tag `vX.Y.Z` matching `[extension] version`: each row builds one language (one target when compiled), packs it with `orrery ext pack`, and the last job writes `SHA256SUMS` and uploads everything to the release. Then check it:
@@ -140,6 +155,10 @@ Orrery's own entries carry a `release`; `cargo xtask list-entries` writes it.
 
 ## Limits
 
+- **A Node extension keeps its whole `node_modules`**, dev dependencies too: prune it (`pnpm install --prod`) or list folders in `[pack] exclude`.
+- **A file the program opens at run time but the manifest does not name** is not protected from `[pack] exclude`: check the zip's list if you exclude broadly.
+- **A left-out folder is counted, not read**, up to 100 000 files; past that the note says `100000+`.
+- **`ext check` does not compile views**: a JSX syntax error shows when the app loads the view (`orrery ext dev`).
 - **Listed is not reviewed.** The check reads the file's shape, not your code. The grant prompt and the runtime are what protect a person who installs it.
 - **Not signed, not pinned.** The list is trusted because only maintainers can push to `orrery-releases` `main`, and it is read over HTTPS. An entry names a source, not a hash.
 - **A git source can move.** npm never reuses a published version; a branch or tag can change. Use `#<sha>` in `source` for a reproducible install.

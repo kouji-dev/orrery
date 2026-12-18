@@ -126,6 +126,9 @@ async fn node(core: &Core, manifests: Vec<ExtensionManifest>, ws: &Path) -> Node
                     Err(ViewFailure::Error(e)) => {
                         json!({ "t": "reply", "reqId": id, "ok": false, "error": e })
                     }
+                    Err(ViewFailure::Missing(e)) => {
+                        json!({ "t": "reply", "reqId": id, "ok": false, "error": e, "code": orrery_transport::reply::MISSING })
+                    }
                 };
                 let _ = o
                     .lock()

@@ -6,10 +6,10 @@ import { effect, signal, untracked, Text, View } from "nsh";
 import { Icon, Kbd, cutMiddle, ds, focusRing, palette, tip } from "@getorrery/app/ui";
 import { StateMark } from "app/catalog/state-mark.js";
 import { call, explain, params } from "app/orrery.js";
-import { LOCAL, current, leaderPending, machines, notice, say } from "app/state.js";
+import { LOCAL, current, desktopCommands, leaderPending, machines, notice, say } from "app/state.js";
 import { STATUS, footerViews, narrow, statusEnd, statusRoom } from "./shell.js";
 import { loadSessions, popup } from "./bits.js";
-import { canContinue, continueLast, start, stateOf, undoOffer } from "./lifecycle.js";
+import { canContinue, continueLast, offerUndo, start, stateOf, undoOffer } from "./lifecycle.js";
 import { short } from "./raildata.js";
 import { sessionsWord } from "./menus.js";
 import { folders, home, loaded, sessions } from "./sessions.js";
@@ -60,8 +60,12 @@ export function watchTrust() {
   });
 }
 
-/** Keeps every notice the app says, once: `main.tsx` calls it at start. */
+/** Keeps every notice the app says, once: `main.tsx` calls it at start. A view's notice with an action takes the Undo's line. */
 export function watchNotices() {
+  desktopCommands.offer = (text, label, act) => {
+    said.set(keep(untracked(said), text, Date.now()));
+    offerUndo(text, act, label, "Dismiss");
+  };
   effect(() => {
     const n = notice();
     if (!n) return;
@@ -150,7 +154,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
   const shown = () => notice() ?? pinned();
   const kept = () => !notice() && !!pinned();
   // A delete's Undo (UX A17) over the restart's offer while it lasts; the offer shows again after.
-  const shownOffer = () => (undoOffer() ? { text: undoOffer()!.text, label: "Undo", act: undoOffer()!.act } : offer());
+  const shownOffer = () => undoOffer() ?? offer();
   const dismiss = () => (undoOffer() ? undoOffer.set(null) : offer.set(null));
   return (
     <View style={{ height: STATUS, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, backgroundColor: ds.panel, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0, overflow: "hidden" }}>
@@ -181,7 +185,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
             <View accessibilityLabel={shownOffer()!.label} onPress={() => shownOffer()?.act()} {...press} style={{ height: 18, justifyContent: "center", paddingHorizontal: 6, borderRadius: 4, borderWidth: 1, borderColor: ds.hair2, cursor: "pointer", flexShrink: 0 }}>
               <Text style={{ fontSize: 12, fontWeight: "500", color: palette.ac }}>{shownOffer()!.label}</Text>
             </View>
-            <View tooltip={tip(undoOffer() ? "Dismiss · it stays deleted" : (offer()?.dismiss ?? "Dismiss · nothing starts"))} accessibilityLabel="Dismiss" onPress={dismiss} {...press} style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+            <View tooltip={tip(undoOffer()?.dismiss ?? offer()?.dismiss ?? "Dismiss · nothing starts")} accessibilityLabel="Dismiss" onPress={dismiss} {...press} style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
               <Icon name="close" size={10} tone="d" />
             </View>
           </View>

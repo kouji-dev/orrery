@@ -482,7 +482,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(views.answer(&request, ws, None)).map_err(|e| match e {
             ViewFailure::Refused(r) => format!("refused: {r}"),
-            ViewFailure::Error(e) => e,
+            ViewFailure::Error(e) | ViewFailure::Missing(e) => e,
         })
     }
 

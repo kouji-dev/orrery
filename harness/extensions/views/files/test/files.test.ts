@@ -29,6 +29,7 @@ import {
   parentOf,
   sessionAt,
   parsePorcelain,
+  problem,
   readChange,
   relative,
   markOf,
@@ -414,5 +415,13 @@ describe("the find and go-to-line rows", () => {
     expect(hasLongLine(`a\n${at}x\nb`)).toBe(true);
     expect(hasLongLine(`${at}x`)).toBe(true);
     expect(hasLongLine(`a\n${at}x`)).toBe(true);
+  });
+});
+
+describe("problem", () => {
+  it("says a file is gone by the node's code `missing`, by its words only from a node with no code", () => {
+    expect(problem({ ok: false, error: "could not read: gone", code: "missing" }).fix).toContain("no longer there");
+    expect(problem({ ok: false, error: "os error 2", code: "too_large" }).fix).not.toContain("no longer there");
+    expect(problem({ ok: false, error: "The system cannot find the file specified. (os error 2)" }).fix).toContain("no longer there");
   });
 });

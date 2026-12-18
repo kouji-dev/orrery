@@ -18,7 +18,9 @@ import type {
   DeskTab,
   Machine,
   MenuItem,
+  NotifyOptions,
   PaneItem,
+  PaneStatus,
   Processes,
   Project,
   Result,
@@ -241,8 +243,28 @@ export function stored<T = unknown>(key: string): T | undefined {
 export function setStored(key: string, value: unknown): Promise<Result<void>> {
   return app<void>("setStored", { key, value });
 }
-export function notify(text: string): void {
-  app("notify", { text });
+// A notice's action stays here: the host and the shell hold only its label and an id, never the code. The last few
+// are kept (the footer shows one at a time); a press the host routes back (`notice.action`) runs one once.
+const noticeRuns = new Map<string, () => unknown>();
+const NOTICE_RUNS = 8;
+let noticeN = 0;
+host.on("notice.action", (a: any) => {
+  const id = String(a?.id ?? "");
+  const run = noticeRuns.get(id);
+  noticeRuns.delete(id);
+  if (run)
+    Promise.resolve()
+      .then(run)
+      .then((said) => typeof said === "string" && said && notify(said), (e: unknown) => notify(`✗ ${e instanceof Error ? e.message : String(e)}`));
+});
+/** As `notify` in app-sdk-ts/src/index.ts: with `action`, its one button in the footer. */
+export function notify(text: string, options?: NotifyOptions): void {
+  const action = options?.action;
+  if (!action) return void app("notify", { text });
+  const id = String(++noticeN);
+  noticeRuns.set(id, action.run);
+  for (const old of noticeRuns.keys()) if (noticeRuns.size > NOTICE_RUNS) noticeRuns.delete(old);
+  app("notify", { text, action: { label: action.label, id } });
 }
 /** Closes this view's popup; refused unless it is the popup open now. */
 export function closeSelf(): Promise<Result<void>> {
@@ -350,8 +372,53 @@ export const desk = {
       ownCall((pane) => tabsAsk("updateItem", { pane, item, ...patch })),
     /** False while this view (a pane's or a surface's) is not drawn, or the window is minimized: stop the work. Reactive. */
     shown: (): boolean => isShown(props(), ownPane()),
+    /** This view's button state (count, loading, failed, none): the host keys it by this view, checked by type. */
+    status: (state: PaneStatus): Promise<Result<void>> => app<void>("status", { status: state }),
   },
 };
+
+/** As `ImageAt` in app-sdk-ts/src/index.ts. */
+type ImageAt = { path: string } | { url: string } | null;
+const decoded = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+/** Where `src`, written in Markdown file `file`, is. As `imageAt` in app-sdk-ts/src/index.ts. */
+export function imageAt(src: string, file: string): ImageAt {
+  const s = src.trim();
+  if (!s) return null;
+  if (/^(https?:|data:image\/)/i.test(s)) return { url: s };
+  if (/^file:/i.test(s)) {
+    const p = decoded(s.replace(/^file:(\/\/(localhost)?)?/i, "").replace(/[?#].*$/, ""));
+    return { path: /^\/[a-z]:/i.test(p) ? p.slice(1) : p };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z]:[\\/]/i.test(s)) return null;
+  const rel = decoded(s.replace(/[?#].*$/, ""));
+  if (/^([a-z]:)?[\\/]/i.test(rel)) return { path: rel };
+  const sep = file.includes("\\") ? "\\" : "/";
+  const parts = file.split(/[\\/]/).slice(0, -1);
+  const floor = parts.length > 0 && (parts[0] === "" || /^[a-z]:$/i.test(parts[0])) ? 1 : 0;
+  for (const part of rel.split(/[\\/]/)) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (parts.length > floor) parts.pop();
+    } else parts.push(part);
+  }
+  return { path: parts.join(sep) || sep };
+}
+/** The kit `Markdown`'s `loadImage` for file `file`, under the view's read grant. As `mdImages` in app-sdk-ts/src/index.ts. */
+export function mdImages(file: string): (src: string) => Promise<string | undefined> {
+  return async (src) => {
+    const at = imageAt(src, file);
+    if (!at) return undefined;
+    if ("url" in at) return at.url;
+    const r = await readImage(at.path);
+    return r.ok ? r.value : undefined;
+  };
+}
 
 /** The host's `__shown` (every view gets it) and a pane's own `shown`; as `isShown` in app-sdk-ts/src/index.ts. */
 function isShown(p: Readonly<Record<string, unknown>>, pane: SelfPane | undefined): boolean {

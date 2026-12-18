@@ -128,6 +128,7 @@ pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
         ExtCommand::Ps { watch } => ps(cli, *watch),
         ExtCommand::Show { name } => show(cli, name),
         ExtCommand::Test { path } => test(cli, path.as_deref()),
+        ExtCommand::Check { dir } => check(cli, dir),
         ExtCommand::Pack {
             dir,
             lang,
@@ -1555,6 +1556,12 @@ fn from_dir(dir: &Path) -> (ExtensionManifest, Option<Origin>) {
     });
     let manifest = ExtensionManifest::from_toml_str(&src, file.display().to_string())
         .unwrap_or_else(|e| fail(Exit::Usage, e));
+    // The author's own folder: a grant that could never be installed fails here first.
+    let bad = manifest.grant_problems();
+    if !bad.is_empty() {
+        let lines: Vec<String> = bad.iter().map(|g| format!("{}: {g}", file.display())).collect();
+        fail(Exit::Usage, lines.join("\n"));
+    }
     // Absolute: a host joins the extension's own relative paths onto this
     // root, and a relative one joined twice is the `ws\pyext\pyext\main.py`
     // defect.
@@ -2013,13 +2020,127 @@ fn pack(dir: &Path, lang: Option<&str>, target: Option<&str>, out: &Path) -> ! {
     }
 }
 
+/// `orrery ext check [dir]`: everything about a folder that installing, linking or `ext test`
+/// would refuse or not see, listed whole, with no install, no link and no process started.
+fn check(cli: &Cli, dir: &Path) -> ! {
+    let found = check::run(dir);
+    if cli.json {
+        let line = serde_json::json!({
+            "ok": found.problems.is_empty(),
+            "id": found.id,
+            "problems": found.problems,
+            "notes": found.notes,
+        });
+        println!("{line}");
+    } else {
+        for p in &found.problems {
+            println!("{} {p}", style::quiet("✗"));
+        }
+        for n in &found.notes {
+            eprintln!("{}", style::quiet(n));
+        }
+        if found.problems.is_empty() {
+            println!("ok: {} checks clean", found.id.as_deref().unwrap_or("the extension"));
+        } else {
+            println!("{} problem(s): fix each, then run `orrery ext check` again", found.problems.len());
+        }
+    }
+    if found.problems.is_empty() { Exit::Ok.exit() } else { Exit::TaskFailed.exit() }
+}
+
+/// The checks behind `ext check`, apart from printing so a test reads them.
+///
+/// # Limits
+///
+/// - A manifest that does not parse stops there: the parse reports its first refusal, and the
+///   rest needs a manifest.
+/// - Views are not compiled here: the JSX compiler is the app's, which the `orrery` binary does
+///   not link. A syntax error shows when the app loads the view (`orrery ext dev`).
+/// - Nothing from the folder runs: it is read, never executed.
+mod check {
+    use std::path::Path;
+
+    use orrery_ext_api::ExtensionManifest;
+    use orrery_ext_api::manifest::RuntimeKind;
+
+    /// What `ext check` found.
+    #[derive(Debug, Default)]
+    pub struct Found {
+        pub id: Option<String>,
+        pub problems: Vec<String>,
+        pub notes: Vec<String>,
+    }
+
+    pub fn run(dir: &Path) -> Found {
+        let mut found = Found::default();
+        let file = super::manifest_file(dir);
+        let root = file.parent().unwrap_or(Path::new("."));
+        let shown = file.display().to_string();
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(e) => {
+                found.problems.push(format!(
+                    "{shown}: could not be read ({e}): run `orrery ext check` in the extension's folder, or name it: `orrery ext check ./my-ext`"
+                ));
+                return found;
+            }
+        };
+        let m = match ExtensionManifest::from_toml_str(&text, shown.clone()) {
+            Ok(m) => m,
+            Err(e) => {
+                found.problems.push(e.to_string());
+                return found;
+            }
+        };
+        found.id = Some(m.name.to_string());
+        found.notes.extend(m.warnings.iter().cloned());
+        found
+            .problems
+            .extend(m.grant_problems().iter().map(|g| format!("{shown}: {g}")));
+        if m.listing.title.is_some() || m.listing.description.is_some() {
+            let title = m.listing.title.clone().unwrap_or_else(|| m.name.to_string());
+            let description = m.listing.description.clone().unwrap_or_default();
+            found.problems.extend(
+                orrery_ext_api::manifest::listing_problems(&title, &description)
+                    .into_iter()
+                    .map(|p| format!("{shown}: [listing] {p}")),
+            );
+        }
+        // Every file it names is a plain file inside the folder, and a pack keeps it.
+        let node = m.runtime == RuntimeKind::Node
+            || m.langs.values().any(|l| l.runtime == RuntimeKind::Node)
+            || m.process.iter().chain(m.langs.values().filter_map(|l| l.process.as_ref())).any(|p| super::pack::is_node(&p.command));
+        let named = m.package_files();
+        let leave = super::pack::Leave::new(&m, node);
+        found.problems.extend(leave.refused(&named, root));
+        for (rel, key) in &named {
+            if !rel.starts_with("../") && std::fs::symlink_metadata(root.join(rel)).is_err() {
+                found.problems.push(format!(
+                    "{shown}: {key} names `{rel}`, which is not in {}: create it, or fix the path",
+                    root.display()
+                ));
+            }
+        }
+        let views = m.views.len() + m.panes.len();
+        if views > 0 {
+            found.notes.push(format!(
+                "{views} view(s) not compiled here: the app compiles them when it loads the extension (`orrery ext dev {}`)",
+                root.display()
+            ));
+        }
+        found
+    }
+}
+
 /// The zip writer and the checks behind `ext pack`.
 ///
 /// # Limits
 ///
-/// - Packs the whole folder (a Node bundle carries its `node_modules`), minus
-///   `.git`, the output folder and, for a compiled language, `target/`. Symlinks
-///   are skipped.
+/// - Packs the whole folder, minus `.git`, the output folder, `[pack] exclude`,
+///   `node_modules` when no Node program runs (views only) and, for a compiled
+///   language, `target/`. Links are skipped, never followed; a file the manifest
+///   names that is a link, or left out, is refused.
+/// - A left-out folder is counted by name up to 100 000 files, never read.
 /// - A program file is checked by name only: that `./orrery-foo` exists, not that
 ///   it runs or was built for `--target`.
 /// - No zip64: a file over 4 GiB is refused.
@@ -2069,8 +2190,13 @@ mod pack {
         })?;
         let m = ExtensionManifest::from_toml_str(&text, file.display().to_string())
             .map_err(|e| e.to_string())?;
+        let bad = m.grant_problems();
+        if !bad.is_empty() {
+            let lines: Vec<String> = bad.iter().map(|g| format!("{}: {g}", file.display())).collect();
+            return Err(lines.join("\n"));
+        }
 
-        let (lang_name, process, entry) = if m.langs.is_empty() {
+        let (lang_name, process, entry, node) = if m.langs.is_empty() {
             let name = match (lang, &m.runtime) {
                 (Some(l), _) => l.to_owned(),
                 (None, RuntimeKind::Node) => "node".to_owned(),
@@ -2086,7 +2212,7 @@ mod pack {
                     ));
                 }
             };
-            (name, m.process.clone(), None)
+            (name, m.process.clone(), None, m.runtime == RuntimeKind::Node)
         } else {
             let (name, l) = m
                 .lang(lang)
@@ -2096,6 +2222,7 @@ mod pack {
                 name.to_owned(),
                 l.process.clone().or_else(|| m.process.clone()),
                 l.entry.clone(),
+                l.runtime == RuntimeKind::Node,
             )
         };
 
@@ -2124,6 +2251,16 @@ mod pack {
             ));
         }
         need.extend(entry);
+        let node = node || process.as_ref().is_some_and(|p| is_node(&p.command));
+        let leave = Leave::new(&m, node);
+        let mut named = m.package_files();
+        named.extend(need.iter().map(|n| (n.clone(), "the program".to_owned())));
+        named.sort();
+        named.dedup_by(|a, b| a.0 == b.0);
+        let problems = leave.refused(&named, dir);
+        if !problems.is_empty() {
+            return Err(problems.join("\n"));
+        }
         for n in &need {
             if !dir.join(n).is_file() {
                 let hint = match &target {
@@ -2157,8 +2294,29 @@ mod pack {
         let skip_out = std::fs::canonicalize(out)
             .ok()
             .filter(|o| std::fs::canonicalize(dir).is_ok_and(|d| o != &d && o.starts_with(&d)));
-        let mut files = Vec::new();
-        collect(dir, dir, compiled, skip_out.as_deref(), &mut files)?;
+        let mut walk = Walk {
+            compiled,
+            skip: skip_out.as_deref(),
+            leave: &leave,
+            files: Vec::new(),
+            left_node: 0,
+            left_excluded: 0,
+        };
+        walk.collect(dir, dir)?;
+        let mut notes = m.notes();
+        if walk.left_node > 0 {
+            notes.push(format!(
+                "left out node_modules (no Node program): {} files",
+                count(walk.left_node)
+            ));
+        }
+        if walk.left_excluded > 0 {
+            notes.push(format!(
+                "left out by [pack] exclude: {} files",
+                count(walk.left_excluded)
+            ));
+        }
+        let files = walk.files;
         let mut entries = vec![("orrery.toml".to_owned(), text.into_bytes(), false)];
         for (rel, p) in files {
             let data =
@@ -2172,53 +2330,179 @@ mod pack {
         Ok(Packed {
             path,
             files: entries.len(),
-            notes: m.notes(),
+            notes,
         })
+    }
+
+    /// Whether a `[process] command` starts Node itself (`node`, `node.exe`, a path to either).
+    pub fn is_node(command: &str) -> bool {
+        let name = command.rsplit(['/', '\\']).next().unwrap_or(command);
+        name.eq_ignore_ascii_case("node") || name.eq_ignore_ascii_case("node.exe")
+    }
+
+    /// Most files a left-out folder is counted to: past it the note says `N+`, so a huge
+    /// `node_modules` costs a bounded walk of names, never a read.
+    const COUNT_CAP: usize = 100_000;
+
+    fn count(n: usize) -> String {
+        if n >= COUNT_CAP { format!("{COUNT_CAP}+") } else { n.to_string() }
+    }
+
+    /// What a pack leaves out of the folder: `[pack] exclude`, and `node_modules` for an
+    /// extension with no Node program (its views are compiled by the app, never from npm).
+    pub struct Leave {
+        filter: orrery_ext_api::manifest::PackFilter,
+        node_modules: bool,
+    }
+
+    impl Leave {
+        pub fn new(m: &ExtensionManifest, node_program: bool) -> Self {
+            Self {
+                filter: m.pack_filter(),
+                node_modules: !node_program,
+            }
+        }
+
+        /// Why the entry at `rel` (`/`-separated, from the root) is left out, if it is.
+        fn why(&self, rel: &str) -> Option<Why<'_>> {
+            if let Some(p) = self.filter.excludes(rel) {
+                return Some(Why::Pattern(p));
+            }
+            (self.node_modules && rel.rsplit('/').next() == Some("node_modules")).then_some(Why::NodeModules)
+        }
+
+        /// Why `rel` or a folder above it is left out.
+        fn why_within(&self, rel: &str) -> Option<Why<'_>> {
+            rel.match_indices('/')
+                .map(|(i, _)| &rel[..i])
+                .chain(std::iter::once(rel))
+                .find_map(|prefix| self.why(prefix))
+        }
+
+        /// Every file the manifest names (`named`: path and key) that a pack would leave out, or
+        /// that is not a plain file inside `dir` (missing, a folder, or a link, which a pack never
+        /// follows), each with its fix.
+        pub fn refused(&self, named: &[(String, String)], dir: &Path) -> Vec<String> {
+            let mut out = Vec::new();
+            for (rel, key) in named {
+                match self.why_within(rel) {
+                    Some(Why::Pattern(p)) => out.push(format!(
+                        "`[pack] exclude` has `{p}`, which leaves out `{rel}` ({key}): narrow the pattern, or remove it"
+                    )),
+                    Some(Why::NodeModules) => out.push(format!(
+                        "`{rel}` ({key}) is inside node_modules, which a pack leaves out for an extension with no Node program: move it out of node_modules"
+                    )),
+                    None => {}
+                }
+                // `..` never reaches here as a view or a pane (the parse refuses it); a `../` program
+                // is checked by the caller, which reports it missing from the folder.
+                if rel.starts_with("../") {
+                    continue;
+                }
+                match std::fs::symlink_metadata(dir.join(rel)) {
+                    Ok(meta) if meta.file_type().is_symlink() => out.push(format!(
+                        "`{rel}` ({key}) is a link, which a pack never follows: put the file itself in {}",
+                        dir.display()
+                    )),
+                    Ok(meta) if !meta.is_file() => out.push(format!(
+                        "`{rel}` ({key}) is not a file: name the file, like `views/panel.tsx`"
+                    )),
+                    _ => {}
+                }
+            }
+            out
+        }
+    }
+
+    enum Why<'a> {
+        Pattern(&'a str),
+        NodeModules,
+    }
+
+    /// One walk of the folder: what goes in the zip, and how many files were left out.
+    struct Walk<'a> {
+        compiled: bool,
+        skip: Option<&'a Path>,
+        leave: &'a Leave,
+        files: Vec<(String, PathBuf)>,
+        left_node: usize,
+        left_excluded: usize,
+    }
+
+    impl Walk<'_> {
+        /// Every regular file under `dir` but the root `orrery.toml` and what is left out, sorted.
+        /// Links are skipped, never followed: nothing outside the folder reaches the zip.
+        fn collect(&mut self, base: &Path, dir: &Path) -> Result<(), String> {
+            let mut entries: Vec<_> = std::fs::read_dir(dir)
+                .map_err(|e| format!("could not read {}: {e}", dir.display()))?
+                .filter_map(Result::ok)
+                .collect();
+            entries.sort_by_key(std::fs::DirEntry::file_name);
+            for e in entries {
+                let path = e.path();
+                let Ok(kind) = e.file_type() else { continue };
+                if !kind.is_dir() && !kind.is_file() {
+                    continue;
+                }
+                let name = e.file_name();
+                let rel = relative(base, &path);
+                if let Some(why) = self.leave.why(&rel) {
+                    let n = if kind.is_dir() { count_files(&path, COUNT_CAP) } else { 1 };
+                    match why {
+                        Why::Pattern(_) => self.left_excluded += n,
+                        Why::NodeModules => self.left_node += n,
+                    }
+                    continue;
+                }
+                if kind.is_dir() {
+                    let at_root = dir == base;
+                    if name == ".git"
+                        || (self.compiled && at_root && name == "target")
+                        || self.skip.is_some_and(|s| std::fs::canonicalize(&path).is_ok_and(|p| p == s))
+                    {
+                        continue;
+                    }
+                    self.collect(base, &path)?;
+                } else if rel != "orrery.toml" {
+                    self.files.push((rel, path));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// `path` from `base`, `/`-separated.
+    fn relative(base: &Path, path: &Path) -> String {
+        let rel = path.strip_prefix(base).unwrap_or(path);
+        let parts: Vec<String> = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        parts.join("/")
+    }
+
+    /// Regular files under `dir`, by name only, up to `cap`. Links are not followed.
+    fn count_files(dir: &Path, cap: usize) -> usize {
+        let mut n = 0;
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&d) else { continue };
+            for e in entries.flatten() {
+                match e.file_type() {
+                    Ok(k) if k.is_dir() => stack.push(e.path()),
+                    Ok(k) if k.is_file() => n += 1,
+                    _ => {}
+                }
+                if n >= cap {
+                    return n;
+                }
+            }
+        }
+        n
     }
 
     fn has_exec_bit(p: &Path) -> bool {
         <orrery_platform::Os as orrery_platform::Files>::is_executable(p)
-    }
-
-    /// Every regular file under `dir` but the root `orrery.toml`, sorted.
-    fn collect(
-        base: &Path,
-        dir: &Path,
-        compiled: bool,
-        skip: Option<&Path>,
-        out: &mut Vec<(String, PathBuf)>,
-    ) -> Result<(), String> {
-        let mut entries: Vec<_> = std::fs::read_dir(dir)
-            .map_err(|e| format!("could not read {}: {e}", dir.display()))?
-            .filter_map(Result::ok)
-            .collect();
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for e in entries {
-            let path = e.path();
-            let Ok(kind) = e.file_type() else { continue };
-            let name = e.file_name();
-            if kind.is_dir() {
-                let at_root = dir == base;
-                if name == ".git"
-                    || (compiled && at_root && name == "target")
-                    || skip.is_some_and(|s| std::fs::canonicalize(&path).is_ok_and(|p| p == s))
-                {
-                    continue;
-                }
-                collect(base, &path, compiled, skip, out)?;
-            } else if kind.is_file() {
-                let rel = path.strip_prefix(base).unwrap_or(&path);
-                let rel: Vec<String> = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect();
-                let rel = rel.join("/");
-                if rel != "orrery.toml" {
-                    out.push((rel, path));
-                }
-            }
-        }
-        Ok(())
     }
 
     /// A deflated zip, every time 1980-01-01 00:00, made by Unix (so the mode survives).
@@ -2799,6 +3083,124 @@ channel = "pipe"
         let first = pack::run(dir.path(), Some("node"), None, &out).unwrap();
         let again = pack::run(dir.path(), Some("node"), None, &out).unwrap();
         assert_eq!(first.files, again.files, "the output folder is left out");
+    }
+
+    const VIEWS_ONLY: &str = "[extension]\napi = \"orrery-ext/2\"\nname = \"notes\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.notes]\nentry = \"views/notes.tsx\"\n";
+
+    /// A views-only folder with a `node_modules` (the editor's types) and a log beside the view.
+    fn views_only(extra: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("orrery.toml"), format!("{VIEWS_ONLY}{extra}")).unwrap();
+        std::fs::create_dir_all(dir.path().join("views")).unwrap();
+        std::fs::write(dir.path().join("views/notes.tsx"), "export default () => null;").unwrap();
+        std::fs::write(dir.path().join("views/debug.log"), "log").unwrap();
+        std::fs::create_dir_all(dir.path().join("node_modules/@types/x")).unwrap();
+        std::fs::write(dir.path().join("node_modules/@types/x/index.d.ts"), "").unwrap();
+        std::fs::write(dir.path().join("node_modules/a.js"), "").unwrap();
+        dir
+    }
+
+    #[test]
+    fn pack_leaves_node_modules_out_of_a_views_only_extension_and_says_so() {
+        let dir = views_only("");
+        let out = tempfile::tempdir().unwrap();
+        let done = pack::run(dir.path(), None, None, out.path()).unwrap();
+        let names = pack::names_in(&std::fs::read(&done.path).unwrap());
+        assert_eq!(names, ["orrery.toml", "views/debug.log", "views/notes.tsx"]);
+        assert!(
+            done.notes.iter().any(|n| n == "left out node_modules (no Node program): 2 files"),
+            "{:?}",
+            done.notes
+        );
+    }
+
+    #[test]
+    fn pack_keeps_node_modules_for_a_node_program() {
+        let dir = packable();
+        std::fs::create_dir_all(dir.path().join("node_modules/sdk")).unwrap();
+        std::fs::write(dir.path().join("node_modules/sdk/index.js"), "").unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let done = pack::run(dir.path(), Some("node"), None, out.path()).unwrap();
+        let names = pack::names_in(&std::fs::read(&done.path).unwrap());
+        assert!(names.contains(&"node_modules/sdk/index.js".to_owned()), "{names:?}");
+    }
+
+    #[test]
+    fn pack_exclude_leaves_out_its_patterns_in_one_walk() {
+        let dir = views_only("\n[pack]\nexclude = [\"*.log\"]\n");
+        let out = tempfile::tempdir().unwrap();
+        let done = pack::run(dir.path(), None, None, out.path()).unwrap();
+        let names = pack::names_in(&std::fs::read(&done.path).unwrap());
+        assert_eq!(names, ["orrery.toml", "views/notes.tsx"]);
+        assert!(done.notes.iter().any(|n| n == "left out by [pack] exclude: 1 files"), "{:?}", done.notes);
+    }
+
+    #[test]
+    fn pack_refuses_to_exclude_a_file_the_manifest_names() {
+        let dir = views_only("\n[pack]\nexclude = [\"views\"]\n");
+        let out = tempfile::tempdir().unwrap();
+        let err = pack::run(dir.path(), None, None, out.path()).unwrap_err();
+        assert!(
+            err.contains("`[pack] exclude` has `views`, which leaves out `views/notes.tsx` ([surface.notes] entry)")
+                && err.contains("narrow the pattern"),
+            "{err}"
+        );
+        assert!(std::fs::read_dir(out.path()).unwrap().next().is_none(), "nothing written");
+    }
+
+    #[test]
+    fn pack_and_check_refuse_a_grant_outside_the_workspace() {
+        let dir = views_only("\n[requires]\nread = [\"~/notes\"]\nwrite = [\"$WORKSPACE/../x\"]\n");
+        let out = tempfile::tempdir().unwrap();
+        let err = pack::run(dir.path(), None, None, out.path()).unwrap_err();
+        assert!(err.contains("grant `~/notes` in [requires] read") && err.contains("$WORKSPACE/notes/**"), "{err}");
+        let found = check::run(dir.path());
+        assert_eq!(found.problems.len(), 2, "every problem, not the first: {:?}", found.problems);
+        assert!(found.problems[1].contains("grant `$WORKSPACE/../x` in [requires] write: it names `..`"), "{:?}", found.problems);
+    }
+
+    #[test]
+    fn check_passes_a_good_folder_and_names_what_it_did_not_compile() {
+        let dir = views_only("");
+        let found = check::run(dir.path());
+        assert_eq!(found.problems, Vec::<String>::new());
+        assert_eq!(found.id.as_deref(), Some("notes"));
+        assert!(found.notes.iter().any(|n| n.starts_with("1 view(s) not compiled here")), "{:?}", found.notes);
+    }
+
+    #[test]
+    fn check_lists_every_missing_or_left_out_file_with_its_fix() {
+        let dir = views_only("[pane.board]\nentry = \"node_modules/board.tsx\"\ntitle = \"Board\"\n");
+        std::fs::remove_file(dir.path().join("views/notes.tsx")).unwrap();
+        let found = check::run(dir.path());
+        let all = found.problems.join("\n");
+        assert!(all.contains("[surface.notes] entry names `views/notes.tsx`, which is not in"), "{all}");
+        assert!(all.contains("`node_modules/board.tsx` ([pane.board] entry) is inside node_modules"), "{all}");
+    }
+
+    #[test]
+    fn check_stops_at_a_manifest_that_does_not_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("orrery.toml"), "[extension]\napi = \"orrery-ext/2\"\n").unwrap();
+        let found = check::run(dir.path());
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert!(found.id.is_none());
+        let none = check::run(&dir.path().join("missing"));
+        assert!(none.problems[0].contains("could not be read"), "{:?}", none.problems);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pack_never_follows_a_link_out_of_the_folder() {
+        let dir = views_only("");
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret"), "s").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret"), dir.path().join("views/secret")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let done = pack::run(dir.path(), None, None, out.path()).unwrap();
+        let names = pack::names_in(&std::fs::read(&done.path).unwrap());
+        assert!(!names.iter().any(|n| n.contains("secret") || n.starts_with("linked")), "{names:?}");
     }
 
     #[test]

@@ -6,7 +6,7 @@ runtime = "none"
 
 [extension]
 id = "changes"
-version = "0.2.2"
+version = "0.2.3"
 
 [listing]
 title       = "Changes"

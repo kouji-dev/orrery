@@ -907,6 +907,16 @@ pub enum ExtCommand {
         #[arg(value_name = "NAME|PATH")]
         path: Option<std::path::PathBuf>,
     },
+    /// Check an extension folder without installing or linking it: the
+    /// manifest, its grants, the files it names and what `ext pack` would
+    /// leave out. Every problem is listed with its fix; exits 1 on any.
+    /// `--json` for a script.
+    Check {
+        /// The folder holding `orrery.toml`, or the file. Defaults to the
+        /// current directory.
+        #[arg(value_name = "DIR", default_value = ".")]
+        dir: std::path::PathBuf,
+    },
     /// Check an extension folder's `orrery.toml` and write its release zip
     /// (`<id>-<version>[-<target>]-<lang>.zip`, decision 0104). It only packs:
     /// nothing is built or uploaded.

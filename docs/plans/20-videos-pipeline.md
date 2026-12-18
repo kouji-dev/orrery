@@ -384,6 +384,7 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `ui-placements` · extend/placements.md · Move a surface with slash ui
 - [x] `client-new` · extend/your-own-client.md · Scaffold your own client
 - [ ] `ext-new` · extend/first-extension.md · Scaffold an extension with `orrery ext new` · to render
+- [ ] `ext-check` · extend/publish.md · Check a folder with `orrery ext check`: a `~` grant and a missing view, fixed, then clean · to render: no script yet
 - [ ] `plan-act-verify` · extend/the-loop.md · Run a plan, act, verify flow with a driver · to render
 - [ ] `view-dev` · extend/views.md · Link a view with `orrery ext dev`, save it, and see it reload beside the agent · to render: needs the app and `orrery ext dev` (plan 53 B3, C4) in the staged build, and `examples/changes` on a temp repo
 

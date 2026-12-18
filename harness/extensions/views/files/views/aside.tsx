@@ -20,7 +20,7 @@
 // - Local history keeps the newest 30 copies of a file, 5 MB together, in the agent's folder: on a remote machine,
 //   on that machine.
 
-import { agents, focused, notify, openUrl, readImage, type Result } from "@getorrery/app";
+import { agents, focused, mdImages, notify, openUrl, type Result } from "@getorrery/app";
 import {
   Button,
   CH,
@@ -73,7 +73,7 @@ import {
   type Got,
   type Snap,
 } from "./history";
-import { AUTO_DEAD, autoSpeed, blocksOf, capped, forPreview, gapAbove, headingsOf, imageAt, linkTo, PREVIEW_CAP, whereOf, type Block } from "./markdown";
+import { AUTO_DEAD, autoSpeed, blocksOf, capped, forPreview, gapAbove, headingsOf, linkTo, PREVIEW_CAP, whereOf, type Block } from "./markdown";
 
 export type Aside = "blame" | "history" | "local";
 export const ASIDE_TITLE: Record<Aside, string> = { blame: "Blame", history: "History", local: "Local history" };
@@ -101,15 +101,6 @@ const remote = () => {
 };
 
 // ── The preview ─────────────────────────────────────────────────────────────
-
-/** What the preview shows for image `src` of `file`: a file's bytes as a `data:` URL, a web URL as it is, else nothing. */
-async function loadImage(src: string, file: string): Promise<string | undefined> {
-  const at = imageAt(src, file);
-  if (!at) return undefined;
-  if ("url" in at) return at.url;
-  const r = await readImage(at.path);
-  return r.ok ? r.value : undefined;
-}
 
 /** How far an arrow moves the preview, in points: about two lines of its text. */
 const STEP = 44;
@@ -243,7 +234,7 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
   const boxW = signal(0);
   /** The session a comment goes to: the one running in `root`, focused or not; none (no comment) for a file outside it. */
   const agent = () => sessionAt(p.root, p.path, agents(), focused());
-  const load = (src: string) => images.get(src) ?? (images.set(src, loadImage(src, p.path)), images.get(src)!);
+  const load = (src: string) => images.get(src) ?? (images.set(src, mdImages(p.path)(src)), images.get(src)!);
   const onLink = (e: { url?: string }) => {
     const to = linkTo(e?.url ?? "", p.path, p.root);
     if (!to) return;

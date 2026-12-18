@@ -147,6 +147,106 @@ orrery ui preview ./pr_board.json --data preview.json --fixture catalog-board.js
 - **Nothing is focused or interactive.** The dangling-path warning reads absolute paths only.
 - `--width` is 20 to 500 columns.
 
+## In a view: `If`, `Each` and `Markdown`
+
+A [view](views.md) (a TSX module the ADE draws) has two control components of nsh, its UI library, that it
+uses **without an import**: the ADE's compiler provides them as globals, as nsh's own TSX does. Nothing else is
+global: `Show`, `For`, `Switch` and `Match` do not exist (nsh's `Switch` is a toggle, Orrery's is `Toggle`); every
+other name comes from `@getorrery/app/ui`.
+
+| Component | Props | Use it for |
+|---|---|---|
+| `If` | `when`, optional `else`, one child | A part that comes and goes with a condition. |
+| `Each` | `of` (an array), optional `key` (`(item) => id` or `"index"`), a child `(item, index) => …` | A list read from a signal. The child gets accessors: `item()`, `index()`. |
+
+```tsx
+import { signal, Text, View } from "@getorrery/app/ui";
+
+export default function Todo() {
+  const items = signal([{ id: "a", text: "Write the test" }, { id: "b", text: "Ship" }]);
+  const done = signal(false);
+  return (
+    <View style={{ gap: 1 }}>
+      <If when={items().length === 0} else={<Text>{`${items().length} to do`}</Text>}>
+        <Text>Nothing to do.</Text>
+      </If>
+      <Each of={items()} key={(t) => t.id}>
+        {(t, i) => <Text>{`${i() + 1}. ${t().text}`}</Text>}
+      </Each>
+      <Text>{done() ? "All done" : "Not yet"}</Text>
+    </View>
+  );
+}
+```
+
+**`Each` or `.map`?** `{items().map((t) => <Row t={t} />)}` makes every row again each time the array changes:
+state inside a row (a signal, a scroll, a focus, an image being read) starts over. `Each` keeps a row while its
+`key` stays in the array and makes only the rows that are new. Use `Each` for any list that changes while it is
+shown; `.map` is fine for a short list made once (the labels of a menu). Key by an id that lasts (`key={(t) => t.id}`);
+`"index"` reuses rows by position, so a row's state moves to the next item after a removal.
+
+**`If` or `cond ? a : b`?** Both redraw when the signal they read changes. A function child of `If`
+(`{() => <Text>{problem()}</Text>}`) runs once when `when` turns true: read changing values inside JSX expressions
+there, as above, never in the function body.
+
+### A Markdown file's preview
+
+`Markdown` from `@getorrery/app/ui` draws a whole GitHub Markdown document: headings, tables, task lists, alerts,
+code blocks in cards with their language, YAML front matter as a small card; raw HTML shows as text. What it leaves to
+the view is where a **relative path** points, since only the view knows the file: give it `loadImage` and, for links,
+`links="report"` with `onLinkPress`.
+
+```tsx
+import { openUrl, readImage } from "@getorrery/app";
+import { Markdown } from "@getorrery/app/ui";
+
+/** Where `src`, written in Markdown file `file`, is: a URL as it is, else a path from the file's folder. */
+const resolve = (src: string, file: string) => {
+  if (/^(https?:|data:image\/)/i.test(src)) return { url: src };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) && !/^[a-z]:[\\/]/i.test(src)) return null; // another scheme
+  const path = src.replace(/[?#].*$/, "");
+  if (/^([a-z]:)?[\\/]/i.test(path)) return { path };
+  const parts = file.split(/[\\/]/).slice(0, -1);
+  for (const p of path.split(/[\\/]/)) p === ".." ? parts.pop() : p && p !== "." && parts.push(p);
+  return { path: parts.join(file.includes("\\") ? "\\" : "/") };
+};
+
+export function Preview(p: { file: string; text: string }) {
+  const images = new Map<string, Promise<string | undefined>>(); // each image read once
+  const load = (src: string) => {
+    if (!images.has(src)) {
+      const at = resolve(src, p.file);
+      images.set(src, !at ? Promise.resolve(undefined) : "url" in at ? Promise.resolve(at.url) : readImage(at.path).then((r) => (r.ok ? r.value : undefined)));
+    }
+    return images.get(src)!;
+  };
+  const onLink = (e: { url?: string }) => {
+    if (/^(https?|mailto):/i.test(e.url ?? "")) void openUrl(e.url!);
+  };
+  return <Markdown markdown={p.text} selectable loadImage={load} links="report" onLinkPress={onLink} />;
+}
+```
+
+`readImage` needs `read` in `[requires]` for the image's folder, and `openUrl` needs `ui = ["links"]`
+([What a view can call](views.md#what-a-view-can-call)). The Files extension's preview adds what is its own on top
+of this (an outline, comments on a block, a link to a file opening in its tab, autoscroll): none of that is needed
+to show a document.
+
+### Limits of `If`, `Each` and `Markdown`
+
+- **`If` and `Each` are typed by Orrery's stand-in declarations,** `types/nsh.d.ts` in the Orrery checkout; the
+  npm package (`pnpm add -D @getorrery/app`) does not carry that file yet
+  ([Types for the editor](first-extension.md#types-for-a-views-editor)). Without it an editor marks the two names
+  unknown, and the view still loads.
+- **`Each` reads `of` as a whole:** a change to one item's field is not seen unless a new array is set
+  (`items.set([...items()])`) or the field is a signal of its own.
+- **Keyed by `"index"`,** a removal shifts every later row's state by one.
+- **`Markdown` parses the whole text on every change:** about 1 s per 256 KB in a debug build. Cut a big file
+  (Files draws its first 256 KB and says so).
+- **An HTML `<img>` shows as its tag's text,** not as an image (raw HTML is text); a relative image outside every
+  folder in `read` is refused and shows its alt text.
+- **On a terminal** `Markdown` draws nsh's own form, without the desktop's code cards, and `loadImage` is not used.
+
 ## Limits
 
 - **One owner per surface.** An extension changes only the surfaces it created; another's id is

@@ -45,6 +45,7 @@ orrery command run review.comment --input '{"path":"src/a.ts","line":12}'
 | Backlog | `backlog.list` (`state`: `todo`, `doing` or `done`; all when absent), `backlog.add` (`title`, optional `notes` and `tags`; answers its `id`), `backlog.edit` (`id`, then any of `title`, `notes`, `tags`; a field left out stays), `backlog.move` (`id`, `state`) |
 | Search | `search.find` (`query`, optional `caseSensitive`, `wholeWord`, `regex`, `include` and `exclude` globs separated by commas; answers `{ tool, matches, capped }`, at most 500 lines), `search.open` (`path` as `search.find` gives it, optional `line`; opens it in Files) |
 | Review | `review.list` (answers `{ files, more, comments }`: the files changed since the last commit with their line counts, and the comments queued for the session), `review.add` (`path` from the repository's top, `text`, optional `line`; answers how many are `queued`) |
+| Orrery (the desktop app itself) | `orrery.feedback` (`kind`: `Bug report`, `Feature request` or `Other`; `message`, at most 5,000 characters; asks the person in the window every time, then sends; answers `{ sent: true }`: [When an agent sends feedback](../use/desktop.md#when-an-agent-sends-feedback)) |
 | Worktrees | `worktrees.list` (answers `{ worktrees }`: each one's `path`, `branch`, `head`, `main`, `locked`, `prunable`, `bare`), `worktrees.open` (`path` as `worktrees.list` gives it; opens New agent with that folder filled in) |
 
 `orrery command show <id>` gives each one's input and result. They act on the session that asks (its folder, its
@@ -72,6 +73,9 @@ repository, the pane beside it), and on the focused one when no session is named
   pruning worktrees are not exposed: they stay the person's, in the view.
 - **Review and Worktrees run git on the focused session's machine:** a call from a session on another machine is
   refused, saying to focus one there (`review.add` only writes the queue, so it is not).
+- **`orrery.feedback` is the one that asks:** it sends data off the machine, so the window asks the person each time
+  and sends only on their press. No answer in 20 seconds, no window ready, a second call while one waits, or feedback
+  turned off: refused, nothing sent.
 
 ## Which session and which node
 
@@ -112,7 +116,7 @@ Write the `description` for a model: one sentence on what it does. The input is 
 - **The session is a terminal id** shown in one of the window's tabs. One the app does not show is refused.
 - **Time limits:** `list` and `show` wait up to 10 seconds, `run` up to 40. An action's handler has 30 seconds to answer.
 - **Only exposed actions** are listed, shown and run. An action that exists but is not exposed answers as unknown.
-- **No permission question, no switch, no log.** See the warning above.
+- **No permission question, no switch, no log.** See the warning above. `orrery.feedback` alone asks, because it sends.
 - **A stale `ORRERY_NODE_ID` is refused.** A terminal that outlives its node keeps the old id: its calls fail, saying so, until it is started again, or you pass `--node`.
 - **One node per Orrery home.** Several nodes on one machine need one `ORRERY_HOME` each.
 - **An action in code only** is not listed while its view is closed. Declare it in `orrery.toml` to have it always. A call to a declared action loads its view, which takes memory and a moment on the first call.

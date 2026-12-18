@@ -1288,6 +1288,7 @@ fn view_reply(
     match answered {
         Ok(value) => Reply::ok(req_id, value),
         Err(crate::view::ViewFailure::Error(why)) => Reply::err(req_id, why),
+        Err(crate::view::ViewFailure::Missing(why)) => Reply::failed(req_id, crate::reply::MISSING, why),
         Err(crate::view::ViewFailure::Refused(refused)) => Reply::refused(req_id, refused),
     }
 }
@@ -1695,6 +1696,16 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_missing_path_answers_the_code_missing_and_other_failures_none() {
+        let gone = view_reply(Some("v".into()), Err(crate::view::ViewFailure::Missing("not there".into())));
+        assert!(!gone.ok);
+        assert_eq!(gone.code.as_deref(), Some(crate::reply::MISSING));
+        assert_eq!(serde_json::to_value(&gone).unwrap()["code"], "missing", "on the wire");
+        let other = view_reply(Some("v".into()), Err(crate::view::ViewFailure::Error("denied".into())));
+        assert_eq!(other.code, None);
     }
 
     #[tokio::test]

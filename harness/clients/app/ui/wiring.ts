@@ -235,7 +235,14 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
   );
   on("view.ask", (a) => {
     const ask = a?.ask ?? {};
-    if (ask.op === "notify") say(`${a.ext}: ${ask.text}`);
+    if (ask.op === "notify") {
+      // Named by its extension, so a view's line never passes for the app's own. Its action (checked by the host, the
+      // code still in the view) goes to the footer's offer; a press sends the host's id back, which tells that view.
+      const text = `${a.ext}: ${String(ask.text ?? "")}`;
+      const act = ask.action && typeof ask.action.id === "string" ? ask.action : null;
+      if (act && desktopCommands.offer) desktopCommands.offer(text, String(act.label), () => post("noticeAction", { id: act.id }));
+      else say(text);
+    }
     if (ask.op === "command") extCommands.update((l) => [...l.filter((c) => !(c.key === a.key && c.name === ask.name)), { key: a.key, ext: a.ext, name: ask.name }]);
     if (ask.op === "openTab") answer(a, openView(`${a.ext}:${ask.surface}`, ask.props));
     // A view's tabs call (decision 0184 §5; the host checked the kind and pane are the caller's): `{ ask: "tabs", what,

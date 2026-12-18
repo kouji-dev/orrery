@@ -1669,3 +1669,34 @@ fn ade_without_the_app_says_how_to_get_it() {
         "--window needs --ade"
     );
 }
+
+/// `orrery ext check` lists every problem of a folder with its fix and exits 1, installs nothing,
+/// and passes a clean folder; `--json` is one line a script reads.
+#[test]
+fn ext_check_lists_every_problem_and_passes_a_clean_folder() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let manifest = "[extension]\napi = \"orrery-ext/2\"\nname = \"notes\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.notes]\nentry = \"views/notes.tsx\"\n";
+    std::fs::write(
+        dir.path().join("orrery.toml"),
+        format!("{manifest}\n[requires]\nread = [\"~/notes\", \"/etc\"]\n"),
+    )
+    .expect("writable");
+    let arg = dir.path().display().to_string();
+    let out = orrery(&["ext".to_owned(), "check".to_owned(), arg.clone()]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    for want in ["grant `~/notes`", "grant `/etc`", "views/notes.tsx", "3 problem(s)"] {
+        assert!(stdout.contains(want), "{want}: {stdout}");
+    }
+
+    std::fs::write(dir.path().join("orrery.toml"), manifest).expect("writable");
+    std::fs::create_dir_all(dir.path().join("views")).expect("views");
+    std::fs::write(dir.path().join("views/notes.tsx"), "export default () => null;").expect("view");
+    let out = orrery(&["--json".to_owned(), "ext".to_owned(), "check".to_owned(), arg]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    let line: serde_json::Value = serde_json::from_str(stdout.trim()).expect("one JSON line");
+    assert_eq!(line["ok"], true);
+    assert_eq!(line["id"], "notes");
+    assert_eq!(line["problems"].as_array().map(Vec::len), Some(0));
+}

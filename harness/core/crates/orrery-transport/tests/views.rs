@@ -116,7 +116,7 @@ async fn exec_of_an_undeclared_program_is_refused_with_the_fix() {
     assert!(refused.why.contains("lists"), "{refused:?}");
     assert_eq!(
         refused.fix,
-        "add \"gh\" to [requires] spawn in its orrery.toml, then accept the consent again"
+        "add \"gh\" to [requires] spawn in its orrery.toml"
     );
     let wire = serde_json::to_value(Reply::refused(Some("r4".into()), refused)).unwrap();
     assert_eq!(

@@ -108,6 +108,7 @@ mockup first.
 - Cursor has no adapter (no confirmed user-level place); agent override variables are ignored.
 - Menu items are 24 px as every app menu, not the board's 28; the Files tree's own menu does not scroll.
 - Nothing was checked in a real window or on a Mac; the two clips are not rendered.
+- `orrery ext check` compiles views: needs the compiler without nsh-bundler's editor/highlight/term features (about 120 crates today); descoped 2026-12-18.
 
 ## Order and what can run side by side
 

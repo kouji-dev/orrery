@@ -279,6 +279,26 @@ export interface DeskSession {
   agent?: string;
 }
 
+/**
+ * The button of this view's pane as its view sets it (`desk.self.status`), one at a time: `{ count }` (a whole
+ * number; 0 shows nothing, over 99 reads 99+), `{ loading: true }` (a ring after 300 ms; the last count comes back
+ * with the next count), `{ failed: "why" }` (the count in the error colour, `why` its tooltip; up to 200
+ * characters), or `null` (nothing). Anything else is refused.
+ */
+export type PaneStatus = { count: number } | { loading: true } | { failed: string } | null;
+
+/** A notice's one action (`notify(text, { action })`): its label on the footer's button (1 to 24 characters), and
+ *  what a press runs in this view. A string it returns (or resolves to) is said in the footer in place of the line. */
+export interface NoticeAction {
+  label: string;
+  run: () => unknown;
+}
+
+/** Options of `notify`. */
+export interface NotifyOptions {
+  action?: NoticeAction;
+}
+
 /** This view's own pane (`desk.pane()`): `state` is what it last saved, `shown` is false while the pane is not drawn. */
 export type SelfPane = DeskPane & { state?: string; shown: boolean };
 
@@ -347,6 +367,12 @@ export interface DeskSelf {
    * minimized or hidden. Reactive. Outside a pane it is the one `desk.self` call that is not refused.
    */
   shown(): boolean;
+  /**
+   * Sets the state of this view's button in the pane strip and the pane switcher (`PaneStatus`): a pane's and a
+   * `[surface.*]`'s alike, never another's. Hidden while the view is shown, except loading; `loading` left on 30 s
+   * reads as failed, "no answer". A bad value is refused and nothing changes.
+   */
+  status(state: PaneStatus): Promise<Result<void>>;
 }
 
 /** The desk: folders, tabs, panes and sessions (reactive), and the calls that change them (each answers a `Result`). */
@@ -430,7 +456,9 @@ export interface AppBridge {
   setShared(key: string, value: unknown): void;
   stored(key: string): unknown;
   setStored(key: string, value: unknown): Promise<Result<void>>;
-  notify(text: string): void;
+  notify(text: string, options?: NotifyOptions): void;
+  /** `desk.self.status`: the host keys it by the calling view. */
+  status(state: PaneStatus): Promise<Result<void>>;
   closeSelf(): Promise<Result<void>>;
   worktreePath(top: string, branch: string): Promise<Result<string>>;
 }
@@ -558,8 +586,12 @@ export const setShared = (key: string, value: unknown): void => bridge().setShar
 export const stored = <T = unknown>(key: string): T | undefined => bridge().stored(key) as T | undefined;
 /** Keep `value` (JSON) under `key` across restarts; `null` removes it. Refused, nothing kept, past 64 KB. */
 export const setStored = (key: string, value: unknown): Promise<Result<void>> => bridge().setStored(key, value);
-/** A short notice in the key bar. */
-export const notify = (text: string): void => bridge().notify(text);
+/**
+ * A short notice in the footer (the key bar in the terminal). With `action`, its one button, as the app's own Undo:
+ * gone after 8 s or a dismiss; pressed, `run` is called here. Limits: one action, text only; a label past 24
+ * characters is dropped (the text still shows); the terminal app shows the text alone.
+ */
+export const notify = (text: string, options?: NotifyOptions): void => bridge().notify(text, options);
 /** Close this view's popup, as Esc does. Refused unless this view is the popup open now (`place = "popup"`). */
 export const closeSelf = (): Promise<Result<void>> => bridge().closeSelf();
 /**
@@ -567,6 +599,60 @@ export const closeSelf = (): Promise<Result<void>> => bridge().closeSelf();
  * when set, else `<repo>-worktrees/<branch>` beside it. A path only: nothing is made.
  */
 export const worktreePath = (top: string, branch: string): Promise<Result<string>> => bridge().worktreePath(top, branch);
+
+/** Where an image's `src` is: a file (`path`, absolute) or a URL nsh's Image loads; `null` for any other scheme. */
+export type ImageAt = { path: string } | { url: string } | null;
+
+const decoded = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * Where `src`, written in Markdown file `file`, is: https/http and `data:image/` as URLs; a `file:` URL, an absolute
+ * path, or a path relative to the file's folder (`./`, `..`; query and fragment dropped) as a file path, with the
+ * file's own separator.
+ */
+export function imageAt(src: string, file: string): ImageAt {
+  const s = src.trim();
+  if (!s) return null;
+  if (/^(https?:|data:image\/)/i.test(s)) return { url: s };
+  if (/^file:/i.test(s)) {
+    const p = decoded(s.replace(/^file:(\/\/(localhost)?)?/i, "").replace(/[?#].*$/, ""));
+    return { path: /^\/[a-z]:/i.test(p) ? p.slice(1) : p };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z]:[\\/]/i.test(s)) return null;
+  const rel = decoded(s.replace(/[?#].*$/, ""));
+  if (/^([a-z]:)?[\\/]/i.test(rel)) return { path: rel };
+  const sep = file.includes("\\") ? "\\" : "/";
+  const parts = file.split(/[\\/]/).slice(0, -1);
+  // The root (`C:`, or the empty part before a leading `/`) is never gone above.
+  const floor = parts.length > 0 && (parts[0] === "" || /^[a-z]:$/i.test(parts[0])) ? 1 : 0;
+  for (const part of rel.split(/[\\/]/)) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (parts.length > floor) parts.pop();
+    } else parts.push(part);
+  }
+  return { path: parts.join(sep) || sep };
+}
+
+/**
+ * The kit `Markdown`'s `loadImage` for Markdown file `file`: a web or `data:` URL as it is, a file (relative to
+ * `file`'s folder) through `readImage` (so under the view's `[requires] read`), else undefined: nothing shown.
+ */
+export function mdImages(file: string): (src: string) => Promise<string | undefined> {
+  return async (src) => {
+    const at = imageAt(src, file);
+    if (!at) return undefined;
+    if ("url" in at) return at.url;
+    const r = await readImage(at.path);
+    return r.ok ? r.value : undefined;
+  };
+}
 
 /** How long `follower`'s `changed()` waits: a burst of folder switches reads once. */
 export const FOLLOW_DELAY = 150;
@@ -726,6 +812,7 @@ const self: DeskSelf = {
   saved: () => ownPane()?.state,
   updateItem: (item, patch) => own((pane) => ask("updateItem", { pane, item, ...patch })),
   shown: () => isShown(bridge().props(), ownPane()),
+  status: (state) => bridge().status(state),
 };
 
 /**

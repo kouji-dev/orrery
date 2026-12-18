@@ -93,6 +93,8 @@ export const desktopCommands: {
   openFile?: (path: string) => void;
   /** A view's `tabs` call (decision 0184 §5): the desktop's panes; absent in the terminal, where it is refused. */
   tabs?: (what: string, args: unknown) => Promise<unknown>;
+  /** A view's notice with its one action: the desktop's footer offer (its Undo's line); absent in the terminal, which says the text. */
+  offer?: (text: string, label: string, act: () => void) => void;
 } = {};
 
 /** What `machines.rs` says of a machine. */
@@ -119,6 +121,8 @@ export interface ViewInfo {
   ext: string;
   surface: string;
   title: string;
+  /** `[surface.<id>] icon`: its tab and the pane switcher draw it. */
+  icon?: string;
   /** `footer`: one row over the key bar; `popup`: over the workspace when opened (decision 0160 §6, §7). */
   place: "pane.left" | "pane.right" | "below" | "tab" | "footer" | "popup" | "sidebar.top" | "sidebar.bottom";
   /** A sidebar section's height, `"25%"` or `"240px"` (decision 0191 §3); the desktop's only. */

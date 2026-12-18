@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { buttonsFor, draft, dropAt, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, type Region, type SessionFacts } from "./arrange.ts";
+import { buttonsFor, draft, dropAt, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Region, type SessionFacts } from "./arrange.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -84,4 +84,11 @@ test("Layout: a view's tab is saved and restored; an uninstalled one is dropped 
   eq(back.tabs.map((t) => [t.view, t.folder]), [[{ key: "review:panel", title: "Review" }, "shop"]], "restored with its title and folder");
   eq(dropped.length === 1 && dropped[0].includes("gone:panel"), true, "the missing view said in a line");
   eq(fromSaved([{ view: "x:y" }, { view: "x:y" }], [], fresh).tabs.map((t) => t.view?.title), ["x:y"], "views not known yet: kept once, titled by key");
+});
+
+test("A view's icon: its [surface] icon first, then the board's for Files, Changes and Review, else a panel", () => {
+  eq(viewIcon({ ext: "notes", icon: "check-circle" }), "check-circle", "its own");
+  eq(viewIcon({ ext: "changes", icon: "check-circle" }), "check-circle", "its own over the board's");
+  eq(viewIcon({ ext: "changes" }), "commit", "the board's");
+  eq(viewIcon({ ext: "notes" }), "panel", "none: a panel");
 });

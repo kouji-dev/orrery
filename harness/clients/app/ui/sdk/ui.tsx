@@ -358,9 +358,10 @@ export const iconButtonSize = (s?: IconButtonSize | number) =>
  * glyph (`⋯`). `title` is its tooltip on the desktop; `active` draws it pressed (a toggle that is on). `Close` is its ✕.
  * `size` is one of three (UX C18): sm 24 (the smallest press target, C9), md 28 (`--ctl-h`, the default), lg 34.
  * `testID` is what a test finds it by; `dim` fades it (an inactive tab's ✕) until the pointer or the keys reach it;
- * `drop` draws a drop's 2-point line on its left.
+ * `drop` draws a drop's 2-point line on its left. `busy`: its work runs: a still ring in place of the icon, and a
+ * press does nothing (a second Refresh while one reads).
  */
-export function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: (e?: any) => void; testID?: string; dim?: boolean; drop?: boolean }) {
+export function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: (e?: any) => void; testID?: string; dim?: boolean; drop?: boolean; busy?: boolean }) {
   if (desktop) {
     const h = hovering();
     const sz = () => iconButtonSize(p.size);
@@ -370,10 +371,11 @@ export function IconButton(p: { icon: string; tone?: Token; title?: string; labe
     const ink = () => (p.kind === "primary" ? palette.onPri : p.kind === "danger" ? ds.onSolid : p.active ? palette.ac : h.on() ? palette.ink : (tone(p.tone ?? "d") ?? palette.d));
     return (
       <View
-        onPress={p.onPress}
+        onPress={p.busy ? undefined : p.onPress}
         onMouseEnter={h.enter}
         onMouseLeave={h.leave}
         tooltip={p.title ? tipBody(p.title) : undefined}
+        accessibilityState={p.busy ? { busy: true, disabled: true } : undefined}
         // What a screen reader says (and a test finds): an icon has no words.
         accessibilityLabel={p.label}
         testID={p.testID}
@@ -387,20 +389,29 @@ export function IconButton(p: { icon: string; tone?: Token; title?: string; labe
           borderColor: p.active ? ds.hair2 : "transparent",
           ...(p.drop ? { borderLeftWidth: 2, borderLeftColor: ds.ind } : null),
           backgroundColor: fill() ?? (p.active || h.on() ? palette.chip : "transparent"),
-          opacity: p.dim && !h.on() ? 0.45 : 1,
-          cursor: "pointer",
+          opacity: (p.dim && !h.on()) || p.busy ? 0.45 : 1,
+          cursor: p.busy ? "default" : "pointer",
         }}
       >
-        <Icon name={p.icon} size={sz().icon} color={ink()} />
+        {p.busy ? <Ring size={sz().icon} color={ink()} /> : <Icon name={p.icon} size={sz().icon} color={ink()} />}
       </View>
     );
   }
   return (
-    <Text onPress={p.onPress} style={{ color: tone(p.tone ?? "d") }}>
-      {`${p.icon} `}
+    <Text onPress={p.busy ? undefined : p.onPress} style={{ color: tone(p.tone ?? "d") }}>
+      {p.busy ? "… " : `${p.icon} `}
     </Text>
   );
 }
+
+/** A ring with one side open: work running. Still (no timer runs for it): a view draws it while it waits. */
+export function Ring(p: { size?: number; color?: string }) {
+  const z = p.size ?? 12;
+  return <View style={{ width: z, height: z, borderRadius: z / 2, borderWidth: 1.5, borderColor: p.color ?? palette.d, borderRightColor: "transparent", flexShrink: 0 }} />;
+}
+
+/** A count as a badge reads it: over 99 is "99+". */
+export const countText = (n: number): string => (n > 99 ? "99+" : String(n));
 export function Close(p: { onPress?: () => void; dim?: boolean }) {
   return <IconButton icon={desktop ? "close" : "✕"} tone={p.dim ? "dd" : "d"} onPress={p.onPress} title={desktop ? "Close" : undefined} />;
 }
@@ -830,7 +841,9 @@ export function Tabs(p: Kids) {
   return <View style={row}>{p.children}</View>;
 }
 /** A tab: the shown one bold on the selection's tint; `glyph` before its title, ✕ after when `onClose`. */
-export function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?: Token; onPress?: () => void; onClose?: () => void }) {
+export function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?: Token; count?: number; onPress?: () => void; onClose?: () => void }) {
+  // `count`: the muted badge after the title; 0 or none shows nothing, over 99 reads 99+.
+  const n = () => (p.count && p.count > 0 ? countText(Math.floor(p.count)) : null);
   const bg = () => (p.on ? tone("sel") : undefined);
   if (desktop) {
     const h = hovering();
@@ -838,6 +851,7 @@ export function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?
       <View onPress={p.onPress} onMouseEnter={h.enter} onMouseLeave={h.leave} focusVisibleStyle={focusRing()} style={{ ...line(27), gap: 6, paddingHorizontal: 10, cursor: "pointer" }}>
         {p.glyph ? <Icon name={p.glyph} size={14} color={tone(p.glyphTone ?? "d")} /> : null}
         <Text style={{ ...clamp(1), fontSize: fs.body, color: p.on || h.on() ? palette.ink : palette.d, fontWeight: p.on ? "500" : "400" }}>{p.title}</Text>
+        {n() ? <Badge text={n()!} tint="d" /> : null}
         {p.onClose ? (
           // A 24-point target (UX C9): a 16-point box was hard to hit.
           <View onPress={p.onClose} accessibilityLabel="Close" hoverStyle={{ backgroundColor: palette.chip }} focusVisibleStyle={focusRing()} style={{ ...line(24), width: 24, marginRight: -6, justifyContent: "center", borderRadius: radius.xs, opacity: p.on || h.on() ? 1 : 0.6 }}>
@@ -855,6 +869,7 @@ export function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?
       <Text onPress={p.onPress} style={{ fontWeight: p.on ? "700" : "400", color: p.on ? undefined : tone("d"), backgroundColor: bg() }}>
         {` ${p.title} `}
       </Text>
+      {n() ? <Text style={{ color: tone("d"), backgroundColor: bg() }}>{`${n()} `}</Text> : null}
       {p.onClose ? <Text onPress={p.onClose} style={{ color: tone(p.on ? "d" : "dd"), backgroundColor: bg() }}>{"✕ "}</Text> : null}
     </Text>
   );

@@ -110,6 +110,9 @@ pub enum Failure {
     /// The node is from before an update and waits to be replaced (decision 0180 §4): what it refuses, it may
     /// refuse only for being older (a manifest field it does not know). The person restarts the service.
     Older,
+    /// The path the call names is not there (the node's code `missing`): an answer a view shows as empty, not a
+    /// fault. Logged at debug only. A node from before the code sends none: its missing file stays a [`Self::Fault`].
+    Missing,
     /// Anything else: Orrery's own fault, logged as a warning and sent with the error reports.
     Fault,
 }
@@ -123,6 +126,7 @@ pub fn failure(e: &CallError, older: bool) -> Failure {
         CallError::Refused { .. } => Failure::Refused,
         CallError::Unsupported(_) => Failure::Unsupported,
         CallError::Away(_) => Failure::Away,
+        CallError::Fault { code: Some(code), .. } if code == orrery_transport::reply::MISSING => Failure::Missing,
         CallError::Fault { .. } if older => Failure::Older,
         CallError::Fault { .. } => Failure::Fault,
     }
@@ -227,6 +231,12 @@ mod tests {
         assert_eq!(failure(&CallError::Away("not connected: the node went away".into()), true), Failure::Away);
         assert_eq!(failure(&manifest, true), Failure::Older);
         assert_eq!(failure(&manifest, false), Failure::Fault);
+        let gone = read(json!({ "error": "could not read `b.json`: not found", "code": "missing" }));
+        assert_eq!(failure(&gone, false), Failure::Missing);
+        assert_eq!(failure(&gone, true), Failure::Missing, "a missing file is an answer from an older node too");
+        assert_eq!(explained(gone.clone(), Failure::Missing), gone, "the view gets the error and the code unchanged");
+        let uncoded = read(json!({ "error": "could not read `b.json`: The system cannot find the file specified. (os error 2)" }));
+        assert_eq!(failure(&uncoded, false), Failure::Fault, "a node from before the code: as before");
     }
 
     /// Audit 2026-12-17 A5: before, `Away` was an error that started with "not connected"; reworded, it became a

@@ -29,6 +29,10 @@ use serde::{Deserialize, Serialize};
 /// code, not by the words of serde's "unknown variant". A node from before it sends no code.
 pub const UNSUPPORTED: &str = "unsupported";
 
+/// The `code` of a view call's reply when the path it names is not there (the file system said not found): an
+/// answer a view branches on (an empty state), not the node's fault. A node from before it sends no code.
+pub const MISSING: &str = "missing";
+
 /// The tag a [`Reply`] carries in `t`.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplyTag {

@@ -1,6 +1,10 @@
 // A Markdown file's preview, apart from drawing (nsh's TextView draws it): which files have one, the three forms,
 // the text it is given (an HTML `<img>` left out for its alt text), and where a Markdown image is read from.
 
+// Where a Markdown image is read from is the SDK's (`imageAt`, loaded by `mdImages`): one copy for every view.
+import { imageAt } from "@getorrery/app";
+export { imageAt };
+
 export type MdMode = "source" | "preview" | "both";
 
 export const MD_LABEL: Record<MdMode, string> = { source: "Source", preview: "Preview", both: "Both" };
@@ -36,46 +40,6 @@ export function forPreview(md: string): string {
       return line.replace(/<img\b[^>]*>/gi, (tag) => alt(tag.match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] ?? ""));
     })
     .join("\n");
-}
-
-/** Where an image's `src` is: a file (`path`, absolute) or a URL nsh's Image loads; `null` for any other scheme. */
-export type ImageAt = { path: string } | { url: string } | null;
-
-const decoded = (s: string) => {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-};
-
-/**
- * Where `src`, written in Markdown file `file`, is: https/http and `data:image/` as URLs; a `file:` URL, an absolute
- * path, or a path relative to the file's folder (`./`, `..`; query and fragment dropped) as a file path, with the
- * file's own separator.
- */
-export function imageAt(src: string, file: string): ImageAt {
-  const s = src.trim();
-  if (!s) return null;
-  if (/^(https?:|data:image\/)/i.test(s)) return { url: s };
-  if (/^file:/i.test(s)) {
-    const p = decoded(s.replace(/^file:(\/\/(localhost)?)?/i, "").replace(/[?#].*$/, ""));
-    return { path: /^\/[a-z]:/i.test(p) ? p.slice(1) : p };
-  }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z]:[\\/]/i.test(s)) return null;
-  const rel = decoded(s.replace(/[?#].*$/, ""));
-  if (/^([a-z]:)?[\\/]/i.test(rel)) return { path: rel };
-  const sep = file.includes("\\") ? "\\" : "/";
-  const parts = file.split(/[\\/]/).slice(0, -1);
-  // The root (`C:`, or the empty part before a leading `/`) is never gone above.
-  const floor = parts.length > 0 && (parts[0] === "" || /^[a-z]:$/i.test(parts[0])) ? 1 : 0;
-  for (const part of rel.split(/[\\/]/)) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (parts.length > floor) parts.pop();
-    } else parts.push(part);
-  }
-  return { path: parts.join(sep) || sep };
 }
 
 /** The most of a file the preview draws: it parses the whole text again on each edit (about 1 s per 256 KB, debug). */

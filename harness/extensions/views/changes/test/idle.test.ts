@@ -1,6 +1,6 @@
 // What the panel costs while nothing changes: the controller on an unchanged repository, the app's state pushed
 // again and again (an agent's status flips) and the folder's ignored files and git's own data churning. Counted
-// over a simulated minute: git runs, `setShared` calls and the panel's signal writes.
+// over a simulated minute: git runs, pane state (`desk.self.status`) calls and the panel's signal writes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDouble, execOk, type Double } from "@getorrery/app/testing";
 
@@ -105,7 +105,7 @@ describe("an idle minute", () => {
   });
 
   const spawns = () => app.calls.filter((c) => c.fn === "exec").length;
-  const shared = () => app.calls.filter((c) => c.fn === "setShared").length;
+  const shared = () => app.calls.filter((c) => c.fn === "status").length;
   const watches = () => app.calls.filter((c) => c.fn === "watch").length;
 
   /** 60 s: the app's state pushed every 500 ms, the build writing every 50 ms, git's objects every 2 s. */
@@ -134,6 +134,25 @@ describe("an idle minute", () => {
     expect(cost.writes).toBe(0);
     expect(cost.shared).toBe(0);
     expect(cost.watches).toBe(0);
+  });
+
+  it("tells its pane button: loading while git runs, the count after, the failure when git fails; a Refresh meanwhile waits", async () => {
+    const STATUS = "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all";
+    const g = controller();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(app.statuses).toEqual([{ loading: true }, { count: 0 }]);
+    app.answers[STATUS] = execOk(" M src/a.ts\0");
+    const first = g.refresh();
+    expect(g.reading()).toBe(true);
+    // A second press while it reads: the same read (one more pass), never a second one beside it.
+    expect(g.refresh()).toBe(first);
+    await vi.advanceTimersByTimeAsync(10);
+    await first;
+    expect(g.reading()).toBe(false);
+    expect(app.statuses.slice(2)).toEqual([{ loading: true }, { count: 1 }]);
+    delete app.answers[STATUS];
+    await g.refresh();
+    expect(app.statuses.at(-1)).toMatchObject({ failed: expect.any(String) });
   });
 
   it("the watched folder itself (the node lost changes) is read again, with no question to git about it", async () => {
@@ -170,7 +189,7 @@ describe("an idle minute", () => {
     app.change("/r/src/a.ts");
     await vi.advanceTimersByTimeAsync(1100);
     expect(g.changes().unstaged).toEqual([{ path: "src/a.ts", kind: "modified" }]);
-    expect(app.calls.filter((c) => c.fn === "setShared").at(-1)?.args).toEqual(["count", 1]);
+    expect(app.statuses.at(-1)).toEqual({ count: 1 });
 
     app.answers["exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all"] = execOk("M  src/a.ts\0");
     app.answers["exec git --no-optional-locks rev-parse --show-toplevel"] = execOk("/r\n");

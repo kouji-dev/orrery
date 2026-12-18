@@ -40,6 +40,7 @@ import { Boot } from "./boot-screen.js";
 import { restartNow, watchHeal } from "./heal.js";
 import { tween } from "./shell.js";
 import { watchConfig } from "./config-sync.js";
+import { watchFeedbackAsks } from "./feedback-ask.js";
 // Commands' Stop all agents and Run all (`pause`, `run-all`) register with the shell there.
 import "./pause.js";
 
@@ -141,6 +142,7 @@ function App() {
   watchScreens();
   watchUpdates();
   watchConfig();
+  watchFeedbackAsks();
   loadMode();
   watchKeys(runCommand, wired.openView);
   viewOpen.open = wired.openView;

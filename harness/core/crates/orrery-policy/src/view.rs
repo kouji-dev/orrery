@@ -72,7 +72,7 @@ pub fn check_processes(manifest: &ExtensionManifest) -> Result<(), Refused> {
     Err(Refused::new(
         format!("`{ext}` may not {PROCESSES_SENTENCE}: {lists}"),
         format!(
-            "add read = [\"{PROCESSES}\"] under [requires] in its orrery.toml (or \"{PROCESSES}\" to the read list it has), then accept the consent again"
+            "add read = [\"{PROCESSES}\"] under [requires] in its orrery.toml (or \"{PROCESSES}\" to the read list it has)"
         ),
     ))
 }
@@ -104,7 +104,7 @@ pub fn check_links(manifest: &ExtensionManifest) -> Result<(), Refused> {
     Err(Refused::new(
         format!("`{ext}` may not {LINKS_SENTENCE}: {lists}"),
         format!(
-            "add ui = [\"{LINKS}\"] under [requires] in its orrery.toml (or \"{LINKS}\" to the ui list it has), then accept the consent again"
+            "add ui = [\"{LINKS}\"] under [requires] in its orrery.toml (or \"{LINKS}\" to the ui list it has)"
         ),
     ))
 }
@@ -142,7 +142,7 @@ pub fn check_run(manifest: &ExtensionManifest, name: &str) -> Result<(), Refused
     Err(Refused::new(
         format!("`{ext}` may not {}: {lists}", run_sentence(name)),
         format!(
-            "add ui = [\"{entry}\"] under [requires] in its orrery.toml (or \"{entry}\" to the ui list it has), then accept the consent again"
+            "add ui = [\"{entry}\"] under [requires] in its orrery.toml (or \"{entry}\" to the ui list it has)"
         ),
     ))
 }
@@ -248,6 +248,99 @@ pub fn check_tabs(
     Ok(())
 }
 
+/// The longest `failed` text a pane's state takes, in characters: its tooltip, one sentence.
+pub const STATUS_TEXT_MAX: usize = 200;
+
+/// The longest label a notice's action takes, in characters: a word or two on the footer's button.
+pub const NOTICE_LABEL_MAX: usize = 24;
+
+/// A pane button's state as its view sets it (`desk.self.status`): one at a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PaneStatus {
+    /// A number after the title; 0 shows nothing.
+    Count(u64),
+    /// A read runs: the shell draws a ring after 300 ms.
+    Loading,
+    /// The last read failed: why, the tooltip.
+    Failed(String),
+}
+
+impl PaneStatus {
+    /// As the shell takes it: `{ count }`, `{ loading: true }` or `{ failed }`.
+    #[must_use]
+    pub fn wire(&self) -> serde_json::Value {
+        match self {
+            Self::Count(n) => serde_json::json!({ "count": n }),
+            Self::Loading => serde_json::json!({ "loading": true }),
+            Self::Failed(why) => serde_json::json!({ "failed": why }),
+        }
+    }
+}
+
+/// Reads a view's `status(value)` by type: `null` (none), `{ count: n }` (a whole number, 0 or more),
+/// `{ loading: true }` or `{ failed: "why" }` (text, 1 to [`STATUS_TEXT_MAX`] characters), each alone. Anything
+/// else is refused and nothing changes.
+///
+/// # Errors
+///
+/// [`Refused`], naming what it takes.
+pub fn check_pane_status(value: &serde_json::Value) -> Result<Option<PaneStatus>, Refused> {
+    use serde_json::Value;
+    let takes = || "pass null, { count: n } (a whole number, 0 or more), { loading: true } or { failed: \"why\" }";
+    let refuse = |why: String| Err(Refused::new(why, takes()));
+    let fields = match value {
+        Value::Null => return Ok(None),
+        Value::Object(o) if o.len() == 1 => o,
+        Value::Object(o) => return refuse(format!("status takes one field, and got {}", o.len())),
+        other => return refuse(format!("status takes an object or null, not `{other}`")),
+    };
+    let (name, v) = fields.iter().next().expect("one field");
+    match (name.as_str(), v) {
+        ("count", Value::Number(n)) => match n.as_u64() {
+            Some(n) => Ok(Some(PaneStatus::Count(n))),
+            None => refuse(format!("count is a whole number, 0 or more, not {n}")),
+        },
+        ("loading", Value::Bool(true)) => Ok(Some(PaneStatus::Loading)),
+        ("failed", Value::String(s)) => {
+            let s = s.trim();
+            let n = s.chars().count();
+            if n == 0 || n > STATUS_TEXT_MAX {
+                return refuse(format!("failed is 1 to {STATUS_TEXT_MAX} characters, and got {n}"));
+            }
+            Ok(Some(PaneStatus::Failed(s.to_owned())))
+        }
+        ("loading", _) => refuse("loading is only `true`: when the read ends, set a count, a failure or null".to_owned()),
+        (name, v) => refuse(format!("status has no `{name}` of `{v}`")),
+    }
+}
+
+/// The label of a notice's `action` (`notify(text, { action })`), read by type: `Ok(None)` without one; `Ok(Some)`
+/// for a label of 1 to [`NOTICE_LABEL_MAX`] characters with the view's own `id` for it (text, at most 32
+/// characters). The notice is shown either way: a bad action is dropped, never its text.
+///
+/// # Errors
+///
+/// Why the action was dropped, for the log.
+pub fn check_notice_action(action: &serde_json::Value) -> Result<Option<(String, String)>, String> {
+    use serde_json::Value;
+    let o = match action {
+        Value::Null => return Ok(None),
+        Value::Object(o) => o,
+        other => return Err(format!("a notice's action is an object, not `{other}`")),
+    };
+    let Some(label) = o.get("label").and_then(Value::as_str).map(str::trim) else {
+        return Err("a notice's action needs its `label`, as text".to_owned());
+    };
+    let n = label.chars().count();
+    if n == 0 || n > NOTICE_LABEL_MAX {
+        return Err(format!("a notice's action label is 1 to {NOTICE_LABEL_MAX} characters, and `{label}` has {n}"));
+    }
+    match o.get("id").and_then(Value::as_str) {
+        Some(id) if !id.is_empty() && id.len() <= 32 => Ok(Some((label.to_owned(), id.to_owned()))),
+        _ => Err("a notice's action has no id from its view: notify it through @getorrery/app".to_owned()),
+    }
+}
+
 /// Whether `input` fits the described action `action` (decision 0186 §3): every field it needs, of its type, and
 /// none it does not name. Checked by the app before the handler runs.
 ///
@@ -285,50 +378,6 @@ pub fn check_action_result(action: &ActionDescriptor, result: &serde_json::Value
             shape(returns)
         )),
     }
-}
-
-/// What the person approved of `ext`'s `[requires]` (audit S2, decision 0193): `[extensions.<id>] granted` in
-/// `config`, their own layer's `config.toml`, as `orrery install`, `orrery ext dev` and the app's consent write it
-/// (one `aspect(target)` per entry, `aspect(*)` for a whole aspect). `None` when nothing is recorded, or the value
-/// is not a list of strings.
-#[must_use]
-pub fn approval_in(config: &toml::Table, ext: &str) -> Option<Vec<String>> {
-    config
-        .get("extensions")?
-        .get(ext)?
-        .get("granted")?
-        .as_array()?
-        .iter()
-        .map(|v| v.as_str().map(str::to_owned))
-        .collect()
-}
-
-/// `manifest` with its `[requires]` cut to `record`, what the person approved ([`approval_in`]): an entry the
-/// manifest asks for and nobody approved is dropped, so every check of this module refuses it, with the usual fix
-/// (`then accept the consent again`). `None` (nothing recorded) approves nothing: fail closed. The reading is
-/// `orrery_registry::within_record`'s, written again here because this crate cannot depend on that one.
-#[must_use]
-pub fn approved(manifest: &ExtensionManifest, record: Option<&[String]>) -> ExtensionManifest {
-    let record = record.unwrap_or_default();
-    let ok = |aspect: Aspect, target: &str| {
-        let name = orrery_ext_api::broker::aspect_name(aspect);
-        record.iter().any(|r| *r == format!("{name}({target})"))
-    };
-    let mut out = manifest.clone();
-    out.requires = manifest
-        .requires
-        .iter()
-        .map(|(aspect, req)| {
-            let kept = match req {
-                Requirement::Unqualified(all) => Requirement::Unqualified(*all && ok(*aspect, "*")),
-                Requirement::Scoped(entries) => {
-                    Requirement::Scoped(entries.iter().filter(|e| ok(*aspect, e)).cloned().collect())
-                }
-            };
-            (*aspect, kept)
-        })
-        .collect();
-    out
 }
 
 /// What a call does, as policy sees it.
@@ -471,9 +520,9 @@ pub fn check_access(
                     "name an absolute path, or pass `cwd` with a relative one",
                 ));
             }
-            // Orrery's folders (its config, where the approval is recorded, and the installed extensions) are
-            // never a view's to write (audit S2). A linked folder's `orrery.toml` stays writable: what it then
-            // asks for is cut to the approval ([`approved`]).
+            // Orrery's folders (its config and the installed extensions, whose `orrery.toml` is what installing
+            // approved, decision 0194) are never a view's to write (audit S2). A linked (`ext dev`) folder stays
+            // writable: it is the author's own.
             // shortcut: checks the path as written (a symlink inside a workspace that points here is not seen);
             // upgrade to a canonical path if that shows.
             if aspect == Aspect::Write && guarded(path, orrery_home().as_deref()) {
@@ -526,7 +575,7 @@ pub fn check_access(
     };
     Err(Refused::new(
         format!("`{ext}` may not {what}: {lists}"),
-        format!("add {add} to [requires] {key} in its orrery.toml, then accept the consent again"),
+        format!("add {add} to [requires] {key} in its orrery.toml"),
     ))
 }
 
@@ -732,6 +781,52 @@ fn relative_to(path: &Path, root: &Path) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_pane_status_is_read_by_type_and_a_bad_one_refused() {
+        use serde_json::json;
+        assert_eq!(check_pane_status(&json!(null)), Ok(None));
+        assert_eq!(check_pane_status(&json!({ "count": 3 })), Ok(Some(PaneStatus::Count(3))));
+        assert_eq!(check_pane_status(&json!({ "count": 0 })), Ok(Some(PaneStatus::Count(0))));
+        assert_eq!(check_pane_status(&json!({ "loading": true })), Ok(Some(PaneStatus::Loading)));
+        assert_eq!(check_pane_status(&json!({ "failed": " git is gone " })), Ok(Some(PaneStatus::Failed("git is gone".into()))));
+        for bad in [
+            json!({ "count": -1 }),
+            json!({ "count": 1.5 }),
+            json!({ "count": "3" }),
+            json!({ "loading": false }),
+            json!({ "failed": "" }),
+            json!({ "failed": "x".repeat(STATUS_TEXT_MAX + 1) }),
+            json!({ "failed": 3 }),
+            json!({ "count": 1, "loading": true }),
+            json!({}),
+            json!({ "colour": "red" }),
+            json!(3),
+            json!("<b>3</b>"),
+        ] {
+            assert!(check_pane_status(&bad).is_err(), "{bad} should be refused");
+        }
+        assert_eq!(PaneStatus::Failed("no".into()).wire(), json!({ "failed": "no" }));
+    }
+
+    #[test]
+    fn a_notice_action_label_is_capped_and_a_bad_action_dropped() {
+        use serde_json::json;
+        assert_eq!(check_notice_action(&json!(null)), Ok(None));
+        assert_eq!(check_notice_action(&json!({ "label": "Undo", "id": "1" })), Ok(Some(("Undo".into(), "1".into()))));
+        let at_cap = "x".repeat(NOTICE_LABEL_MAX);
+        assert!(check_notice_action(&json!({ "label": at_cap, "id": "1" })).is_ok());
+        for bad in [
+            json!({ "label": "x".repeat(NOTICE_LABEL_MAX + 1), "id": "1" }),
+            json!({ "label": "", "id": "1" }),
+            json!({ "label": 3, "id": "1" }),
+            json!({ "label": "Undo" }),
+            json!({ "label": "Undo", "id": "x".repeat(33) }),
+            json!("Undo"),
+        ] {
+            assert!(check_notice_action(&bad).is_err(), "{bad} should be dropped");
+        }
+    }
+
     fn manifest(requires: &str) -> ExtensionManifest {
         ExtensionManifest::from_toml_str(
             &format!(
@@ -778,7 +873,7 @@ mod tests {
         );
         assert_eq!(
             why.fix,
-            "add \"gh\" to [requires] spawn in its orrery.toml, then accept the consent again"
+            "add \"gh\" to [requires] spawn in its orrery.toml"
         );
         let none = manifest("read = [\"workspace\"]");
         let why = check_view_call(&none, &spawn("git", &[], &ws)).unwrap_err();
@@ -922,7 +1017,7 @@ net = [\"api.github.com\"]
         );
         assert_eq!(
             why.fix,
-            "add \"example.com\" to [requires] net in its orrery.toml, then accept the consent again"
+            "add \"example.com\" to [requires] net in its orrery.toml"
         );
     }
 
@@ -963,7 +1058,7 @@ net = [\"api.github.com\"]
         );
         assert_eq!(
             why.fix,
-            "add ui = [\"links\"] under [requires] in its orrery.toml (or \"links\" to the ui list it has), then accept the consent again"
+            "add ui = [\"links\"] under [requires] in its orrery.toml (or \"links\" to the ui list it has)"
         );
         let why = check_links(&manifest("read = [\"links\"]")).unwrap_err();
         assert!(why.why.contains("asks for no [requires] ui"), "{why}");
@@ -980,7 +1075,7 @@ net = [\"api.github.com\"]
         );
         assert_eq!(
             why.fix,
-            "add ui = [\"run:review.clear\"] under [requires] in its orrery.toml (or \"run:review.clear\" to the ui list it has), then accept the consent again"
+            "add ui = [\"run:review.clear\"] under [requires] in its orrery.toml (or \"run:review.clear\" to the ui list it has)"
         );
         let why = check_run(&manifest(""), "review.comment").unwrap_err();
         assert!(why.why.contains("asks for no [requires] ui"), "{why}");
@@ -1066,7 +1161,8 @@ net = [\"api.github.com\"]
         assert!(check_exec_cwd(&m, Some(Path::new("src")), &ws).is_err(), "relative");
     }
 
-    /// Audit S2: no record of consent exists, so a view never writes Orrery's folders, whatever it asks.
+    /// Audit S2, decision 0194: a view never writes Orrery's folders, whatever it asks, so it cannot rewrite an installed
+    /// `orrery.toml` (what installing approved).
     #[test]
     fn a_view_never_writes_orrerys_folders() {
         let m = manifest("write = true");
@@ -1086,38 +1182,6 @@ net = [\"api.github.com\"]
         assert!(!guarded(&root().join("home/.orrery-dev/x"), Some(&home)), "a sibling is not inside");
         let read = ViewCall { surface: "panel", access: ViewAccess::Read(&own), workspaces: &ws };
         check_view_call(&manifest("read = true"), &read).expect("reading stays a [requires] question");
-    }
-
-    /// Audit S2 (decision 0193): a view gets only what is both in its live `[requires]` and approved.
-    #[test]
-    fn a_views_grants_are_capped_by_what_was_approved() {
-        let ws = [root()];
-        let config: toml::Table =
-            "[extensions.changes]\ngranted = [\"spawn(git)\", \"write(*)\"]\n".parse().expect("a config");
-        let record = approval_in(&config, "changes");
-        assert_eq!(record.as_deref(), Some(&["spawn(git)".to_owned(), "write(*)".to_owned()][..]));
-        assert_eq!(approval_in(&config, "other"), None, "another extension's record is not this one's");
-        // The manifest grew after the approval: `gh` and `read` were never approved.
-        let grown = manifest("spawn = [\"git\", \"gh\"]\nwrite = true\nread = [\"workspace\"]");
-        let capped = approved(&grown, record.as_deref());
-        check_view_call(&capped, &spawn("git", &[], &ws)).expect("approved, still runs");
-        let note = root().join("notes/a.md");
-        let write = ViewCall { surface: "panel", access: ViewAccess::Write(&note), workspaces: &ws };
-        check_view_call(&capped, &write).expect("write(*) approves the whole aspect");
-        let why = check_view_call(&capped, &spawn("gh", &[], &ws)).unwrap_err();
-        assert_eq!(why.why, "`changes` may not run `gh`: its [requires] spawn lists git only");
-        assert!(why.fix.ends_with("then accept the consent again"), "the fix names the approval: {why}");
-        let read = ViewCall { surface: "panel", access: ViewAccess::Read(&note), workspaces: &ws };
-        assert!(check_view_call(&capped, &read).is_err(), "an aspect nobody approved");
-        // A scoped approval never stands for a whole aspect.
-        let all = approved(&manifest("spawn = true"), Some(&["spawn(git)".to_owned()]));
-        assert!(check_view_call(&all, &spawn("git", &[], &ws)).is_err(), "spawn = true needs spawn(*)");
-        // Nothing recorded approves nothing: fail closed.
-        let none = approved(&grown, None);
-        assert!(check_view_call(&none, &spawn("git", &[], &ws)).is_err(), "no record");
-        // A manifest that asks for nothing loses nothing (the app's shipped views).
-        let bare = manifest("");
-        assert_eq!(approved(&bare, None).requires, bare.requires);
     }
 
     #[test]

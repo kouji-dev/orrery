@@ -114,8 +114,17 @@ pub enum ViewFailure {
     /// It could not: a malformed call, a missing file, a program that would
     /// not start.
     Error(String),
+    /// The path it names is not there: its reply carries the code [`crate::reply::MISSING`].
+    Missing(String),
     /// Policy refused it.
     Refused(Refused),
+}
+
+impl ViewFailure {
+    /// `why` for an `io` error: [`Self::Missing`] when the file system said not found, else [`Self::Error`].
+    fn io(e: &std::io::Error, why: String) -> Self {
+        if e.kind() == std::io::ErrorKind::NotFound { Self::Missing(why) } else { Self::Error(why) }
+    }
 }
 
 impl From<String> for ViewFailure {
@@ -312,7 +321,7 @@ impl Views {
         let reach = |path: &Path, write: bool| -> Result<PathBuf, ViewFailure> {
             check(if write { ViewAccess::Write(path) } else { ViewAccess::Read(path) })?;
             let real = on_disk(path, true).map_err(|e| {
-                format!("could not reach `{}`: {e}; check it exists and so does every folder above it", path.display())
+                ViewFailure::io(&e, format!("could not reach `{}`: {e}; check it exists and so does every folder above it", path.display()))
             })?;
             check_real(&real, write)?;
             Ok(real)
@@ -492,16 +501,18 @@ impl Views {
                 }
             })
             .map_err(|e| format!("could not watch `{}`: {e}", path.display()))?;
-        let mode = if path.is_dir() {
+        let why = |e: &dyn std::fmt::Display| format!("could not watch `{}`: {e}; check it exists on the node's machine", path.display());
+        // Asked first: notify on Windows says a missing path in words only, never by kind.
+        let meta = std::fs::metadata(path).map_err(|e| ViewFailure::io(&e, why(&e)))?;
+        let mode = if meta.is_dir() {
             notify::RecursiveMode::Recursive
         } else {
             notify::RecursiveMode::NonRecursive
         };
-        watcher.watch(path, mode).map_err(|e| {
-            format!(
-                "could not watch `{}`: {e}; check it exists on the node's machine",
-                path.display()
-            )
+        watcher.watch(path, mode).map_err(|e| match &e.kind {
+            notify::ErrorKind::PathNotFound => ViewFailure::Missing(why(&e)),
+            notify::ErrorKind::Io(io) => ViewFailure::io(io, why(&e)),
+            _ => ViewFailure::Error(why(&e)),
         })?;
         self.watches.lock().expect("watches").insert(
             id.clone(),
@@ -845,7 +856,7 @@ async fn read(path: &Path) -> Result<Value, ViewFailure> {
     let shown = path.display();
     let meta = tokio::fs::metadata(path)
         .await
-        .map_err(|e| format!("could not read `{shown}`: {e}; check it exists"))?;
+        .map_err(|e| ViewFailure::io(&e, format!("could not read `{shown}`: {e}; check it exists")))?;
     if meta.len() > VIEW_CAP_BYTES as u64 {
         return Err(format!(
             "`{shown}` is {} bytes, more than a view reads (4 MiB): open it in a terminal",
@@ -879,7 +890,7 @@ async fn image(path: &Path) -> Result<Value, ViewFailure> {
     };
     let meta = tokio::fs::metadata(path)
         .await
-        .map_err(|e| format!("could not read `{shown}`: {e}; check it exists"))?;
+        .map_err(|e| ViewFailure::io(&e, format!("could not read `{shown}`: {e}; check it exists")))?;
     if meta.len() > VIEW_IMAGE_CAP_BYTES as u64 {
         return Err(format!(
             "`{shown}` is {} bytes, more than the preview shows (5 MiB): open it outside Orrery",
@@ -929,7 +940,7 @@ async fn list(path: &Path) -> Result<Value, ViewFailure> {
     let shown = path.display();
     let mut dir = tokio::fs::read_dir(path)
         .await
-        .map_err(|e| format!("could not list `{shown}`: {e}; check it is a folder"))?;
+        .map_err(|e| ViewFailure::io(&e, format!("could not list `{shown}`: {e}; check it is a folder")))?;
     let mut entries = Vec::new();
     while let Some(entry) = dir
         .next_entry()
@@ -1144,7 +1155,7 @@ mod tests {
         let md = tmp.path().join("readme.md");
         std::fs::write(&md, "# hi").unwrap();
         assert!(error(image_answer(&md, tmp.path())).contains("png, jpg, jpeg, gif, webp or svg"));
-        assert!(error(image_answer(&tmp.path().join("gone.png"), tmp.path())).contains("check it exists"));
+        assert!(matches!(image_answer(&tmp.path().join("gone.png"), tmp.path()), Err(ViewFailure::Missing(why)) if why.contains("check it exists")));
     }
 
     #[test]
@@ -1259,6 +1270,37 @@ mod tests {
         assert!(why.contains("view.unwatch") && why.contains(&WATCHES_CAP.to_string()), "{why}");
         let (two, _rx2) = tokio::sync::mpsc::channel(8);
         assert!(rt.block_on(views.answer(&watch, &ws, Some(&two))).is_ok());
+    }
+
+    /// A path that is not there is [`ViewFailure::Missing`] (its reply's code `missing`) for read, list, watch and
+    /// image, its folder missing too; any other failure stays [`ViewFailure::Error`].
+    #[test]
+    fn a_missing_path_is_missing_and_other_failures_are_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().to_path_buf();
+        let views = views_requiring("read = [\"workspace\"]");
+        let rt = runtime();
+        let ask = |t: &str, path: &Path| {
+            let (push, _rx) = tokio::sync::mpsc::channel(8);
+            let r = json!({ "t": t, "ext": "files", "surface": "file", "path": path.to_string_lossy() });
+            rt.block_on(views.answer(&r, std::slice::from_ref(&ws), Some(&push)))
+        };
+        let missing = |r: Result<Value, ViewFailure>| matches!(r, Err(ViewFailure::Missing(_)));
+        for gone in [ws.join("backlog.json"), ws.join(".orrery").join("backlog.json")] {
+            assert!(missing(ask("view.read", &gone)), "read {}", gone.display());
+            assert!(missing(ask("view.watch", &gone)), "watch {}", gone.display());
+            assert!(missing(ask("view.list", &gone)), "list {}", gone.display());
+        }
+        assert!(missing(ask("view.image", &ws.join("gone.png"))));
+        // Not a missing path: reading a folder, listing a file.
+        std::fs::write(ws.join("a.txt"), "a").unwrap();
+        assert!(matches!(ask("view.read", &ws), Err(ViewFailure::Error(_))));
+        assert!(matches!(ask("view.list", &ws.join("a.txt")), Err(ViewFailure::Error(_))));
+        // A permission error is the node's to report, never an empty state.
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(matches!(ViewFailure::io(&denied, "x".into()), ViewFailure::Error(_)));
+        let gone = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(matches!(ViewFailure::io(&gone, "x".into()), ViewFailure::Missing(_)));
     }
 
     /// P3: changes under `node_modules`, `target` and `.git/objects` are dropped; many changes in a window go out

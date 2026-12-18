@@ -2,13 +2,13 @@
 // with its header (the switcher, what runs, where, what a waiting agent asked, the views that apply, Start / Continue
 // / Stop, its menu, its close), the stopped placeholder, and its view panel on the right, one view at a time. The
 // layout (`main.tsx`) gives each pane its box and draws a running session's terminal in it.
-import { signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { AgentIcon, Icon, IconButton, Muted, cutMiddle, ds, focusRing, palette, type IconName, tip, fs, radius } from "@getorrery/app/ui";
-import { call, explain, on, post } from "app/orrery.js";
+import { explain, post } from "app/orrery.js";
 import { LOCAL, active, alive, popup as popupKey, say, statusWord, tabs, viewFocus, type Tab, type ViewInfo } from "app/state.js";
 import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, repoOf, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
 import { Actions } from "./ext-pane.js";
-import { isChanges, shortDir } from "./arrange.js";
+import { isChanges, shortDir, viewIcon } from "./arrange.js";
 import { Dot, copyPath, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
 import { Note } from "./panes.js";
 import { home, sessions } from "./sessions.js";
@@ -19,18 +19,11 @@ import { closePane, focusPane, focusedPane, paneToNewTab, splitPane, type DeskTa
 import { boxOf, headerDrag } from "./groups.js";
 import { Mark, openSwitcher, switcherOn } from "./switcher.js";
 import { Stopped } from "./stopped.js";
+import { StatusMark, statusHint } from "./status-mark.js";
 import type { Entry } from "./menus.js";
 
-/** What a view counts (`setShared("count", n)`, the host tells the shell), by extension: shown on its button. */
-const counts = signal<Record<string, number>>({});
-const takeCount = (s: any) => s?.key === "count" && counts.update((m) => ({ ...m, [String(s.ext)]: Number(s.value) || 0 }));
-on("view.shared", takeCount);
-// What was counted before this shell started (a reload): the host kept it.
-call<any[]>("viewShared").then((all) => (all ?? []).forEach(takeCount), () => undefined);
-
-/** A view's icon on its button: the board's for Files, Changes and Review; a panel for any other. */
-const ICON: Record<string, IconName> = { files: "folder-open", changes: "commit", review: "chat" };
-export const iconOf = (v: ViewInfo): IconName => ICON[v.ext] ?? "panel";
+/** A view's icon on its button, its tab and the pane switcher (`viewIcon`). */
+export const iconOf = (v: ViewInfo): IconName => viewIcon(v) as IconName;
 
 /** The session's directory, `~` for the home folder. */
 export const whereOf = (t: Tab) => shortDir(dirOf(t), home());
@@ -60,8 +53,8 @@ import { sessionTab } from "./shell.js";
 
 // ── The header (`.ss-phdr`, 28 high) ────────────────────────────────────────────────────────────────────────
 
-/** A view's button in the header (`.ss-hb`, 24 high): `on` while its panel is open; its count after the title. */
-function ViewButton(p: { view: ViewInfo; on: boolean; count?: number; onPress: () => void }) {
+/** A view's button in the header (`.ss-hb`, 24 high): `on` while its panel is open; its state after the title (`status`). */
+function ViewButton(p: { view: ViewInfo; on: boolean; status: boolean; onPress: () => void }) {
   return (
     <View
       tooltip={tip(isChanges(p.view) ? "Opens the session's changes" : `${p.view.title} beside the session`)}
@@ -73,11 +66,8 @@ function ViewButton(p: { view: ViewInfo; on: boolean; count?: number; onPress: (
     >
       <Icon name={iconOf(p.view)} size={13} tone={p.on ? "ac" : "d"} />
       <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: p.on ? palette.ink : palette.d }}>{p.view.title}</Text>
-      {p.count ? (
-        <View style={{ minWidth: 16, height: 16, paddingHorizontal: 5, borderRadius: radius.md, backgroundColor: ds.hover, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d2 }}>{`${p.count}`}</Text>
-        </View>
-      ) : null}
+      {/* Shown: its panel open, or its dialog (Changes). */}
+      {p.status ? <StatusMark view={p.view.key} shown={p.on || popupKey() === p.view.key} /> : null}
     </View>
   );
 }
@@ -125,7 +115,7 @@ function paneMenu(pane: Pane, swap: () => void, e?: any) {
     { id: "split-down", label: "Split down", icon: "split-row" },
     { id: "swap", label: "Swap with…", icon: "refresh" },
     { id: "to-tab", label: "Move to a new tab", icon: "external" },
-    ...(tabViews.length ? [{ id: "views", label: "Open view", icon: "panel", sub: tabViews.map((v) => ({ id: `view:${v.key}`, label: v.title, icon: iconOf(v) })) }] : []),
+    ...(tabViews.length ? [{ id: "views", label: "Open view", icon: "panel", sub: tabViews.map((v) => ({ id: `view:${v.key}`, label: v.title, icon: iconOf(v), keys: statusHint(v.key) })) }] : []),
     "sep",
     { id: "reveal", label: "Reveal in file manager", icon: "folder-open" },
     { id: "copy-path", label: "Copy path", icon: "copy" },
@@ -204,8 +194,8 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
         {sizedElsewhere()[t().id] ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d }}>sized by another client</Text> : null}
       </View>
       {buttonsOf(t()).map((v) => (
-        // A count is what the view counts for the focused pane's session: the others show none.
-        <ViewButton view={v} on={panelView(t())?.key === v.key} count={focused() ? counts()[v.ext] : undefined} onPress={() => press(v)} />
+        // A view's state is of the focused pane's session (the view follows it): the others show none.
+        <ViewButton view={v} on={panelView(t())?.key === v.key} status={focused()} onPress={() => press(v)} />
       ))}
       {/* Extensions' buttons for a terminal (decision 0184 §7), by their `when`; the pane is focused first, so the command reads this session. */}
       {/* A page beside this session (decision 0178) is the Browser extension's globe among them (0184 §9). */}

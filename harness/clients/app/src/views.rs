@@ -132,6 +132,8 @@ pub struct View<A> {
     pub ext: String,
     pub surface: String,
     pub title: String,
+    /// `[surface.<id>] icon`: drawn on its tab and in the pane switcher; unset, the app picks one.
+    pub icon: Option<String>,
     pub place: String,
     /// `[surface.<id>] shows`: `always`, `repository` or `agent` (decision 0164 §6).
     pub shows: &'static str,
@@ -211,23 +213,11 @@ pub(crate) fn rescan<A: Surface>(
     // Read from disk where an install or removal ran; the manifests' actions come with it (decision 0186 §6).
     let exts = core.installed();
     let installed = &exts.views;
-    // What the person approved (decision 0193): the consent asked again is measured from it, and a pane gets only
-    // the approved `[requires] web`, as the node allows a view's calls.
-    let approvals = approvals();
-    let approved = |ext: &crate::extensions::Installed| {
-        let record = orrery_policy::view::approval_in(&approvals, &ext.id);
-        orrery_policy::view::approved(&ext.manifest, record.as_deref())
-    };
     let mut next = Vec::new();
     for ext in installed {
+        // The installed manifest's `[requires]`: installing approved them (decision 0194).
         let requires = if rules.reask_grown_requires {
-            let was = crate::extensions::Installed {
-                id: ext.id.clone(),
-                dir: ext.dir.clone(),
-                dev: ext.dev,
-                manifest: approved(ext),
-            };
-            crate::extensions::describe(&was)["requires"].clone()
+            crate::extensions::describe(ext)["requires"].clone()
         } else {
             Value::Null
         };
@@ -242,6 +232,7 @@ pub(crate) fn rescan<A: Surface>(
                 let mut view = list.remove(pos);
                 (view.place, view.order, view.title, view.shows, view.height, view.hidden) =
                     (at.place, at.order, title, decl.shows.as_str(), at.height, at.hidden);
+                view.icon.clone_from(&decl.icon);
                 if installed_again {
                     view.refresh(ext, &decl.entry);
                 }
@@ -258,6 +249,7 @@ pub(crate) fn rescan<A: Surface>(
             let mut view = View::fresh(key, ext, surface, &decl.entry, (channel, params, app));
             (view.title, view.place, view.order, view.shows, view.height, view.hidden) =
                 (title, at.place, at.order, decl.shows.as_str(), at.height, at.hidden);
+            view.icon.clone_from(&decl.icon);
             view.rebuild = rebuild(ext, decl);
             view.requires = requires.clone();
             next.push(view);
@@ -292,7 +284,7 @@ pub(crate) fn rescan<A: Surface>(
             }
             // shortcut: a newer version's `web` takes effect at its next load; `file` added later gets no
             // `orrery.serveLocal` until the pane is opened again.
-            view.web = approved(ext).web_schemes().to_vec();
+            view.web = ext.manifest.web_schemes().to_vec();
             next.push(view);
             continue;
         }
@@ -303,7 +295,7 @@ pub(crate) fn rescan<A: Surface>(
                 continue;
             }
         };
-        let web = approved(ext).web_schemes().to_vec();
+        let web = ext.manifest.web_schemes().to_vec();
         // The call is the client's; the copy's policy (`bundles::pane_view`) is what lets its VM reach it.
         if let Some(serve) = crate::window::pass::SERVE_LOCAL.get().filter(|_| web.iter().any(|s| s == "file")) {
             let serve = serve.clone();
@@ -349,6 +341,9 @@ pub(crate) fn describe<A>(list: &[View<A>]) -> Value {
                     "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
                     "place": v.place, "shows": v.shows, "dev": v.dev, "state": state, "detail": detail,
                 });
+                if let Some(i) = &v.icon {
+                    o["icon"] = json!(i);
+                }
                 if let Some(h) = &v.height {
                     o["height"] = json!(h);
                 }
@@ -524,6 +519,7 @@ impl<A: Surface> View<A> {
             ext: ext.id.clone(),
             surface: surface.to_owned(),
             title: String::new(),
+            icon: None,
             place: String::new(),
             shows: "always",
             height: None,
@@ -702,15 +698,6 @@ pub fn serve(core: &Core) {
         drop(s);
         call.resolve(Value::Null);
     });
-}
-
-/// The person's own `config.toml`, where each extension's approval is recorded (`[extensions.<id>] granted`): empty
-/// when it is missing or does not parse, which approves nothing. Read once per rescan.
-pub(crate) fn approvals() -> toml::Table {
-    orrery_config::layer::user_dir()
-        .and_then(|d| std::fs::read_to_string(d.join(orrery_config::CONFIG_FILE)).ok())
-        .and_then(|text| text.parse().ok())
-        .unwrap_or_default()
 }
 
 /// Links `dir` again with `--yes` (the app's consent was the answer), so the

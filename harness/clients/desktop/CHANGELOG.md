@@ -3,13 +3,30 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
-## 0.30.19
+## 0.30.20
 
+- A view's button on a pane shows its state: a count, a turning ring while it reads, or a mark when the read failed. Changes uses it, so you see when it is reading git.
+- Changes has a Refresh button in its header, with the `r` key.
+- Deleting a file in Files moves it to the system trash. Deleting a session can be undone from the footer for a few seconds.
+- A hand edit to `config-ade.toml` is taken while the app is open: keys, layout, theme and mode change without a restart.
+- Orrery asks before it quits while sessions are running.
+- A Mac key preset, and a "Send error reports" tick on the Welcome screen.
+- An agent can send feedback for you with `orrery command run orrery.feedback`. Orrery shows the whole message and asks you each time; nothing is sent without your Send.
+- Installing or updating an extension accepts what its views ask for. Views that gained a permission in an update no longer stop working.
+- Fewer false error reports: a file that does not exist yet (an empty Backlog) is no longer reported as an error.
+- A broken `config-ade.toml` no longer lets feedback fall back to the default service: the dialog says which line to fix.
+- Search, Backlog, Review and Worktrees offer their actions to agents. Row menus open from the keyboard.
+- One look for every view: the same focus ring, sizes, empty and loading states across Files, Changes, Review and the rest.
+- For extension authors: an `icon` on a pane's view, a `count` on a tab, a notice with one action, `desk.self.status` for the pane's button, a Markdown image helper, `orrery ext check`, and `[pack] exclude`. `@getorrery/app` is on npm.
 - Files and Changes keep noticing changes after an update. Before, once Orrery replaced its service they stopped seeing new and edited files until the app was restarted.
 - Changes reads git again every time you open it, and "No changes" has a Refresh button.
 - Files and Changes no longer miss changes made while a build writes many files.
 - While the service from before an update is still running, a view that needs the new one says so and how to restart it, instead of a raw error.
 - Fewer false error reports: pasting with an empty clipboard, and a view's call made while the service restarts, are no longer sent.
+
+## 0.30.19
+
+- Not published: its changes are in 0.30.20.
 
 ## 0.30.18
 
