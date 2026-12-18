@@ -19,6 +19,7 @@ import { REPO } from './gh.mjs';
 //
 //   --no-tests   skip the test gate
 //   --jobs N     cargo jobs per build (default 6); Windows and Linux build at once
+//   --mac-on-github   build the Mac on GitHub's runner even when release.env names Codemagic (its minutes are used up)
 //
 // What depends on what (plan 19). A failure stops what depends on it, and what is already running
 // beside it finishes, because a rerun reuses it. Nothing is ever killed.
@@ -36,7 +37,7 @@ const CACHE_CAP_GB = 60;
 
 /** Command line → options. Throws on anything it does not know, with the usage. */
 export function parseArgs(argv) {
-  const o = { kind: null, dryRun: false, resume: null, tests: true, jobs: 6 };
+  const o = { kind: null, dryRun: false, resume: null, tests: true, jobs: 6, macOnGithub: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === 'release' || a === 'patch') o.kind = a;
@@ -44,6 +45,7 @@ export function parseArgs(argv) {
     else if (a === '--no-tests') o.tests = false;
     else if (a === '--resume') o.resume = argv[++i];
     else if (a === '--jobs') o.jobs = Number(argv[++i]);
+    else if (a === '--mac-on-github') o.macOnGithub = true;
     else throw new Error(`unknown argument "${a}"`);
   }
   if (!Number.isInteger(o.jobs) || o.jobs < 1) throw new Error('--jobs needs a whole number');
@@ -404,7 +406,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         mkdirSync(outMac, { recursive: true });
         writeFileSync(join(outMac, '.done'), tree);
       };
-      if (secrets.CODEMAGIC_API_TOKEN && secrets.CODEMAGIC_HARNESS_APP_ID) {
+      if (!o.macOnGithub && secrets.CODEMAGIC_API_TOKEN && secrets.CODEMAGIC_HARNESS_APP_ID) {
         const api = (path, init) => fetch(`https://api.codemagic.io${path}`, { ...init, headers: { 'x-auth-token': secrets.CODEMAGIC_API_TOKEN, 'Content-Type': 'application/json' } });
         const started = await api('/builds', { method: 'POST', body: JSON.stringify(codemagicBuild(secrets.CODEMAGIC_HARNESS_APP_ID, ref)) });
         if (!started.ok) throw new Error(`Codemagic answered ${started.status} when asked to build ${tag}: check CODEMAGIC_API_TOKEN and CODEMAGIC_HARNESS_APP_ID, then ${again}`);
