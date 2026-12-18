@@ -351,11 +351,9 @@ impl<S: Sys> Pass<S> {
             // The shell draws the popup's frame in the main window: the views under it are cut away there,
             // and the popup's own view goes over every other one.
             let is_popup = Some(view.key.as_str()) == popup_key;
-            if is_popup {
-                if at.is_some() && self.raised.as_deref() != popup_key {
-                    view.app.raise();
-                    self.raised = Some(view.key.clone());
-                }
+            if is_popup && at.is_some() && self.raised.as_deref() != popup_key {
+                view.app.raise();
+                self.raised = Some(view.key.clone());
             }
             // An open menu is cut out of every view (the popup's too): the shell draws it over them all.
             let cut = at.and_then(|r| {

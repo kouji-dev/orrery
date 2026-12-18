@@ -1033,10 +1033,7 @@ pub async fn start(stale: Option<&str>) -> Result<String, String> {
 fn up_failure(said: &str) -> String {
     let mut lines = said.lines().map(str::trim).filter(|l| !l.is_empty());
     let first = lines.next().unwrap_or("it said nothing");
-    let first = lines
-        .filter(|l| l.starts_with("orrery: "))
-        .last()
-        .unwrap_or(first);
+    let first = lines.rfind(|l| l.starts_with("orrery: ")).unwrap_or(first);
     let what = first
         .strip_prefix("orrery: ")
         .unwrap_or(first)

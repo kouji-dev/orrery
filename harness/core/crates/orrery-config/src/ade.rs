@@ -1577,7 +1577,7 @@ pub fn workspace_trusted(workspace: &Path) -> bool {
 pub fn trusted_at(paths: &crate::ConfigPaths) -> bool {
     trusted_here()
         .lock()
-        .is_ok_and(|t| t.iter().any(|w| *w == paths.workspace_root))
+        .is_ok_and(|t| t.contains(&paths.workspace_root))
         || trusted_in(paths)
 }
 

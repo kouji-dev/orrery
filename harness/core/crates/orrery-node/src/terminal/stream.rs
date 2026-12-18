@@ -114,6 +114,7 @@ impl<N> Subscription<N> {
     }
 
     /// Bytes not acknowledged.
+    #[cfg(test)]
     #[must_use]
     pub fn unacked(&self) -> usize {
         self.unacked

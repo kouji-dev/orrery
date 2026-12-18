@@ -571,10 +571,10 @@ impl Updater {
 
     /// The changelog, read again once it is older than [`CHANGELOG_KEPT`].
     fn changelog(&self) -> Result<Value, String> {
-        if let Some((at, v)) = &*self.log.lock() {
-            if at.elapsed() < CHANGELOG_KEPT {
-                return Ok(v.clone());
-            }
+        if let Some((at, v)) = &*self.log.lock()
+            && at.elapsed() < CHANGELOG_KEPT
+        {
+            return Ok(v.clone());
         }
         let v = changelog(&self.core.rt, CHANGELOG)?;
         *self.log.lock() = Some((Instant::now(), v.clone()));

@@ -257,7 +257,7 @@ pub fn check_tabs(
         .flatten()
         .find(|p| match &p["id"] {
             Value::String(s) => *s == pane,
-            other => other.to_string() == pane,
+            other => *other == pane,
         });
     let Some(found) = found else {
         return Err(Refused::new(
